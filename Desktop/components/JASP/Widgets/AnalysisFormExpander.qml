@@ -403,6 +403,32 @@ DropArea
 
 					MenuButton
 					{
+						id:					annotateButton
+						width:				height
+						iconSource:			preferencesModel.aiPersonaModel.activePersonaAvatar
+						enabled:			expanderButton.expanded && preferencesModel.aiEnabled && preferencesModel.aiPersonaModel.activePersonaAllowAnnotation
+						visible:			preferencesModel.aiEnabled && (myForm ? !myForm.isAnnotated : false)
+						onClicked:			mainWindow.annotateAnalysis()
+						toolTip:			preferencesModel.aiPersonaModel.activePersonaAllowAnnotation ? qsTr("Annotate this analysis using AI") : qsTr("The chosen persona does not have the capabilities to annotate analysis")
+						radius:				height
+						opacity:			enabled ? 1 : 0.1
+					}
+
+					MenuButton
+					{
+						id:					roboreportButton
+						width:				height
+						iconSource:			jaspTheme.iconPath + "/roboreport.svg"
+						enabled:			expanderButton.expanded
+						visible:			myForm ? !myForm.isAnnotated : false
+						onClicked:			mainWindow.roboreportAnalysis(formParent.myAnalysis.id)
+						toolTip:			qsTr("Generate a RoboReport")
+						radius:				height
+						opacity:			editButton.opacity
+					}
+
+					MenuButton
+					{
 						id:					editButton
 						width:				height
 						iconSource:			jaspTheme.iconPath + "/edit-pencil.png" // Icon made by Chanut from https://www.flaticon.com/
