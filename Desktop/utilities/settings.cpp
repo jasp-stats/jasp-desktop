@@ -169,6 +169,7 @@ const Settings::Setting Settings::Values[] = {
 	{"rpcServerEnabled",			false},
 	{"rpcServerIp",					"127.0.0.1"},
 	{"rpcServerPort",				48164},
+	{"rpcServerAllowBrowsers",		false},
 	{"syncDroppedDatafile",			false},
 	{"onboardingCompleted",			false},
 	{"onboardingStep",				0},

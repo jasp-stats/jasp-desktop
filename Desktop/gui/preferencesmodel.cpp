@@ -211,6 +211,7 @@ GET_PREF_FUNC_BOOL(	aiAnnotationUseCustom,			Settings::AI_ANNOTATION_USE_CUSTOM	
 GET_PREF_FUNC_STR(	aiAnnotationPrompt,				Settings::AI_ANNOTATION_PROMPT						)
 GET_PREF_FUNC_STR(	aiUserAvatar,					Settings::AI_USER_AVATAR							)
 GET_PREF_FUNC_BOOL(	aiEnabled,						Settings::AI_ENABLED								)
+GET_PREF_FUNC_BOOL(	rpcServerAllowBrowsers,			Settings::RPC_SERVER_ALLOW_BROWSERS					)
 GET_PREF_FUNC_BOOL(	syncDroppedDatafile,			Settings::SYNC_DROPPED_DATAFILE						)
 GET_PREF_FUNC_BOOL(	onboardingCompleted,			Settings::ONBOARDING_COMPLETED						)
 GET_PREF_FUNC_INT(	onboardingStep,					Settings::ONBOARDING_STEP							)
@@ -492,6 +493,7 @@ SET_PREF_FUNCTION(				bool,		setAiEnabled,				aiEnabled,					aiEnabledChanged,		
 SET_PREF_FUNCTION(				bool,		setRpcServerEnabled,		rpcServerEnabled,			rpcServerEnabledChanged,		Settings::RPC_SERVER_ENABLED						)
 SET_PREF_FUNCTION(				QString,	setRpcServerIp,				rpcServerIp,				rpcServerIpChanged,				Settings::RPC_SERVER_IP								)
 SET_PREF_FUNCTION(				int,		setRpcServerPort,			rpcServerPort,				rpcServerPortChanged,			Settings::RPC_SERVER_PORT							)
+SET_PREF_FUNCTION(				bool,		setRpcServerAllowBrowsers,	rpcServerAllowBrowsers,		rpcServerAllowBrowsersChanged,	Settings::RPC_SERVER_ALLOW_BROWSERS					)
 SET_PREF_FUNCTION(				bool,		setSyncDroppedDatafile,		syncDroppedDatafile,		syncDroppedDatafileChanged,		Settings::SYNC_DROPPED_DATAFILE						)
 SET_PREF_FUNCTION(	      bool,	setOnboardingCompleted,	onboardingCompleted,	onboardingCompletedChanged,	Settings::ONBOARDING_COMPLETED	)
 SET_PREF_FUNCTION(	      int,	setOnboardingStep,			onboardingStep,			onboardingStepChanged,			Settings::ONBOARDING_STEP		)
@@ -506,6 +508,7 @@ void PreferencesModel::resetAiDefaults()
 	setAiAnnotationPrompt(	Settings::defaultValue(Settings::AI_ANNOTATION_PROMPT).toString());
 	setAiUserAvatar(	Settings::defaultValue(Settings::AI_USER_AVATAR).toString());
 	setRpcServerEnabled(Settings::defaultValue(Settings::RPC_SERVER_ENABLED).toBool());
+	setRpcServerAllowBrowsers(Settings::defaultValue(Settings::RPC_SERVER_ALLOW_BROWSERS).toBool());
 	setAiEnabled(		Settings::defaultValue(Settings::AI_ENABLED).toBool());
 }
 
