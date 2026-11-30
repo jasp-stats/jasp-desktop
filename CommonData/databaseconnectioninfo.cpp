@@ -35,7 +35,8 @@ void DatabaseConnectionInfo::fromJson(const Json::Value & json)
 {
 	//Log::log() << "DatabaseConnectionInfo::fromJson got:\n" << json << std::endl;
 	
-	_dbType			= DbTypeFromString(	json["dbType"]		.asString() )	;
+	//A driver this version doesn't know (from a file saved by a newer JASP) leaves it unchosen, so connecting fails instead of throwing here
+	_dbType			= DbTypeFromString(	json["dbType"]		.asString(), DbType::NOTCHOSEN )	;
 	_username		= tq(				json["username"]	.asString() )	;
 	_password		= tq(				json["password"]	.asString() )	;
 	_database		= tq(				json["database"]	.asString() )	;
