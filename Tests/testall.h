@@ -47,6 +47,24 @@ private slots:
 	void	testExportPathWithoutExtensionGetsDefault();
 	void	testCancelledImportLeavesTheModelUsable();
 	void	testDatabaseImportNulls();
+
+	// A database driver saved by a newer JASP (in a .jasp file) leaves the driver unchosen instead of throwing.
+	void	testDatabaseInfoWithUnknownDriver();
+
+	// The ClickHouse driver (Desktop/data/importers/database/clickhousesqldriver): reading its results and its host settings.
+	// The testClickHouseServer* ones run against a real server when JASP_TEST_CLICKHOUSE_HOST is set (e.g. "localhost" or "https://..."),
+	// optionally with JASP_TEST_CLICKHOUSE_PORT, JASP_TEST_CLICKHOUSE_USER and JASP_TEST_CLICKHOUSE_PASSWORD, and skip otherwise.
+	void	testClickHouseMetaTypes();
+	void	testClickHouseParseJsonCompact();
+	void	testClickHouseParseInvalidResponse();
+	void	testClickHouseParseExceptionAfterRows();
+	void	testClickHouseServerUrl_data();
+	void	testClickHouseServerUrl();
+	void	testClickHouseServerQuery();
+	void	testClickHouseServerQueryError();
+	void	testClickHouseServerErrorAfterFirstRows();
+	void	testClickHouseServerQueryProcessesNoEvents();
+	void	testClickHouseServerWrongPassword();
 	void	testCsvImportLocale();
 	void	testCsvImportLocaleColumnWidth();
 	void	testNumbersGroupedWithSpaces();
