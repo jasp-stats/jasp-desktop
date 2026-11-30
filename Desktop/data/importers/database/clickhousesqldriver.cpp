@@ -83,6 +83,45 @@ void ClickHouseSqlDriver::registerDriver()
 
 ClickHouseSqlDriver::ClickHouseSqlDriver(QObject * parent) : QSqlDriver(parent)
 {
+	_networkThread.setObjectName("ClickHouseSqlDriver");
+
+	//Moved before its first use, so everything it creates lives in the network thread
+	_network = new QNetworkAccessManager();
+	_network->moveToThread(&_networkThread);
+	QObject::connect(&_networkThread, &QThread::finished, _network, &QObject::deleteLater);
+
+	_networkThread.start();
+}
+
+ClickHouseSqlDriver::~ClickHouseSqlDriver()
+{
+	_networkThread.quit();
+	_networkThread.wait();
+}
+
+QUrl ClickHouseSqlDriver::serverUrl(const QString & host, int port)
+{
+	QString hostname = host.trimmed();
+	if(hostname.isEmpty())
+		hostname = "localhost";
+
+	const bool hasScheme = hostname.contains("://");
+
+	//A bare IPv6 address needs brackets to be the host of a URL
+	if(!hasScheme && hostname.count(':') > 1 && !hostname.startsWith('['))
+		hostname = '[' + hostname + ']';
+
+	QUrl url(hasScheme ? hostname : (port == defaultHttpsPort ? "https://" : "http://") + hostname);
+
+	if(!url.isValid() || url.host().isEmpty() || (url.scheme() != "http" && url.scheme() != "https"))
+		return QUrl();
+
+	if(port > 0)				url.setPort(port);
+	else if(url.port() == -1)	url.setPort(url.scheme() == "https" ? defaultHttpsPort : defaultHttpPort);
+
+	url.setPath("/");
+
+	return url;
 }
 
 bool ClickHouseSqlDriver::hasFeature(DriverFeature feature) const
@@ -102,23 +141,14 @@ bool ClickHouseSqlDriver::open(const QString & db, const QString & user, const Q
 	if(isOpen())
 		close();
 
-	QString hostname = host.trimmed();
-	if(hostname.isEmpty())
-		hostname = "localhost";
+	_url = serverUrl(host, port);
 
-	_url = QUrl(hostname.contains("://") ? hostname : "http://" + hostname);
-
-	if(!_url.isValid() || _url.host().isEmpty() || (_url.scheme() != "http" && _url.scheme() != "https"))
+	if(!_url.isValid())
 	{
 		setLastError(QSqlError(translate("Invalid ClickHouse host"), translate("Expected a host like 'localhost' or 'https://example.com', got '%1'").arg(host), QSqlError::ConnectionError));
 		setOpenError(true);
 		return false;
 	}
-
-	if(port > 0)				_url.setPort(port);
-	else if(_url.port() == -1)	_url.setPort(_url.scheme() == "https" ? defaultHttpsPort : defaultHttpPort);
-
-	_url.setPath("/");
 
 	_database	= db;
 	_user		= user;
@@ -172,6 +202,8 @@ bool ClickHouseSqlDriver::execute(const QString & statement, QByteArray & body, 
 	params.addQueryItem("default_format",							"JSONCompact");
 	params.addQueryItem("output_format_json_quote_64bit_integers",	"1");
 	params.addQueryItem("date_time_output_format",					"iso");
+	//Have the server finish the query before it sends the status, so an error halfway through can't arrive after a "200 OK" with part of the rows
+	params.addQueryItem("wait_end_of_query",						"1");
 	url.setQuery(params);
 
 	QNetworkRequest request(url);
@@ -181,27 +213,36 @@ bool ClickHouseSqlDriver::execute(const QString & statement, QByteArray & body, 
 	if(!_user.isEmpty())		request.setRawHeader("X-ClickHouse-User",	_user.toUtf8());
 	if(!_password.isEmpty())	request.setRawHeader("X-ClickHouse-Key",	_password.toUtf8());
 
-	//A local manager and event loop keep this synchronous, as QSqlDriver expects, and work in whichever thread runs the query
-	QNetworkAccessManager	manager;
-	QNetworkReply		*	reply = manager.post(request, statement.toUtf8());
-	QEventLoop				loop;
+	const QByteArray	payload = statement.toUtf8();
+	bool				ok		= false;
 
-	QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-	if(!reply->isFinished())
-		loop.exec();
-
-	body			= reply->readAll();
-	int httpStatus	= reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-	bool ok			= reply->error() == QNetworkReply::NoError && httpStatus == 200;
-
-	if(!ok)
+	//The calling thread blocks until the request is done, like with the other Qt SQL drivers, instead of running an event loop of its own,
+	//which would process clicks and timers that start other queries on this connection while this one is still running.
+	QMetaObject::invokeMethod(_network, [&]()
 	{
-		//ClickHouse puts its exception message in the body, prefer that over the generic network error
-		QString serverMessage = QString::fromUtf8(body).trimmed();
-		error = serverMessage.isEmpty() ? reply->errorString() : serverMessage;
-	}
+		QNetworkReply	*	reply = _network->post(request, payload);
+		QEventLoop			loop;
 
-	reply->deleteLater();
+		QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+		if(!reply->isFinished())
+			loop.exec();
+
+		body					= reply->readAll();
+		int			httpStatus	= reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		QByteArray	exception	= reply->rawHeader("X-ClickHouse-Exception-Code");
+
+		ok = reply->error() == QNetworkReply::NoError && httpStatus == 200 && exception.isEmpty();
+
+		if(!ok)
+		{
+			//ClickHouse puts its exception message in the body, prefer that over the generic network error
+			QString serverMessage = QString::fromUtf8(body).trimmed();
+			error = serverMessage.isEmpty() ? reply->errorString() : serverMessage;
+		}
+
+		delete reply;
+	}, Qt::BlockingQueuedConnection);
+
 	return ok;
 }
 
@@ -258,6 +299,14 @@ bool ClickHouseSqlResult::parseJsonCompact(const QByteArray & body, QSqlRecord &
 	}
 
 	const QJsonObject	root	= doc.object();
+
+	//An error after the first rows were sent ends the document with an "exception", what came before it is incomplete
+	if(root.contains("exception"))
+	{
+		error = root.value("exception").toString();
+		return false;
+	}
+
 	const QJsonArray	meta	= root.value("meta").toArray(),
 						data	= root.value("data").toArray();
 

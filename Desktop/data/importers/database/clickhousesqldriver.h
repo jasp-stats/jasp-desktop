@@ -4,9 +4,12 @@
 #include <QSqlDriver>
 #include <QSqlResult>
 #include <QSqlRecord>
+#include <QThread>
 #include <QUrl>
 #include <QVariant>
 #include <QVector>
+
+class QNetworkAccessManager;
 
 ///
 /// A Qt SQL driver ("QCLICKHOUSE") that talks to ClickHouse over its HTTP interface.
@@ -14,12 +17,16 @@
 /// The HTTP interface is always available on a ClickHouse server, so this needs nothing beyond JASP itself.
 ///
 /// Connection settings map as follows:
-///  - hostname:	the server, optionally with a scheme, e.g. "localhost" or "https://abc.clickhouse.cloud" (default scheme is http)
+///  - hostname:	the server, optionally with a scheme, e.g. "localhost", "::1" or "https://abc.clickhouse.cloud"
+///  				(without a scheme: https for port 8443, http otherwise)
 ///  - port:		the HTTP(S) port, defaults to 8123 (or 8443 for https)
 ///  - database:	the default database for queries (optional)
 ///  - username/password: sent as X-ClickHouse-User/X-ClickHouse-Key
 ///
 /// Query results are requested as JSONCompact and are read completely before being handed to Qt, which is fine for the dataset sizes JASP loads.
+///
+/// Requests run on a thread of the driver's own, while the calling thread blocks like it does with the other Qt SQL drivers.
+/// That keeps one connection open across queries and means no events (clicks, timers) get processed in the middle of a query.
 ///
 class ClickHouseSqlDriver : public QSqlDriver
 {
@@ -31,6 +38,10 @@ public:
 	static void				registerDriver();
 
 	explicit				ClickHouseSqlDriver(QObject * parent = nullptr);
+							~ClickHouseSqlDriver()																															override;
+
+	///Turns the hostname and port as entered into the URL of the HTTP interface, or an invalid QUrl if the hostname can't be one
+	static QUrl				serverUrl(const QString & host, int port);
 
 	bool					hasFeature(DriverFeature feature)																										const	override;
 	bool					open(const QString & db, const QString & user, const QString & password, const QString & host, int port, const QString & connOpts)				override;
@@ -46,6 +57,8 @@ private:
 	QString					_database,
 							_user,
 							_password;
+	QThread					_networkThread;
+	QNetworkAccessManager *	_network	= nullptr; ///< Lives in _networkThread
 };
 
 class ClickHouseSqlResult : public QSqlResult

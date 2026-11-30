@@ -135,7 +135,9 @@ Username: [ClickHouse user]                  (for example "default")
 Password: [ClickHouse password]
 ```
 
-Add `https://` in front of the hostname to connect over TLS, which is required for ClickHouse Cloud.
+Add `https://` in front of the hostname to connect over TLS, which is required for ClickHouse Cloud. Without it JASP uses https only for port 8443, and otherwise plain http, which sends your password unencrypted, so only leave it out for a server on your own computer or a network you trust. An IPv6 address can be entered as it is, for example `::1`.
+
+Files synchronising with ClickHouse can't resume that synchronisation in versions of JASP from before ClickHouse support was added.
 
 Write the query without a `FORMAT` clause, JASP requests the results in a format it can read itself:
 ```
