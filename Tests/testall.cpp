@@ -65,6 +65,8 @@
 #include "version.h"
 #include "mainwindow.h"
 #include "modules/dynamicmodule.h"
+#include "widgets/filemenu/datalibraryfilesystem.h"
+#include "utilities/appdirs.h"
 #include "engine/enginerepresentation.h"
 #include "results/resultsjsinterface.h"
 #include "scriptconstructormodel.h"
@@ -7809,6 +7811,124 @@ void TestAll::testUpgradeMsgsAreSetBeforeAnalysisIsStored()
 
 	//The MainWindow teardown took the session directory (and its database) with it; following tests
 	//still expect it to exist.
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+void TestAll::testDataLibraryFromModules()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspDataLibraryTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n"),
+					contentDir	= moduleDir + moduleName + "/";
+
+	//The DataLibrary.qml of a module describes its examples, with paths relative to it.
+	//A DataFile with a module refers to an example of (another) module, as the Books of JASP do.
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(QDir().mkpath(contentDir + "examples/sub"));
+	QVERIFY(_writeTextFile(contentDir + "examples/First.jasp",		"not really a jasp file"));
+	QVERIFY(_writeTextFile(contentDir + "examples/First.csv",		"a\n1\n"));
+	QVERIFY(_writeTextFile(contentDir + "examples/sub/Second.jasp",	"not really a jasp file"));
+	QVERIFY(_writeTextFile(contentDir + "DataLibrary.qml",
+		"import QtQuick\nimport JASP.Module\n"
+		"DataLibrary\n{\n"
+		"\tDataFile { name: \"First example\"; description: \"The first\"; path: \"examples/First.jasp\"; dataFile: \"examples/First.csv\" }\n"
+		"\tDataFolder\n\t{\n\t\tname: \"Sub\"; description: \"A subfolder\"\n"
+		"\t\tDataFile { path: \"examples/sub/Second.jasp\" }\n"
+		"\t\tDataFile { name: \"Debug only\"; path: \"examples/First.csv\"; debug: true }\n"
+		"\t}\n"
+		"\tDataFile { name: \"Not there\"; path: \"examples/DoesNotExist.jasp\" }\n"
+		"\tDataFile { module: \"" + moduleName.toUtf8() + "\"; path: \"First.jasp\" }\n"
+		"\tDataFile { module: \"jaspNotInstalledTest\"; path: \"Other.jasp\"; name: \"Other\" }\n"
+		"}\n"));
+
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	DataLibraryFileSystem fs(nullptr, DataLibraryFileSystem::rootelementname);
+	fs.refresh();
+
+	auto findEntry = [&](const QString & name) -> FileSystemEntry
+	{
+		for(const FileSystemEntry & entry : fs.entries())
+			if(entry.name == name)
+				return entry;
+		return {};
+	};
+
+	//The module is a folder at the root, with the title of the module
+	const FileSystemEntry moduleFolder = findEntry("Upgrade test");
+	QCOMPARE(moduleFolder.entryType, FileSystemEntry::Folder);
+
+	fs.setPath(moduleFolder.path);
+	fs.refresh();
+
+	const QString examples = QFileInfo(contentDir + "examples").canonicalFilePath();
+
+	QStringList names;
+	for(const FileSystemEntry & entry : fs.entries())
+		names << entry.name;
+	QCOMPARE(names, QStringList({"First example", "Sub", "First example", "Other"})); //a file that does not exist is left out
+
+	const FileSystemEntry first = fs.entries()[0];
+	QCOMPARE(first.path,				examples + "/First.jasp");
+	QCOMPARE(first.associatedDataFile,	examples + "/First.csv");
+	QCOMPARE(first.description,			QString("The first"));
+	QCOMPARE(first.entryType,			FileSystemEntry::JASP);
+
+	//The reference gets the name, description and files of the example it refers to
+	const FileSystemEntry reference = fs.entries()[2];
+	QCOMPARE(reference.path,				first.path);
+	QCOMPARE(reference.associatedDataFile,	first.associatedDataFile);
+	QCOMPARE(reference.description,			first.description);
+	QVERIFY(fs.missingModuleMessage(reference.path).isEmpty());
+
+	//The reference to a module that is not installed says so, and cannot be opened
+	const FileSystemEntry other = fs.entries()[3];
+	QVERIFY(!QFileInfo::exists(other.path));
+	QVERIFY(other.description.contains("jaspNotInstalledTest"));
+	QVERIFY(fs.missingModuleMessage(other.path).contains("jaspNotInstalledTest"));
+
+	fs.setPath(fs.entries()[1].path);
+	fs.refresh();
+
+	names.clear();
+	for(const FileSystemEntry & entry : fs.entries())
+		names << entry.name;
+#ifdef JASP_DEBUG
+	QCOMPARE(names, QStringList({"Second", "Debug only"}));
+#else
+	QCOMPARE(names, QStringList({"Second"}));
+#endif
+	QCOMPARE(fs.entries()[0].path, examples + "/sub/Second.jasp");
+
+	//The examples of a module are read-only, as the ones of JASP itself
+	QVERIFY(DataLibraryFileSystem::isExample(first.path));
+	QVERIFY(DataLibraryFileSystem::isExample(QDir::toNativeSeparators(examples)));
+	QVERIFY(!DataLibraryFileSystem::isExample(QDir::tempPath() + "/First.jasp"));
+	QVERIFY(DataLibraryFileSystem::isExample(AppDirs::examples() + "/debug.csv"));
+
+	//The Books of JASP refer to the examples of modules that are not installed here
+	fs.setPath(DataLibraryFileSystem::rootelementname);
+	fs.refresh();
+	const FileSystemEntry books = findEntry("Books");
+	QCOMPARE(books.entryType, FileSystemEntry::Folder);
+
+	fs.setPath(books.path);
+	fs.refresh();
+	QVERIFY(fs.entries().size() >= 1);
+
+	fs.setPath(fs.entries()[0].path);
+	fs.refresh();
+	QVERIFY(fs.entries().size() >= 1);
+	for(const FileSystemEntry & entry : fs.entries())
+	{
+		QVERIFY2(!fs.missingModuleMessage(entry.path).isEmpty(), qPrintable(entry.path));
+		QVERIFY(!entry.name.isEmpty());
+	}
+
+	delete exitSpy;
+	delete mw;
 	TempFiles::init(ProcessInfo::currentPID());
 }
 

@@ -28,6 +28,7 @@
 #include "utilities/extractarchive.h"
 #include "utilities/messageforwarder.h"
 #include "description/description.h"
+#include "datalibrary/datalibrarydescription.h"
 #include "upgrader/upgrades.h"
 #include "utilities/appdirs.h"
 #include "utilities/qmlutils.h"
@@ -122,9 +123,7 @@ void DynamicModule::initialize(QQmlContext * context)
 	setInitialized(true);
 	auto checkForExistence = [&](std::string name, bool isFile = false, bool searchInRootFolder = false)
 	{
-		// The files of a module from source are in inst/, those of an installed package (e.g. the one covr tests) at its root
-		const bool	inInst	= isSource() && !searchInRootFolder && QFileInfo(_moduleFolder.absolutePath() + "/inst").isDir();
-		QString		modPath	= _moduleFolder.absolutePath() + (isSource() ? (inInst ? "/inst" : "") : ("/" + nameQ())) + "/" + QString::fromStdString(name);
+		QString		modPath	= instFilePath(tq(name), searchInRootFolder);
 		QFileInfo checkInfo(modPath);
 
 		std::string errorMsg = "";
@@ -647,6 +646,80 @@ QString DynamicModule::helpFolderPath() const
 	return tq(moduleInstFolder() + "/help/");
 }
 
+QString DynamicModule::instFilePath(const QString & name, bool searchInRootFolder) const
+{
+	// The files of a module from source are in inst/, those of an installed package (e.g. the one covr tests) at its root
+	const bool	inInst	= isSource() && !searchInRootFolder && QFileInfo(_moduleFolder.absolutePath() + "/inst").isDir();
+
+	return _moduleFolder.absolutePath() + (isSource() ? (inInst ? "/inst" : "") : ("/" + nameQ())) + "/" + name;
+}
+
+const QString & DynamicModule::dataLibraryFolder() const
+{
+	if(!_dataLibraryFolderSet && initialized())
+	{
+		const QFileInfo dataLibraryFile(instFilePath(getQmlDataLibraryFilename()));
+
+		_dataLibraryFolder		= dataLibraryFile.isFile() ? dataLibraryFile.canonicalPath() : "";
+		_dataLibraryFolderSet	= true;
+	}
+
+	return _dataLibraryFolder;
+}
+
+///Loads the DataLibrary.qml of the module the first time it is asked, it describes the examples of the module in the Data Library
+DataLibraryDescription * DynamicModule::dataLibrary(QQmlContext * context)
+{
+	if(_dataLibraryLoadTried || !context)
+		return _dataLibrary;
+
+	_dataLibraryLoadTried = true;
+
+	if(!hasDataLibrary())
+		return nullptr;
+
+	const QString dataLibraryFile = dataLibraryFolder() + "/" + getQmlDataLibraryFilename();
+
+	try
+	{
+		QObject * obj	= instantiateQml(QUrl::fromLocalFile(dataLibraryFile), _name, context);
+		_dataLibrary	= qobject_cast<DataLibraryDescription *>(obj);
+
+		if(!_dataLibrary)
+		{
+			Log::log() << getQmlDataLibraryFilename() << " of module " << _name << " should have DataLibrary as root item." << std::endl;
+			delete obj;
+			return nullptr;
+		}
+	}
+	catch(std::runtime_error & error)
+	{
+		Log::log() << "Loading " << getQmlDataLibraryFilename() << " of module " << _name << " failed: " << error.what() << std::endl;
+		return nullptr;
+	}
+
+	_dataLibrary->setParent(this);
+	_dataLibrary->setFolder(dataLibraryFolder());
+
+	connect(_dataLibrary, &DataLibraryDescription::changed, this, &DynamicModule::dataLibraryChanged);
+
+	return _dataLibrary;
+}
+
+void DynamicModule::resetDataLibrary()
+{
+	_dataLibraryFolderSet = false;
+
+	if(!_dataLibraryLoadTried)
+		return;
+
+	delete _dataLibrary;
+	_dataLibrary			= nullptr;
+	_dataLibraryLoadTried	= false;
+
+	emit dataLibraryChanged();
+}
+
 
 const QString &	DynamicModule::author()	const
 {
@@ -806,6 +879,7 @@ void DynamicModule::reloadDescription(QQmlContext * context)
 		std::string folder = fq(_moduleFolder.absoluteFilePath() + "/" + nameQ() + "/");
 		loadDescriptionFromFolder(context, folder, false);
 		loadDESCRIPTION(tq(getDESCRIPTIONFromFolder(folder)));
+		resetDataLibrary(); //It will be reloaded when the Data Library asks for it
 	}
 	catch(std::runtime_error e) { return; } //If it doesnt work then never mind.
 }

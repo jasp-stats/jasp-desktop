@@ -35,6 +35,7 @@
 #include <iostream>
 
 #include "log.h"
+#include "widgets/filemenu/datalibraryfilesystem.h"
 #include "timers.h"
 #include "appinfo.h"
 #include "tempfiles.h"
@@ -317,11 +318,7 @@ QString MainWindow::currentFileUserReadable() const
 	QString name	= '"' + QFileInfo(_package->currentFile()).fileName() + '"',
 			folder	= _package->folder();
 	
-#ifdef _WIN32
-	if(folder.startsWith(AppDirs::examples().replace('/', '\\')))
-#else
-	if(folder.startsWith(AppDirs::examples()))
-#endif
+	if(DataLibraryFileSystem::isExample(folder))
 		folder = "";
 
 	
