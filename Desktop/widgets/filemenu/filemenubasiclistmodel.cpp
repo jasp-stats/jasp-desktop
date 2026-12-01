@@ -1,4 +1,5 @@
 #include "filemenubasiclistmodel.h"
+#include "datalibraryfilesystem.h"
 #include <QFileInfo>
 #include <QDir>
 #include <QTimer>
@@ -51,8 +52,10 @@ QVariant FileMenuBasicListModel::data(const QModelIndex &index, int role) const
 			QString location = QDir::toNativeSeparators(QFileInfo (item.path).path()) ;
 			if (role == DisplayedPathRole)
 			{
-				if(location.startsWith(AppDirs::examples()))
-					location = location.mid(AppDirs::examples().length() + 1);
+				const QString exampleRoot = QDir::toNativeSeparators(DataLibraryFileSystem::exampleRoot(location));
+
+				if(!exampleRoot.isEmpty())
+					location = location.mid(exampleRoot.length() + 1);
 				else if(QFileInfo (item.path).dir() == QDir(AppDirs::autoSaveDir()))
 					return "";
 			}

@@ -2,6 +2,7 @@
 #define DATALIBRARYLISTMODEL_H
 
 #include <QAbstractListModel>
+#include <QTimer>
 #include "datalibraryfilesystem.h"
 #include "datalibrarybreadcrumbsmodel.h"
 #include "data/fileevent.h"
@@ -25,6 +26,7 @@ public slots:
 private:
 	DataLibraryFileSystem			*	_fsbmDataLibrary					= nullptr;
 	DataLibraryBreadCrumbsListModel *	_dataLibraryBreadCrumbsListModel	= nullptr;
+	QTimer								_refreshTimer;
 
 };
 
