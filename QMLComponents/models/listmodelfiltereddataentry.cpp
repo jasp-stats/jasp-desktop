@@ -215,6 +215,11 @@ void ListModelFilteredDataEntry::initTableTerms(const TableTerms& terms)
 	if (terms.values.size() > 1)
 		Log::log() << "Too many values in ListModelFilteredDataEntry" << std::endl;
 	
+	//Without a dataset (e.g. jaspSyntax loading the form to read its options) there is nothing to
+	//filter: keep _filter null, the rest of this model already handles that.
+	VariableInfo	* varInfo = listView()->resolvedVarInfo();
+	DataSet			* dataSet = varInfo ? varInfo->dataSet() : nullptr;
+
 	if(terms.filterName.isEmpty())
 	{
 		//We dont apparently have a previous filterName, so this is a fresh one, we need a new filter!
@@ -222,13 +227,14 @@ void ListModelFilteredDataEntry::initTableTerms(const TableTerms& terms)
 		//default/empty options table, which happens on every analysis re-run through the RPC/agent API).
 		//In that case the existing filter stays valid and recreating it would crash on the assert below.
 		assert(!_filterName.empty()); //the constructor always generates a filterName
-		if(!_filter)
-			_filter = listView()->resolvedVarInfo()->dataSet()->createFilter(_filterName, true);
+		if(!_filter && dataSet)
+			_filter = dataSet->createFilter(_filterName, true);
 	}
 	else if(!_filter)
 	{
 		_filterName = fq(terms.filterName);
-        _filter		= listView()->resolvedVarInfo()->dataSet()->createFilter(_filterName, true);
+		if(dataSet)
+			_filter	= dataSet->createFilter(_filterName, true);
 	}
 
 	if (terms.colName.isEmpty())
@@ -244,7 +250,7 @@ void ListModelFilteredDataEntry::initTableTerms(const TableTerms& terms)
 	setColName(	_tableTerms.colName	);
 	setExtraCol(_tableTerms.extraCol);
 
-	_acceptedRows = _filter->filtered();
+	_acceptedRows = _filter ? _filter->filtered() : std::vector<bool>();
 
 	_dataColumns	= _tableTerms.colNames;
 
