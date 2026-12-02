@@ -137,8 +137,8 @@
             "checksum": "05e44ca208d0d42002c357563bfbcb9a224b3138d3e449cc93fbbdabca10f778"
         },
         {
-            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-beta.1_R-4-5-2_Beta/jaspSurvival_0.98.3-beta.1_Windows_x86-64_R-4-5-2.JASPModule",
-            "checksum": "7fed814da652a29ad57ada3744363ce11e6eb455a5675fe27ae318cd160aa5fd"
+            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-release.0_R-4-5-2_Release/jaspSurvival_0.98.3-release.0_Windows_x86-64_R-4-5-2.JASPModule",
+            "checksum": "07609ed36f2c45d00b97384bc81ceaf87a02b3e07a9c513e7c3271d8234e623a"
         },
         {
             "url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.95.5-release.803_R-4-5-2_Release/jaspTTests_0.95.5-release.803_Windows_x86-64_R-4-5-2.JASPModule",
@@ -291,8 +291,8 @@
             "checksum": "c89492c4b758fc81bd8b026edd189ded2ffaf5c57ebc83da51adced17cb250bf"
         },
         {
-            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.2-beta.0_R-4-5-2_Beta/jaspSurvival_0.98.2-beta.0_MacOS_arm64_R-4-5-2.JASPModule",
-            "checksum": "752dae9f2a3c76ae79f424f0d45b27e63d06e0987256820cb00090a064c13cda"
+            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-release.0_R-4-5-2_Release/jaspSurvival_0.98.3-release.0_MacOS_arm64_R-4-5-2.JASPModule",
+            "checksum": "5198603f30e070a2b5c14cb83c88279a2d234aa1a1dcac25128c5e1b5cfde6b6"
         },
         {
             "url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.95.5-release.803_R-4-5-2_Release/jaspTTests_0.95.5-release.803_MacOS_arm64_R-4-5-2.JASPModule",
@@ -445,8 +445,8 @@
             "checksum": "a9ca7fb16c74781e624a4a362a4d38339c2c3f83e430ca71661532bf942619d2"
         },
         {
-            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-beta.1_R-4-5-2_Beta/jaspSurvival_0.98.3-beta.1_MacOS_x86_64_R-4-5-2.JASPModule",
-            "checksum": "6695d116d5dd443b7f668377034d0f14387172ad05a11f9fb3dcb5e41d003fa4"
+            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-release.0_R-4-5-2_Release/jaspSurvival_0.98.3-release.0_MacOS_x86_64_R-4-5-2.JASPModule",
+            "checksum": "c6c1a0c6ef2208de20dfaa64c5289a13b45788249f9b97853a01cba92226b4de"
         },
         {
             "url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.95.5-release.803_R-4-5-2_Release/jaspTTests_0.95.5-release.803_MacOS_x86_64_R-4-5-2.JASPModule",
