@@ -21,6 +21,7 @@
 #include "data/importers/database/databaseimportcolumn.h"
 #include "data/importers/database/clickhousesqldriver.h"
 #include "databaseconnectioninfo.h"
+#include <QPointer>
 #include <QSqlError>
 #include <QSqlField>
 #include <QSqlQuery>
@@ -850,6 +851,21 @@ void TestAll::testDatabaseInfoWithUnknownDriver()
 	QCOMPARE(info._hostname,	QString("example.com"));
 }
 
+void TestAll::testDatabaseInfoRemovesItsConnection()
+{
+	auto * info = new DatabaseConnectionInfo();
+	info->_dbType	= DbType::QSQLITE;
+	info->_database	= ":memory:";
+
+	QVERIFY2(info->connect(), qPrintable(info->lastError()));
+
+	const QString connectionName = info->_connectionName;
+	QVERIFY(QSqlDatabase::contains(connectionName));
+
+	delete info;
+	QVERIFY(!QSqlDatabase::contains(connectionName));
+}
+
 void TestAll::testClickHouseMetaTypes()
 {
 	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Int32").id(),							QMetaType::Int);
@@ -1061,6 +1077,55 @@ void TestAll::testClickHouseServerQueryProcessesNoEvents()
 	QVERIFY(!timerFired);
 
 	QTRY_VERIFY(timerFired);
+}
+
+void TestAll::testClickHouseServerNetworkOnlyWhileOpen()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerNetworkOnlyWhileOpen", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(db.isOpen(), qPrintable(db.lastError().text()));
+
+	auto * driver = qobject_cast<ClickHouseSqlDriver *>(db.driver());
+	QVERIFY(driver);
+	QVERIFY(driver->isNetworkRunning());
+
+	db.close();
+	QVERIFY(!driver->isNetworkRunning());
+
+	//And it comes back when opened again
+	QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+	QVERIFY(driver->isNetworkRunning());
+	QSqlQuery query(db);
+	QVERIFY2(query.exec("SELECT 1"), qPrintable(query.lastError().text()));
+
+	//A failed open leaves nothing running either
+	QSqlDatabase wrong = openClickHouseTestDatabase("testClickHouseServerNetworkOnlyWhileOpenWrong", "definitely-not-the-password");
+	QVERIFY(!wrong.isOpen());
+	QVERIFY(!qobject_cast<ClickHouseSqlDriver *>(wrong.driver())->isNetworkRunning());
+}
+
+void TestAll::testClickHouseServerDriverGoesWithConnectionInfo()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	ClickHouseSqlDriver::registerDriver();
+
+	auto * info = new DatabaseConnectionInfo();
+	info->_dbType	= DbType::QCLICKHOUSE;
+	info->_hostname	= qEnvironmentVariable("JASP_TEST_CLICKHOUSE_HOST");
+	info->_port		= qEnvironmentVariableIntValue("JASP_TEST_CLICKHOUSE_PORT");
+	info->_username	= qEnvironmentVariable("JASP_TEST_CLICKHOUSE_USER");
+	info->_password	= qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD");
+
+	QVERIFY2(info->connect(), qPrintable(info->lastError()));
+
+	//Like DatabaseImporter, which leaves the connection open when the query fails
+	QPointer<QSqlDriver> driver = QSqlDatabase::database(info->_connectionName, false).driver();
+	QVERIFY(driver);
+
+	delete info;
+	QVERIFY(driver.isNull());
 }
 
 void TestAll::testClickHouseServerWrongPassword()
