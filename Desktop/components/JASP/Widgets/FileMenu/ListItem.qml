@@ -30,8 +30,17 @@ FocusScope
 	property bool mainPressed:		descriptionMouseArea.pressed || fileEntryMouseArea.pressed
 	property bool allPressed:		mainPressed || firstFileOrFolderMouseArea.pressed || datafileMouseArea.pressed
 	property bool hasBreadCrumbs:	false
-	///A folder of the Data Library (such as the folder of a module) shows its description in small letters under its name, instead of in a box below
-	property bool compactFolder:	hasBreadCrumbs && model.type === 3 && model.description !== ""
+	///A folder of the Data Library (such as the folder of a module) with a short description shows it in small letters under its name, instead of in a box below.
+	///A description that does not fit on one line (such as the one of a book) stays in the box.
+	property bool compactFolder:	hasBreadCrumbs && model.type === 3 && model.description !== "" && !model.description.includes("<br")
+									&& folderDescriptionMetrics.advanceWidth <= width - (0.75 * 40 + 30) * preferencesModel.uiScale //minus the folder icon and the margins (not from rectTitle, whose height depends on compactFolder)
+
+	TextMetrics
+	{
+		id:				folderDescriptionMetrics
+		font:			folderDescription.font
+		text:			model.description
+	}
 
 	onAllHoveredChanged:	if(allHovered) { ListView.currentIndex = index; forceActiveFocus(); }
 
