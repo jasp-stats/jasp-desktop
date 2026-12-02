@@ -27,6 +27,7 @@ class QNetworkAccessManager;
 ///
 /// Requests run on a thread of the driver's own, while the calling thread blocks like it does with the other Qt SQL drivers.
 /// That keeps one connection open across queries and means no events (clicks, timers) get processed in the middle of a query.
+/// The thread, and with it the connection to the server, exists only while the driver is open.
 ///
 class ClickHouseSqlDriver : public QSqlDriver
 {
@@ -52,7 +53,13 @@ public:
 	///Runs a statement and returns the raw response body, or sets error and returns false
 	bool					execute(const QString & statement, QByteArray & body, QString & error)																	const;
 
+	///Whether the network thread runs, which it does only while open, exposed for testing
+	bool					isNetworkRunning()																														const;
+
 private:
+	void					startNetwork();
+	void					stopNetwork();
+
 	QUrl					_url;
 	QString					_database,
 							_user,

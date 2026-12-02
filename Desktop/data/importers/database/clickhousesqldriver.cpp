@@ -84,6 +84,17 @@ void ClickHouseSqlDriver::registerDriver()
 ClickHouseSqlDriver::ClickHouseSqlDriver(QObject * parent) : QSqlDriver(parent)
 {
 	_networkThread.setObjectName("ClickHouseSqlDriver");
+}
+
+ClickHouseSqlDriver::~ClickHouseSqlDriver()
+{
+	stopNetwork();
+}
+
+void ClickHouseSqlDriver::startNetwork()
+{
+	if(_networkThread.isRunning())
+		return;
 
 	//Moved before its first use, so everything it creates lives in the network thread
 	_network = new QNetworkAccessManager();
@@ -93,10 +104,20 @@ ClickHouseSqlDriver::ClickHouseSqlDriver(QObject * parent) : QSqlDriver(parent)
 	_networkThread.start();
 }
 
-ClickHouseSqlDriver::~ClickHouseSqlDriver()
+void ClickHouseSqlDriver::stopNetwork()
 {
+	if(!_networkThread.isRunning())
+		return;
+
+	//Deletes the manager, and with it any connection it kept open to the server
 	_networkThread.quit();
 	_networkThread.wait();
+	_network = nullptr;
+}
+
+bool ClickHouseSqlDriver::isNetworkRunning() const
+{
+	return _networkThread.isRunning();
 }
 
 QUrl ClickHouseSqlDriver::serverUrl(const QString & host, int port)
@@ -154,11 +175,14 @@ bool ClickHouseSqlDriver::open(const QString & db, const QString & user, const Q
 	_user		= user;
 	_password	= password;
 
+	startNetwork();
+
 	QByteArray	body;
 	QString		error;
 
 	if(!execute("SELECT 1", body, error))
 	{
+		stopNetwork();
 		setLastError(QSqlError(translate("Could not connect to ClickHouse"), error, QSqlError::ConnectionError));
 		setOpenError(true);
 		return false;
@@ -171,6 +195,7 @@ bool ClickHouseSqlDriver::open(const QString & db, const QString & user, const Q
 
 void ClickHouseSqlDriver::close()
 {
+	stopNetwork();
 	setOpen(false);
 	setOpenError(false);
 }
@@ -192,6 +217,12 @@ QString ClickHouseSqlDriver::escapeIdentifier(const QString & identifier, Identi
 
 bool ClickHouseSqlDriver::execute(const QString & statement, QByteArray & body, QString & error) const
 {
+	if(!_network)
+	{
+		error = translate("Not connected to ClickHouse");
+		return false;
+	}
+
 	QUrl		url = _url;
 	QUrlQuery	params;
 
