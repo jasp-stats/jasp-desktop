@@ -17,6 +17,9 @@ ListView
 	highlightFollowsCurrentItem:	true
 	keyNavigationWraps:				true
 
+	/// When true, the last crumb (where you are) is also enabled: clicking it reloads it.
+	property bool	lastCrumbEnabled:		false
+
 
 	JASPScrollBar
 	{
@@ -68,8 +71,8 @@ ListView
 				id:				rectButton
 				anchors.left:	index > 0 ? rectArrow.right : rect.left
 				text:			name
-				enabled:		index < count - 1
-				toolTip:		index < count - 1 ? qsTr("Back to %1").arg(name) : qsTr("You are here")
+				enabled:		index < count - 1 || listView.lastCrumbEnabled
+				toolTip:		index < count - 1 ? qsTr("Back to %1").arg(name) : listView.lastCrumbEnabled ? name : qsTr("You are here")
 				onClicked:		listView.crumbButtonClicked(index)
 				border.width:	2
 			}

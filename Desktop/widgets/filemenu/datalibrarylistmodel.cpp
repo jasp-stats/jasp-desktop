@@ -23,6 +23,8 @@ DataLibraryListModel::DataLibraryListModel(FileMenuObject *parent, DataLibraryBr
 		connect(DynamicModules::dynMods(), &DynamicModules::loadedModulesChanged,	&_refreshTimer,	qOverload<>(&QTimer::start));
 		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleAdded,		&_refreshTimer,	qOverload<>(&QTimer::start));
 		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleChanged,	&_refreshTimer,	qOverload<>(&QTimer::start));
+		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleReplaced,	&_refreshTimer,	qOverload<>(&QTimer::start)); //A developer module replaces the installed one
+		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleUninstalled,&_refreshTimer,	qOverload<>(&QTimer::start));
 		connect(DynamicModules::dynMods(), &DynamicModules::dataLibraryChanged,		&_refreshTimer,	qOverload<>(&QTimer::start));
 	}
 
