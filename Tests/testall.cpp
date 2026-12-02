@@ -7860,6 +7860,19 @@ void TestAll::testDataLibraryFromModules()
 	const FileSystemEntry moduleFolder = findEntry("Upgrade test");
 	QCOMPARE(moduleFolder.entryType, FileSystemEntry::Folder);
 
+	//The folders of JASP (the Books) come first, then the folders of the modules, and then the files of JASP (the debug data sets)
+	int booksRow = -1, moduleRow = -1, firstFileRow = -1;
+	for(int i=0; i<fs.entries().size(); i++)
+	{
+		const FileSystemEntry & entry = fs.entries()[i];
+		if(entry.name == "Books")								booksRow	= i;
+		if(entry.path == moduleFolder.path)						moduleRow	= i;
+		if(entry.entryType != FileSystemEntry::Folder && firstFileRow == -1)	firstFileRow = i;
+	}
+	QVERIFY(booksRow >= 0);
+	QVERIFY(booksRow < moduleRow);
+	QVERIFY(firstFileRow == -1 || moduleRow < firstFileRow);
+
 	fs.setPath(moduleFolder.path);
 	fs.refresh();
 

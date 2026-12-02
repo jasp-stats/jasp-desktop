@@ -126,14 +126,25 @@ QStringList DataLibraryFileSystem::moduleNamesInOrder() const
 	return names;
 }
 
+///The folders of JASP (the Books), then the folders of the modules, and then the files of JASP (the debug data sets)
 void DataLibraryFileSystem::loadRootElements()
 {
 	if(builtIn())
 		addEntries(_builtIn, _path + "/" + _builtInKey, _builtIn->folder());
 
-	if(!DynamicModules::dynMods())
-		return;
+	FileSystemEntryList builtInFiles;
+	for(int i=_entries.size() - 1; i>=0; i--)
+		if(_entries[i].entryType != FileSystemEntry::Folder)
+			builtInFiles.prepend(_entries.takeAt(i));
 
+	if(DynamicModules::dynMods())
+		loadModuleFolders();
+
+	_entries.append(builtInFiles);
+}
+
+void DataLibraryFileSystem::loadModuleFolders()
+{
 	for(const QString & moduleName : moduleNamesInOrder())
 	{
 		Modules::DynamicModule			* mod	= DynamicModules::dynMods()->dynamicModule(fq(moduleName));
