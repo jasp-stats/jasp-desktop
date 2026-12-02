@@ -143,7 +143,9 @@ bool DynamicModules::initializeModule(Modules::DynamicModule * module)
 			emit dynamicModuleChanged(module);
 			emit loadModuleTranslationFile(module);
 			emit reloadAnalysesJson();
-		}		
+		}
+		else //A developer module that already replaced the installed module of the same name (see installJASPDeveloperModule): it has its own translations
+			emit loadModuleTranslationFile(module);
 
 		emit reloadQmlImportPaths();
 
