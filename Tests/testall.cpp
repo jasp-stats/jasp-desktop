@@ -7927,6 +7927,17 @@ void TestAll::testDataLibraryFromModules()
 		QVERIFY(!entry.name.isEmpty());
 	}
 
+	//A refresh of the Data Library (a module is loaded) brings the breadcrumbs back to the root, without leaving the paths of the old crumbs behind
+	DataLibraryBreadCrumbsListModel crumbs(nullptr, '/');
+	crumbs.appendCrumb("Books", books.path);
+	crumbs.refresh();
+	QCOMPARE(crumbs.rowCount(), 1);
+	crumbs.appendCrumb("Module", "Categories/m:" + moduleName);
+	QCOMPARE(crumbs.rowCount(), 2);
+	QCOMPARE(crumbs.switchCrumb(1), "Categories/m:" + moduleName);
+	QCOMPARE(crumbs.switchCrumb(0), DataLibraryFileSystem::rootelementname);
+	QCOMPARE(crumbs.rowCount(), 1);
+
 	delete exitSpy;
 	delete mw;
 	TempFiles::init(ProcessInfo::currentPID());

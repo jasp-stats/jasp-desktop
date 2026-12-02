@@ -95,12 +95,12 @@ void DataLibraryBreadCrumbsListModel::refresh()
 {
 	beginResetModel();
 
-	_crumbNameList.clear();
-	_crumbNameList.append(getTranslaterRootElement());
-	switchCrumb(0);
-	emit crumbIndexChanged(0);
+	_crumbNameList		= { getTranslaterRootElement() };
+	_physicalPathList	= { DataLibraryFileSystem::rootelementname };
 
 	endResetModel();
+
+	emit crumbIndexChanged(0);
 
 }
 
