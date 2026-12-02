@@ -42,8 +42,6 @@ Item
 	{
 		id:						datalibrarybreadcrumbs
 		model:					fileMenuModel.datalibrary.breadcrumbsmodel
-		//The categories are available as soon as the Data Library has something (such as the examples of a loaded module)
-		lastCrumbEnabled:		datalibrarybreadcrumbs.count === 1 && datalibrarylist.count > 0
 		onCrumbButtonClicked:	(modelIndex)=>{ model.indexChanged(modelIndex) }
 
 		anchors

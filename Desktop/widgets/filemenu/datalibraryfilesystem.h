@@ -72,6 +72,7 @@ private:
 	QStringList							moduleNamesInOrder() const;
 	Location							resolve(const QString & path);
 	void								loadRootElements();
+	void								loadModuleFolders();
 	void								loadFilesAndFolders(const QString & path);
 	void								addEntries(const Modules::DataFolder * folder, const QString & path, const QString & baseFolder);
 	void								addFileEntry(const Modules::DataFile * file, const QString & baseFolder);
