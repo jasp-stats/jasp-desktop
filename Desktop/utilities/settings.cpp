@@ -174,12 +174,15 @@ const Settings::Setting Settings::Values[] = {
 	{"rpcServerPort",				48164},
 	{"rpcServerAllowBrowsers",		false},
 	{"syncDroppedDatafile",			true},
-	// 'Report bugs' link on the welcome page — shown by default, pointing at
-	// the public issue tracker; empty hides the link. Enterprise admins push a
-	// different URL through group policy (bugReportUrl), so no build needs to
-	// be company-specific to carry the URL. Read once at startup by
-	// MainWindow::bugReportUrl().
+	// 'Report bugs' link on the welcome page — community builds point at the
+	// public issue tracker; PRO builds ship empty (hidden) so enterprise
+	// deployments opt in via forced.json or group policy (bugReportUrl).
+	// Read once at startup by MainWindow::bugReportUrl().
+#ifdef PRO
+	{"bugReportUrl",				""},
+#else
 	{"bugReportUrl",				"https://github.com/jasp-stats/jasp-issues/issues/new/choose"},
+#endif
 	// Module store (the browser pane in the + menu). Enterprise admins can
 	// hide it by policy (moduleStoreEnabled) to pin the module set shipped by
 	// the installer. Bound by ModulesMenu.qml; a policy change needs a restart.
@@ -190,30 +193,41 @@ const Settings::Setting Settings::Values[] = {
 	// ask-a-question, website, enterprise support), the File-menu Contact/Community entries, the
 	// help-window external navigation and the translation link. Enterprise
 	// admins deactivate them (externalLinksEnabled) to keep users inside the
-	// managed deployment. The PRO website/contact/question links, the PRO
-	// Contact window and the optional How to Use link are intentionally
-	// exempt; How to Use hides by forcing its own URL setting (below) to ""
-	// instead of following this switch.
+	// managed deployment. The PRO contact/question links, the PRO Contact
+	// window and the optional How to Use link are intentionally exempt; How to
+	// Use hides by forcing its own URL setting (below) to "" instead of
+	// following this switch.
 	// Bound by MainWindow and the QML files above; a change needs a restart.
 	{"externalLinksEnabled",		true},
 	// Support-channel URLs — one binary, per-client configuration: community
-	// defaults live here, enterprise MSIs override them through forced.json
-	// (or group policy). These replaced the compile-time PRO_COMPANY_NAME URL
-	// generation. Read once per launch by MainWindow (CONSTANT properties);
-	// a change needs a restart. An explicit empty string disables the
-	// channel: the front-page link hides (same rule `bugReportUrl` always
-	// had), and with all three contact URLs empty the Contact window is
-	// dropped entirely.
+	// defaults live here; PRO builds ship empty (hidden) so enterprise
+	// deployments opt in through forced.json (or group policy). These replaced
+	// the compile-time PRO_COMPANY_NAME URL generation. Read once per launch by
+	// MainWindow (CONSTANT properties); a change needs a restart. An explicit
+	// empty string disables the channel: the front-page link hides (same rule
+	// `bugReportUrl` always had), and with all three contact URLs empty the
+	// Contact window is dropped entirely.
+#ifdef PRO
+	{"contactUrlFeatures",		""},
+	{"contactUrlBugs",			""},
+	{"contactUrlCrashReport",	""},
+	{"questionsUrl",				""},
+#else
 	{"contactUrlFeatures",		"https://jasp-stats.org/request-feature"},
 	{"contactUrlBugs",			"https://jasp-stats.org/report-bug"},
 	{"contactUrlCrashReport",	"https://jasp-stats.org/report-bug"},
 	{"questionsUrl",				"https://forum.cogsci.nl/index.php?p=/categories/jasp-bayesfactor"},
+#endif
 	// Welcome-page footer rows: Enterprise Support follows externalLinksEnabled
 	// and additionally hides when its URL is blank; the optional How to Use link
 	// is exempt from the switch and shows only when its URL is set. howToUseUrl
 	// ships empty (hidden) so deployments opt in,
 	// e.g. "https://jasp-stats.org/how-to-use-jasp/".
+#ifdef PRO
+	{"enterpriseSupportUrl",		"https://support.jasp-services.com/"},
+#else
 	{"enterpriseSupportUrl",		"https://www.jasp-services.com"},
+#endif
 	{"howToUseUrl",					""},
 	// Company logo on the welcome page (bottom centre). Empty — the default —
 	// shows nothing. A relative path is resolved beside the executable and in

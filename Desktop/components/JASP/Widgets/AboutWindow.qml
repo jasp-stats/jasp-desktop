@@ -95,7 +95,7 @@ WavyWindow
 		
 			Row
 			{
-				visible:				mainWindow.externalLinksEnabled
+				visible:				!PRO && mainWindow.externalLinksEnabled
 				Label { text: "<b>" + qsTr("Download:") + "</b>";	color:	labelcolor; width: aboutWindow.labelwidth; id:	downloadLabel	}
 				Text
 				{
@@ -160,7 +160,7 @@ WavyWindow
 		
 					Text
 					{
-						visible:			mainWindow.externalLinksEnabled
+						visible:			!PRO && mainWindow.externalLinksEnabled
 						text:			"<u>" + qsTr("BibTeX") + "</u>"
 						color:			jaspTheme.blue
 		

@@ -366,13 +366,13 @@ Window
 		// How many welcome-page footer rows stack below this corner:
 		// "Visit the website" needs a PRO build with external links allowed,
 		// "Ask a question" needs external links (or a PRO build) and also a
-		// non-empty questionsUrl), plus "Enterprise Support" — which follows
-		// the switch above and hides when its URL is blank — and the optional
-		// "How to Use" row, exempt from the switch and shown only while its
-		// URL setting is non-empty. Drives the bottom clearance below.
+		// non-empty questionsUrl, plus "Enterprise Support" — which follows
+		// externalLinksEnabled and hides when its URL is blank — and the
+		// optional "How to Use" row, exempt from the switch and shown only
+		// while its URL setting is non-empty. Drives the bottom clearance below.
 		property int footerRows:	((PRO && mainWindow.externalLinksEnabled) ? 1 : 0)
 						+	(((mainWindow.externalLinksEnabled || PRO) && mainWindow.questionsUrl !== "") ? 1 : 0)
-						+	(!PRO && mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== "" ? 1 : 0)
+						+	(mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== "" ? 1 : 0)
 						+	(mainWindow.howToUseUrl !== "" ? 1 : 0)
 
 		width:				45 * preferencesModel.uiScale
