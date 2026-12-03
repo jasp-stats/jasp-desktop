@@ -11,64 +11,35 @@ DataLibraryListModel::DataLibraryListModel(FileMenuObject *parent, DataLibraryBr
 {
 	_fsbmDataLibrary = static_cast<DataLibraryFileSystem*>(_model);
 
-	//The Data Library is made of the DataLibrary.qml files of JASP and of the modules: when they (or their translations) change, it is rebuilt.
-	//The modules are initialized one by one, so wait a moment before refreshing.
-	_refreshTimer.setSingleShot(true);
-	_refreshTimer.setInterval(200);
-	connect(&_refreshTimer,		&QTimer::timeout,						this,			&DataLibraryListModel::refresh);
-	connect(_fsbmDataLibrary,	&DataLibraryFileSystem::libraryChanged,	&_refreshTimer,	qOverload<>(&QTimer::start));
-
-	if(DynamicModules::dynMods())
-	{
-		connect(DynamicModules::dynMods(), &DynamicModules::loadedModulesChanged,	&_refreshTimer,	qOverload<>(&QTimer::start));
-		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleAdded,		&_refreshTimer,	qOverload<>(&QTimer::start));
-		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleChanged,	&_refreshTimer,	qOverload<>(&QTimer::start));
-		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleReplaced,	&_refreshTimer,	qOverload<>(&QTimer::start)); //A developer module replaces the installed one
-		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleUninstalled,&_refreshTimer,	qOverload<>(&QTimer::start));
-		connect(DynamicModules::dynMods(), &DynamicModules::dataLibraryChanged,		&_refreshTimer,	qOverload<>(&QTimer::start));
-	}
-
-	//Not right away: the QML types of DataLibrary.qml are not registered yet when the file menu is constructed
-	_refreshTimer.start();
+	//The DataLibraryFileSystem rebuilds itself whenever the modules or their translations change, and tells us exactly what changed.
+	//The crumbs are derived from the path of the filesystem, so they can never hold on to the crumbs of an older folder.
+	connect(_fsbmDataLibrary, &DataLibraryFileSystem::entriesReset,		this, &DataLibraryListModel::onEntriesReset);
+	connect(_fsbmDataLibrary, &DataLibraryFileSystem::entriesReplaced,	this, &DataLibraryListModel::onEntriesReplaced);
 }
 
+///Back to the root, rebuilding the whole library
 void DataLibraryListModel::refresh()
 {
-	//The folders may have changed, so go back to the root
-	beginResetModel();
-	_fsbmDataLibrary->setPath(DataLibraryFileSystem::rootelementname);
-	_fsbmDataLibrary->refresh();
-	endResetModel();
-
-	_dataLibraryBreadCrumbsListModel->refresh();
+	_fsbmDataLibrary->setPath(DataLibraryFileSystem::rootelementname); //This refreshes and resets the view
 }
 
 void DataLibraryListModel::changePath(const QString &name, const QString &path)
 {
-	// Called from datalibrarylist
-	beginResetModel();
-	_dataLibraryBreadCrumbsListModel->appendCrumb(name , path);
-
-	_fsbmDataLibrary->setPath(path);
-	_fsbmDataLibrary->refresh();
-
-	endResetModel();
+	// Called from datalibrarylist. The name is not needed: the crumbs are derived from the path.
+	Q_UNUSED(name)
+	_fsbmDataLibrary->setPath(path); //This refreshes and resets the view
 }
 
 void DataLibraryListModel::changePathCrumbIndex(const int &index)
 {
-	// Called from breadcrumbs
-	beginResetModel();
+	// Called from the breadcrumbs: the folder of crumb i is the prefix of the current path up to its (i + 1) segments
+	const QStringList	parts	= _fsbmDataLibrary->path().split('/', Qt::SkipEmptyParts);
+	QString				path;
 
-	QString path;
+	for(int i = 0; i < parts.size() && i <= index; i++)
+		path += (i ? "/" : "") + parts[i];
 
-	path = _dataLibraryBreadCrumbsListModel->switchCrumb(index);
-
-	_fsbmDataLibrary->setPath(path);
-	_fsbmDataLibrary->refresh();
-
-	endResetModel();
-
+	_fsbmDataLibrary->setPath(path); //This refreshes and resets the view
 }
 
 void DataLibraryListModel::openFile(const QString &path)
@@ -82,6 +53,47 @@ void DataLibraryListModel::openFile(const QString &path)
 	}
 
 	FileMenuBasicListModel::openFile(path);
-	
-	changePathCrumbIndex(0);  //Reset begin screen datalibrary (the same as with key navigation).
+
+	_fsbmDataLibrary->setPath(DataLibraryFileSystem::rootelementname);  //Reset begin screen datalibrary (the same as with key navigation).
+}
+
+void DataLibraryListModel::onEntriesReset()
+{
+	beginResetModel();
+	endResetModel();
+
+	syncCrumbs();
+}
+
+void DataLibraryListModel::onEntriesReplaced(int first, int removedCount, int insertedCount)
+{
+	if(removedCount == insertedCount)
+	{
+		if(removedCount > 0)
+			emit dataChanged(index(first, 0), index(first + removedCount - 1, 0));
+	}
+	else if(removedCount == 0)
+	{
+		beginInsertRows(QModelIndex(), first, first + insertedCount - 1);
+		endInsertRows();
+	}
+	else if(insertedCount == 0)
+	{
+		beginRemoveRows(QModelIndex(), first, first + removedCount - 1);
+		endRemoveRows();
+	}
+	else
+	{
+		beginRemoveRows(QModelIndex(), first, first + removedCount - 1);
+		endRemoveRows();
+		beginInsertRows(QModelIndex(), first, first + insertedCount - 1);
+		endInsertRows();
+	}
+}
+
+void DataLibraryListModel::syncCrumbs()
+{
+	QStringList names { _dataLibraryBreadCrumbsListModel->rootName() };
+	names.append(_fsbmDataLibrary->crumbNames(_fsbmDataLibrary->path()));
+	_dataLibraryBreadCrumbsListModel->setCrumbs(names);
 }

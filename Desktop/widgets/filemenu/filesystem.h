@@ -54,7 +54,7 @@ public:
 	virtual void sortEntries(Sortable::SortType sortOrder);
 
 public slots:
-	void setPath(QString path);
+	virtual void setPath(QString path);
 
 signals:
 	void processingEntries();

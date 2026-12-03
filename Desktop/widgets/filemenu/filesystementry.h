@@ -45,6 +45,18 @@ public:
 		return path < fe.path;
 	}
 
+	///Two entries are the same when everything the file menu shows about them is the same
+	bool operator==(const FileSystemEntry & other) const
+	{
+		return	name				== other.name
+			&&	path				== other.path
+			&&	description			== other.description
+			&&	associatedDataFile	== other.associatedDataFile
+			&&	created				== other.created
+			&&	modified			== other.modified
+			&&	entryType			== other.entryType;
+	}
+
 	EntryType entryType;
 
 	static inline EntryType getEntryTypeFromPath(const QString &path)

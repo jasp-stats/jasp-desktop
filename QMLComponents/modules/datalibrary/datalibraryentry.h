@@ -44,6 +44,7 @@ public:
 	const QString	&	name()			const { return _name;			}
 	const QString	&	description()	const { return _description;	}
 	bool				debug()			const { return _debug;			}
+	DataFolder	*		parentFolder()	const { return _parentFolder;	}
 
 public slots:
 	void setName(			const QString & name);

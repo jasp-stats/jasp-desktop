@@ -24,9 +24,9 @@
 
 DataLibrary::DataLibrary(FileMenu *parent) : FileMenuObject(parent)
 {
-	setBreadcrumbsmodel(new DataLibraryBreadCrumbsListModel(this, QDir::separator()));
+	setBreadcrumbsmodel(new DataLibraryBreadCrumbsListModel(this));
 	setListModel(new DataLibraryListModel(this, breadcrumbsmodel()));
-	
+
 	connect(_dataLibraryBreadCrumbsListModel,	&DataLibraryBreadCrumbsListModel::crumbIndexChanged,	_dataLibraryListModel,	&DataLibraryListModel::changePathCrumbIndex	);
 	connect(this,								&DataLibrary::resetPath,								_dataLibraryListModel,	&DataLibraryListModel::resetPath			);
 }

@@ -2,7 +2,6 @@
 #define DATALIBRARYLISTMODEL_H
 
 #include <QAbstractListModel>
-#include <QTimer>
 #include "datalibraryfilesystem.h"
 #include "datalibrarybreadcrumbsmodel.h"
 #include "data/fileevent.h"
@@ -15,7 +14,6 @@ class DataLibraryListModel : public FileMenuBasicListModel
 
 public:
 	explicit DataLibraryListModel(FileMenuObject *parent, DataLibraryBreadCrumbsListModel* crumbs);
-	void setBreadCrumbsListModel (DataLibraryBreadCrumbsListModel *dataLibraryBreadCrumbsModel);
 	void refresh();
 
 public slots:
@@ -23,10 +21,15 @@ public slots:
 	void changePathCrumbIndex(const int& index)					override;
 	void openFile(const QString& path)							override;
 
+private slots:
+	void onEntriesReset();
+	void onEntriesReplaced(int first, int removedCount, int insertedCount);
+
 private:
+	void syncCrumbs();
+
 	DataLibraryFileSystem			*	_fsbmDataLibrary					= nullptr;
 	DataLibraryBreadCrumbsListModel *	_dataLibraryBreadCrumbsListModel	= nullptr;
-	QTimer								_refreshTimer;
 
 };
 
