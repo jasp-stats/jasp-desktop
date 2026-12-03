@@ -40,6 +40,24 @@ const QString	DataLibraryFileSystem::rootelementname		= "Categories",
 DataLibraryFileSystem::DataLibraryFileSystem(QObject * parent, QString root) : FileSystem(parent)
 {
 	_rootPath = _path = root;
+
+	//The Data Library is made of the DataLibrary.qml files of JASP and of the modules: when they (or their translations) change, it is rebuilt.
+	//The modules are initialized one by one, so wait a moment before refreshing (and do not refresh right away:
+	//the QML types of DataLibrary.qml are not registered yet when the file menu is constructed).
+	_debounceTimer.setSingleShot(true);
+	_debounceTimer.setInterval(200);
+	connect(&_debounceTimer, &QTimer::timeout, this, &DataLibraryFileSystem::refresh);
+	_debounceTimer.start();
+
+	if(DynamicModules::dynMods())
+	{
+		connect(DynamicModules::dynMods(), &DynamicModules::loadedModulesChanged,		&_debounceTimer, qOverload<>(&QTimer::start));
+		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleAdded,			&_debounceTimer, qOverload<>(&QTimer::start));
+		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleChanged,		&_debounceTimer, qOverload<>(&QTimer::start));
+		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleReplaced,		&_debounceTimer, qOverload<>(&QTimer::start)); //A developer module replaces the installed one
+		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleUninstalled,	&_debounceTimer, qOverload<>(&QTimer::start));
+		connect(DynamicModules::dynMods(), &DynamicModules::dataLibraryChanged,			&_debounceTimer, qOverload<>(&QTimer::start));
+	}
 }
 
 QQmlContext * DataLibraryFileSystem::qmlContext() const
@@ -82,22 +100,92 @@ Modules::DataLibraryDescription * DataLibraryFileSystem::builtIn()
 
 	_builtIn->setParent(this);
 	_builtIn->setFolder(AppDirs::examples());
-	connect(_builtIn, &Modules::DataLibraryDescription::changed, this, &DataLibraryFileSystem::libraryChanged);
+	connect(_builtIn, &Modules::DataLibraryDescription::changed, &_debounceTimer, qOverload<>(&QTimer::start));
 
 	return _builtIn;
 }
 
+Modules::DataLibraryDescription * DataLibraryFileSystem::libraryForRootKey(const QString & key)
+{
+	if(key == _builtInKey)
+		return builtIn();
+
+	if(key.startsWith(_modulePrefix) && DynamicModules::dynMods())
+	{
+		Modules::DynamicModule * mod = DynamicModules::dynMods()->dynamicModule(fq(key.mid(_modulePrefix.size())));
+		return mod && mod->hasDataLibrary() ? mod->dataLibrary(qmlContext()) : nullptr;
+	}
+
+	return nullptr;
+}
+
+void DataLibraryFileSystem::setPath(QString path)
+{
+	_pathChangedSinceRefresh = true; //The user navigated: the refresh that setPath triggers must reset the view
+
+	FileSystem::setPath(path); //This refreshes
+}
+
 void DataLibraryFileSystem::refresh()
+{
+	refreshImpl(_pathChangedSinceRefresh);
+	_pathChangedSinceRefresh = false;
+}
+
+///Rebuilds the entries of the current path and compares them with the previous ones. Only when something really changed
+///a signal is emitted, and then as small as possible. Navigate means the user went to another folder (or the folder is
+///gone), in which case the view should simply be reset.
+void DataLibraryFileSystem::refreshImpl(bool navigate)
 {
 	emit processingEntries();
 
-	_entries.clear();
-	_missingModuleMessages.clear();
+	FileSystemEntryList			freshEntries;
+	QMap<QString, QString>		freshMissingModuleMessages;
 
-	if (_path == rootelementname)	loadRootElements();
-	else							loadFilesAndFolders(_path);
+	buildEntries(freshEntries, freshMissingModuleMessages);
 
-	emit entriesChanged();
+	const bool pathStillValid = _path == rootelementname || resolve(_path).folder;
+
+	if(!navigate && pathStillValid && freshEntries == _entries && freshMissingModuleMessages == _missingModuleMessages)
+		return; //Nothing changed: do not touch the view, so that it keeps its scroll position, its current item, etc.
+
+	navigate = navigate || !pathStillValid;
+
+	_missingModuleMessages = std::move(freshMissingModuleMessages);
+
+	if(navigate)
+	{
+		_entries = std::move(freshEntries);
+
+		if(!pathStillValid)
+			_path = rootelementname; //The folder of the user disappeared, for instance because its module was uninstalled or replaced
+
+		emit entriesReset();
+		return;
+	}
+
+	//The same folder with changed content: emit the smallest change that covers it
+	const int	oldSize = _entries.size(),
+				newSize = freshEntries.size();
+
+	int prefix = 0;
+	while(prefix < oldSize && prefix < newSize && _entries[prefix] == freshEntries[prefix])
+		prefix++;
+
+	int suffix = 0;
+	while(suffix < oldSize - prefix && suffix < newSize - prefix && _entries[oldSize - 1 - suffix] == freshEntries[newSize - 1 - suffix])
+		suffix++;
+
+	const int	first		= prefix,
+				removed		= oldSize - prefix - suffix,
+				inserted	= newSize - prefix - suffix;
+
+	_entries = std::move(freshEntries); //Committed before the signal: the model reads the new entries when the view re-queries it
+
+	if(removed == 0 && inserted == 0)
+		emit entriesReset(); //Only the missing-module messages changed, which come from the same entries as the list: this cannot really happen, but reset to be safe
+	else
+		emit entriesReplaced(first, removed, inserted);
 }
 
 ///The modules in the order of the ribbon, and then the others (if any) sorted by title
@@ -126,24 +214,30 @@ QStringList DataLibraryFileSystem::moduleNamesInOrder() const
 	return names;
 }
 
-///The folders of JASP (the Books), then the folders of the modules, and then the files of JASP (the debug data sets)
-void DataLibraryFileSystem::loadRootElements()
+void DataLibraryFileSystem::buildEntries(FileSystemEntryList & entries, QMap<QString, QString> & missingModuleMessages)
 {
-	if(builtIn())
-		addEntries(_builtIn, _path + "/" + _builtInKey, _builtIn->folder());
-
-	FileSystemEntryList builtInFiles;
-	for(int i=_entries.size() - 1; i>=0; i--)
-		if(_entries[i].entryType != FileSystemEntry::Folder)
-			builtInFiles.prepend(_entries.takeAt(i));
-
-	if(DynamicModules::dynMods())
-		loadModuleFolders();
-
-	_entries.append(builtInFiles);
+	if (_path == rootelementname)	loadRootElements(entries, missingModuleMessages);
+	else							loadFilesAndFolders(entries, missingModuleMessages, _path);
 }
 
-void DataLibraryFileSystem::loadModuleFolders()
+///The folders of JASP (the Books), then the folders of the modules, and then the files of JASP (the debug data sets)
+void DataLibraryFileSystem::loadRootElements(FileSystemEntryList & entries, QMap<QString, QString> & missingModuleMessages)
+{
+	if(builtIn())
+		addEntries(entries, missingModuleMessages, _builtIn, _path + "/" + _builtInKey, _builtIn->folder());
+
+	FileSystemEntryList folders, files;
+	for(const FileSystemEntry & entry : std::as_const(entries))
+		(entry.entryType == FileSystemEntry::Folder ? folders : files).append(entry);
+
+	if(DynamicModules::dynMods())
+		loadModuleFolders(folders);
+
+	entries = std::move(folders);
+	entries.append(files);
+}
+
+void DataLibraryFileSystem::loadModuleFolders(FileSystemEntryList & entries)
 {
 	for(const QString & moduleName : moduleNamesInOrder())
 	{
@@ -156,7 +250,7 @@ void DataLibraryFileSystem::loadModuleFolders()
 		const QString	name		= lib->name().isEmpty()			? mod->titleQ()			: lib->name(),
 						description	= lib->description().isEmpty()	? mod->description()	: lib->description();
 
-		_entries.append(createEntry(_path + "/" + _modulePrefix + moduleName, name, description, FileSystemEntry::Folder));
+		entries.append(createEntry(_path + "/" + _modulePrefix + moduleName, name, description, FileSystemEntry::Folder));
 	}
 }
 
@@ -168,15 +262,7 @@ DataLibraryFileSystem::Location DataLibraryFileSystem::resolve(const QString & p
 	if(parts.size() < 2 || parts[0] != rootelementname)
 		return {};
 
-	Modules::DataLibraryDescription * lib = nullptr;
-
-	if(parts[1] == _builtInKey)
-		lib = builtIn();
-	else if(parts[1].startsWith(_modulePrefix) && DynamicModules::dynMods())
-	{
-		Modules::DynamicModule * mod = DynamicModules::dynMods()->dynamicModule(fq(parts[1].mid(_modulePrefix.size())));
-		lib = mod ? mod->dataLibrary(qmlContext()) : nullptr;
-	}
+	Modules::DataLibraryDescription * lib = libraryForRootKey(parts[1]);
 
 	if(!lib)
 		return {};
@@ -194,17 +280,17 @@ DataLibraryFileSystem::Location DataLibraryFileSystem::resolve(const QString & p
 	return { folder, lib->folder() };
 }
 
-void DataLibraryFileSystem::loadFilesAndFolders(const QString & path)
+void DataLibraryFileSystem::loadFilesAndFolders(FileSystemEntryList & entries, QMap<QString, QString> & missingModuleMessages, const QString & path)
 {
 	Location location = resolve(path);
 
 	if(location.folder)
-		addEntries(location.folder, path, location.baseFolder);
+		addEntries(entries, missingModuleMessages, location.folder, path, location.baseFolder);
 	else
 		Log::log() << "Data Library folder " << path << " not found." << std::endl;
 }
 
-void DataLibraryFileSystem::addEntries(const Modules::DataFolder * folder, const QString & path, const QString & baseFolder)
+void DataLibraryFileSystem::addEntries(FileSystemEntryList & entries, QMap<QString, QString> & missingModuleMessages, const Modules::DataFolder * folder, const QString & path, const QString & baseFolder)
 {
 	for(int i=0; i<folder->children().size(); i++)
 	{
@@ -218,17 +304,17 @@ void DataLibraryFileSystem::addEntries(const Modules::DataFolder * folder, const
 #endif
 
 		if(const Modules::DataFolder * subFolder = qobject_cast<const Modules::DataFolder*>(entry))
-			_entries.append(createEntry(path + "/" + QString::number(i), subFolder->name(), subFolder->description(), FileSystemEntry::Folder));
+			entries.append(createEntry(path + "/" + QString::number(i), subFolder->name(), subFolder->description(), FileSystemEntry::Folder));
 
 		else if(const Modules::DataFile * file = qobject_cast<const Modules::DataFile*>(entry))
 		{
-			if(file->module().isEmpty())	addFileEntry(file, baseFolder);
-			else							addModuleFileEntry(file);
+			if(file->module().isEmpty())	addFileEntry(entries, file, baseFolder);
+			else							addModuleFileEntry(entries, missingModuleMessages, file);
 		}
 	}
 }
 
-void DataLibraryFileSystem::addFileEntry(const Modules::DataFile * file, const QString & baseFolder)
+void DataLibraryFileSystem::addFileEntry(FileSystemEntryList & entries, const Modules::DataFile * file, const QString & baseFolder)
 {
 	const QString	filePath	= QDir::cleanPath(baseFolder + "/" + file->path()),
 					dataFile	= file->dataFile().isEmpty() ? "" : QDir::cleanPath(baseFolder + "/" + file->dataFile()),
@@ -240,11 +326,11 @@ void DataLibraryFileSystem::addFileEntry(const Modules::DataFile * file, const Q
 		return;
 	}
 
-	_entries.append(createEntry(filePath, name, file->description(), FileSystemEntry::getEntryTypeFromPath(filePath), dataFile));
+	entries.append(createEntry(filePath, name, file->description(), FileSystemEntry::getEntryTypeFromPath(filePath), dataFile));
 }
 
 ///A file from the Data Library of another module (as in the Books): its name and description are by default the ones given by that module
-void DataLibraryFileSystem::addModuleFileEntry(const Modules::DataFile * file)
+void DataLibraryFileSystem::addModuleFileEntry(FileSystemEntryList & entries, QMap<QString, QString> & missingModuleMessages, const Modules::DataFile * file)
 {
 	Modules::DynamicModule			* mod		= DynamicModules::dynMods() ? DynamicModules::dynMods()->dynamicModule(fq(file->module())) : nullptr;
 	Modules::DataLibraryDescription	* lib		= mod && mod->hasDataLibrary() ? mod->dataLibrary(qmlContext()) : nullptr;
@@ -257,7 +343,7 @@ void DataLibraryFileSystem::addModuleFileEntry(const Modules::DataFile * file)
 						name		= !file->name().isEmpty()			? file->name()			: !target->name().isEmpty() ? target->name() : QFileInfo(filePath).completeBaseName(),
 						description	= !file->description().isEmpty()	? file->description()	: target->description();
 
-		_entries.append(createEntry(filePath, name, description, FileSystemEntry::getEntryTypeFromPath(filePath), dataFile));
+		entries.append(createEntry(filePath, name, description, FileSystemEntry::getEntryTypeFromPath(filePath), dataFile));
 		return;
 	}
 
@@ -268,13 +354,50 @@ void DataLibraryFileSystem::addModuleFileEntry(const Modules::DataFile * file)
 					description	= (file->description().isEmpty() ? "" : file->description() + "<br><br>") + "<i>" + message + "</i>",
 					path		= _missingModulePrefix + file->module() + "/" + file->path();
 
-	_missingModuleMessages[path] = message;
-	_entries.append(createEntry(path, name, description, FileSystemEntry::getEntryTypeFromPath(file->path())));
+	missingModuleMessages[path] = message;
+	entries.append(createEntry(path, name, description, FileSystemEntry::getEntryTypeFromPath(file->path())));
 }
 
 QString DataLibraryFileSystem::missingModuleMessage(const QString & path) const
 {
 	return _missingModuleMessages.value(path, "");
+}
+
+///The names of the crumbs for this path: the folder that the path starts from at the root of the Data Library (a module folder, or the Books),
+///then the subfolders on the way. Derived from the path itself, so that a refresh can never leave the crumbs of an older folder behind.
+QStringList DataLibraryFileSystem::crumbNames(const QString & path)
+{
+	QStringList parts = path.split('/', Qt::SkipEmptyParts);
+
+	if(parts.size() < 2 || parts[0] != rootelementname)
+		return {};
+
+	Location location = resolve(path);
+
+	if(!location.folder)
+		return {};
+
+	QStringList names;
+
+	//The names of the folders on the way, up to but not including the root of the library itself
+	for(Modules::DataFolder * folder = location.folder.data(); folder; folder = folder->parentFolder())
+	{
+		if(qobject_cast<Modules::DataLibraryDescription*>(folder))
+			break;
+		names.prepend(folder->name());
+	}
+
+	//The first crumb is the folder shown at the root of the Data Library: for a module that is the folder of the module
+	if(parts[1].startsWith(_modulePrefix))
+	{
+		Modules::DataLibraryDescription	* lib	= libraryForRootKey(parts[1]);
+		Modules::DynamicModule			* mod	= lib && DynamicModules::dynMods() ? DynamicModules::dynMods()->dynamicModule(fq(parts[1].mid(_modulePrefix.size()))) : nullptr;
+
+		if(lib && mod)
+			names.prepend(lib->name().isEmpty() ? mod->titleQ() : lib->name());
+	}
+
+	return names;
 }
 
 QString DataLibraryFileSystem::exampleRoot(const QString & path)

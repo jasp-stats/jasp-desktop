@@ -66,6 +66,9 @@
 #include "mainwindow.h"
 #include "modules/dynamicmodule.h"
 #include "widgets/filemenu/datalibraryfilesystem.h"
+#include "widgets/filemenu/datalibrarybreadcrumbsmodel.h"
+#include "modules/datalibrary/datafile.h"
+#include "modules/datalibrary/datalibrarydescription.h"
 #include "utilities/appdirs.h"
 #include "engine/enginerepresentation.h"
 #include "results/resultsjsinterface.h"
@@ -7902,7 +7905,8 @@ void TestAll::testDataLibraryFromModules()
 	QVERIFY(other.description.contains("jaspNotInstalledTest"));
 	QVERIFY(fs.missingModuleMessage(other.path).contains("jaspNotInstalledTest"));
 
-	fs.setPath(fs.entries()[1].path);
+	const QString subPath = fs.entries()[1].path;
+	fs.setPath(subPath);
 	fs.refresh();
 
 	names.clear();
@@ -7940,16 +7944,54 @@ void TestAll::testDataLibraryFromModules()
 		QVERIFY(!entry.name.isEmpty());
 	}
 
-	//A refresh of the Data Library (a module is loaded) brings the breadcrumbs back to the root, without leaving the paths of the old crumbs behind
-	DataLibraryBreadCrumbsListModel crumbs(nullptr, '/');
-	crumbs.appendCrumb("Books", books.path);
-	crumbs.refresh();
-	QCOMPARE(crumbs.rowCount(), 1);
-	crumbs.appendCrumb("Module", "Categories/m:" + moduleName);
+	//The crumbs are derived from the path of the Data Library, so a refresh can never leave the crumbs of an older folder behind
+	QCOMPARE(fs.crumbNames(books.path), QStringList({"Books"}));
+	QCOMPARE(fs.crumbNames("Categories/m:" + moduleName), QStringList({"Upgrade test"}));
+	QCOMPARE(fs.crumbNames(subPath), QStringList({"Upgrade test", "Sub"}));
+
+	DataLibraryBreadCrumbsListModel crumbs;
+	crumbs.setCrumbs(QStringList({"Categories"}) + fs.crumbNames(books.path));
 	QCOMPARE(crumbs.rowCount(), 2);
-	QCOMPARE(crumbs.switchCrumb(1), "Categories/m:" + moduleName);
-	QCOMPARE(crumbs.switchCrumb(0), DataLibraryFileSystem::rootelementname);
+	QCOMPARE(crumbs.data(crumbs.index(1, 0), DataLibraryBreadCrumbsListModel::NameRole).toString(), QString("Books"));
+	crumbs.setCrumbs({"Categories"});
 	QCOMPARE(crumbs.rowCount(), 1);
+
+	//A refresh without changes does not touch the model at all, and a change in a library only updates the rows that changed
+	QSignalSpy resetSpy(&fs, &DataLibraryFileSystem::entriesReset);
+	QSignalSpy replacedSpy(&fs, &DataLibraryFileSystem::entriesReplaced);
+
+	fs.setPath(moduleFolder.path); //Navigating resets the view
+	QCOMPARE(resetSpy.count(), 1);
+	QCOMPARE(replacedSpy.count(), 0);
+	resetSpy.clear();
+
+	fs.refresh(); //Nothing changed: not even a signal
+	QCOMPARE(resetSpy.count(), 0);
+	QCOMPARE(replacedSpy.count(), 0);
+
+	//Adding an example to the library of the module only appends its row, and the view of the user keeps its folder
+	QVERIFY(_writeTextFile(contentDir + "examples/Third.jasp", "not really a jasp file"));
+
+	Modules::DynamicModule * testModule = DynamicModules::dynMods()->dynamicModule(fq(moduleName));
+	QVERIFY(testModule);
+	Modules::DataLibraryDescription * lib = testModule->dataLibrary(nullptr); //Already loaded by the filesystem: this simply returns it
+	QVERIFY(lib);
+
+	Modules::DataFile * third = new Modules::DataFile();
+	third->setName("Third example");
+	third->setPath("examples/Third.jasp");
+	third->setParentItem(lib); //Registers it with the folder, which debounces a rebuild of the Data Library
+
+	QTest::qWait(600); //The changes are debounced (100ms in the library, 200ms in the filesystem)
+
+	QCOMPARE(resetSpy.count(), 0);
+	QCOMPARE(replacedSpy.count(), 1);
+	QCOMPARE(replacedSpy.at(0).at(0).toInt(), fs.entries().size() - 1);
+	QCOMPARE(replacedSpy.at(0).at(1).toInt(), 0);
+	QCOMPARE(replacedSpy.at(0).at(2).toInt(), 1);
+	QCOMPARE(fs.path(), moduleFolder.path);
+	QCOMPARE(fs.entries().last().name, QString("Third example"));
+	QCOMPARE(fs.entries().last().path, examples + "/Third.jasp");
 
 	delete exitSpy;
 	delete mw;
