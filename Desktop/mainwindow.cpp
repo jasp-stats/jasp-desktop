@@ -45,6 +45,7 @@
 
 #include "gui/preferencesmodel.h"
 #include "data/exporters/jaspexporter.h"
+#include "data/importers/database/clickhousesqldriver.h"
 #include "utilities/application.h"
 #include "gui/jaspversionchecker.h"
 #include "ALTNavigation/altnavcontrol.h"
@@ -110,6 +111,8 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 										QQuickWindow::QtTextRendering : QQuickWindow::NativeTextRendering);
 
 	TempFiles::init(ProcessInfo::currentPID()); // needed here so that the LRNAM can be passed the session directory
+
+	ClickHouseSqlDriver::registerDriver(); //Before any database connection (import or a synched jasp-file) is made
 
 	makeAppleMenu(); //Doesnt do anything outside of magical apple land
 	

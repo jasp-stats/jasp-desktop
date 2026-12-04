@@ -26,6 +26,14 @@ Json::Value DatabaseConnectionInfo::toJson(bool forJaspFile) const
 	return out;
 }
 
+DatabaseConnectionInfo::~DatabaseConnectionInfo()
+{
+	//Every DatabaseConnectionInfo has a connection of its own (each import and sync makes a new one), which would otherwise stay registered,
+	//keeping its driver around with whatever that holds on to (like an open connection to the server).
+	if(_connectionName.size() && QSqlDatabase::contains(_connectionName))
+		QSqlDatabase::removeDatabase(_connectionName);
+}
+
 void DatabaseConnectionInfo::init()
 {
 	QObject::connect(&_syncher,	&QTimer::timeout, this,	&DatabaseConnectionInfo::synchingIntervalPassed);
@@ -35,7 +43,8 @@ void DatabaseConnectionInfo::fromJson(const Json::Value & json)
 {
 	//Log::log() << "DatabaseConnectionInfo::fromJson got:\n" << json << std::endl;
 	
-	_dbType			= DbTypeFromString(	json["dbType"]		.asString() )	;
+	//A driver this version doesn't know (from a file saved by a newer JASP) leaves it unchosen, so connecting fails instead of throwing here
+	_dbType			= DbTypeFromString(	json["dbType"]		.asString(), DbType::NOTCHOSEN )	;
 	_username		= tq(				json["username"]	.asString() )	;
 	_password		= tq(				json["password"]	.asString() )	;
 	_database		= tq(				json["database"]	.asString() )	;

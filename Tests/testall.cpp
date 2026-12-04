@@ -19,12 +19,20 @@
 #include "data/importers/readstatimporter.h"
 #include "data/importers/minitabimporter.h"
 #include "data/importers/database/databaseimportcolumn.h"
+#include "data/importers/database/clickhousesqldriver.h"
+#include "databaseconnectioninfo.h"
+#include <QPointer>
+#include <QSqlError>
+#include <QSqlField>
+#include <QSqlQuery>
+#include <QSqlRecord>
 #include "utilities/settings.h"
 #include "gui/preferencesmodel.h"
 #include "utilities/desktopcommunicator.h"
 #include "datasetsyncer.h"
 #include <QTemporaryDir>
 #include <QScopeGuard>
+#include <QTimeZone>
 #include "columnutils.h"
 #include "appinfo.h"
 #include <cmath>
@@ -829,6 +837,377 @@ void TestAll::testDatabaseImportNulls()
 
 	QCOMPARE(column.valueLookup(0), std::string("1.5"));
 	QCOMPARE(column.valueLookup(1), std::string(""));
+}
+
+void TestAll::testDatabaseInfoWithUnknownDriver()
+{
+	Json::Value json(Json::objectValue);
+	json["dbType"]		= "QSOMEFUTUREDRIVER";
+	json["hostname"]	= "example.com";
+
+	DatabaseConnectionInfo info;
+	info.fromJson(json);
+
+	QCOMPARE(int(info._dbType),	int(DbType::NOTCHOSEN));
+	QCOMPARE(info._hostname,	QString("example.com"));
+}
+
+void TestAll::testDatabaseInfoRemovesItsConnection()
+{
+	auto * info = new DatabaseConnectionInfo();
+	info->_dbType	= DbType::QSQLITE;
+	info->_database	= ":memory:";
+
+	QVERIFY2(info->connect(), qPrintable(info->lastError()));
+
+	const QString connectionName = info->_connectionName;
+	QVERIFY(QSqlDatabase::contains(connectionName));
+
+	delete info;
+	QVERIFY(!QSqlDatabase::contains(connectionName));
+}
+
+void TestAll::testClickHouseMetaTypes()
+{
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Int32").id(),							QMetaType::Int);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Nullable(Int64)").id(),					QMetaType::LongLong);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("UInt64").id(),							QMetaType::ULongLong);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Float64").id(),							QMetaType::Double);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Decimal(18, 4)").id(),					QMetaType::Double);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Bool").id(),								QMetaType::Bool);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Date32").id(),							QMetaType::QDate);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("DateTime64(3, 'UTC')").id(),				QMetaType::QDateTime);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("LowCardinality(Nullable(String))").id(),	QMetaType::QString);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("Array(UInt8)").id(),						QMetaType::QString);
+	QCOMPARE(ClickHouseSqlResult::metaTypeFor("UInt128").id(),							QMetaType::QString);
+}
+
+void TestAll::testClickHouseParseJsonCompact()
+{
+	const QByteArray body = R"json({
+		"meta": [
+			{"name": "id",		"type": "UInt64"},
+			{"name": "score",	"type": "Nullable(Float64)"},
+			{"name": "name",	"type": "String"},
+			{"name": "day",		"type": "Date"},
+			{"name": "tags",	"type": "Array(String)"}
+		],
+		"data": [
+			["18446744073709551615", 1.5, "a", "2024-01-02", ["x", "y"]],
+			["2", null, "b", "2024-01-03", []]
+		],
+		"rows": 2
+	})json";
+
+	QSqlRecord					record;
+	QVector<QVector<QVariant>>	rows;
+	QString						error;
+
+	QVERIFY2(ClickHouseSqlResult::parseJsonCompact(body, record, rows, error), qPrintable(error));
+
+	QCOMPARE(record.count(),					5);
+	QCOMPARE(record.fieldName(1),				QString("score"));
+	QCOMPARE(record.field(1).metaType().id(),	QMetaType::Double);
+	QCOMPARE(rows.size(),						2);
+
+	QCOMPARE(rows[0][0].toULongLong(),			18446744073709551615ULL);
+	QCOMPARE(rows[0][1].toDouble(),				1.5);
+	QCOMPARE(rows[0][2].toString(),				QString("a"));
+	QCOMPARE(rows[0][3].toDate(),				QDate(2024, 1, 2));
+	QCOMPARE(rows[0][4].toString(),				QString(R"(["x","y"])"));
+
+	QVERIFY(rows[1][1].isNull());
+	QCOMPARE(rows[1][1].typeId(),				int(QMetaType::Double));
+}
+
+void TestAll::testClickHouseParseInvalidResponse()
+{
+	QSqlRecord					record;
+	QVector<QVector<QVariant>>	rows;
+	QString						error;
+
+	QVERIFY(!ClickHouseSqlResult::parseJsonCompact("1\ta\n", record, rows, error));
+	QVERIFY(error.contains("FORMAT"));
+}
+
+void TestAll::testClickHouseParseExceptionAfterRows()
+{
+	//What ClickHouse sends when a query fails after it already streamed some rows with a 200
+	const QByteArray body = R"json({
+		"meta": [{"name": "n", "type": "UInt64"}],
+		"data": [["0"], ["1"]],
+		"exception": "Code: 159. DB::Exception: Timeout exceeded: elapsed 1.0 seconds, maximum: 1. (TIMEOUT_EXCEEDED)"
+	})json";
+
+	QSqlRecord					record;
+	QVector<QVector<QVariant>>	rows;
+	QString						error;
+
+	QVERIFY(!ClickHouseSqlResult::parseJsonCompact(body, record, rows, error));
+	QVERIFY(error.contains("TIMEOUT_EXCEEDED"));
+}
+
+void TestAll::testClickHouseParseServerDefaults()
+{
+	//What a server sends with its default output settings, which an account with readonly=1 may not change:
+	//64 bit integers quoted (or not, on a server set up that way) and times as "YYYY-MM-DD hh:mm:ss" in the timezone of the column
+	const QByteArray body = R"json({
+		"meta": [
+			{"name": "quoted",		"type": "Int64"},
+			{"name": "unquoted",	"type": "Int64"},
+			{"name": "count",		"type": "UInt64"},
+			{"name": "at",			"type": "DateTime"},
+			{"name": "precise",		"type": "DateTime64(3)"},
+			{"name": "iso",			"type": "DateTime('UTC')"}
+		],
+		"data": [
+			["-9007199254740993", -9007199254740993, 9007199254740993, "2024-01-02 03:04:05", "2024-01-02 03:04:05.678", "2024-01-02T03:04:05Z"]
+		],
+		"rows": 1
+	})json";
+
+	QSqlRecord					record;
+	QVector<QVector<QVariant>>	rows;
+	QString						error;
+
+	QVERIFY2(ClickHouseSqlResult::parseJsonCompact(body, record, rows, error), qPrintable(error));
+	QCOMPARE(rows.size(), 1);
+
+	//Beyond 2^53, so a detour through double would change them
+	QCOMPARE(rows[0][0].toLongLong(),	-9007199254740993LL);
+	QCOMPARE(rows[0][1].toLongLong(),	-9007199254740993LL);
+	QCOMPARE(rows[0][2].toULongLong(),	9007199254740993ULL);
+
+	QCOMPARE(rows[0][3].toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5)));
+	QCOMPARE(rows[0][4].toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5, 678)));
+	QCOMPARE(rows[0][5].toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5), QTimeZone::utc()));
+}
+
+void TestAll::testClickHouseServerUrl_data()
+{
+	QTest::addColumn<QString>("host");
+	QTest::addColumn<int>("port");
+	QTest::addColumn<QString>("url");
+
+	QTest::newRow("empty")				<< ""							<< 0	<< "http://localhost:8123/";
+	QTest::newRow("host")				<< "db.example.com"				<< 0	<< "http://db.example.com:8123/";
+	QTest::newRow("host and port")		<< "db.example.com"				<< 18123	<< "http://db.example.com:18123/";
+	QTest::newRow("https port")			<< "db.example.com"				<< 8443	<< "https://db.example.com:8443/";
+	QTest::newRow("https scheme")		<< "https://abc.clickhouse.cloud"	<< 0	<< "https://abc.clickhouse.cloud:8443/";
+	QTest::newRow("scheme and port")	<< "http://db.example.com:9000"	<< 0	<< "http://db.example.com:9000/";
+	QTest::newRow("ipv6")				<< "::1"						<< 0	<< "http://[::1]:8123/";
+	QTest::newRow("ipv6 bracketed")		<< "[::1]"						<< 0	<< "http://[::1]:8123/";
+	QTest::newRow("other scheme")		<< "ftp://db.example.com"		<< 0	<< "";
+}
+
+void TestAll::testClickHouseServerUrl()
+{
+	QFETCH(QString,	host);
+	QFETCH(int,		port);
+	QFETCH(QString,	url);
+
+	QCOMPARE(ClickHouseSqlDriver::serverUrl(host, port).toString(), url);
+}
+
+///Opens a connection to the ClickHouse server given by the JASP_TEST_CLICKHOUSE_* environment variables
+static QSqlDatabase openClickHouseTestDatabase(const QString & connectionName, const QString & password)
+{
+	ClickHouseSqlDriver::registerDriver();
+
+	QSqlDatabase db = QSqlDatabase::addDatabase(ClickHouseSqlDriver::driverName, connectionName);
+	db.setHostName(	qEnvironmentVariable("JASP_TEST_CLICKHOUSE_HOST"));
+	db.setPort(		qEnvironmentVariableIntValue("JASP_TEST_CLICKHOUSE_PORT"));
+	db.setUserName(	qEnvironmentVariable("JASP_TEST_CLICKHOUSE_USER"));
+	db.setPassword(	password);
+	db.open();
+	return db;
+}
+
+#define SKIP_WITHOUT_CLICKHOUSE_SERVER() \
+	if(!qEnvironmentVariableIsSet("JASP_TEST_CLICKHOUSE_HOST")) QSKIP("JASP_TEST_CLICKHOUSE_HOST not set")
+
+void TestAll::testClickHouseServerQuery()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerQuery", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(db.isOpen(), qPrintable(db.lastError().text()));
+
+	//Twice, as the connection is reused for the next query
+	for(int run = 0; run < 2; run++)
+	{
+		QSqlQuery query(db);
+		query.setForwardOnly(true);
+		QVERIFY2(query.exec(
+			"SELECT number AS n, number / 2 AS half, toString(number) AS s, "
+			"if(number = 1, NULL, number) AS maybe, toDate('2024-01-01') + number AS day "
+			"FROM system.numbers LIMIT 3"), qPrintable(query.lastError().text()));
+		QVERIFY(query.isSelect());
+		QVERIFY(query.isActive());
+
+		QSqlRecord record = query.record();
+		QCOMPARE(record.count(),					5);
+		QCOMPARE(record.fieldName(0),				QString("n"));
+		QCOMPARE(record.field(0).metaType().id(),	QMetaType::ULongLong);
+		QCOMPARE(record.field(1).metaType().id(),	QMetaType::Double);
+		QCOMPARE(record.field(4).metaType().id(),	QMetaType::QDate);
+
+		//This is how DatabaseImporter reads the rows
+		QVERIFY(query.next());
+		int rowCount = 0;
+		do
+		{
+			QCOMPARE(query.value(0).toULongLong(),	qulonglong(rowCount));
+			QCOMPARE(query.value(1).toDouble(),		rowCount / 2.0);
+			QCOMPARE(query.value(2).toString(),		QString::number(rowCount));
+			QCOMPARE(query.value(3).isNull(),		rowCount == 1);
+			QCOMPARE(query.value(4).toDate(),		QDate(2024, 1, 1).addDays(rowCount));
+			rowCount++;
+		}
+		while(query.next());
+
+		QCOMPARE(rowCount, 3);
+	}
+}
+
+void TestAll::testClickHouseServerQueryError()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerQueryError", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(db.isOpen(), qPrintable(db.lastError().text()));
+
+	QSqlQuery query(db);
+	QVERIFY(!query.exec("SELECT * FROM table_that_does_not_exist_for_jasp"));
+	QVERIFY(query.lastError().text().contains("table_that_does_not_exist_for_jasp"));
+}
+
+void TestAll::testClickHouseServerErrorAfterFirstRows()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerErrorAfterFirstRows", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(db.isOpen(), qPrintable(db.lastError().text()));
+
+	//Fails in a later block than the first, after ClickHouse could already have streamed rows
+	QSqlQuery query(db);
+	QVERIFY(!query.exec("SELECT number, throwIf(number = 50000, 'jasp test failure halfway') AS failing "
+						"FROM numbers(100000) SETTINGS max_block_size = 1000"));
+	QVERIFY2(query.lastError().text().contains("jasp test failure halfway"), qPrintable(query.lastError().text()));
+	QVERIFY(!query.isActive());
+}
+
+void TestAll::testClickHouseServerQueryProcessesNoEvents()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerQueryProcessesNoEvents", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(db.isOpen(), qPrintable(db.lastError().text()));
+
+	//Events of the thread running a query, like a click on "Run Query" or the timer of the database synchronisation,
+	//must wait until it is done, or they could start another query on the same connection in the middle of this one
+	bool timerFired = false;
+	QTimer::singleShot(0, [&timerFired]() { timerFired = true; });
+
+	QSqlQuery query(db);
+	QVERIFY2(query.exec("SELECT sleep(0.3)"), qPrintable(query.lastError().text()));
+	QVERIFY(!timerFired);
+
+	QTRY_VERIFY(timerFired);
+}
+
+void TestAll::testClickHouseServerNetworkOnlyWhileOpen()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerNetworkOnlyWhileOpen", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(db.isOpen(), qPrintable(db.lastError().text()));
+
+	auto * driver = qobject_cast<ClickHouseSqlDriver *>(db.driver());
+	QVERIFY(driver);
+	QVERIFY(driver->isNetworkRunning());
+
+	db.close();
+	QVERIFY(!driver->isNetworkRunning());
+
+	//And it comes back when opened again
+	QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+	QVERIFY(driver->isNetworkRunning());
+	QSqlQuery query(db);
+	QVERIFY2(query.exec("SELECT 1"), qPrintable(query.lastError().text()));
+
+	//A failed open leaves nothing running either
+	QSqlDatabase wrong = openClickHouseTestDatabase("testClickHouseServerNetworkOnlyWhileOpenWrong", "definitely-not-the-password");
+	QVERIFY(!wrong.isOpen());
+	QVERIFY(!qobject_cast<ClickHouseSqlDriver *>(wrong.driver())->isNetworkRunning());
+}
+
+void TestAll::testClickHouseServerDriverGoesWithConnectionInfo()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	ClickHouseSqlDriver::registerDriver();
+
+	auto * info = new DatabaseConnectionInfo();
+	info->_dbType	= DbType::QCLICKHOUSE;
+	info->_hostname	= qEnvironmentVariable("JASP_TEST_CLICKHOUSE_HOST");
+	info->_port		= qEnvironmentVariableIntValue("JASP_TEST_CLICKHOUSE_PORT");
+	info->_username	= qEnvironmentVariable("JASP_TEST_CLICKHOUSE_USER");
+	info->_password	= qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD");
+
+	QVERIFY2(info->connect(), qPrintable(info->lastError()));
+
+	//Like DatabaseImporter, which leaves the connection open when the query fails
+	QPointer<QSqlDriver> driver = QSqlDatabase::database(info->_connectionName, false).driver();
+	QVERIFY(driver);
+
+	delete info;
+	QVERIFY(driver.isNull());
+}
+
+void TestAll::testClickHouseServerWrongPassword()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerWrongPassword", "definitely-not-the-password");
+	QVERIFY(!db.isOpen());
+	QVERIFY(!db.lastError().text().isEmpty());
+}
+
+void TestAll::testClickHouseServerReadOnlyUser()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	//Accounts with readonly=1 are common for analysts (play.clickhouse.com uses one too) and may not change any setting in a request
+	QSqlDatabase admin = openClickHouseTestDatabase("testClickHouseServerReadOnlyUserAdmin", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(admin.isOpen(), qPrintable(admin.lastError().text()));
+
+	const QString user		= "jasp_test_readonly",
+				  password	= "jasp-test-readonly-pw";
+
+	QSqlQuery create(admin);
+	if(!create.exec(QString("CREATE USER OR REPLACE %1 IDENTIFIED WITH sha256_password BY '%2' SETTINGS readonly = 1").arg(user, password)))
+		QSKIP(qPrintable("JASP_TEST_CLICKHOUSE_USER may not create users: " + create.lastError().databaseText()));
+
+	auto dropUser = qScopeGuard([&]{ QSqlQuery(admin).exec("DROP USER IF EXISTS " + user); });
+
+	QSqlDatabase db = QSqlDatabase::addDatabase(ClickHouseSqlDriver::driverName, "testClickHouseServerReadOnlyUser");
+	db.setHostName(	qEnvironmentVariable("JASP_TEST_CLICKHOUSE_HOST"));
+	db.setPort(		qEnvironmentVariableIntValue("JASP_TEST_CLICKHOUSE_PORT"));
+	db.setUserName(	user);
+	db.setPassword(	password);
+	QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+
+	QSqlQuery query(db);
+	QVERIFY2(query.exec("SELECT toInt64(-9007199254740993) AS big, toDateTime('2024-01-02 03:04:05', 'UTC') AS at, toDateTime64('2024-01-02 03:04:05.678', 3, 'UTC') AS precise"),
+			 qPrintable(query.lastError().text()));
+	QVERIFY(query.next());
+	QCOMPARE(query.value(0).toLongLong(),	-9007199254740993LL);
+	QCOMPARE(query.value(1).toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5)));
+	QCOMPARE(query.value(2).toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5, 678)));
+	QVERIFY(!query.next());
+
+	db.close();
 }
 
 ///Has (Q)ColumnUtils read and write numbers the way JASP does with its interface set to locale, until what is returned goes out of scope.
