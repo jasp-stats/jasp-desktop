@@ -29,6 +29,7 @@
 #include "boundcontrols/boundcontrolterms.h"
 #include "controls/comboboxbase.h"
 #include "models/listmodelmultitermsassigned.h"
+#include "controls/variableslistbase.h"
 #include "workspace.h"
 
 QString RSyntax::FunctionOptionIndent	= "          ";
@@ -820,7 +821,9 @@ QString RSyntax::_transformInteractionTerms(ListModel* model) const
 	if (_areTermsVariables(model, terms) && model->listView()->mayUseFormula())	return "~ " + FormulaSource::generateInteractionTerms(terms, model->getVariableTypes(true), contextFilterId);
 
 	//A list with several columns (e.g. the pairs of a paired samples t-test) keeps its terms flattened: its rows are its tuples
-	if (ListModelMultiTermsAssigned * multiTermsModel = qobject_cast<ListModelMultiTermsAssigned*>(model))
+	VariablesListBase			* variablesList		= qobject_cast<VariablesListBase*>(model->listView());
+	ListModelMultiTermsAssigned	* multiTermsModel	= qobject_cast<ListModelMultiTermsAssigned*>(model);
+	if (multiTermsModel && variablesList && variablesList->columns() > 1)
 	{
 		QStringList rows;
 		for (const Terms& tuple : multiTermsModel->tuples())
