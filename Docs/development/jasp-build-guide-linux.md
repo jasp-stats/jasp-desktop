@@ -21,7 +21,7 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 	- `openssl (>= 1.1.1)`<sup>1</sup>
 	- `patchelf`<sup>1</sup>
 	- `readstat`<sup>2</sup>
-	- `sqlite`<sup>1</sup>
+	- `sqlite`
 	- `V8` (for `jaspProcess`)
 	- `zlib`<sup>1</sup>
 	- `freexl`<sup>2</sup>
@@ -31,7 +31,7 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 
 <sup>1</sup> *make dependencies (i.e., required for building but not for running JASP)*
 
-<sup>2</sup> *JASP's CMake script does not download these for you on Linux. Install them with your package manager if your distribution has a package (e.g., `readstat` on Arch), or build them from source as described below (needed on Ubuntu).*
+<sup>2</sup> *JASP's CMake script does not download these for you on Linux. Install ReadStat with your package manager if your distribution has a package (e.g., `libreadstat-dev` on recent Ubuntu, `readstat` on Arch), otherwise build it from source as described below. For FreeXL, build JASP's fork (see below): it contains fixes the upstream `freexl` packages lack.*
 
 ### Installing Dependencies
 
@@ -47,7 +47,7 @@ sudo apt install libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libt
 sudo apt install libnss3-dev libnspr4-dev libxcomposite-dev libxdamage-dev libxrandr-dev libxtst-dev libxi-dev libasound2-dev libxkbfile-dev
 ```
 
-On Ubuntu, ReadStat and FreeXL have to be built from source. This is what the Ubuntu CI workflow (`.github/workflows/ubuntu.yml`) does:
+Building ReadStat from source (if your distribution has no package for it) and building JASP's FreeXL fork works like this; it is what the Ubuntu CI workflow (`.github/workflows/ubuntu.yml`) does:
 
 ```
 wget https://github.com/WizardMac/ReadStat/releases/download/v1.1.9/readstat-1.1.9.tar.gz
@@ -64,7 +64,8 @@ On Manjaro / Arch
 
 ```
 sudo pacman -Syu autoconf bison boost cmake gcc gcc-fortran git glpk flex libarchive libsodium openssl patchelf r readstat zlib
-# librdata and freexl: install them from your package sources if available, otherwise build them from source
+# librdata: install it from your package sources if available, otherwise build it from source
+# freexl: build JASP's fork as shown above for Ubuntu (the Arch libfreexl package lacks its fixes)
 # JAGS and Google's V8 are only available through the aur
 # Note that only jaspProcess requires V8 and V8 takes a lot of time to compile
 # To install them using the `yay` aur helper run:
@@ -113,7 +114,7 @@ After installing all the libraries and the Qt library, open the Qt Creator, and 
 
 On Linux, you can configure the `jasp-desktop` to use a custom R installation on your system, to do so, you can set the `CUSTOM_R_PATH` variable to the home of your R installation, e.g., `/usr/lib64/R`.
 
-In addition, so that your R installation is not polluted, CMake installs all its R packages into the build folder by default (`LINUX_LOCAL_BUILD` is `ON`). In this case JASP uses `<build-folder>/R/library` as its R library. Set `LINUX_LOCAL_BUILD` to `OFF` to install into your R installation instead (needed if you want to install JASP, e.g., on Flatpak).
+In addition, so that your R installation is not polluted, CMake installs all its R packages into the build folder by default (`LINUX_LOCAL_BUILD` is `ON`). In this case JASP uses `<build-folder>/R/library` as its R library. Set `LINUX_LOCAL_BUILD` to `OFF` to use the library of your R installation instead (needed if you want to install JASP, e.g., on Flatpak); the build tools (Rcpp, RInside, renv and the bundle manager) stay in the build folder either way.
 
 
 ## Module Bundles
@@ -122,7 +123,7 @@ However these are not available for linux, so you will have to roll your own.
 To make this a bit easier we have placed some R scripts in `jasp-desktop/Tools`, which can be used to build one or more bundles easily.
 
 ### Building All Modules
-Often when building JASP you want to have all modules available to you. The following commands and a good deal of patience will get you there:
+Often when building JASP you want to have the common modules available to you. The following commands and a good deal of patience will get you there:
 ```
 cd jasp-desktop/Tools
 ./buildAllDefaultJaspModules.R

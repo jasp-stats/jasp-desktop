@@ -7,7 +7,7 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 - [Microsoft Visual Studio](https://visualstudio.microsoft.com/downloads/)
 - [Qt Creator](https://www.qt.io/download) / Qt 6.10 or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
 - [RTools45](https://cran.r-project.org/bin/windows/Rtools/rtools45/rtools.html), for building the R interface and R modules
-- [Conan](https://github.com/conan-io/conan/releases) 2.3.0 or newer
+- [Conan](https://github.com/conan-io/conan/releases): the latest Conan 2 release
 - [WIX Toolset](https://wixtoolset.org), if you want to distribute JASP, i.e., creating an installer.
 
 ### Installing Visual Studio
@@ -120,7 +120,7 @@ For a default install, the most common path to add is `C:\rtools45\ucrt64\bin`. 
 
 We are using Conan to manage some of the dependencies of JASP on Windows, so you need to make sure that Conan is installed in your system.
 
-You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading Conan 2.3.0 or newer: JASP's `conanfile.py` uses the Conan 2 API and does not work with Conan 1, and the build calls `conan create --test-missing`, which Conan added in 2.3.0. You can also install Conan using Python, `pip install --upgrade conan`.
+You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading the latest Conan 2 release, as the Windows CI does: JASP's `conanfile.py` uses the Conan 2 API and does not work with Conan 1, the build calls `conan create --test-missing` (added in Conan 2.3.0), and older Conan 2 releases may not find the recent package versions JASP pins. You can also install Conan using Python, `pip install --upgrade conan`.
 
 > ⚠️ Make sure that you select a box which prompt you for whether or not to add the Conan to your PATH. You should make sure that the box is checked and Conan can be found in your PATH; otherwise, you might run into a problem later.
 

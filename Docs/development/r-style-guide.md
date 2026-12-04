@@ -27,7 +27,7 @@ Functions with many arguments may be made more legible by making them vertical a
     lessstuff = FALSE
   )
 ```
-- An opening curly brace should never go on its own line; a closing curly brace should always go on its own line. See [curly braces](https://style.tidyverse.org/syntax.html). Omit curly braces where possible, such as with single-statement if-blocks:
+- An opening curly brace should never go on its own line; a closing curly brace should always go on its own line. See [curly braces](https://style.tidyverse.org/syntax.html). Unlike that guide, omit curly braces where possible, such as with single-statement if-blocks:
 ```r
   if (condition)
     doSomething(with = argument)

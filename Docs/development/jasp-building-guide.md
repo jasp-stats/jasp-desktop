@@ -51,13 +51,13 @@ It is also possible to set it as a CMAKE variable if you prefer that.
 If you prefer the command line over Qt Creator, you can configure and build from the `jasp-desktop` folder once the platform specific requirements below are installed:
 
 ```bash
-cmake -GNinja -S . -B build -DBUILD_TESTS=ON -DCMAKE_PREFIX_PATH=<path to your Qt kit>
+cmake -GNinja -S . -B build -DBUILD_TESTS=ON -DCMAKE_PREFIX_PATH="$HOME/Qt/6.10.3/macos"
 cmake --build build
 ```
 
-`CMAKE_PREFIX_PATH` points CMake at the Qt kit you installed, e.g. `~/Qt/6.10.3/macos` or `C:/Qt/6.10.3/msvc2022_64`. On Windows, run these commands from a Visual Studio "x64 Native Tools" command prompt (or call `vcvars64.bat` first) so that CMake finds the compiler.
+`CMAKE_PREFIX_PATH` points CMake at the Qt kit you installed; replace the example with your own, e.g. `~/Qt/6.10.3/gcc_64` on Linux or `C:/Qt/6.10.3/msvc2022_64` on Windows. CMake also needs `ninja` on your `PATH`: install it with your package manager, or add the `Tools/Ninja` folder of your Qt installation to `PATH`. On Windows, run these commands from a Visual Studio "x64 Native Tools" command prompt (or call `vcvars64.bat` first) so that CMake finds the compiler.
 
-Add `-DINSTALL_R_MODULES=OFF` to the first command for a much faster build that does not install the R modules. Analyses then only run if modules were installed into that build folder earlier. `-DBUILD_TESTS=ON` also builds the test executables; which ones there are and how to run them is described in [`AGENTS.md`](../../AGENTS.md#tests) at the root of the repository.
+Add `-DINSTALL_R_MODULES=OFF` to the first command for a much faster build that does not install the R modules. Analyses then only run with modules that were installed before, for example by an earlier build in the same folder. `-DBUILD_TESTS=ON` also builds the test executables; which ones there are and how to run them is described in [`AGENTS.md`](../../AGENTS.md#tests) at the root of the repository.
 
 ## Platform Specific Build Guides
 
