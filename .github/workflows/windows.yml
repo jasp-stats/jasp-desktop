@@ -269,19 +269,86 @@ jobs:
       - name: Run Tests
         shell: pwsh
         run: |
+            # The test programs are built with qt_add_executable and so are Windows GUI-subsystem
+            # executables: `& $test` neither waits for them nor sets $LASTEXITCODE. Start each one
+            # with Start-Process and wait on the process handle to get its real exit code.
+            # Without a console QtTest's plain logger (and qDebug) write to OutputDebugString, so
+            # force them onto stdout/stderr and also write QtTest's results to a file of their own.
             cd jasp-build
-            ls
-            $env:QT_QPA_PLATFORM = "offscreen"
+            $env:QT_QPA_PLATFORM         = "offscreen"
+            $env:QT_FORCE_STDERR_LOGGING = "1"
+            $timeoutSec = 3600
             $tests = @(
-                ".\JASPTest.exe",
-                ".\JASPQuickTest.exe",
-                ".\JASPTestDebugData.exe",
-                ".\JASPTestEngine.exe"
+                "JASPTest",
+                "JASPTestParsedArgs",
+                "JASPTestCsvPrev",
+                "JASPTestDbMigration",
+                "JASPTestDebugData",
+                "JASPTestEngine",
+                "JASPTestEngineImages",
+                "JASPQuickTest",
+                "JASPTestColumnEncoderContext",
+                "JASPTestJsonDiff",
+                "JASPTestBatchResult",
+                "JASPTestBatchInputsModel"
             )
+            New-Item -ItemType Directory -Force -Path test-logs | Out-Null
+            $failed  = @()
+            $summary = @("## Unit tests (Windows)", "", "| Test | Result | Exit code | Duration |", "|---|---|---|---|")
             foreach ($test in $tests) {
-                & $test
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Host "$test failed with exit code $LASTEXITCODE"
-                    exit $LASTEXITCODE
+                $exe     = Join-Path (Get-Location) "$test.exe"
+                $outFile = Join-Path "test-logs" "$test.stdout.txt"
+                $errFile = Join-Path "test-logs" "$test.stderr.txt"
+                $resFile = Join-Path "test-logs" "$test.results.txt"
+                if (-not (Test-Path $exe)) {
+                    Write-Host "::error::$test.exe was not built"
+                    $failed  += $test
+                    $summary += "| $test | :x: not built | | |"
+                    continue
+                }
+                Write-Host "::group::$test output"
+                $start = Get-Date
+                $p = Start-Process -FilePath $exe -ArgumentList @("-o", "`"$resFile,txt`"") -NoNewWindow -PassThru `
+                        -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+                $null = $p.Handle # keep the handle open, otherwise ExitCode stays empty after exit
+                $timedOut = -not $p.WaitForExit($timeoutSec * 1000)
+                if ($timedOut) {
+                    $p.Kill($true)
+                    $p.WaitForExit()
+                }
+                $duration = [int]((Get-Date) - $start).TotalSeconds
+                Get-Content $outFile -ErrorAction SilentlyContinue
+                Get-Content $errFile -ErrorAction SilentlyContinue
+                Write-Host "::endgroup::"
+
+                Write-Host "===== $test QtTest results ====="
+                if (Test-Path $resFile) { Get-Content $resFile } else { Write-Host "(no QtTest results written)" }
+
+                $code = $p.ExitCode
+                $codeText = if ($timedOut) { "" } else { "$code (0x{0:X8})" -f $code }
+                if ($timedOut) {
+                    Write-Host "::error::$test timed out after $timeoutSec s"
+                    $failed  += $test
+                    $summary += "| $test | :x: timeout | | ${duration}s |"
+                } elseif ($code -ne 0) {
+                    Write-Host "::error::$test failed with exit code $codeText"
+                    $failed  += $test
+                    $summary += "| $test | :x: failed | $codeText | ${duration}s |"
+                } else {
+                    Write-Host "$test passed"
+                    $summary += "| $test | :white_check_mark: passed | 0 | ${duration}s |"
                 }
             }
+            $summary -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            if ($failed.Count -gt 0) {
+                Write-Host "Failing test programs: $($failed -join ', ')"
+                exit 1
+            }
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-logs
+          path: jasp-build/test-logs
+          if-no-files-found: ignore
