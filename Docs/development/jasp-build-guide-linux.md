@@ -63,7 +63,7 @@ cd freexl && ./configure && make && sudo make install
 On Manjaro / Arch
 
 ```
-sudo pacman -Syu autoconf bison boost cmake gcc gcc-fortran git glpk flex libarchive libsodium openssl patchelf r readstat zlib
+sudo pacman -Syu autoconf bison boost cmake gcc gcc-fortran git glpk flex libarchive libsodium minizip openssl patchelf r readstat zlib
 # librdata: install it from your package sources if available, otherwise build it from source
 # freexl: build JASP's fork as shown above for Ubuntu (the Arch libfreexl package lacks its fixes)
 # JAGS and Google's V8 are only available through the aur
@@ -114,7 +114,7 @@ After installing all the libraries and the Qt library, open the Qt Creator, and 
 
 On Linux, you can configure the `jasp-desktop` to use a custom R installation on your system, to do so, you can set the `CUSTOM_R_PATH` variable to the home of your R installation, e.g., `/usr/lib64/R`.
 
-In addition, so that your R installation is not polluted, CMake installs all its R packages into the build folder by default (`LINUX_LOCAL_BUILD` is `ON`). In this case JASP uses `<build-folder>/R/library` as its R library. Set `LINUX_LOCAL_BUILD` to `OFF` to use the library of your R installation instead (needed if you want to install JASP, e.g., on Flatpak); the build tools (Rcpp, RInside, renv and the bundle manager) stay in the build folder either way.
+In addition, so that your R installation is not polluted, CMake installs all its R packages into the build folder by default (`LINUX_LOCAL_BUILD` is `ON`). In this case JASP uses `<build-folder>/R/library` as its R library. Set `LINUX_LOCAL_BUILD` to `OFF` to use the library of your R installation instead (needed if you want to install JASP, e.g., on Flatpak); outside Flatpak, the build tools (Rcpp, RInside, renv and the bundle manager) stay in the build folder either way.
 
 
 ## Module Bundles
