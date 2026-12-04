@@ -186,9 +186,13 @@ FocusScope
 		Item
 		{
 			id:						moduleStoreContainer
-			visible:                !ribbonModel.dataMode && preferencesModel.checkUpdates && preferencesModel.moduleStoreEnabled
+			// In PRO/enterprise builds, moduleStoreEnabled controls the store
+			// independently of checkUpdates so admins can disable JASP version
+			// checks without hiding the module store.
+			readonly property bool	storeAllowed: preferencesModel.moduleStoreEnabled && (PRO || preferencesModel.checkUpdates)
+			visible:                !ribbonModel.dataMode && storeAllowed
 			clip:                   true
-			width:                  !ribbonModel.dataMode && preferencesModel.checkUpdates && preferencesModel.moduleStoreEnabled ? 500 * preferencesModel.uiScale : 0
+			width:                  !ribbonModel.dataMode && storeAllowed ? 500 * preferencesModel.uiScale : 0
 			anchors
 			{
 				top:				modulesFlick.top
@@ -200,9 +204,9 @@ FocusScope
 			WebEngineView
 			{
 				id:						moduleStore
-				visible:                preferencesModel.checkUpdates
+				visible:                moduleStoreContainer.storeAllowed
 				anchors.fill:			parent
-				url:                    preferencesModel.checkUpdates ? preferencesModel.moduleLibraryURL : "about:blank"
+				url:                    moduleStoreContainer.storeAllowed ? preferencesModel.moduleLibraryURL : "about:blank"
 				profile:                moduleStoreProfile
 				zoomFactor:             preferencesModel.uiScale
 
@@ -350,7 +354,7 @@ FocusScope
 			Rectangle
 			{
 				id:					checkUpdatesDisabledMessage
-				visible:			!preferencesModel.checkUpdates
+				visible:			!moduleStoreContainer.storeAllowed
 				anchors.fill:		parent
 				color:				jaspTheme.uiBackground
 				border.width:		1
