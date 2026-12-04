@@ -74,9 +74,11 @@ and the first-run creation in `Desktop/main.cpp` were all removed.
   a `DESCRIPTION` at its root (old-layout guard).
 - `DynamicModule::getLibPathsToUse()` now emits
   `c('<moduleRLibrary>', '<hashdir1>', …, '<rHome>/library')`:
-  1. farm dir first — identical behaviour when the farm is healthy;
-  2. hash dirs next — they *rescue* loading when farm entries are missing or unreadable,
-     serving identical content (the farm junctions point into the same hashes);
+  1. the module's own library dir first — since the farm retirement this is the `module_libs/<mod>`
+     entry with real copies of the module package and its JASP-module deps (legacy user installs
+     still have their junction entry here);
+  2. hash dirs next — they serve every plain R dep, and *rescue* loading for legacy entries whose
+     junctions are missing or unreadable (those junctions point into the same hashes);
   3. R's own library last — module-pinned versions win over base-library versions.
 
 ## Platform gating
@@ -86,7 +88,7 @@ All of this is Windows-only, in both places:
 - manager: nesting + deeper junction targets behind `.Platform$OS.type == 'windows'`;
 - JASP: `moduleExtraLibPaths` behind `#ifdef _WIN32` — on Linux/macOS `.libPaths()` stays
   `c(moduleRLibrary, R library)` exactly as today, and their trees keep the flat layout;
-- junction_tool is Windows-only by construction.
+- junction_tool (now retired) was Windows-only by construction.
 
 ## Farm retirement (step 3, implemented)
 
@@ -130,7 +132,7 @@ the old manager:
 |---|---|
 | old extraction, bundled or user | hash dirs skipped → vector = `c(moduleRLibrary, R lib)` — status quo |
 | old JASP + new extraction | old JASP ignores nothing — farm junctions still built from the map |
-| new JASP + new extraction | farm + direct hash libpaths; engine works even with a broken farm |
+| new JASP + new extraction | `module_libs` entry + direct hash libpaths; no farm (legacy user entries keep working even with broken junctions) |
 
 A user updating a module through a new JASP reinstalls with the new manager and migrates
 automatically; never-updated installs keep working through their existing farms.
@@ -200,9 +202,10 @@ positional imports keep resolving through the entry. Own packages keep their ful
       still runs (rescue property).
 - [ ] New-format user install (and update-of-bundled-module): reads the *user* manifest,
       correct versions.
-- [ ] Farm `binary_pkgs` junction resolves to the install tree (bundled hash dirs found).
-- [ ] First-run with junction creation sabotaged (e.g. read-only appData): JASP retries on
-      next start (exit-code fix).
+- [ ] ~~Farm `binary_pkgs` junction resolves to the install tree (bundled hash dirs found).~~
+      Obsolete: the farm was retired.
+- [ ] ~~First-run with junction creation sabotaged (e.g. read-only appData): JASP retries on
+      next start (exit-code fix).~~ Obsolete: the first-run junction creation was removed.
 - [ ] Upgrade old→new on a machine with an existing farm and existing user modules.
 - [ ] Farm retirement: fresh MSIX/MSI install creates **no** `BundledJASPModules_*` dir in
       appData and no first-run dialog; bundled analyses still run.
