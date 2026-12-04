@@ -57,10 +57,12 @@ private slots:
 	// The ClickHouse driver (Desktop/data/importers/database/clickhousesqldriver): reading its results and its host settings.
 	// The testClickHouseServer* ones run against a real server when JASP_TEST_CLICKHOUSE_HOST is set (e.g. "localhost" or "https://..."),
 	// optionally with JASP_TEST_CLICKHOUSE_PORT, JASP_TEST_CLICKHOUSE_USER and JASP_TEST_CLICKHOUSE_PASSWORD, and skip otherwise.
+	// testClickHouseServerReadOnlyUser also needs that user to be allowed to create users (CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 in the docker image).
 	void	testClickHouseMetaTypes();
 	void	testClickHouseParseJsonCompact();
 	void	testClickHouseParseInvalidResponse();
 	void	testClickHouseParseExceptionAfterRows();
+	void	testClickHouseParseServerDefaults();
 	void	testClickHouseServerUrl_data();
 	void	testClickHouseServerUrl();
 	void	testClickHouseServerQuery();
@@ -70,6 +72,7 @@ private slots:
 	void	testClickHouseServerNetworkOnlyWhileOpen();
 	void	testClickHouseServerDriverGoesWithConnectionInfo();
 	void	testClickHouseServerWrongPassword();
+	void	testClickHouseServerReadOnlyUser();
 	void	testCsvImportLocale();
 	void	testCsvImportLocaleColumnWidth();
 	void	testNumbersGroupedWithSpaces();

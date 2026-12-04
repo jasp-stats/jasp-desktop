@@ -32,6 +32,7 @@
 #include "datasetsyncer.h"
 #include <QTemporaryDir>
 #include <QScopeGuard>
+#include <QTimeZone>
 #include "columnutils.h"
 #include "appinfo.h"
 #include <cmath>
@@ -946,6 +947,42 @@ void TestAll::testClickHouseParseExceptionAfterRows()
 	QVERIFY(error.contains("TIMEOUT_EXCEEDED"));
 }
 
+void TestAll::testClickHouseParseServerDefaults()
+{
+	//What a server sends with its default output settings, which an account with readonly=1 may not change:
+	//64 bit integers quoted (or not, on a server set up that way) and times as "YYYY-MM-DD hh:mm:ss" in the timezone of the column
+	const QByteArray body = R"json({
+		"meta": [
+			{"name": "quoted",		"type": "Int64"},
+			{"name": "unquoted",	"type": "Int64"},
+			{"name": "count",		"type": "UInt64"},
+			{"name": "at",			"type": "DateTime"},
+			{"name": "precise",		"type": "DateTime64(3)"},
+			{"name": "iso",			"type": "DateTime('UTC')"}
+		],
+		"data": [
+			["-9007199254740993", -9007199254740993, 9007199254740993, "2024-01-02 03:04:05", "2024-01-02 03:04:05.678", "2024-01-02T03:04:05Z"]
+		],
+		"rows": 1
+	})json";
+
+	QSqlRecord					record;
+	QVector<QVector<QVariant>>	rows;
+	QString						error;
+
+	QVERIFY2(ClickHouseSqlResult::parseJsonCompact(body, record, rows, error), qPrintable(error));
+	QCOMPARE(rows.size(), 1);
+
+	//Beyond 2^53, so a detour through double would change them
+	QCOMPARE(rows[0][0].toLongLong(),	-9007199254740993LL);
+	QCOMPARE(rows[0][1].toLongLong(),	-9007199254740993LL);
+	QCOMPARE(rows[0][2].toULongLong(),	9007199254740993ULL);
+
+	QCOMPARE(rows[0][3].toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5)));
+	QCOMPARE(rows[0][4].toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5, 678)));
+	QCOMPARE(rows[0][5].toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5), QTimeZone::utc()));
+}
+
 void TestAll::testClickHouseServerUrl_data()
 {
 	QTest::addColumn<QString>("host");
@@ -1135,6 +1172,42 @@ void TestAll::testClickHouseServerWrongPassword()
 	QSqlDatabase db = openClickHouseTestDatabase("testClickHouseServerWrongPassword", "definitely-not-the-password");
 	QVERIFY(!db.isOpen());
 	QVERIFY(!db.lastError().text().isEmpty());
+}
+
+void TestAll::testClickHouseServerReadOnlyUser()
+{
+	SKIP_WITHOUT_CLICKHOUSE_SERVER();
+
+	//Accounts with readonly=1 are common for analysts (play.clickhouse.com uses one too) and may not change any setting in a request
+	QSqlDatabase admin = openClickHouseTestDatabase("testClickHouseServerReadOnlyUserAdmin", qEnvironmentVariable("JASP_TEST_CLICKHOUSE_PASSWORD"));
+	QVERIFY2(admin.isOpen(), qPrintable(admin.lastError().text()));
+
+	const QString user		= "jasp_test_readonly",
+				  password	= "jasp-test-readonly-pw";
+
+	QSqlQuery create(admin);
+	if(!create.exec(QString("CREATE USER OR REPLACE %1 IDENTIFIED WITH sha256_password BY '%2' SETTINGS readonly = 1").arg(user, password)))
+		QSKIP(qPrintable("JASP_TEST_CLICKHOUSE_USER may not create users: " + create.lastError().databaseText()));
+
+	auto dropUser = qScopeGuard([&]{ QSqlQuery(admin).exec("DROP USER IF EXISTS " + user); });
+
+	QSqlDatabase db = QSqlDatabase::addDatabase(ClickHouseSqlDriver::driverName, "testClickHouseServerReadOnlyUser");
+	db.setHostName(	qEnvironmentVariable("JASP_TEST_CLICKHOUSE_HOST"));
+	db.setPort(		qEnvironmentVariableIntValue("JASP_TEST_CLICKHOUSE_PORT"));
+	db.setUserName(	user);
+	db.setPassword(	password);
+	QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+
+	QSqlQuery query(db);
+	QVERIFY2(query.exec("SELECT toInt64(-9007199254740993) AS big, toDateTime('2024-01-02 03:04:05', 'UTC') AS at, toDateTime64('2024-01-02 03:04:05.678', 3, 'UTC') AS precise"),
+			 qPrintable(query.lastError().text()));
+	QVERIFY(query.next());
+	QCOMPARE(query.value(0).toLongLong(),	-9007199254740993LL);
+	QCOMPARE(query.value(1).toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5)));
+	QCOMPARE(query.value(2).toDateTime(),	QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5, 678)));
+	QVERIFY(!query.next());
+
+	db.close();
 }
 
 ///Has (Q)ColumnUtils read and write numbers the way JASP does with its interface set to locale, until what is returned goes out of scope.

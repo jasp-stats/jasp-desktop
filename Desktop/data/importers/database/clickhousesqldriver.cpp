@@ -43,12 +43,19 @@ namespace
 		case QMetaType::Int:
 			return value.isDouble() ? QVariant(value.toInt()) : QVariant(value.toString().toInt());
 
+		//ClickHouse quotes 64 bit integers by default (output_format_json_quote_64bit_integers) so they don't lose precision in JSON.
+		//A server set up not to quote them sends numbers, which are exact as long as they fit in a qint64.
 		case QMetaType::LongLong:
-			//64 bit integers come quoted so they don't lose precision in JSON
-			return value.isString() ? QVariant(value.toString().toLongLong()) : QVariant(qlonglong(value.toDouble()));
+			return value.isString() ? QVariant(value.toString().toLongLong()) : QVariant(qlonglong(value.toInteger()));
 
 		case QMetaType::ULongLong:
-			return value.isString() ? QVariant(value.toString().toULongLong()) : QVariant(qulonglong(value.toDouble()));
+		{
+			if(value.isString())
+				return value.toString().toULongLong();
+
+			const qint64 integer = value.toInteger(-1);
+			return integer >= 0 ? QVariant(qulonglong(integer)) : QVariant(qulonglong(value.toDouble()));
+		}
 
 		case QMetaType::Double:
 		{
@@ -64,7 +71,14 @@ namespace
 			return QDate::fromString(value.toString(), Qt::ISODate);
 
 		case QMetaType::QDateTime:
-			return QDateTime::fromString(value.toString(), Qt::ISODateWithMs);
+		{
+			//ClickHouse writes "YYYY-MM-DD hh:mm:ss[.fff]" in the timezone of the column or server by default (date_time_output_format).
+			//That is read as a time without a zone, which is what the other drivers do for a timestamp.
+			QString text = value.toString();
+			if(text.size() > 10 && text[10] == ' ')
+				text[10] = 'T';
+			return QDateTime::fromString(text, Qt::ISODateWithMs);
+		}
 
 		default:
 			if(value.isString())	return value.toString();
@@ -231,8 +245,7 @@ bool ClickHouseSqlDriver::execute(const QString & statement, QByteArray & body, 
 
 	//Used for statements without their own FORMAT clause, which is what the result parser expects
 	params.addQueryItem("default_format",							"JSONCompact");
-	params.addQueryItem("output_format_json_quote_64bit_integers",	"1");
-	params.addQueryItem("date_time_output_format",					"iso");
+	//No settings (like output_format_*) are sent along, as an account with readonly=1 may not change any and its every request would fail.
 	//Have the server finish the query before it sends the status, so an error halfway through can't arrive after a "200 OK" with part of the rows
 	params.addQueryItem("wait_end_of_query",						"1");
 	url.setQuery(params);
