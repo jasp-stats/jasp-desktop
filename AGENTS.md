@@ -9,7 +9,7 @@ cmake --build build                        # everything (slow)
 cmake --build build --target JASP          # desktop app only
 ```
 
-Add `-DINSTALL_R_MODULES=OFF` to skip building R modules (much faster build, but analyses won't run). CI's `JASP_TEST_BUILD=ON` flag is a no-op — the real option is `BUILD_TESTS`.
+Add `-DINSTALL_R_MODULES=OFF` to skip building R modules (much faster build, but analyses won't run). The option that builds the tests is `BUILD_TESTS` (there is no `JASP_TEST_BUILD`).
 
 - Use the existing `build/` directory — it is already configured.
 - Re-run `cmake build/` after adding new `.cpp`/`.h` files (CMake uses `GLOB_RECURSE` in `CommonData/CMakeLists.txt`).
@@ -27,12 +27,15 @@ xvfb-run build/Tests/JASPTest testSyncerStartStopFileSyncing  # single test by n
 ctest -R testDataImport --output-on-failure             # or via ctest
 ```
 
-Test names (use `-functions` on binary to list all). There are EIGHT test executables — verify against ALL of them:
+Test names (use `-functions` on binary to list all). There are TWELVE test executables (the `qt_add_executable` targets in `Tests/CMakeLists.txt`) — verify against ALL of them:
 - `JASPTest` — data import + syncer tests (slots in `Tests/testall.{h,cpp}`); also hosts the CLI sync-chain tests (`testCliSyncExportChain*`, `testCliSyncExportWaitsForAnalysesToSettle`), which construct a real `MainWindow` in backendless mode, without QML UI or R engines (set `JASP_TEST_BACKENDLESS=1` / see `_newMainWindowWithExitSpy` in Tests/testall.cpp)
 - `JASPTestParsedArgs` — command-line argument parsing (depends on `JASPDesktopLib`); PRO-only flags are exercised in both modes via `AppInfo::setProMode`, no PRO build required
 - `JASPTestEngine` — engine integration tests
 - `JASPTestDebugData`, `JASPTestCsvPrev`, `JASPTestDbMigration`, `JASPQuickTest`
 - `JASPTestColumnEncoderContext` — encoder indirection/extra-encodings (depends only on `Common`, unlike the others)
+- `JASPTestEngineImages` — resizes a plot on an engine that never ran an analysis (as after loading a .jasp file) and checks the decoded axis title; needs jaspBase and jaspGraphs from the installed jaspDescriptives module (or `JASP_TEST_MODULE_LIB`) and skips without them
+- `JASPTestBatchResult`, `JASPTestBatchInputsModel` — batch-mode result handling and the File > Batch inputs model (GUI-less)
+- `JASPTestJsonDiff` — the JSON comparison helpers in `jsonutilities.h`; NOT registered with ctest, run the binary directly
 
 Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails on its hardcoded golden-JSON comparison because trailing spaces are no longer trimmed; it fails on a clean checkout too. (Branch history: before the upstream rebase that brought in the trimming change, the two `testDataImport` CSV/TSV hardcoded-json failures long reported as pre-existing on this branch did not reproduce in a recent full run — 109 passed / 0 failed.)
 
@@ -41,18 +44,24 @@ Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails o
 To build and run everything in one go (Linux; on macOS drop `xvfb-run`, `QT_QPA_PLATFORM=offscreen` suffices):
 
 ```bash
-cmake --build build --target JASPTest JASPTestParsedArgs JASPTestEngine JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext
+cmake --build build --target JASPEngine JASPTest JASPTestParsedArgs JASPTestEngine JASPTestEngineImages JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext JASPTestBatchResult JASPTestBatchInputsModel JASPTestJsonDiff
 xvfb-run build/Tests/JASPTest
 xvfb-run build/Tests/JASPTestParsedArgs
 xvfb-run build/Tests/JASPTestEngine
+xvfb-run build/Tests/JASPTestEngineImages
 xvfb-run build/Tests/JASPTestDebugData
 xvfb-run build/Tests/JASPTestCsvPrev
 xvfb-run build/Tests/JASPTestDbMigration
 QT_QPA_PLATFORM=offscreen xvfb-run build/Tests/JASPQuickTest
 xvfb-run build/Tests/JASPTestColumnEncoderContext
+build/Tests/JASPTestBatchResult
+build/Tests/JASPTestBatchInputsModel
+xvfb-run build/Tests/JASPTestJsonDiff
 ```
 
-PRO-only behaviour (batch data sync/export CLI) is a *runtime* flag now: `AppInfo::proMode()`, defaulting to the compile-time `PRO` CMake option and overridable with `AppInfo::setProMode()` (used by `JASPTestParsedArgs`). The remaining `#ifdef PRO` blocks are branding only.
+Building the plain `all` target with `BUILD_TESTS=ON` also builds every test executable.
+
+PRO-only behaviour (batch data sync/export CLI) is a *runtime* flag now: `AppInfo::proMode()`, defaulting to the compile-time `PRO` CMake option and overridable with `AppInfo::setProMode()` (used by `JASPTestParsedArgs`). The remaining `#ifdef PRO`/`#ifndef PRO` blocks are compile-time, and not only branding: only PRO builds have the File > Batch page (`resourcebuttons.cpp`) and OIDC sign-in for the AI assistant (`aiBridge.cpp`, `auth/browsertokenprovider.*`, `aiconfigmodel.cpp`); only community builds have the OSF pane (`resourcebuttons.cpp`) and the Community button (`actionbuttons.cpp`); and the Contact window differs (`mainwindow.cpp`). `git grep -n "ifn\?def PRO\b"` lists them.
 
 For most tests on Linux, use `xvfb-run` (or combine `QT_QPA_PLATFORM=offscreen` with `xvfb-run`). `JASPQuickTest` requires both: `QT_QPA_PLATFORM=offscreen xvfb-run build/Tests/JASPQuickTest`. The test library is at `Tests/TestLibrary/`.
 
@@ -119,7 +128,7 @@ Common → CommonData → QMLComponents → JASPEngine / JASPDesktopLib → JASP
 - **Silent clean `exit(0)` is a real death mode** for JASP: Qt's `quitOnLastWindowClosed` default (true) is never disabled, so anything that closes/destroys the main QML window exits the whole app with code 0 — no log output, no signal. The fuzzer's summary filters exit code 0 out (`finish()`), so a clean quit shows up only as "connection refused" transport errors. Check `jasp_proc.returncode` when chasing "process died" reports.
 - Attaching lldb mid-run changes timing; crashes may become hangs or clean exits. Prefer launching JASP *under* lldb (`lldb --batch -o "process launch" ...`) and driving it from outside, and let the process run to death under supervision instead of attaching late. Note: lldb batch **attaching** ends supervision after the sourced script finishes — for guaranteed supervision, launch under lldb via a wrapper script (`exec lldb --batch -s script -- real-binary "$@"`) with `process launch` as the first script line and auto-continue breakpoint commands (`breakpoint command add N -o bt -o continue`), and check the *fuzzer's own output* for the real JASP pid (`grep "JASP pid"`); `pgrep -f rpcPort` can match stale leftovers from earlier runs.
 - **DYLD_INSERT_LIBRARIES interposition of `exit`/`_exit` via `dlsym(RTLD_NEXT)` recurses into itself** (the interpose table redirects RTLD_NEXT back to the interposer) — stack-overflow SIGSEGVs that poison the experiment. Interpose with the raw `SYS_exit` syscall instead (see the pattern used while chasing the QV4 GC crash; keep the dylib out of the fuzzer's own process expectations — it inherits DYLD_* so its own exits get logged too).
-- The mysterious clean-exit(0) fuzz deaths resolved into **multiple real crash modes**: EXC_BAD_ACCESS in `QV4::markDrain` (QtQml GC marking, use-after-free on the QML heap — see Tests/gatetest/README.md), plus one-off SIGBUS. "Connection refused" transport errors mean the desktop process is already gone; `jasp_proc.returncode` tells the death mode (0 filtered by summaries, -6 SIGABRT, -10 SIGBUS, -11 SIGSEGV).
+- The mysterious clean-exit(0) fuzz deaths resolved into **multiple real crash modes**: EXC_BAD_ACCESS in `QV4::markDrain` (QtQml GC marking, use-after-free on the QML heap — worked around by `Desktop/utilities/qmlgcrescan.h`, see also Tests/gatetest/README.md), plus one-off SIGBUS. "Connection refused" transport errors mean the desktop process is already gone; `jasp_proc.returncode` tells the death mode (0 filtered by summaries, -6 SIGABRT, -10 SIGBUS, -11 SIGSEGV).
 - The R engine processes detect parent death via heartbeat files (`temp/JASP-IPC-<pid>_heartbeat`); "no parent alive" in engine logs means the desktop process already died — check the *desktop* log and exit code.
 - The IPC channel is a **single-slot mailbox** with a fixed-width id prefix (4 digits, `MsgIDWidth` in `CommonData/ipcchannel.cpp`); each send overwrites the slot, so fast repeated engine messages can overwrite an unread reply. `processReplies` never reads while the desktop thinks the engine is `idle`.
 
