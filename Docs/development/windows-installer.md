@@ -48,5 +48,5 @@ The MSIXs can be generated after building JASP by running the following commands
 cmake --build . --target install && cmake --install . --component MSIX && cmake --build . --target msix
 ```
 
-The buildbot additionally runs the `zip` target after `install`, and the `upload` target at the end, which you do not need locally.
+The buildbot additionally runs the `zip` target after `install`, and the `upload` target at the end, which you do not need locally. For PRO builds (`PRO=ON`) the buildbot skips both MSIX steps.
 This is subject to change, for an up to date sequence take a peek at the [buildbot-script](/Tools/windows/BuildBotScript.cmd).

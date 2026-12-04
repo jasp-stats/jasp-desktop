@@ -5,33 +5,33 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 ## Requirements
 
 - Libraries
-	- `autoconf`^1
-	- `bison`^1
-	- `boost (>=1.78)`^1
-	- `cmake (>3.21)`^1
-	- `gcc`^1
-	- `gcc-fortran`^1
-	- `git`^1
+	- `autoconf`<sup>1</sup>
+	- `bison`<sup>1</sup>
+	- `boost (>=1.78)`<sup>1</sup>
+	- `cmake (>3.21)`<sup>1</sup>
+	- `gcc`<sup>1</sup>
+	- `gcc-fortran`<sup>1</sup>
+	- `git`<sup>1</sup>
 	- `glpk`
-	- `flex`^1
-	- `jags`^1
+	- `flex`<sup>1</sup>
+	- `jags`
 	- `libarchive (>=3.5)`
 	- `librdata`
 	- `libsodium`
-	- `openssl (>= 1.1.1)`^1
-	- `patchelf`^1
-	- `readstat`^2
-	- `sqlite`^1
+	- `openssl (>= 1.1.1)`<sup>1</sup>
+	- `patchelf`<sup>1</sup>
+	- `readstat`<sup>2</sup>
+	- `sqlite`<sup>1</sup>
 	- `V8` (for `jaspProcess`)
-	- `zlib`^1
-	- `freexl`^2
+	- `zlib`<sup>1</sup>
+	- `freexl`<sup>2</sup>
 
-- Qt 6.10 or newer (CI builds with 6.10)
+- Qt 6.10 or newer (the GitHub CI builds with 6.10)
 	- Qt Creator
 
-*1: make dependencies (i.e., required for building but not for running JASP)*
+<sup>1</sup> *make dependencies (i.e., required for building but not for running JASP)*
 
-*2: On Linux JASP's CMake script does not download these for you. Build and install them from source, as described below.*
+<sup>2</sup> *JASP's CMake script does not download these for you on Linux. Install them with your package manager if your distribution has a package (e.g., `readstat` on Arch), or build them from source as described below (needed on Ubuntu).*
 
 ### Installing Dependencies
 
@@ -43,9 +43,11 @@ On Ubuntu, you can use `apt`.
 sudo apt install libboost-dev libarchive-dev libxcb-xkb-dev libxcb-xkb1 libxcb-xinerama0 libxcb-cursor0 libxkbcommon-dev libxkbcommon-x11-dev autoconf zlib1g zlib1g-dev cmake gfortran build-essential flex libssl-dev libgl1-mesa-dev libsqlite3-dev r-base libglpk-dev libminizip-dev librdata-dev libsodium-dev jags
 # required by some R packages that the modules use
 sudo apt install libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff-dev libjpeg-dev libcurl4-openssl-dev libmpfr-dev libfontconfig1-dev libcairo2-dev netcdf-bin
+# shared libraries Qt (WebEngine) needs that a minimal installation may lack
+sudo apt install libnss3-dev libnspr4-dev libxcomposite-dev libxdamage-dev libxrandr-dev libxtst-dev libxi-dev libasound2-dev libxkbfile-dev
 ```
 
-ReadStat and FreeXL have to be built from source. This is what the Ubuntu CI workflow (`.github/workflows/ubuntu.yml`) does:
+On Ubuntu, ReadStat and FreeXL have to be built from source. This is what the Ubuntu CI workflow (`.github/workflows/ubuntu.yml`) does:
 
 ```
 wget https://github.com/WizardMac/ReadStat/releases/download/v1.1.9/readstat-1.1.9.tar.gz
@@ -61,7 +63,8 @@ cd freexl && ./configure && make && sudo make install
 On Manjaro / Arch
 
 ```
-sudo pacman -Syu autoconf bison boost cmake gcc gcc-fortran git glpk flex jags libarchive openssl patchelf r readstat zlib
+sudo pacman -Syu autoconf bison boost cmake gcc gcc-fortran git glpk flex libarchive libsodium openssl patchelf r readstat zlib
+# librdata and freexl: install them from your package sources if available, otherwise build them from source
 # JAGS and Google's V8 are only available through the aur
 # Note that only jaspProcess requires V8 and V8 takes a lot of time to compile
 # To install them using the `yay` aur helper run:
@@ -110,7 +113,7 @@ After installing all the libraries and the Qt library, open the Qt Creator, and 
 
 On Linux, you can configure the `jasp-desktop` to use a custom R installation on your system, to do so, you can set the `CUSTOM_R_PATH` variable to the home of your R installation, e.g., `/usr/lib64/R`.
 
-In addition, so that your R installation is not polluted, CMake installs all its R packages into the build folder by default (`LINUX_LOCAL_BUILD` is `ON`). In this case, JASP creates a new directory at `<build-folder>/R/library` and installs everything there. Set `LINUX_LOCAL_BUILD` to `OFF` to install into your R installation instead (needed if you want to install JASP, e.g., on Flatpak).
+In addition, so that your R installation is not polluted, CMake installs all its R packages into the build folder by default (`LINUX_LOCAL_BUILD` is `ON`). In this case JASP uses `<build-folder>/R/library` as its R library. Set `LINUX_LOCAL_BUILD` to `OFF` to install into your R installation instead (needed if you want to install JASP, e.g., on Flatpak).
 
 
 ## Module Bundles
@@ -125,7 +128,7 @@ cd jasp-desktop/Tools
 ./buildAllDefaultJaspModules.R
 ```
 
-This will create a folder `jasp-desktop/Tools/ModuleBundleBuildDir/Modules/` where it will clone all the modules JASP offers.
+This will create a folder `jasp-desktop/Tools/ModuleBundleBuildDir/Modules/` where it will clone the modules listed in the script (not necessarily every module JASP offers).
 After cloning all of these modules it will build and install them all to `jasp-desktop/Modules/local` making them available for each build of JASP, even if you cleaned the buildfolder completely.
 
 ### Building Some Modules

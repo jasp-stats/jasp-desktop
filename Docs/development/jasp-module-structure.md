@@ -111,14 +111,14 @@ Description
 	{
 		title:    "Analyse een"
 		qml:      "analyseEen.qml"
-		func:     "analysisOne"
+		func:     "analyseEen"
 	}
 
 	Analysis
 	{
 		title:    	"Analyse twee"
 		qml:      	"analyseTwee.qml"
-		func:    	"analysisTwo"
+		func:    	"analyseTwee"
 		icon:    	"romanNumeralII.svg"
 	}
 }

@@ -10,7 +10,7 @@ This style was influenced by the [Google style guide](https://google.github.io/s
 - No tabs allowed, use 2 spaces. Otherwise the file will be malformed on GitHub.
 - Code may not be wider than 120 characters. This makes it possible to view 2 files side-by-side on a reasonable screen and it makes sure there is no sideways scrolling on GitHub. It does still allow wider than regular code (regular limit is 80 characters). Adjust your editor to show you the margin!
 - Use `<-` not `=` for assignment.
-- See [spacing](https://google.github.io/styleguide/Rguide.html). Additionally, wherever it improves legibility the code may be aligned by using extra spaces (_But stay within 120 characters_)
+- See [spacing](https://style.tidyverse.org/syntax.html). Additionally, wherever it improves legibility the code may be aligned by using extra spaces (_But stay within 120 characters_)
 ```r
   hello <- someFunc(x = "something", y = "ok",     z = 1)
   ok    <- someFunc(x = "socool",    y = "nope",   z = 2)
@@ -27,12 +27,12 @@ Functions with many arguments may be made more legible by making them vertical a
     lessstuff = FALSE
   )
 ```
-- An opening curly brace should never go on its own line; a closing curly brace should always go on its own line. See [curly braces](https://google.github.io/styleguide/Rguide.html). Omit curly braces where possible, such as with single-statement if-blocks:
+- An opening curly brace should never go on its own line; a closing curly brace should always go on its own line. See [curly braces](https://style.tidyverse.org/syntax.html). Omit curly braces where possible, such as with single-statement if-blocks:
 ```r
   if (condition)
     doSomething(with = argument)
 ```
-- See [else](https://google.github.io/styleguide/Rguide.html). If it fits, single-line if-else statements are also allowed:
+- See [else](https://style.tidyverse.org/syntax.html). If it fits, single-line if-else statements are also allowed:
 ```r
 if (condition) doSomething() else doSomethingElse()
 ```

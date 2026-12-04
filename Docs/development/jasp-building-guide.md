@@ -19,7 +19,7 @@ git submodule update --init
 ```
 
 ## GITHUB_PAT
-We use R both inside JASP and during building. During the buildprocess [renv](https://github.com/rstudio/renv) restores a few R packages (Rcpp, RInside and the dependencies of `jaspModuleBundleManager`) and the prebuilt module bundles are downloaded from GitHub (see `Modules/remote-bundles.json`).
+We use R both inside JASP and during building. During the buildprocess [renv](https://github.com/rstudio/renv) restores a few R packages (Rcpp, RInside and the dependencies of `jaspModuleBundleManager`) On Windows and macOS the prebuilt module bundles are downloaded from GitHub (see `Modules/remote-bundles.json`); on Linux you build the module bundles yourself, see the [Linux guide](jasp-build-guide-linux.md#module-bundles).
 As it does so it often queries [github](https://github.com), this can run foul of the rate limiter they have for anonymous requests. 
 
 This look like:
@@ -51,11 +51,13 @@ It is also possible to set it as a CMAKE variable if you prefer that.
 If you prefer the command line over Qt Creator, you can configure and build from the `jasp-desktop` folder once the platform specific requirements below are installed:
 
 ```bash
-cmake -GNinja -S . -B build -DBUILD_TESTS=ON
+cmake -GNinja -S . -B build -DBUILD_TESTS=ON -DCMAKE_PREFIX_PATH=<path to your Qt kit>
 cmake --build build
 ```
 
-Add `-DINSTALL_R_MODULES=OFF` to the first command for a much faster build that skips installing the R modules (JASP then starts, but analyses will not run). `-DBUILD_TESTS=ON` also builds the test executables; which ones there are and how to run them is described in [`AGENTS.md`](../../AGENTS.md#tests) at the root of the repository.
+`CMAKE_PREFIX_PATH` points CMake at the Qt kit you installed, e.g. `~/Qt/6.10.3/macos` or `C:/Qt/6.10.3/msvc2022_64`. On Windows, run these commands from a Visual Studio "x64 Native Tools" command prompt (or call `vcvars64.bat` first) so that CMake finds the compiler.
+
+Add `-DINSTALL_R_MODULES=OFF` to the first command for a much faster build that does not install the R modules. Analyses then only run if modules were installed into that build folder earlier. `-DBUILD_TESTS=ON` also builds the test executables; which ones there are and how to run them is described in [`AGENTS.md`](../../AGENTS.md#tests) at the root of the repository.
 
 ## Platform Specific Build Guides
 

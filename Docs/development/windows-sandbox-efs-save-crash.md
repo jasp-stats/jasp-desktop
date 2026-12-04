@@ -1,6 +1,6 @@
 # Windows Sandbox, EFS & the Save Crash — Analysis and Implementation Plan
 
-**Status:** analysis + plan. Phase 0 (diagnostics: mode-aware permission checker, `ProbeMode` in `wincontainermanager.cpp`, EFS attribute logging) and Phase 1 (non-throwing streamed `createSnapshot`, call-site fix in `mainwindow.cpp`, snapshot-dir cleanup) are implemented; Phases 2–4 are still open.
+**Status:** analysis + plan. Phase 0 (diagnostics: mode-aware permission checker, `ProbeMode` in `wincontainermanager.cpp`, EFS attribute logging) and Phase 1 (streamed `createSnapshot` that reports copy failures through its return value, call-site fix in `mainwindow.cpp`, snapshot-dir cleanup) are implemented, except that the final `printSnapshotContents` walk in `jaspexporter.cpp` can still throw; Phases 2–4 are still open.
 **Origin:** [jasp-issues#4566](https://github.com/jasp-stats/jasp-issues/issues/4566) "JASP crashed with WindowsApp EFS"
 **Related:** #3562 (Security Sandbox Failure loop), #4523, #4548 (engine crashed on save), #4586 (module load failures)
 

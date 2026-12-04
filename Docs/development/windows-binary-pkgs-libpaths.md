@@ -132,7 +132,7 @@ the old manager:
 |---|---|
 | old extraction, bundled or user | hash dirs skipped → vector = `c(moduleRLibrary, R lib)` — status quo |
 | old JASP + new extraction | old JASP ignores nothing — farm junctions still built from the map |
-| new JASP + new extraction | `module_libs` entry + direct hash libpaths; no farm (legacy user entries keep working even with broken junctions) |
+| new JASP + new extraction | `module_libs` entry + direct hash libpaths; no farm (legacy entries with nested hashes still find their R dependencies when the junctions are broken; flat legacy hashes are skipped, and a broken junction for the module itself still stops it from loading) |
 
 A user updating a module through a new JASP reinstalls with the new manager and migrates
 automatically; never-updated installs keep working through their existing farms.

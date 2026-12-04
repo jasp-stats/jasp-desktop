@@ -146,7 +146,7 @@ We already saw this in the previous section. Radio Buttons are a special control
 RadioButtonGroup
 {
 	name:	"alternative"
-	label:	qsTr("Alternative hypothesis")
+	title:	qsTr("Alternative hypothesis")
 	RadioButton
 	{
 		name:		"twoSided"

@@ -29,7 +29,7 @@ You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries 
 - Make sure you scroll all the way down to where the FAQ starts and find the button "Download the Qt online installer". This gives access to both proprietary and open-source installs. They want to hide the open-source installs real bad to get people to buy a developer license but it isn't necessary for us. You *do* need a Qt account but you can signup straight from the installer.
 - After downloading the installer, run the installer and make sure that the following packages are selected for installation
 	- **Qt**
-		- **Qt 6.10** or newer (CI builds with 6.10)
+		- **Qt 6.10** or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
 			- [x] Desktop
 			- [x] Qt Shader Tools 
 			- **Additional Libraries**

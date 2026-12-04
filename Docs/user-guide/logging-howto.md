@@ -52,6 +52,7 @@ After that it depends on where JASP is installed but, unless you installed to a 
 Let's assume it is the first, then in the opened command prompt enter:
 ```bat
 cd "C:\Program Files\JASP"
+if not exist "%USERPROFILE%\JASP_Sandbox\Logs" mkdir "%USERPROFILE%\JASP_Sandbox\Logs"
 JASPDesktop --logToFile 1> "%USERPROFILE%\JASP_Sandbox\Logs\startup.log" 2>&1
 ```
 

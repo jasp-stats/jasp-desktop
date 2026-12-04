@@ -5,9 +5,9 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 ## Requirements
 
 - [Microsoft Visual Studio](https://visualstudio.microsoft.com/downloads/)
-- [Qt Creator](https://www.qt.io/download) / Qt 6.10 or newer (CI builds with 6.10)
+- [Qt Creator](https://www.qt.io/download) / Qt 6.10 or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
 - [RTools45](https://cran.r-project.org/bin/windows/Rtools/rtools45/rtools.html), for building the R interface and R modules
-- [Conan](https://github.com/conan-io/conan/releases) > 2.0.0
+- [Conan](https://github.com/conan-io/conan/releases) 2.3.0 or newer
 - [WIX Toolset](https://wixtoolset.org), if you want to distribute JASP, i.e., creating an installer.
 
 ### Installing Visual Studio
@@ -36,7 +36,7 @@ You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries 
 - Make sure you scroll all the way down to where the FAQ starts and find the button "Download the Qt online installer". This gives access to both proprietary and open-source installs. They want to hide the open-source installs real bad to get people to buy a developer license but it isn't necessary for us. You *do* need a Qt account but you can signup straight from the installer.
 - After downloading the installer, run the installer and make sure that the following packages are selected for installation
 	- **Qt**
-		- **Qt 6.10** or newer (CI builds with 6.10)
+		- **Qt 6.10** or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
 			- [x] MSVC 2022 64-bit
 			- [x] MSVC 2022 ARM64 (Optional)
 			- [x] Qt Shader Tools 
@@ -120,7 +120,7 @@ For a default install, the most common path to add is `C:\rtools45\ucrt64\bin`. 
 
 We are using Conan to manage some of the dependencies of JASP on Windows, so you need to make sure that Conan is installed in your system.
 
-You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading Conan 2 (2.0.0 or higher): JASP's `conanfile.py` uses the Conan 2 API and does not work with Conan 1. You can also install Conan using Python, `pip install --upgrade conan`.
+You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading Conan 2.3.0 or newer: JASP's `conanfile.py` uses the Conan 2 API and does not work with Conan 1, and the build calls `conan create --test-missing`, which Conan added in 2.3.0. You can also install Conan using Python, `pip install --upgrade conan`.
 
 > ⚠️ Make sure that you select a box which prompt you for whether or not to add the Conan to your PATH. You should make sure that the box is checked and Conan can be found in your PATH; otherwise, you might run into a problem later.
 
