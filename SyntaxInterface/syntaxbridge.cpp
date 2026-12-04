@@ -701,7 +701,7 @@ static const char* loadQmlAndParseOptionsStatus(const char* statusName, const ch
 				analysisNameStr	= analysisName,
 				moduleNameStr	= moduleName;
 
-	AnalysisForm* form = getQmlForm(tq(qmlFileStr));
+	AnalysisForm* form = getQmlForm(tq(qmlFileStr), true); // fresh: the options not given get the defaults of the form, not the values of a previous request
 	if (!form)
 		return statusError(statusBase(statusName), "Cannot create QML Form " + qmlFileStr);
 
@@ -1253,7 +1253,10 @@ void sendRScriptHandler(AnalysisForm* form, QString script, QString controlName,
 	form->runScriptRequestDone(tq(result), controlName, hasError);
 }
 
-AnalysisForm* getQmlForm(const QString& qmlFileStr)
+//The form is cached per qml file, and it keeps the values bound to it. With fresh, a new form is created, as the desktop
+//does for a new analysis or a reset: the options it is given then get their values on top of the defaults of the form,
+//not on top of whatever a previous request bound to it (a wrapper passes only the arguments of its call).
+AnalysisForm* getQmlForm(const QString& qmlFileStr, bool fresh)
 {
 	AnalysisForm* qmlForm = nullptr;
 
@@ -1262,6 +1265,12 @@ AnalysisForm* getQmlForm(const QString& qmlFileStr)
 	{
 		Log::log() << "File not found: " << fq(qmlFileStr) << std::endl;
 		return nullptr;
+	}
+
+	if (fresh && gl_qmlFormMap.contains(qmlFileStr))
+	{
+		deleteQuickItem(gl_qmlFormMap.take(qmlFileStr).second);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // There is no event loop to run the deleteLater
 	}
 
 	if (gl_qmlFormMap.contains(qmlFileStr) && gl_qmlFormMap[qmlFileStr].first == qmlFileInfo.lastModified())
@@ -1347,7 +1356,7 @@ bool generateWrapper(const QString& modulePath, const QString& analysisName, con
 
 	QString qmlFilePath = modulePath + "/inst/qml/" + qmlFileName;
 
-	AnalysisForm* form = getQmlForm(qmlFilePath);
+	AnalysisForm* form = getQmlForm(qmlFilePath, true); // fresh: the defaults of the wrapper are those of the form, not values bound by a previous request
 	if (!form)
 	{
 		Log::log() << "Cannot create the QML form " << qmlFilePath << std::endl;
