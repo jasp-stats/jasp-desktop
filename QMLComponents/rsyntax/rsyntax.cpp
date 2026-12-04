@@ -28,6 +28,8 @@
 #include "controls/jasplistcontrol.h"
 #include "boundcontrols/boundcontrolterms.h"
 #include "controls/comboboxbase.h"
+#include "models/listmodelmultitermsassigned.h"
+#include "controls/variableslistbase.h"
 #include "workspace.h"
 
 QString RSyntax::FunctionOptionIndent	= "          ";
@@ -817,6 +819,22 @@ QString RSyntax::_transformInteractionTerms(ListModel* model) const
 	Workspace * ws = Workspace::singleton();
 
 	if (_areTermsVariables(model, terms) && model->listView()->mayUseFormula())	return "~ " + FormulaSource::generateInteractionTerms(terms, model->getVariableTypes(true), contextFilterId);
+
+	//A list with several columns (e.g. the pairs of a paired samples t-test) keeps its terms flattened: its rows are its tuples
+	VariablesListBase			* variablesList		= qobject_cast<VariablesListBase*>(model->listView());
+	ListModelMultiTermsAssigned	* multiTermsModel	= qobject_cast<ListModelMultiTermsAssigned*>(model);
+	if (multiTermsModel && variablesList && variablesList->columns() > 1)
+	{
+		QStringList rows;
+		for (const Terms& tuple : multiTermsModel->tuples())
+		{
+			QStringList components;
+			for (const Term& term : tuple)
+				components.append("\"" + (term.components().isEmpty() ? QString() : _rLiteralForTermComponent(term, term.components()[0], contextFilterId, ws)) + "\"");
+			rows.append("c(" + components.join(", ") + ")");
+		}
+		return "list(" + rows.join(", ") + ")";
+	}
 
 	QString result = "list(";
 	bool first = true;
