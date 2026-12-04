@@ -12,7 +12,7 @@ jobs:
     runs-on: windows-2022
     env:
        GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-       JASP_R_VERSION: '4.5.3'
+       JASP_R_VERSION: '4.5.2'
 
     name: check R-Interface static toolchain on Windows
 
@@ -137,7 +137,7 @@ jobs:
     runs-on: windows-2022
     env:
        GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-       JASP_R_VERSION: '4.5.3'
+       JASP_R_VERSION: '4.5.2'
        
     name: build test on Windows
         
