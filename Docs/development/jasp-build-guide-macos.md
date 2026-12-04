@@ -6,7 +6,7 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 
 - [Xcode](https://apps.apple.com/us/app/xcode/id497799835?mt=12)
 - [Qt Framework and Qt Creator](https://www.qt.io/download)
-- [Homebrew](http://brew.sh)
+- [Homebrew](https://brew.sh)
 - CMake: Installed via Homebrew and Qt Creator
 - Conan: Installed via Homebrew
 - Third-party Libraries
@@ -29,24 +29,24 @@ You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries 
 - Make sure you scroll all the way down to where the FAQ starts and find the button "Download the Qt online installer". This gives access to both proprietary and open-source installs. They want to hide the open-source installs real bad to get people to buy a developer license but it isn't necessary for us. You *do* need a Qt account but you can signup straight from the installer.
 - After downloading the installer, run the installer and make sure that the following packages are selected for installation
 	- **Qt**
-		- **Qt 6.7.0** (or newest stable Qt)
+		- **Qt 6.10** or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
 			- [x] Desktop
-			- [x] Qt 5 Compatibility Module
 			- [x] Qt Shader Tools 
 			- **Additional Libraries**
 				- [x] Qt Web Engine
 				- [x] Qt Web Channel
 				- [x] Qt Positioning
+				- [x] Qt HTTP Server
+				- [x] Qt Network Authorization
 		- **Developer and Designer Tools**
-			- **Qt Creator 13**
-			- [x] Qt Creator 13 Debug Symbols
+			- **Qt Creator**
+			- [x] Qt Creator Debug Symbols
 			- [x] CMake
 			- [x] Ninja
 
 #### Fortran
 Install the latest `gfortran` for macOs from https://cran.r-project.org/bin/macosx/tools/
 As of writing this is: https://mac.r-project.org/tools/gfortran-14.2-universal.pkg
-This is only required to run this workaround: https://github.com/jasp-stats/jasp-desktop/blob/77ac6e148532aa3eb62620035a5a741387e184d7/Modules/install-jaspBase.R.in#L54-L58
 
 #### Homebrew and Homebrew Packages (Conan, CMake, etc.)
 
@@ -84,7 +84,7 @@ JASP's CMake configuration file provides several variables that allow you to cus
 	- After creating a new PAT, you can set that `GITHUB_PAT` variable in two ways,
 		- If you are using the Qt Creator, under the "Project Settings" on the left panel, find and click on the "Environment" item. Here, you can "Add" a new variable, `GITHUB_PAT`, and for its value enter the PAT that you've created. 
 	- If you are using the command line, CMake looks for this variable in your environment variable and is able to automatically find and use it, if your `GITHUB_PAT` can be found in your environment variables.
-		- Adding the following to your `.bash_profile`, or `.zshrc` will fasciliate this process, `export GITHUB_PAT=your github pat`
+		- Adding the following to your `.bash_profile`, or `.zshrc` will facilitate this process, `export GITHUB_PAT=your github pat`
 
 If you change any of these parameters, you need to reconfigure the CMake. This as soon as you press the `Run CMake`. At this point, Qt Creator rerun the CMake configuration, and prepares everything for a build. You can check the progress of the CMake configuration in the "General Messages" output panel. If you don't get any error, the last few messages will look like this, and you are ready to build JASP.
 
