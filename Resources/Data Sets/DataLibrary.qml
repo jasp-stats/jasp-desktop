@@ -53,12 +53,4 @@ DataLibrary
 		path:			"debug.csv"
 		debug:			true
 	}
-
-	DataFile
-	{
-		name:			"GUI Debug Dataset (JASP Team, 2024)"
-		description:	"For testing csv import of JASP, it has some strange combination of comma and dot in floats, semicolon separated. Readme: is.gd/jaspdata"
-		path:			"gui-debug.csv"
-		debug:			true
-	}
 }
