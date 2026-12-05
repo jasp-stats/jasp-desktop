@@ -10319,3 +10319,7 @@ msgstr ""
 msgctxt "Modules::DynamicModule|"
 msgid "This module requires %1, but this is JASP %2."
 msgstr ""
+
+msgctxt "DatabaseFileMenu|"
+msgid "ClickHouse (HTTP interface)"
+msgstr ""
