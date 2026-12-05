@@ -34,7 +34,7 @@ void FileSystem::setPath(QString path)
 
 	refresh();
 
-	emit pathChanged(path);
+	emit pathChanged(_path); //_path, so that a subclass that changed it during refresh still emits the actual path
 }
 
 const QString &FileSystem::path() const

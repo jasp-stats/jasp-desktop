@@ -30,6 +30,17 @@ FocusScope
 	property bool mainPressed:		descriptionMouseArea.pressed || fileEntryMouseArea.pressed
 	property bool allPressed:		mainPressed || firstFileOrFolderMouseArea.pressed || datafileMouseArea.pressed
 	property bool hasBreadCrumbs:	false
+	///A folder of the Data Library (such as the folder of a module) with a short description shows it in small letters under its name, instead of in a box below.
+	///A description that does not fit on one line (such as the one of a book) stays in the box.
+	property bool compactFolder:	hasBreadCrumbs && model.type === 3 && model.description !== "" && !model.description.includes("<br")
+									&& folderDescriptionMetrics.advanceWidth <= width - (0.75 * 40 + 30) * preferencesModel.uiScale //minus the folder icon and the margins (not from rectTitle, whose height depends on compactFolder)
+
+	TextMetrics
+	{
+		id:				folderDescriptionMetrics
+		font:			folderDescription.font
+		text:			model.description
+	}
 
 	onAllHoveredChanged:	if(allHovered) { ListView.currentIndex = index; forceActiveFocus(); }
 
@@ -49,7 +60,7 @@ FocusScope
 	Rectangle
 	{
 		id:					rectTitle
-		height:				40 * preferencesModel.uiScale
+		height:				!compactFolder ? 40 * preferencesModel.uiScale : Math.max(40 * preferencesModel.uiScale, rectTitleAndDataFile.height + folderDescription.contentHeight + 8 * preferencesModel.uiScale)
 		width:				parent.width
 		anchors.left:		parent.left
 		anchors.right:		parent.right
@@ -189,7 +200,7 @@ FocusScope
 			{
 				id:					textTitle
 
-				height:				hasBreadCrumbs ?  rectTitle.height : rectTitle.height / 2
+				height:				compactFolder ? implicitHeight + 6 * preferencesModel.uiScale : hasBreadCrumbs ?  rectTitle.height : rectTitle.height / 2
 				anchors.top:		parent.top
 				anchors.left:		associatedDatafileImage.right
 				anchors.right:		parent.right
@@ -199,9 +210,30 @@ FocusScope
 				color:					jaspTheme.textEnabled
 				font:					jaspTheme.font
 				horizontalAlignment:	Text.AlignLeft
-				verticalAlignment:		Text.AlignVCenter
+				verticalAlignment:		compactFolder ? Text.AlignBottom : Text.AlignVCenter
 				elide:					Text.ElideMiddle
 			}
+		}
+
+		Text
+		{
+			id:						folderDescription
+			visible:				compactFolder
+
+			anchors.top:			rectTitleAndDataFile.bottom
+			anchors.left:			rectTitleAndDataFile.left
+			anchors.right:			parent.right
+			anchors.leftMargin:		10 * preferencesModel.uiScale
+			anchors.rightMargin:	10 * preferencesModel.uiScale
+
+			text:					compactFolder ? model.description : ""
+			color:					jaspTheme.textEnabled
+			font.family:			jaspTheme.font.family
+			font.pixelSize:			Math.round(jaspTheme.font.pixelSize * 0.85)
+			font.italic:			true
+			textFormat:				Text.StyledText
+			wrapMode:				Text.WordWrap
+			horizontalAlignment:	Text.AlignLeft
 		}
 
 		Text
@@ -257,7 +289,7 @@ FocusScope
 		radius:				jaspTheme.borderRadius
 
 		color:				rectTitleAndDescripton.color//allHovered ? jaspTheme.buttonColorHovered : jaspTheme.buttonColor
-		visible:			model.description !== ""
+		visible:			model.description !== "" && !compactFolder
 
 		Text
 		{
