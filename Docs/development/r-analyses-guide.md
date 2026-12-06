@@ -20,7 +20,7 @@ Every JASP R analysis will consist of several types of functions:
 2. one or multiple create functions that create output elements (such as tables and plots), and
 3. one or multiple fill up functions that compute results and fill the output elements.
 
-In the remainder of this document, you will learn how to write these types of functions. Explanations will be illustrated using a simplified version of the Binomial Test from [jaspFrequencies](https://github.com/jasp-stats/jaspFrequencies). Its form has the options `variables`, `testValue`, `alternative`, `ci`, `ciLevel`, `vovkSellke`, `descriptivesPlot` and `descriptivesPlotCiLevel`; unlike the real analysis it has no optional Counts variable, so every row of the data is one observation. If you're writing a simple analysis it may suffice to work through steps 1 to 5. During these steps you will learn how to write a straightforward analysis that contains a table and a plot. The addenda at the end of this guide cover, among other things, (1) how multiple related tables or plots may be grouped together and (2) how we write analyses whose tables and plots revolve around a single computed model (as opposed to separately calculating results for each table and/or plot).
+In the remainder of this document, you will learn how to write these types of functions. Explanations will be illustrated using a simplified version of the Binomial Test from [jaspFrequencies](https://github.com/jasp-stats/jaspFrequencies). Its form has the options `variables`, `testValue`, `alternative`, `ci`, `ciLevel`, `vovkSellke` and `descriptivesPlot`; unlike the real analysis it has no optional Counts variable and its plot shows no confidence interval, so every row of the data is one observation. If you're writing a simple analysis it may suffice to work through steps 1 to 5. During these steps you will learn how to write a straightforward analysis that contains a table and a plot. The addenda at the end of this guide cover, among other things, (1) how multiple related tables or plots may be grouped together and (2) how we write analyses whose tables and plots revolve around a single computed model (as opposed to separately calculating results for each table and/or plot).
 
 Please note that R code for JASP should follow JASP's [R style guide](r-style-guide.md), option names should follow the [option name guide](guide-option-names.md), and every text shown to the user must be translatable (see [translation rules](jasp-translation-rules.md)): wrap it in `gettext()` or `gettextf()`.
 
@@ -238,7 +238,7 @@ Each error check can be further customized by supplying check-specific arguments
 - `grouping`: string vector indicating the grouping variables.
 
 13. `missingRows`: Check if too many rows consist entirely of missing values.
-- `target`: string vector indicating two or more target variables (with a single target the check currently never fails).
+- `target`: string vector indicating the target variables (without `grouping`, a single target currently never fails the check; use two or more).
 - `grouping`: a single grouping variable (more than one is not supported).
 - `maximumPercentageMissing`: number [default: `30`], the highest allowed percentage of rows in which all target variables are missing.
 
@@ -665,7 +665,7 @@ Now we need to specify the analysis options on which the plot depends. If the va
 	<summary>Code</summary>
 
   ```r
-    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlot", "descriptivesPlotCiLevel"))
+    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlot"))
   ```
 
 </details>
@@ -707,7 +707,7 @@ If we are indeed ready, then it is time to create a ggplot object. This will be 
   .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
     binomialPlot <- createJaspPlot(title = gettext("Descriptives"),  width = 480, height = 320)
 
-    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlot", "descriptivesPlotCiLevel"))
+    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlot"))
 
     binomialPlot$addCitation("Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. Biometrika, 26(4), 404-413.")
 
@@ -1223,7 +1223,7 @@ ADDENDUM V - Wrappers and R Syntax
 ---------------------------------------------------------
 A module can make its analyses callable from R (for example with the syntax that JASP shows when you click the R icon of an analysis, see the [jaspSyntax guide](jasp-syntax-guide.md)). To do so it sets `hasWrappers: true` on the `Description` in `inst/Description.qml`, or `hasWrapper: true` on a single `Analysis`. Then:
 
-- every analysis needs a wrapper `<func>`, a function with an argument and its default for the options of the form. Generate the wrappers with `jaspSyntax::generateModuleWrappers(<path of the module>)`, which writes `R/<func>Wrapper.R` for each analysis (or `jaspSyntax::generateAnalysisWrapper()` for one analysis), and regenerate them whenever the options of a form change. Do not edit these files: they start with `This is a generated file. Don't change it!`. Options whose name cannot be an R argument, or clashes with `data`, `datasets` or `version`, get no argument. The *Generate Wrapper* button that JASP shows with the R syntax in developer mode only displays the text,
+- every analysis needs a wrapper `<func>`, a function with an argument and its default for the options of the form. Generate the wrappers with `jaspSyntax::generateModuleWrappers(<path of the module>)`, which writes them to files `R/<func>Wrapper.R` (or `jaspSyntax::generateAnalysisWrapper()` for one analysis), and regenerate them whenever the options of a form change. Do not edit these files: they start with `This is a generated file. Don't change it!`. Options whose names are not usable as R arguments, as well as `data`, `datasets` and `version`, get no argument, so check the generated wrapper. The *Generate Wrapper* button that JASP shows with the R syntax in developer mode only displays the text,
 - JASP itself calls `<func>Internal`, so the main analysis function you write is called, for example, `BinomialTestInternal`,
 - both functions have to be exported from the package; the wrappers do not contain `@export`, see [NAMESPACE in the unit test guide](r-unit-test-guide.md#namespace) for how to export them.
 
@@ -1237,7 +1237,7 @@ MyAnalysis <- function(jaspResults, dataset, options, datasets) {
 }
 ```
 
-The names of `datasets` are filter ids, the value that the dataset selection option holds, and the attribute `"dataSetNames"` gives the dataset title of each entry. `datasets` also always contains the analysis' own filter (named in the attribute `"primarySliceKey"`), even when no option refers to it, so look up the entries your options select instead of looping over all of them. The variable names in `options` are encoded for the dataset they come from, so you index a column with `datasets[[key]][[options$variables[1]]]`. `readDataSetByVariableTypes()` and the other functions that read "the" dataset stop with an error in such an analysis. The comment "the datasets contract" in `R/common.R` of [jaspBase](https://github.com/jasp-stats/jaspBase) describes all of it.
+The names of `datasets` are filter ids, the value that the dataset selection option holds, and the attribute `"dataSetNames"` gives the dataset title of each entry. When the analysis has data, `datasets` also contains the analysis' own filter (named in the attribute `"primarySliceKey"`), even when no option refers to it, so look up the entries your options select instead of looping over all of them. The variable names in `options` are encoded for the dataset they come from, so you index a column with `datasets[[key]][[options$variables[1]]]`. `readDataSetByVariableTypes()` and the other functions that read "the" dataset stop with an error in such an analysis. The comment "the datasets contract" in `R/common.R` of [jaspBase](https://github.com/jasp-stats/jaspBase) describes all of it.
 
 ADDENDUM VII - Progress Bar
 ---------------------------------------------------------
