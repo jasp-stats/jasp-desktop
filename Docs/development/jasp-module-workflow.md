@@ -97,20 +97,15 @@ local({   # stops at the first error, also when pasted into R
   renv::restore(library = lib)
 
   # 3. renv skips locked packages that R's own library already has, but JASP
-  #    does not use that library: install those into lib too
-  lock    <- renv::lockfile_read("renv.lock")$Packages
-  skipped <- lock[setdiff(names(lock), list.files(lib))]
-  specs   <- vapply(skipped, function(p) {
-    if (identical(p$RemoteType, "github"))
-      paste0(p$RemoteUsername, "/", p$RemoteRepo, "@", p$RemoteSha)
-    else if (identical(p$Source, "Repository"))
-      paste0(p$Package, "@", p$Version)
-    else stop("Install ", p$Package, " ", p$Version, " into ", lib, " by hand")
-  }, "")
-  if (length(specs)) renv::install(specs, library = lib)
+  #    does not use that library: install those from their lock records too
+  lock    <- renv::lockfile_read("renv.lock")
+  missing <- setdiff(names(lock$Packages), list.files(lib))
+  if (length(missing))
+    renv::install(lock$Packages[missing], library = lib,
+                  repos = unlist(lock$R$Repositories))
 
   #    and check that lib has the locked versions (and commits)
-  for (p in lock) {
+  for (p in lock$Packages) {
     d <- packageDescription(p$Package, lib.loc = lib)
     if (!is.list(d) || d$Version != p$Version ||
         (identical(p$RemoteType, "github") && !identical(d$RemoteSha, p$RemoteSha)))
@@ -136,7 +131,7 @@ Some notes on this code:
 - Do not use your normal R library, and do not use `tempdir()`: R deletes that folder when the R session ends, and JASP then no longer finds your module.
 - The library is passed to `renv` explicitly. Do not set it with `.libPaths()` alone: `.libPaths()` silently ignores a folder that does not exist, which leaves `renv` working in your normal library.
 - Do not add `clean = TRUE` to `renv::restore()`: with `library = lib` it can remove packages from the module's default `renv` library instead of from `lib`.
-- `renv::restore()` leaves out locked packages that the library of your R installation already has in the same version, including recommended packages such as `lattice`. JASP has its own R and does not see that library, so step 3 installs those into the project library as well: from their package repository at the locked version, or from GitHub at the locked commit. For a package from another source it stops and asks you to install that package into the project library yourself. It then stops if a locked package in the project library has another version, or another commit, than `renv.lock` lists.
+- `renv::restore()` leaves out locked packages that the library of your R installation already has in the same version, including recommended packages such as `lattice`. JASP has its own R and does not see that library, so step 3 installs those into the project library as well, from their records in `renv.lock` (same version, repository, and GitHub commit). It then stops if a locked package in the project library has another version, or another commit, than `renv.lock` lists.
 - The steps run inside one `local({ ... })` block, so the first error stops all of them, also when you paste the code into R; the path is printed only when everything worked. `moduleName` and `lib` stay defined for the commands below.
 - Step 4 installs only the module, with `R CMD INSTALL`. `renv::install('.')` would resolve the dependencies in `DESCRIPTION` again, and can replace a version that `renv.lock` pins, for instance a `jaspBase` commit, by the latest one.
 
