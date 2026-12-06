@@ -7,8 +7,9 @@ sequenceDiagram
 
     rect rgb(220, 235, 255)
         Note over CPP,WC: INITIALIZATION (page load)
-        CPP->>CPP: connect(personaChanged → clearChat)
-        CPP->>CPP: connect(provider/model/endpoint/apiKey/extraParams/… → clearChat)
+        CPP->>CPP: connect(currentPersonaIndexChanged → onEffectiveConfigMaybeChanged)
+        CPP->>CPP: connect(provider/model/endpoint/apiKey/extraParams/… → onEffectiveConfigMaybeChanged)
+        Note over CPP: onEffectiveConfigMaybeChanged → clearChat()<br/>only on a real config change, and only if the conversation is not empty
         JS->>WC: DOMContentLoaded → create QWebChannel
         WC-->>JS: expose aiBridge object
         JS->>JS: setupDeepChat()

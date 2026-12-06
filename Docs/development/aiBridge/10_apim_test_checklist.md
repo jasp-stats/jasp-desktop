@@ -2,7 +2,7 @@
 
 **Shape 2 was walked end-to-end on 2026-09-21.** This is the first gateway this project has ever
 exercised: JASP signed in with a real Entra token, APIM validated it, keyed a token quota on the
-user's identity, and exchanged it for a managed-identity token that `test888` accepted.
+user's identity, and exchanged it for a managed-identity token that `<openai-resource>` accepted.
 
 Everything below is the configuration that worked, in the order it was done, including the wrong
 turns — they are the most useful part for the customer guide.
@@ -16,23 +16,27 @@ turns — they are the most useful part for the customer guide.
 
 | Thing | Value |
 |---|---|
-| Azure OpenAI resource | `test888` → `https://test888.openai.azure.com` |
+| Azure OpenAI resource | `<openai-resource>` → `https://<openai-resource>.openai.azure.com` |
 | Deployment name | `gpt-5.4-mini` |
-| JASP client ID | `fc57bc92-9de6-405e-8a47-4161cc3e27d3` |
-| Tenant ID | `1ef0aea6-4a04-4107-97f7-42fd5a5f8cfa` |
+| JASP client ID | `<jasp-client-id>` |
+| Tenant ID | `<tenant-id>` |
 | Audience | `https://cognitiveservices.azure.com` |
 | Scope (JASP) | `https://cognitiveservices.azure.com/.default` |
-| Data-plane role | `Cognitive Services OpenAI User` on `test888` |
-| APIM instance | `jasp-apim-dev` → `https://jasp-apim-dev.azure-api.net` |
-| API name + suffix | `test888` |
-| **JASP endpoint** | `https://jasp-apim-dev.azure-api.net/test888/chat/completions` |
+| Data-plane role | `Cognitive Services OpenAI User` on `<openai-resource>` |
+| APIM instance | `<apim-name>` → `https://<apim-name>.azure-api.net` |
+| API name + suffix | `<api-suffix>` (the API is named after its suffix) |
+| **JASP endpoint** | `https://<apim-name>.azure-api.net/<api-suffix>/chat/completions` |
+
+The identifiers of the test setup (tenant, Azure resources, APIM instance) are replaced by
+`<placeholders>` in this document. `<jasp-client-id>` is the built-in JASP app registration:
+`BrowserTokenProvider::defaultClientId()` in `Desktop/auth/browsertokenprovider.cpp`.
 
 ---
 
 ## The topology that worked
 
 ```
-JASP  --(Bearer: user's Entra token)-->  APIM  --(Bearer: APIM's managed identity)-->  test888
+JASP  --(Bearer: user's Entra token)-->  APIM  --(Bearer: APIM's managed identity)-->  <openai-resource>
                                           |
                                           +-- validate-azure-ad-token   identity gate
                                           +-- llm-token-limit           per-user budget
@@ -51,7 +55,7 @@ what **opens the resource**. No shared secret exists anywhere in the chain.
 ### 1. APIM instance
 
 Portal → Create a resource → API Management. **Developer** tier, region near you, resource name
-`jasp-apim-dev` (globally unique). Provisioning takes 30–45 minutes.
+`<apim-name>` (globally unique). Provisioning takes 30–45 minutes.
 
 Developer bills hourly (~$0.066/hr) and has no SLA. It is the cheapest tier that has
 `llm-token-limit`; Consumption is free for an auth-only test but lacks the quota policies.
@@ -62,8 +66,8 @@ APIM → Security → Managed identities → **System assigned** → On → Save
 
 ### 3. Let that identity use the model
 
-`test888` → Access control (IAM) → Add role assignment → **`Cognitive Services OpenAI User`** →
-Members: Managed identity → API Management → `jasp-apim-dev`.
+`<openai-resource>` → Access control (IAM) → Add role assignment → **`Cognitive Services OpenAI User`** →
+Members: Managed identity → API Management → `<apim-name>`.
 
 > **Two traps.** The portal's managed-identity picker did not list "API Management" — the
 > workaround was to paste the identity's **Object (principal) ID** from APIM → Security →
@@ -78,7 +82,7 @@ the debugging time:
 
 > The import publishes the **OpenAI-native path surface** — `/chat/completions`, `/responses`,
 > `/embeddings`, … — and creates **40 operations** plus a named backend
-> (`test888-openai-endpoint`). Azure OpenAI's own native path is `/openai/v1/chat/completions`.
+> (`<openai-resource>-openai-endpoint`). Azure OpenAI's own native path is `/openai/v1/chat/completions`.
 > The two do not line up.
 
 So the import's API needs a path translation step (step 6). The alternative — defining the API
@@ -91,7 +95,7 @@ are the opt-in variant and had to be written by hand.
 
 ### 5. Turn the subscription key off
 
-APIM → APIs → `test888` → Settings → uncheck **Subscription required**.
+APIM → APIs → `<api-suffix>` → Settings → uncheck **Subscription required**.
 
 **Inferred, not directly observed:** this is off, because JASP sends no
 `Ocp-Apim-Subscription-Key` header and the request still reached the backend. With the key
@@ -102,21 +106,21 @@ own docs flag this configuration explicitly.
 
 ### 6. Policies — two scopes
 
-**API scope** (`test888` → Design → the API-level Inbound processing → `</>`):
+**API scope** (`<api-suffix>` → Design → the API-level Inbound processing → `</>`):
 
 ```xml
 <policies>
   <inbound>
     <base />
 
-    <validate-azure-ad-token tenant-id="1ef0aea6-4a04-4107-97f7-42fd5a5f8cfa"
+    <validate-azure-ad-token tenant-id="<tenant-id>"
                              failed-validation-httpcode="401"
                              failed-validation-error-message="Unauthorized">
       <audiences>
         <audience>https://cognitiveservices.azure.com</audience>
       </audiences>
       <client-application-ids>
-        <application-id>fc57bc92-9de6-405e-8a47-4161cc3e27d3</application-id>
+        <application-id><jasp-client-id></application-id>
       </client-application-ids>
     </validate-azure-ad-token>
 
@@ -126,7 +130,7 @@ own docs flag this configuration explicitly.
         counter-key="@(context.Request.Headers.GetValueOrDefault(&quot;Authorization&quot;,&quot;&quot;).AsJwt()?.Claims.GetValueOrDefault(&quot;oid&quot;,&quot;anonymous&quot;))"
         remaining-tokens-header-name="x-remaining-tokens" />
 
-    <set-backend-service base-url="https://test888.openai.azure.com" />
+    <set-backend-service base-url="https://<openai-resource>.openai.azure.com" />
     <authentication-managed-identity resource="https://cognitiveservices.azure.com" />
   </inbound>
   <backend><base /></backend>
@@ -153,20 +157,20 @@ operation only (its own Inbound processing → `</>`):
 `<base />` inherits the API-scope policies. The other operations need no policy of their own.
 
 **Why `rewrite-uri` is at operation scope and not API scope:** at API scope all 40 operations
-forward to chat completions, so `/test888/embeddings` and `/test888/batches` silently return chat
+forward to chat completions, so `/<api-suffix>/embeddings` and `/<api-suffix>/batches` silently return chat
 completions. Not a security hole — every operation still requires a valid JWT — but a correctness
 trap for whoever pokes at the API next.
 
 **Why `base-url` and not the import's `backend-id`:** using `base-url` bypasses the named
 backend, which means the named backend's credentials are no longer applied — so the explicit
 `authentication-managed-identity` line becomes **required, not optional**. The named backend
-`test888-openai-endpoint` is left unused.
+`<openai-resource>-openai-endpoint` is left unused.
 
 ### 7. Point JASP at it
 
 | Setting | Value |
 |---|---|
-| Endpoint | `https://jasp-apim-dev.azure-api.net/test888/chat/completions` |
+| Endpoint | `https://<apim-name>.azure-api.net/<api-suffix>/chat/completions` |
 | Auth mode | `oidc` |
 | Authority | `organizations` (or pin to the tenant — see below) |
 | Scope | `https://cognitiveservices.azure.com/.default` |
@@ -177,7 +181,7 @@ handles the translation to the backend.
 
 > **`endpoint` is the complete URL.** `aiBridge.cpp` uses it verbatim (`QNetworkRequest
 > request{QUrl(ep)}`); nothing is appended. Configured as
-> `https://test888.openai.azure.com`, it produced a POST to
+> `https://<openai-resource>.openai.azure.com`, it produced a POST to
 > `…/openai/v1/chat/completions` — confirmed in the log, so the whole path lives in this field.
 
 **On authority:** the preset ships `organizations`, which accepts any work account. The policy
@@ -188,8 +192,8 @@ to the tenant is the honest configuration and what a customer would do.
 
 ```
 BrowserTokenProvider: token acquired (aud=https://cognitiveservices.azure.com
-                                       scp=user_impersonation oid=… tid=1ef0aea6-…)
-AiBridge: POST #1 to https://jasp-apim-dev.azure-api.net/test888/chat/completions
+                                       scp=user_impersonation oid=… tid=<tenant-id>)
+AiBridge: POST #1 to https://<apim-name>.azure-api.net/<api-suffix>/chat/completions
 ```
 
 Model reply returned. `oid` and `tid` being present in that line is what makes the identity-keyed
@@ -283,13 +287,13 @@ these fields on save and load.
 
 ## What a customer must change
 
-Everything else in this document is copy-paste; these are the values that are ours:
+Everything else in this document is copy-paste; these are the values that belong to our test setup:
 
-| Field | Ours | Theirs |
+| Field | Our test setup | Theirs |
 |---|---|---|
-| `tenant-id` (policy) | `1ef0aea6-…` | **their tenant** — read it from the `tid=` claim in JASP's own log line |
-| `client-application-ids` | `fc57bc92-…` | JASP's client ID (ours, unless they register their own app) |
-| `base-url` (backend) | `https://test888.openai.azure.com` | their resource's endpoint |
+| `tenant-id` (policy) | `<tenant-id>` | **their tenant** — read it from the `tid=` claim in JASP's own log line |
+| `client-application-ids` | `<jasp-client-id>` | JASP's client ID (ours, unless they register their own app) |
+| `base-url` (backend) | `https://<openai-resource>.openai.azure.com` | their resource's endpoint |
 | `audiences` | `https://cognitiveservices.azure.com` | same, unless they use a Foundry project endpoint (`https://ai.azure.com`) |
 | `tokens-per-minute` | `40000` | their governance decision |
 

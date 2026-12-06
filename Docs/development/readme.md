@@ -39,7 +39,7 @@ New to JASP development? Start with the [`Tutorial: develop a JASP module`](jasp
 - [`Binary packages as R library paths`](windows-binary-pkgs-libpaths.md) How module R packages are found on Windows
 - [`Windows sandbox, EFS & the save crash`](windows-sandbox-efs-save-crash.md) Analysis and implementation plan
 - [`QtQml GC crash`](qv4-gc-crash.md) Investigation of the `QV4::markDrain` crash
-- [`aiBridge/`](aiBridge/) Design notes and diagrams for the AI feature
+- [`aiBridge/`](aiBridge/README.md) Design notes and diagrams for the AI feature, and the Entra ID sign-in plan
 
 ### Licensing
 
