@@ -97,12 +97,11 @@ Knowledge of these steps are not necessary to contribute translations.
     - This usually takes a few hours, but may also take days.
     - More technically, *Weblate* opens a [Pull Request](https://en.wikipedia.org/wiki/Distributed_version_control#Pull_requests) to the code repository of the translated module.
     - For example, translations of the `jaspAnova-R` or `jaspAnova-QML` components are sent to the [jaspAnova repository on GitHub](https://github.com/jasp-stats/jaspAnova).
-2. On *GitHub*, one of the module developers will manually check and merge the translation into the module's repository.
-3. Every week, *GitHub* automatically updates the translation files.
+2. Once a week, an automated workflow on *GitHub* merges these pull requests into the module's repository and updates the translation files.
    Now they are ready to be compiled into an executable program.
     - If new translatable strings were added to the code, they will become available on *Weblate* for translation.
-    - More technically, this step involves multiple sub-tasks and file conversions (e.g., from `.po` files to `.qm` and `.mo` files); if you are interested, you can read [more technical details here](translate.md).
-4. Once a new JASP executable is compiled, all new translations become part of the program.
+    - More technically, this step involves multiple sub-tasks and file conversions (e.g., from `.po` files to `.qm` and `.mo` files); if you are interested, you can read [more technical details here](jasp-translation-guide.md#the-weekly-translation-workflow).
+3. Once a new JASP executable is compiled, all new translations become part of the program.
     - Every night, JASP is automatically compiled as a fresh [nightly build](https://static.jasp-stats.org/Nightlies/) which you can download and test.
     - Alternatively, you can also compile JASP on your own computer by following the [JASP building guide](jasp-building-guide.md).
     - Finally, your translations will become available to everybody, once the JASP team releases a [new version of JASP](https://jasp-stats.org/release-notes/).

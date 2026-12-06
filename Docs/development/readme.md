@@ -31,8 +31,7 @@ New to JASP development? Start with the [`Tutorial: develop a JASP module`](jasp
 ### Translation
 
 - [`Guideline for translators`](jasp-guideline-translators.md) How to help translate JASP
-- [`Translation rules`](jasp-translation-rules.md) Rules for marking strings for translation in the source files
-- [`How translation works`](translate.md) Technical background on translation in JASP
+- [`Translation guide for developers`](jasp-translation-guide.md) How to mark strings for translation, the rules they follow, and how translations get into JASP
 
 ### Internals & investigations
 
