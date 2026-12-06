@@ -380,7 +380,7 @@ If you've enabled this option then JASP will remember which modules are activate
 If you enable this you see a few extra options appear. One is "Generate markdown files for help", which will ignore any markdown helpfiles for an analysis and instead will only show generated markdown from each `info` field on each qml item and jaspObject. Another option is the "Module library URL" field, which allows you to change the URL of the JASP module library web application from [https://module-library.jasp-stats.org/](https://module-library.jasp-stats.org/) to a locally running instance.
 
 #### Development module
-Besides that it will show "Development module" where you can load an R-package installed/restored with `renv`. For this you need to know the name of your module (for instance: `jaspAnova`) and the R-library or `.libPath` that `renv` created for you. 
+Besides that it will show "Development module" where you can load an R-package installed/restored with `renv`. For this you need to know the name of your module (for instance: `jaspAnova`) and the R-library (the project library) you installed it into with `renv`.
 
 To use `renv` to install your package you first `git clone` or `git checkout` the code you want.
 An example using `jaspAnova`:
@@ -391,44 +391,38 @@ cd jaspAnova
 R
 ```
 If you don't have `renv` installed already you can get it by running `install.packages('renv')`.
-Thus we are in the `jaspAnova` folder we just created and then in R:
+Thus we are in the `jaspAnova` folder we just created and then in R, first create a dedicated folder for the project library:
 ```R
+lib <- path.expand("~/jasp-renv-package-library")
+dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+```
+`~` is your home folder, so this is `/home/username/jasp-renv-package-library` on Linux, `/Users/username/jasp-renv-package-library` on macOS or `C:\Users\username\jasp-renv-package-library` on Windows. Any other folder that JASP can read works too, but:
 
-renv::restore(clean = TRUE)     # Project library is filled with renv.lock dependencies
-renv::install('.')              # Install local pkg to project library
+- Do not use your normal R library (for instance `C:/Users/A_User/AppData/Local/R/win-library/4.5`): `renv::restore(clean = TRUE)` removes every package from it that is not in the module's `renv.lock`.
+- Do not use `tempdir()`: R deletes that folder when the R session ends, and JASP then no longer finds your module.
+- Create the folder before you use it and pass it to `renv` explicitly, as below. `.libPaths()` silently ignores a folder that does not exist, so setting the library with `.libPaths()` can leave `renv` working in your normal library.
 
-message("R Project library for developer mode:\n", .libPaths()[1])
+Then install the module and its dependencies:
+```R
+renv::restore(library = lib, clean = TRUE)     # Project library is filled with renv.lock dependencies
+renv::install('.', library = lib)              # Install local pkg to project library
+
+message("R Project library for developer mode:\n", lib)
 ```
 
-This will print the project library you need for running your module. 
+This will print the project library you need for running your module.
 You make sure to copy that to the required preference field and do the same for the module name.
 
 As a sidenote: running the first `renv` command for a project library might actually trigger `renv::init`, which will ask the user to agree to managing some files for the user. Just answer `Y` there.
 
-#### Temporary project library
-Often the default library is also the user's normal R library, for instance something like "C:/Users/A_User/AppData/Local/R/win-library/4.5". Restoring with `renv` there can mess up the entire normal library then, as it removes and adds packages based on the development module being installed. While this is very fast and often avoids reinstalling stuff it might be undesirable.
-A simple way to avoid this is to tell `renv` to install to a temporary folder, keeping your usual library as-is.
-```R
-.libPaths(tempdir())
-# restore, install and print project library
-```
-On Windows you would then get something like: `C:/Users/A_User/AppData/Local/Temp/RtmpYN3aqC`
-
-#### Dedicated project library
-You could of course also decide to make a dedicated project library somewhere and use that instead of `tempdir()`, or if the temporary directory it creates isn't accessible for JASP. 
-As an example, you can create a directory somewhere and pass that to `renv`.
-```R
-.libPaths("~/jasp-renv-package-library")
-```
-This will load `jasp-renv-package-library` from your homefolder (which would make it `/home/username/jasp-renv-package-library` on macos/linux or `c:\Users\username\jasp-renv-package-library` on windows).
-You then do the above `renv::restore` and `renv::install`.
+If the module has no `renv.lock`, `renv::restore()` stops with an error; skip it and only run `renv::install('.', library = lib)`, which installs the module together with the dependencies listed in its `DESCRIPTION` (packages from GitHub, such as `jaspBase`, need to be listed under `Remotes`).
 
 #### Installing extra packages
-Until we finish syntaxmode for JASP, which is now in beta, you might want to use `jaspTools` to run analyses in R. You can just run `renv::install('jaspTools') and it will be installed to your project library. The same goes for any other package(s) you might need.
+To run analyses in R while developing you might want `jaspTools`, which is not on CRAN: `renv::install('jasp-stats/jaspTools', library = lib)` installs it from GitHub into your project library. The same goes for any other package(s) you might need.
 
-If you've installed other packages while developing you might want to add them to the `renv.lock` file, is easy. However you probably don't want to add all the packages loaded to the `renv.lock` file, so we run it while excluding some packages:
-```
-renv::snapshot(exclude=c('jaspTools'))
+If you add a dependency to your module, record it in the `renv.lock` file, excluding the packages that are only there for your own convenience:
+```R
+renv::snapshot(library = lib, exclude = c('jaspTools'))
 ```
 If there are other packages you do not want listed as a dependency you can simply add them to the `exclude` list, but `jaspTools` should definitely not be a dependency of a jaspModule.
 
