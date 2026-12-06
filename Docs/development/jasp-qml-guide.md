@@ -10,11 +10,11 @@ QML uses JavaScript expressions to set values of these properties. Another impor
   IntegerField { label: "Maximum distinct values" ; enabled: addFrequencyTable.checked }
   ```
   In this example, the `enabled` property of the IntegerField is bound to the addFrequencyTable CheckBox `checked` property: whenever the `checked` property changes, the `enabled` property will change automatically. Here the expression `addFrequencyTable.checked` is simple, but it can be much more complex using several other propeties of other components.  
-For more explanation on QML, you can read [wikipedia on QML](https://en.wikipedia.org/wiki/QML) or the [official site](https://doc.qt.io/qt-5/qtqml-index.html)  
+For more explanation on QML, you can read [wikipedia on QML](https://en.wikipedia.org/wiki/QML) or the [official site](https://doc.qt.io/qt-6/qtqml-index.html)  
 To write a QML form you should follow the [styleguide](jasp-qml-style-example.qml).
 
 Table of Contents:
-- [Guide to writing an analysis interface in QML](#guide-to-writing-an-analysis-interface-in-qml)
+- [QML interfaces guide](#qml-interfaces-guide)
   - [Components](#components)
     - [General Input](#general-input)
       - [CheckBox](#checkbox)
@@ -925,7 +925,7 @@ Example:
 
 ## An Example
 We'll create a simple analysis input panel to show the workflow.
-Read first the Guide to adding a module in JASP. In this way, when you edit your QML file, the changes made will be automatically seen in JASP. You can play with the components and their properties, and see immediately the output in JASP.
+Read first the [tutorial on developing a JASP module](jasp-modules-tutorial.md) and install your module as a developer module. Then, each time you edit your QML file, reinstall the module and refresh it in JASP (see [the development cycle](jasp-module-workflow.md#step-5-the-development-cycle)) to see the changes. You can play with the components and their properties, and see the output in JASP.
 
 
 ### 1. Specifying Imports
@@ -946,7 +946,7 @@ We can begin actual work on the QML file, first we have to tell the engine where
 
 </details>
 
-In the future, we will require using qualified namespace for the import statements for the JASP QML modules [see here](https://doc.qt.io/qt-5/qtqml-syntax-imports.html#importing-into-a-qualified-local-namespace).
+In the future, we will require using qualified namespace for the import statements for the JASP QML modules [see here](https://doc.qt.io/qt-6/qtqml-syntax-imports.html#importing-into-a-qualified-local-namespace).
 
 <details>
 	<summary>Code</summary>
@@ -1030,11 +1030,11 @@ It's now a matter of mixing and matching the previously shown components to crea
 </details>
 
 ## Advanced Usage
-QML is a very flexible format, besides giving you access to all of the built-in components and our JASP-components that are detailed under [components](#components) you can also add your own components! If you add a qml-file to the [qml directory](#/jasp-module-structure.md#qml), for instance `Example.qml`, then it will be treated as a component by all other files in the directory. Make sure to give the file an actual capital as first letter though, otherwise qml will not see it as a component. Then you can use it in another qml file simply by adding `Example { id: yourExampleComponent }` and set any of the properties the root-component of your component if desired.
+QML is a very flexible format, besides giving you access to all of the built-in components and our JASP-components that are detailed under [components](#components) you can also add your own components! If you add a qml-file to the [qml directory](jasp-module-structure.md#qml), for instance `Example.qml`, then it will be treated as a component by all other files in the directory. Make sure to give the file an actual capital as first letter though, otherwise qml will not see it as a component. Then you can use it in another qml file simply by adding `Example { id: yourExampleComponent }` and set any of the properties the root-component of your component if desired.
 
 This will give you the opportunity to create reusable parts, for instance, each of your analyses might share a common core. You could add this to a `Core.qml` and then this could be part of each analysis and be exactly the same everywhere. If you then also make sure to have a common function in R that uses the options specified in the `Core.qml`-component you can reuse that as well.
 
-The possibilities here are rather extended and possibly even endless. See [the Qt QML tutorials](https://doc.qt.io/qt-5/qml-tutorial.html) or the [official documentation](https://doc.qt.io/qt-5/qtqml-index.html) for more information on this.
+The possibilities here are rather extended and possibly even endless. See [the Qt QML tutorials](https://doc.qt.io/qt-6/qml-tutorial.html) or the [official documentation](https://doc.qt.io/qt-6/qtqml-index.html) for more information on this.
 
 
 ## Custom Imports

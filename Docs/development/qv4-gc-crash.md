@@ -1,6 +1,6 @@
 # QtQml GC crash (`QV4::markDrain`) — investigation write-up
 
-*Status: root-caused as a Qt/QML GC-heap lifetime bug; not fixed in JASP (would need a Qt-side change or a deeper ownership rework). All the JASP-side mitigations we *could* safely make are committed. This document is the complete record in case we want to file a Qt issue or revisit the fix later.*
+*Status: worked around in JASP. The root cause turned out to be two bugs in Qt's incremental QML garbage collector (Qt 6.8 through at least 6.12, not fixed upstream yet), not the JS-heap/ownership problem this write-up originally suspected. `installQmlGcRescan` (`Desktop/utilities/qmlgcrescan.{h,cpp}`, installed on MainWindow's QML engine in `Desktop/mainwindow.cpp`) re-runs the missing GC passes; the header comment of `qmlgcrescan.h` describes the actual root cause, the cost and when the workaround can be removed. The rest of this document is the original investigation record.*
 
 ## Crash signature
 
@@ -77,13 +77,13 @@ user.
 |---|---|
 | `QML_DISABLE_DISK_CACHE=1` | no effect (2/2 still crashed) |
 | `QV4_GC_TIMELIMIT=0` (atomic, non-incremental GC) | appeared to fix (3/3 clean) but crash recurred in later supervised runs — **the stale object is marked regardless of slicing** |
-| Deferred teardown: `deleteLater` for Analysis + AnalysisForm instead of synchronous deletes | crash persists; kept anyway (correct pattern, see commit `032c74952`) |
+| Deferred teardown: `deleteLater` for Analysis + AnalysisForm instead of synchronous deletes | crash persists; kept anyway (correct pattern, see the next section) |
 | `QV4_MM_CROSS_VALIDATE_INCREMENTAL_GC=1` | not yet tried — Qt's own mark-bitmap validator; would confirm the mark-state inconsistency and print `"Cross Validation Error on chunk ..."` |
 | Guarding wrapper invalidation from JASP side (e.g. `QQmlEngine::setObjectOwnership(CppOwnership)` on the form tree) | not attempted; ownership is parent-chain based today |
 
 ## What we fixed anyway (committed, all verified)
 
-Commit `032c74952` (bundle) and `6dd3f080a`:
+Originally commits `032c74952` (bundle) and `6dd3f080a`; these hashes no longer exist in the history because they were squashed when merged:
 
 1. **Results web view memory leak** (`Desktop/html/js/analyses.js`): `removeAnalysis`'s
    jQuery animation callback assigned `this.analyses = _.without(...)` with `this` =

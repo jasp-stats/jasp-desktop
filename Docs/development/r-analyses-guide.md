@@ -32,7 +32,7 @@ Table of Contents:
 - [Step 4 - Checking for Errors](#step-4---checking-for-errors)
 - [Step 5 - Creating Output Tables and Plots](#step-5---creating-output-tables-and-plots)
   * [Step 5.1 - Tables](#step-51---tables)
-    + [Step 5.1.1 - Creating a JASP Table](#step-511---creating-a-jasp-table)
+    + [Step 5.1.1 - Title](#step-511---title)
     + [Step 5.1.2 - Dependencies](#step-512---dependencies)
     + [Step 5.1.3 - Citations](#step-513---citations)
     + [Step 5.1.4 - Column Specification](#step-514---column-specification)
@@ -69,7 +69,7 @@ Table of Contents:
   * [Storing Results in the State](#storing-results-in-the-state)
   * [Retrieving the State Object](#retrieving-the-state-object)
 - [ADDENDUM III - Images](#addendum-iii---images)
-- [ADDENDUM Ⅳ - Math](#addendum-Ⅳ---math)
+- [ADDENDUM Ⅳ - Math](#addendum-ⅳ---math)
 
 ## Step 1 - Creating the Main Analysis Function
 Each analysis in JASP needs a main analysis function. This function will provide an overview of all output elements and steps that are needed to conduct the full analysis. The name of your analysis must match the (case sensitive) name you specified in your `inst/description.qml` file under `"function":`.
@@ -756,7 +756,7 @@ We have one table so far, let's create a plot, too. This will be the final outpu
 
 </details></p>
 
-The origin of the name `"binomialPlot"` will become apparent in [Step 5.2.5 - Adding the Plot to the Output](#step-525---adding-the-plot-to-the-output).
+The origin of the name `"binomialPlot"` will become apparent in [Step 5.2.4 - Adding the Plot to the Output](#step-524---adding-the-plot-to-the-output).
 
 #### Step 5.2.1 - Creating a JASP Plot
 A JASP plot requires fairly little markup. All we have to do at the start is create a JASP plot object with a title, a width and height (in pixels):
