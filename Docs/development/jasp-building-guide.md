@@ -77,7 +77,7 @@ Traceback (most recent calls last):
 ```
 
 To avoid this, create a personal access token (PAT) under `Settings -> Developer settings -> Personal access tokens` on GitHub, or [click here](https://github.com/settings/tokens/new).
-For the public requests the build normally makes, the token needs no scopes or permissions; a bundle URL that points to a draft (unpublished) release asset needs a token with access to that repository.
+For the public requests the build normally makes, the token needs no scopes or permissions; a bundle URL that points to a draft (unpublished) release asset needs a token that can read that draft: it must belong to an account with write access to the repository (only those see drafts) and be allowed to read its contents (a fine-grained token with *Contents: read* on that repository, or a classic token with the `repo` scope).
 ![Shows the settings page on github](img/GithubPersonalToken.png)
 
 The token matters for:
