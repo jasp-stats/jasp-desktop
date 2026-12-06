@@ -7,7 +7,7 @@ To make this possible you can add a file to your module, `Upgrades.qml`, which y
 Then whenever a jasp-file is loaded that contains analyses made with an older version of your module, JASP applies the upgrades from this file to them.
 
 # Upgrades.qml
-This file contains a description of what upgrades your module offers, of which the simplest case is simply [renaming an analysis function](#upgradesqml). Further possibilities are [renaming an option](#rename-option) or [adding an option with a default value](#set-option). You can also [remove an option](#remove-option) or even run custom [javascript](#javascript). And in all cases this can be done under certain [conditions](#conditionals) but that might only be rarely used. Furthermore there is the possibility of showing [messages](#messages) to the user which can be useful in the case of breaking changes.
+This file contains a description of what upgrades your module offers, of which the simplest case is simply [renaming an analysis function](#upgradesqml). Further possibilities are [renaming an option](#rename-option) or [adding an option with a default value](#set-option). You can also [remove an option](#remove-option), run custom [javascript](#javascript) or, as a last resort, [reset all options of an analysis](#incompatible-changes). And in all cases this can be done under certain [conditions](#conditionals) but that might only be rarely used. Furthermore there is the possibility of showing [messages](#messages) to the user which can be useful in the case of breaking changes.
 
 The rough structure of `Upgrades.qml` is an `Upgrades{}` QML Item with one or more `Upgrade{}` items in it. Each of these upgrades consists at least of a `functionName`, `fromVersion` and a `toVersion` field. The `functionName`-field specifies which analysis (called `function` here) is targeted while `fromVersion` and `toVersion` predictably define from which module-version it will be upgraded and to which one. 
 
@@ -34,17 +34,14 @@ Upgrades
 To actually change the options for the qml form belonging to the analysis/function in question one needs to add one or more `Change*` QML items as described in the rest of this document.
 
 ### Upgrade Order
-Keep in mind that the order of `Upgrade`s within `Upgrades` is not important. However you should only ever have a single `Upgrade` with a particular combination of `functionName` and `fromVersion`, because those are used to find the right `Upgrade` to be applied to a particular version of an analysis. And these will be chained for multiple versions. So suppose you have an upgrade for an analysis from version `0.1` to `0.2`, and an upgrade from `0.3` to `0.4`. Then when you load an analysis made with module version `0.0.1` JASP is smart enough to figure that it should apply `0.1 -> 0.2` and then `0.3 -> 0.4`. So you do not need to specify an `Upgrade` for each version of your module, but just for the changes that need to be made. And JASP will chain them for you.
+Keep in mind that the order of `Upgrade`s within `Upgrades` is not important. However you must only ever have a single `Upgrade` with a particular combination of `functionName` and `fromVersion`, because those are used to find the right `Upgrade` to be applied to a particular version of an analysis (see [mistakes in Upgrades.qml](#mistakes-in-upgradesqml) for what happens otherwise). And these will be chained for multiple versions. So suppose you have an upgrade for an analysis from version `0.1` to `0.2`, and an upgrade from `0.3` to `0.4`. Then when you load an analysis made with module version `0.0.1` JASP is smart enough to figure that it should apply `0.1 -> 0.2` and then `0.3 -> 0.4`. So you do not need to specify an `Upgrade` for each version of your module, but just for the changes that need to be made. And JASP will chain them for you.
 
 ### Versions
 The module author or maintainer makes sure that the version in `DESCRIPTION` and `Description.qml` is updated at least for every new version of JASP.
 If, of course, any changes were made, but this is the usual case.
 Those versions are then used to specify the `to` and `from` fields.
 
-#### Older versions (<=0.15)
-Before JASP 0.15 was released the analyses were always saved with the version of JASP itself, so all analyses/modules in 0.14.1 would have that version. For 0.15 I manually made sure that the versions for each module were also 0.15 by setting that in `Description.qml` (this should be centralized to `DESCRIPTION` as [specified here](https://github.com/jasp-stats/INTERNAL-jasp/issues/1251)).
-
-Since we do try to keep the versionnumber of the module the same as that in JASP it might not be obvious but the versions you need to specify corrects upgrades are those **versions of the module** and not those of JASP.
+Since we do try to keep the version number of the module the same as that of JASP it might not be obvious, but the versions you need to specify in upgrades are those **versions of the module** and not those of JASP. Analyses saved before JASP 0.15 only have the version of JASP itself, see [migrating from oldschool modules](#migrating-from-oldschool-modules).
 
 # Changing Options
 Besides changing the name of your module or the function called for analysis you can also change the options stored in a jasp-file by older versions of your module. In case you aren't sure what is meant by options: these are the values stored in a json format by the QML form of your analysis. Each option has a name and this is the exact same `name:` as you specify in the QML forms. 
@@ -162,7 +159,32 @@ Upgrade
 }
 ```
 
-Note that both checkboxes must already exist in `options` for this to work. If the checkboxes are new elements, they must be first added to `options`. This can be done with the `ChangeCopy` item:
+Note that by default the option `name` must already exist in `options`: otherwise the `ChangeJS` is skipped and only a line is written in the log (for a module loaded in development mode JASP shows an "Analysis Upgrade Failed" warning instead). If the checkboxes are new elements, set `isNewOption: true`; the `ChangeJS` then creates the option:
+```qml
+Upgrade
+{
+	functionName: "SomeAnalysis";	fromVersion: "0.1";		toVersion: "0.2";
+
+	// checkboxDoSomething and checkboxDoSomethingElse do *not* exist in version 0.1
+	ChangeJS
+	{
+		name:			"checkboxDoSomething";
+		isNewOption:	true
+		jsFunction:		function(options) { return options["radiobuttons"] === "something";	}
+	}
+
+	ChangeJS
+	{
+		name:			"checkboxDoSomethingElse";
+		isNewOption:	true
+		jsFunction:		function(options) { return options["radiobuttons"] === "somethingElse";	}
+	}
+}
+```
+
+Keep in mind that JASP applies every change twice: to the options and to the column-encoding metadata in `options[".meta"]` (errors in that second pass are only logged). So a `ChangeJS` also calls `jsFunction` with the `.meta` object, and stores the result there, when `.meta` contains `name` or when `isNewOption` is `true`.
+
+Another way is to first add the options with a `ChangeCopy` item:
 ```qml
 Upgrade
 {
@@ -198,7 +220,7 @@ Upgrade
 Many more examples could be given here but the basic takeaway is that `jsFunction` gets an `options` javascript-object consisting of named entries.
 Each name is the same `name:` as each item in the qml form for your analysis has and the value is whatever kind of value such an item stores.
 If you've nested QML Items within each other that doesn't mean that they will be nested in `options`, in fact everything will be on the same level.
-An example of the options from a very simple form with a `Checkbox` and a `TextField` would be:
+An example of the options from a very simple form with a `CheckBox` and a `TextField` would be:
 ```json
 {
 	"checkboxA":	true,
@@ -215,9 +237,9 @@ A very good example of `ChangeJS` being used productively is when you've renamed
 RadioButtonGroup
 {
 	name:	"someRadios"
-	RadioButton { value: "aOption"; title: "A" }
-	RadioButton { value: "bOption"; title: "B" }
-	RadioButton { value: "cOption"; title: "C" }
+	RadioButton { value: "aOption"; label: "A" }
+	RadioButton { value: "bOption"; label: "B" }
+	RadioButton { value: "cOption"; label: "C" }
 }
 ```
 And you want to change it to:
@@ -225,9 +247,9 @@ And you want to change it to:
 RadioButtonGroup
 {
 	name:	"someRadios"
-	RadioButton { value: "optionA"; title: "A" }
-	RadioButton { value: "optionB"; title: "B" }
-	RadioButton { value: "optionC"; title: "C" }
+	RadioButton { value: "optionA"; label: "A" }
+	RadioButton { value: "optionB"; label: "B" }
+	RadioButton { value: "optionC"; label: "C" }
 }
 ```
 This can be easily achieved through:
@@ -333,6 +355,20 @@ Upgrade
 }
 ```
 
+## Incompatible changes
+Sometimes the options of an old version cannot be translated into the new ones at all. Then add a `ChangeIncompatible` item with a `msg`: it removes all options of the analysis, so the form shows its default values, and it replaces the stored results by an error that shows the `msg`. The user then has to redo the analysis.
+```qml
+Upgrade
+{
+	functionName: "SomeAnalysis";	fromVersion: "0.1";		toVersion: "0.2";
+
+	ChangeIncompatible
+	{
+		msg: qsTr("This analysis was made with an older version of the module and its options cannot be converted. Please redo the analysis.")
+	}
+}
+```
+
 ## Conditionals
 There are scenarios where you might only want to apply a certain `Change*` when certain other values are set to something in particular.
 You could do this through `ChangeJS` item, but that would mean you would have to copy the code for each new value or some other complicated way of fixing that.
@@ -398,7 +434,7 @@ Upgrade
 			// So loading the first SomeAnalysis being upgraded this run did not have the weird rename.
 			// But because this condition is checked *afterwards* the next SomeAnalysis-upgrade will have the rename...
 			// Because we've just set it to "true" and the value is kept.
-			// It is very unlikely this is ever desirable but I'm showing it here to make modulewriters aware of the pitfalls of hacky code.
+			// It is very unlikely this is ever desirable, it is only shown here to make module writers aware of the pitfalls of hacky code.
 			return false;
 		}
 	}
@@ -460,9 +496,9 @@ Upgrade
 		ChangeRename {	from: "unnecessary";	to: "dependent"; 		
 			msg: "And just one more for the heck of it to show how they'd be combined."	}
 
-		...
+		// ...
 		ChangeRename {	from: "restrictedModelHeteroskedasticity";				to: "restrictedSE"											}
-		...
+		// ...
 
 		// Change of option value that is passed directly to the restriktor package: before it was 'none', but the package now uses 'standard'
 		ChangeSetValue
@@ -484,11 +520,10 @@ When a control has a message and it is inside a folded section it will look like
 Once opened it reveals a normal control message (while keeping the section expander accentuated:
 ![Control message inside earlier folded section](img/upgrades/ControlMessageInSection.png)
 
+## Mistakes in Upgrades.qml
+JASP checks the structure of `Upgrades.qml` while it loads it: no two `Upgrade`s may have the same `functionName` and `fromVersion`, every `Upgrade` must be a child of `Upgrades`, and every `Change*` item must be a child of an `Upgrade`. If a check fails, or the file is not valid QML, the module is still loaded, but none of its upgrades are used: JASP shows the warning "Loading upgrades for module ... failed" with the errors, and files made with older versions of the module are opened without any upgrade.
+
 ## Migrating from Oldschool Modules
-This process of upgrading modules via Upgrades.qml and having all the code for a single module in a single separate repository and `git submodule` was introduced with version `0.15` of JASP. Because there were no modules then, there were also no module-versions and so the version of JASP is used.
-This is important to keep in mind, because it means that the basic version for each module is actually `0.14.3`.
-This because while the latest version that we had displayed on [our website](https://jasp-stats.org) was `0.14.1` and you might expect that to be the correct version to start off from. But we actually also silently released a `0.14.3` to fix a linux-specific problem and by using that version in combination with the "version chaining" described in the introduction of this manual it will resolve nicely.
+Modules with their own versions and `Upgrades.qml` were introduced with JASP `0.15`. Analyses saved by older versions of JASP have no module version, so JASP uses the version of JASP that saved them. The last version before `0.15` was `0.14.3` (a silent release after `0.14.1`), so an `Upgrade` for these analyses should use `fromVersion: "0.14.3"`: thanks to the version chaining described in the [upgrade order](#upgrade-order) it also applies to files saved with `0.14.1` or earlier.
 
-Because the componentnumbers of each version are all separate numbers that means that the first version of your module, if it was already present in JASP before `0.15` should be `0.15` or at `0.>14` or `>0.?.?`. And in that case the easiest scenario is choosing `0.15`.
-
-The modules were also renamed from for instance "Reliability" to "jaspReliability" but JASP already handles that for you so you can be sure the right module is selected on loading.
+The modules were also renamed, for instance from "Reliability" to "jaspReliability", but JASP handles that for you.
