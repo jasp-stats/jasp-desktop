@@ -115,7 +115,7 @@ On MSIX builds, launch the engine with the package-family AppContainer SID inste
 4. Check that the sandbox is still intact under the package SID: the engine token has low
    integrity and no capabilities, outbound network access fails, reading a user file in
    `Documents` outside `JASP_Sandbox` fails, and desktop–engine IPC still works. The EFSPoC tests
-   identity and `LocalCache` I/O only, not these.
+   identity, `LocalCache` I/O and reading the install tree only, not these.
 
 Remaining before end-to-end proof: install JASP's own MSIX on a machine with Application Protected
 encryption and run the real engine through this launch branch. If an engine under the package SID

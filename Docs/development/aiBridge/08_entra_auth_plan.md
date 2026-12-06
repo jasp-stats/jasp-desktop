@@ -1016,7 +1016,7 @@ stays the default for that preset; gateway presets should default to `id_token`.
   (OIDC Core 11 treats it as requiring explicit consent), so their silent refresh degrades to
   hourly re-prompts unless the administrator includes it. We ship `authOfflineAccess` instead:
   appended by default — Entra grants it, and persistence is a feature users feel — while "off"
-  sends exactly the configured scopes for IdPs that reject or specially consent it. The
+  leaves out `offline_access` (JASP still adds `openid profile`) for IdPs that reject or specially consent it. The
   consequence is surfaced in the log at token acquisition, so the failure is no longer
   invisible until a session outlives an hour.
 - **Their `Token exchange failed (HTTP 401)` troubleshooting entry** — the IdP app was
@@ -1156,7 +1156,7 @@ identity provider is configuration rather than new fields:
 | loopback | `authRedirectPort` | `0` = ephemeral (default) | pinned only for IdPs that match the port exactly (Okta) |
 | endpoints | `authAuthorizationUrl` / `authTokenUrl` | optional, set together | empty = derived — the fixed v2 layout for Entra; foreign issuers press **Discover endpoints** (manual OIDC discovery) or paste their URLs |
 | wire token | `authTokenType` | `access_token` (default) / `id_token` | which JWT is the bearer; `id_token` gives `aud` = client id — the gateway shape |
-| persistence | `authOfflineAccess` | "" / `on` (default) = append `offline_access` / `off` | `off` = no `offline_access` (still `openid profile` + the configured scope) — no refresh token, so no persistence and a re-prompt at expiry (logged) |
+| persistence | `authOfflineAccess` | "" / `on` (default) = append `offline_access` / `off` | `off` = no `offline_access` (still `openid profile` + the configured scope) — normally no refresh token, so a re-prompt at expiry (logged); a refresh token stored earlier is still used |
 
 Pre-rename keys — `entraTenant`, `entraScope`, and the `entra` scheme value — are
 still **read** on load so config written before the rename keeps resolving; only
@@ -1184,7 +1184,7 @@ Shipped preset in `Resources/defaultProviders.json`: **"Azure OpenAI (Entra ID)"
 
 ## 5. Phases
 
-### Phase 0 — Prerequisites — ✅ DONE
+### Phase 0 — Prerequisites — ✅ DONE except the secondary test tenant
 
 - [x] Tenant is Entra-primary (no ADFS involved)
 - [x] App registration created (values in §1b)
@@ -1374,7 +1374,7 @@ it needs no shipped binary.
 | No supported C++ SDK from Microsoft | Medium | Browser flow uses standard OAuth 2.0 + OIDC; nothing Microsoft-specific to break |
 | CA policy that *mandates* brokered auth | High | Cannot be served today — see §3b. Surfaced by the §9 onboarding questions, not discovered at pilot |
 | Loopback blocked / browser cannot launch | Low | Device-code fallback (Phase 5) |
-| Linux token persistence not verified in the app | Low | Refresh tokens persist in the OS vault (Phase 4): Windows and macOS verified; on Linux the Secret Service backend writes to the default keyring when one is available, but in-app verification is pending |
+| Linux token persistence not verified in the app | Low | Refresh tokens persist in the OS vault (Phase 4): restart verified on macOS only, Windows uses Credential Manager without a recorded restart test; on Linux the Secret Service backend writes to the default keyring when one is available, but in-app verification is pending |
 | ADFS / B2C tenants | Medium | Broker unsupported there anyway; the browser flow is the documented fallback |
 | `EncryptedSettingsStore` (formerly `SecretStore`) derives its key from a compiled-in seed plus machine and user identity | Medium | Never store refresh tokens there — Phase 4 uses the OS vault (`SecretVault::Degrade::Never`) |
 | Windows-only broker | — | No longer relevant: the browser flow is cross-platform |
