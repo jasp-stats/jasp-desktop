@@ -237,16 +237,16 @@ ParsedArguments::ParsedArguments(int argc, char *argv[])
 	{
 		std::cerr	<< "JASP can be started without arguments, or the following: ";
 		if(AppInfo::proMode())
-			std::cerr	<< "{ --help | -h | filename (filedata1 filedata2 ...) | --unitTest filename | --unitTestRecursive folder | --save | --timeOut=10 | --logToFile | --hide | --rpcPort=48164 | --outputDir | --export=<Html/Pdf/No/Jasp> | --inputDataDir | --keepMissingColsWhenSyncing | --keepJASPOpen } \n";
+			std::cerr	<< "{ --help | -h | filename (filedata1 filedata2 ...) | --unitTest filename | --unitTestRecursive folder | --save | --timeOut=10 | --logToFile | --hide | --rpcPort=48164 | --outputDir | --exportType=<Html/Pdf/No/Jasp> | --inputDataDir | --keepMissingColsWhenSyncing | --keepJASPOpen } \n";
 		else
 			std::cerr	<< "{ --help | -h | filename | --unitTest filename | --unitTestRecursive folder | --save | --timeOut=10 | --logToFile | --hide | --rpcPort=48164 } \n";
 		std::cerr	<< "If a filename is supplied JASP will try to load it. \n";
 		if(AppInfo::proMode())
 		{
-			std::cerr	<< "If a filedata or several filedata are supplied, then JASP will synchronize the JASP file with the new data. In this case it will per default export the results in HTML format (to export it on other format use the --export argument)\n"
+			std::cerr	<< "If a filedata or several filedata are supplied, then JASP will synchronize the JASP file with the new data. In this case it will per default export the results in HTML format (to export it on other format use the --exportType argument)\n"
 						<< "If --outputDir is specified, then the results are exported in this folder, if not it will be exported in the same folder as the data file.\n"
 						<< "if --inputDataDir is specified, all the data files in this folder (and subfolders) will be used for the synchronization. It can be specified more than once to use several folders, also together with data files given one by one. A data file that is found more than once is used only once.\n"
-						<< "Per default after synchronizing with a data file, it will export the result, except if --export=No is specified.\n"
+						<< "Per default after synchronizing with a data file, it will export the result, except if --exportType=No is specified.\n"
 						<< "It will also remove columns after synchronizing if the column did not exist, except if --keepMissingColsWhenSyncing is specified: in this case, synchronization will keep columns not specified in the new dataset.\n"
 						<< "  Every column that is missing is kept, so the columns of the new data file are added next to the ones already there instead of taking their place. Within one JASP session that adds up: synchronizing several data files after one another leaves the data holding all columns of all of them, the ones that are missing from the last file being empty. Every data file gets its own JASP process (so it starts from the JASP file again) unless you keep JASP open yourself with --keepJASPOpen.\n"
 						<< "Also per default JASP will be automatically closed after synchronizing (and exporting the result), except if --keepJASPOpen is specified. With more than one data file that leaves you with a JASP per data file, all started at once and all open at the same time.\n";
@@ -255,7 +255,7 @@ ParsedArguments::ParsedArguments(int argc, char *argv[])
 					<< "If --unitTest is specified JASP will refresh all analyses in \"filename\" (which must be a JASP file) and see if the output remains the same and will then exit with an errorcode indicating succes or failure.\n"
 					<< "If --unitTestRecursive is specified JASP will go through specified \"folder\" and perform a --unitTest on each JASP file. After it has done this it will exit with an errorcode indication succes or failure.\n"
 					<< "For both testing arguments there is the optional --save argument, which specifies that JASP should save the file after refreshing it.\n"
-					<< "For both testing arguments there is the optional --timeout argument, which specifies how many minutes JASP will wait for the analyses-refresh to take. Default is 10 minutes.\n"
+					<< "For both testing arguments there is the optional --timeOut argument, which specifies how many minutes JASP will wait for the analyses-refresh to take. Default is 10 minutes.\n"
 					<< "If --logToFile is specified then JASP will try it's utmost to write logging to a file, this might come in handy if you want to figure out why JASP does not start in case of a bug.\n"
 					<< "If --hide is specified then JASP will not be shown during recursive testing or reporting.\n"
 					<< "If --safeGraphics is specified then JASP will be started with software rendering enabled, this will be saved to your settings.\n"
