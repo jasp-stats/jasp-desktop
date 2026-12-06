@@ -7,7 +7,7 @@ JASP is made up of two parts, or executables. The *JASP* graphical user interfac
  - As an executable binary, the JASP graphical user interface is released under the [GNU Affero General Public License, version 3](https://www.gnu.org/licenses/agpl.txt)
  - As an executable binary, the JASP engine is released under the [GNU General Public License, version 2](https://www.gnu.org/licenses/gpl2.txt)
 
-The license texts are in the repository: `COPYING.txt` (AGPL3) at the top level and `Engine/COPYING` (GPL2). Third-party components that need a notice (the R logo and Qt) are listed in `NOTICE.txt`.
+The license texts are in the repository: `COPYING.txt` (AGPL3) at the top level and `Engine/COPYING` (GPL2). `NOTICE.txt` covers the R logo and Qt; the third-party code inside the source tree (jsoncpp, base64, SimpleCrypt, toml++) carries its own license header.
 
 The JASP source code itself is licensed:
 
@@ -15,12 +15,12 @@ The JASP source code itself is licensed:
  - Engine: GPL2+
  - Desktop: AGPL3+
 
-The repository has more C++ folders than these three. The table lists every folder that is built into JASP, what it is built into, and the license headers its source files (`.c`, `.cpp`, `.h`, `.hpp`, `.cc`, `.mm`) carry. Counted with a script on the files tracked in git, December 2026; "other" means a third-party license (jsoncpp, base64, toml++).
+The repository has more C++ folders than these three. The table lists every folder that is built into JASP, what it is built into, and the license headers its source files (`.c`, `.cpp`, `.h`, `.hpp`, `.cc`, `.mm`) carry. Counted with a script on the files tracked in git, December 2026; "other" means a third-party license (jsoncpp, base64, SimpleCrypt, toml++).
 
 | Folder | Built as | AGPL3+ | GPL2+ | other | no header |
 |---|---|---|---|---|---|
 | `Common` | static library | 5 | 12 | 13 | 16 |
-| `CommonData` | static library | 15 | 6 | 1 | 36 |
+| `CommonData` | static library | 15 | 6 | 3 | 34 |
 | `QMLComponents` | static library (QML module) | 133 | 0 | 0 | 71 |
 | `R-Interface` | static library; on Windows a DLL built with MinGW | 0 | 3 | 0 | 0 |
 | `SyntaxInterface` | shared library for the jaspSyntax R package | 1 | 2 | 0 | 0 |
@@ -31,7 +31,7 @@ The JASP graphical user interface, with the filename *JASP*, is built from the *
 
 The JASP engine, with the filename *JASPEngine*, is built from the *Engine* folder and links *QMLComponents*, *CommonData*, *Common* and *R-Interface* (on Windows a separate DLL; `Engine/CMakeLists.txt`). As a binary, it is released under the GPL2 (and cannot be released under the GPL3 because, at present, it has a number of R package dependencies which are GPL2 only). See the open question below.
 
-The R code that runs the analyses is not in this repository's `Engine` folder. It lives in the `Engine/jaspBase` submodule and in the module repositories (`jaspDescriptives`, `jaspRegression`, …). jaspBase and the modules checked for this document (jaspDescriptives, jaspRegression) declare GPL version 2 or later in their `DESCRIPTION` files, and their `.R` files that carry a header use the GPL2+ header shown below. A few `.R` helper files are in `CommonData/R/`.
+The R code that runs the analyses is not in this repository's `Engine` folder. It lives in the `Engine/jaspBase` submodule and in the module repositories (`jaspDescriptives`, `jaspRegression`, …). jaspBase and the modules checked for this document (jaspDescriptives, jaspRegression) declare GPL version 2 or later in their `DESCRIPTION` files, and their own `.R` files that carry a header use the GPL2+ header shown below. Code copied from other packages keeps its upstream notice (for example the MASS `stepAIC` code in jaspRegression). A few `.R` helper files are in `CommonData/R/`.
 
 Open question for the maintainers
 ---------------------------------

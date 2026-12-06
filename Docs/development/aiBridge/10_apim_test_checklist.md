@@ -180,9 +180,9 @@ The endpoint must be the **operation's frontend path**, not the Azure-native one
 handles the translation to the backend.
 
 > **`endpoint` is the complete URL.** `aiBridge.cpp` uses it verbatim (`QNetworkRequest
-> request{QUrl(ep)}`); nothing is appended. Configured as
-> `https://<openai-resource>.openai.azure.com`, it produced a POST to
-> `…/openai/v1/chat/completions` — confirmed in the log, so the whole path lives in this field.
+> request{QUrl(ep)}`); nothing is appended, so the whole path lives in this field. For the
+> direct route that is `https://<openai-resource>.openai.azure.com/openai/v1/chat/completions`,
+> as in the shipped preset.
 
 **On authority:** the preset ships `organizations`, which accepts any work account. The policy
 pins `tenant-id`, so an account from another tenant is rejected at APIM. Pinning `authAuthority`

@@ -64,13 +64,13 @@ side. Waiting is also the only reason the exit code can say anything about a dat
 | Option | Enterprise only | What it does |
 | --- | --- | --- |
 | `--inputDataDir <folder>` | yes | Use every data file in this folder *and its subfolders* instead of naming them one by one. Give it more than once to use several folders. |
-| `--outputDir <folder>` | yes | Write all results here. Without it, each result lands next to its own data file. The folder is created if it does not exist. |
+| `--outputDir <folder>` | yes | Write all results here. Without it, each result lands next to its own data file. The folder must already exist. |
 | `--exportType=Html/Pdf/Jasp/No` | yes | Default is Html. If `No` is used, only synchronize and refresh is done: can be useful to check that a set of data files runs through without errors. |
 | `--keepMissingColsWhenSyncing` | yes | Keep columns that the new data file does not have, instead of removing them. See below. |
 | `--keepJASPOpen` | yes | Leave JASP open at the end instead of closing it. With several data files that means a JASP per data file, all open at once. |
 | `--save` | no | Save the `.jasp` file after refreshing. Same as `--exportType=Jasp` |
 | `--timeOut=<minutes>` | no | How long to wait for the analyses of one data file. Default is 10. |
-| `--logToFile` | no | Write logging to a file, for when a run does something you did not expect. |
+| `--logToFile` | no | Write logging to a file, for when a run does something you did not expect. Only works for a run with a single data file: it is not passed on to the JASPs started per data file. |
 
 `--save`, `--timeOut` and `--logToFile` are accepted by every build, because they also serve other
 command-line uses such as `--unitTest`. A batch run itself still needs JASP Enterprise.
@@ -185,6 +185,6 @@ fi
 
 ## When something goes wrong
 
-* Add `--logToFile` and look at the log if a run fails without a clear message.
+* If a run fails without a clear message, run the failing data file on its own with `--logToFile` and look at the log.
 * Use `--exportType=No` together with `--keepJASPOpen` and one data file to inspect the
   synchronized data by hand.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phases 0–3 done; browser sign-in verified end-to-end on macOS (Phase 2). Phase 4 (OS vault) mostly done, Phase 6 partly done; Phases 5 and 7 open. See §5. |
+| **Status** | Phases 1–3 done, Phase 0 except the secondary test tenant. Browser sign-in was verified end-to-end on macOS, but with the earlier `http://localhost` redirect; re-verification with `http://127.0.0.1/callback` is pending. Phase 4 (OS vault) mostly done, Phase 6 partly done; Phases 5 and 7 open. See §5. |
 | **Scope** | Identity-based auth for the AI chat feature (`AiBridge`) |
 | **Driver** | Enterprise customers require identity-based auth; no static API keys distributed to users |
 | **Decision** | **System browser + loopback PKCE** (QtNetworkAuth). **No third-party binaries.** |
@@ -54,8 +54,9 @@ already compatible. The work is **token acquisition and lifecycle**.
 
 The tenant, domain and resource names of the vendor tenant are replaced by `<placeholders>`
 in this document. `<jasp-client-id>` is the value of `BrowserTokenProvider::defaultClientId()`
-in `Desktop/auth/browsertokenprovider.cpp`. The GUIDs that remain (`00000003-…`,
-`7d312290-…`, `5f1e8914-…`) are Microsoft's own first-party IDs, the same in every tenant.
+in `Desktop/auth/browsertokenprovider.cpp`. The GUIDs that remain are Microsoft's own
+first-party IDs, the same in every tenant (`00000003-…`, `7d312290-…`, `5f1e8914-…`), and the ID
+of the shipped preset in `Resources/defaultProviders.json` (`f2b9a4d1-…`).
 
 **RESOLVED — sign-in verified end-to-end.** Kept in full because the sequence is the
 map for onboarding any customer tenant, and because three of the four failures were
@@ -792,7 +793,7 @@ onboarded Claude Desktop can onboard JASP the same way.
 | `scopes` (default `openid profile email offline_access`) | `authScope` + those three implicit | ✅ have |
 | `authorizationUrl` / `tokenUrl` | `authAuthorizationUrl` / `authTokenUrl` | ✅ have — explicit endpoints, filled either by hand or by the **Discover endpoints** button, which fetches the IdP's `.well-known/openid-configuration` (a configuration-time action; the sign-in flow never fetches it) |
 | `redirectPort` (fixed loopback port) | `authRedirectPort` (0 = ephemeral) | ✅ have — Entra ignores the loopback port; Okta needs it pinned |
-| `appendOfflineAccess` | hardcoded | ❌ **make configurable** — some IdPs reject `offline_access` |
+| `appendOfflineAccess` | `authOfflineAccess` | ✅ have — the "Request offline access" checkbox in PrefsAI; some IdPs reject `offline_access` |
 | `bearerTokenType` — `id_token` (default) \| `access_token` | `authTokenType` (default `access_token`) | ✅ have (2026-09-23) — the gateway shape: an id_token's `aud` is the client id itself |
 | `resource` (RFC 8707) | — | not needed — Entra rejects the parameter; AD FS only |
 | `additionalRedirectReferrerHosts` | — | not applicable to our callback handling |
@@ -862,8 +863,8 @@ says *whose app signs the user in*. All four combinations are valid:
 
 | | Our shared app | BYO app |
 |---|---|---|
-| **Direct to Azure OpenAI** | shape 1 — the one thing tested | needs a gateway to be meaningful |
-| **Behind APIM** | shapes 2 / 3 | endpoint + `authClientId` + `id_token` |
+| **Direct to Azure OpenAI** | shape 1 — tested | needs a gateway to be meaningful |
+| **Behind APIM** | shapes 2 / 3 (shape 2 tested, see `10_apim_test_checklist.md`) | endpoint + `authClientId` + `id_token` |
 
 The useful consequence: **if a customer wants shape 3's property — a gateway that accepts only
 tokens minted for its own app — BYO is the easy route to it.** Shape 3 with our shared app needs
@@ -1155,7 +1156,7 @@ identity provider is configuration rather than new fields:
 | loopback | `authRedirectPort` | `0` = ephemeral (default) | pinned only for IdPs that match the port exactly (Okta) |
 | endpoints | `authAuthorizationUrl` / `authTokenUrl` | optional, set together | empty = derived — the fixed v2 layout for Entra; foreign issuers press **Discover endpoints** (manual OIDC discovery) or paste their URLs |
 | wire token | `authTokenType` | `access_token` (default) / `id_token` | which JWT is the bearer; `id_token` gives `aud` = client id — the gateway shape |
-| persistence | `authOfflineAccess` | "" / `on` (default) = append `offline_access` / `off` | `off` = exactly the configured scopes — no refresh token, so no persistence and a re-prompt at expiry (logged) |
+| persistence | `authOfflineAccess` | "" / `on` (default) = append `offline_access` / `off` | `off` = no `offline_access` (still `openid profile` + the configured scope) — no refresh token, so no persistence and a re-prompt at expiry (logged) |
 
 Pre-rename keys — `entraTenant`, `entraScope`, and the `entra` scheme value — are
 still **read** on load so config written before the rename keeps resolving; only
@@ -1261,8 +1262,9 @@ Debugging additions made while chasing the 401, all worth keeping:
 
 - [x] `Desktop/auth/secretvault.{h,cpp}` — generic key→blob vault, **Windows
       Credential Manager backend** (DPAPI-protected, user-visible in Control Panel).
-      macOS Keychain verified (2026-09-23); Linux stays in memory until libsecret
-      is exercised — same behaviour as before, no regression.
+      macOS Keychain verified (2026-09-23). On Linux the Secret Service backend
+      (below) stores the token when a keyring is available; in-app verification is
+      still pending.
       `SecretStore` is **not** used for refresh tokens (hardcoded `kMasterKeySeed` =
       obfuscation); it is the intended *fallback* backend for non-token secrets only.
 - [x] `BrowserTokenProvider` persists the refresh token (plus the account name) per
@@ -1306,8 +1308,8 @@ Debugging additions made while chasing the 401, all worth keeping:
 - [ ] `DeviceCodeTokenProvider` on `QOAuth2DeviceAuthorizationFlow`. Pure HTTPS:
       no browser, no loopback listener, no binaries. Covers locked-down machines,
       broken default browsers, remote/kiosk sessions.
-- [ ] `authBackend: "devicecode"` currently reports "not implemented yet"
-      (`AiBridge::configureTokenProvider()` in `aiBridge.cpp`) — wire it up here.
+- [ ] `authBackend: "devicecode"` reports "not implemented yet" when the token
+      provider is set up (`AiBridge::configureTokenProvider()` in `aiBridge.cpp`) — wire it up here.
 - [ ] Caveats to document: clunky UX, weaker against device code phishing, and it
       cannot satisfy device-compliance Conditional Access (no device presented).
 
@@ -1372,9 +1374,9 @@ it needs no shipped binary.
 | No supported C++ SDK from Microsoft | Medium | Browser flow uses standard OAuth 2.0 + OIDC; nothing Microsoft-specific to break |
 | CA policy that *mandates* brokered auth | High | Cannot be served today — see §3b. Surfaced by the §9 onboarding questions, not discovered at pilot |
 | Loopback blocked / browser cannot launch | Low | Device-code fallback (Phase 5) |
-| No token persistence on Linux yet | Low | Refresh tokens persist in the OS vault on Windows and macOS (Phase 4); on Linux the libsecret backend still awaits in-app verification, and the server-side SSO cookie usually makes re-sign-in silent |
+| Linux token persistence not verified in the app | Low | Refresh tokens persist in the OS vault (Phase 4): Windows and macOS verified; on Linux the Secret Service backend writes to the default keyring when one is available, but in-app verification is pending |
 | ADFS / B2C tenants | Medium | Broker unsupported there anyway; the browser flow is the documented fallback |
-| `EncryptedSettingsStore` (formerly `SecretStore`) master key is a binary constant | Medium | Never store refresh tokens there — Phase 4 uses the OS vault (`SecretVault::Degrade::Never`) |
+| `EncryptedSettingsStore` (formerly `SecretStore`) derives its key from a compiled-in seed plus machine and user identity | Medium | Never store refresh tokens there — Phase 4 uses the OS vault (`SecretVault::Degrade::Never`) |
 | Windows-only broker | — | No longer relevant: the browser flow is cross-platform |
 
 ---

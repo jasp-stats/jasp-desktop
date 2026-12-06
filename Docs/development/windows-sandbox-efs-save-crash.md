@@ -56,9 +56,10 @@ External reports of the same `CopyFile` behaviour: [openai/codex#46582](https://
 
 - `Utils::copyFileStreamed` (`Common/utils.{h,cpp}`) copies with streams, which works where
   `CopyFile` fails on Application Protected sources.
-- `JASPExporter::createSnapshot` (`Desktop/data/exporters/jaspexporter.{h,cpp}`) no longer throws:
-  it returns `false` with an error message when the snapshot dir cannot be created or the database
-  cannot be copied, and logs and skips other files that fail to copy.
+- `JASPExporter::createSnapshot` (`Desktop/data/exporters/jaspexporter.{h,cpp}`) no longer throws
+  on copy errors (but see the `printSnapshotContents` gap above): it returns `false` with an error
+  message when the snapshot dir cannot be created or copying the database fails, and logs and
+  skips other files that fail to copy. A session dir without a database is only logged.
 - The call site in `MainWindow::fileEventRequestHandler` (`Desktop/mainwindow.cpp`) reports a failed
   snapshot with `event->setComplete(false, …)` instead of crashing.
 - `JASPExporter::saveDataSet` removes the snapshot dir on every exit path (`ScopedSnapshotCleanup`).
@@ -111,6 +112,10 @@ On MSIX builds, launch the engine with the package-family AppContainer SID inste
 3. Once that works, test on MSIX whether the temp/app-data grants and `grantAccessToExeDir` can go
    (the `JASP_Sandbox` grant stays), each removal checked with the Phase 0 checker. That would also
    remove the slow "preparing sandbox" step on MSIX.
+4. Check that the sandbox is still intact under the package SID: the engine token has low
+   integrity and no capabilities, outbound network access fails, reading a user file in
+   `Documents` outside `JASP_Sandbox` fails, and desktop–engine IPC still works. The EFSPoC tests
+   identity and `LocalCache` I/O only, not these.
 
 Remaining before end-to-end proof: install JASP's own MSIX on a machine with Application Protected
 encryption and run the real engine through this launch branch. If an engine under the package SID
