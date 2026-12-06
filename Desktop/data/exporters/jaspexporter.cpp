@@ -139,7 +139,7 @@ bool JASPExporter::createSnapshotUnguarded(const std::string &snapshotPrefix, st
 
 		if (walkEc)
 		{
-			std::filesystem::remove_all(fullSnapshotPath, ec);
+			if (createdSnapshotDir) std::filesystem::remove_all(fullSnapshotPath, ec);
 			return fail("Failed to open session directory '" + sessionDir + "' (" + walkEc.message() + ")");
 		}
 
@@ -179,7 +179,7 @@ bool JASPExporter::createSnapshotUnguarded(const std::string &snapshotPrefix, st
 
 						if (isDb)
 						{
-							std::filesystem::remove_all(fullSnapshotPath, ec);
+							if (createdSnapshotDir) std::filesystem::remove_all(fullSnapshotPath, ec);
 							return fail("Could not copy the database file '" + relativePath.string() + "' (" + reason + ")");
 						}
 
@@ -191,7 +191,7 @@ bool JASPExporter::createSnapshotUnguarded(const std::string &snapshotPrefix, st
 			dirIt.increment(walkEc);
 			if (walkEc)
 			{
-				std::filesystem::remove_all(fullSnapshotPath, ec);
+				if (createdSnapshotDir) std::filesystem::remove_all(fullSnapshotPath, ec);
 				return fail("Failed to enumerate session directory '" + sessionDir + "' (" + walkEc.message() + ")");
 			}
 		}
