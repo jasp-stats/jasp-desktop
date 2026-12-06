@@ -35,7 +35,7 @@ Test names (use `-functions` on binary to list all). There are TWELVE test execu
 - `JASPTestColumnEncoderContext` — encoder indirection/extra-encodings (depends only on `Common`, unlike the others)
 - `JASPTestEngineImages` — resizes a plot on an engine that never ran an analysis (as after loading a .jasp file) and checks the decoded axis title; needs jaspBase and jaspGraphs from the installed jaspDescriptives module (or `JASP_TEST_MODULE_LIB`) and skips without them
 - `JASPTestBatchResult`, `JASPTestBatchInputsModel` — batch-mode result handling and the File > Batch inputs model (GUI-less)
-- `JASPTestJsonDiff` — the JSON comparison helpers in `jsonutilities.h`; NOT registered with ctest, run the binary directly
+- `JASPTestJsonDiff` — the JSON comparison helpers in `jsonutilities.h`; run the binary directly
 
 Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails on its hardcoded golden-JSON comparison because trailing spaces are no longer trimmed; it fails on a clean checkout too. (Branch history: before the upstream rebase that brought in the trimming change, the two `testDataImport` CSV/TSV hardcoded-json failures long reported as pre-existing on this branch did not reproduce in a recent full run — 109 passed / 0 failed.)
 
