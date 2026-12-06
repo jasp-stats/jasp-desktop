@@ -276,7 +276,8 @@ jobs:
                 ".\JASPTest.exe",
                 ".\JASPQuickTest.exe",
                 ".\JASPTestDebugData.exe",
-                ".\JASPTestEngine.exe"
+                ".\JASPTestEngine.exe",
+                ".\JASPTestJsonDiff.exe"
             )
             foreach ($test in $tests) {
                 & $test
