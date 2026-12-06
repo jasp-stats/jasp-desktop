@@ -58,30 +58,48 @@ bool JASPExporter::createSnapshot(const std::string &snapshotPrefix, std::string
 	//The unguarded version reports the failures it expects itself; this catches whatever else escapes, such as the
 	//std::system_error MSVC's std::filesystem::path throws for a name it cannot convert between narrow and wide.
 	std::filesystem::path	snapshotDir;
-	std::string				error;
+	bool					createdSnapshotDir = false;
+
+	//The recovery itself must not throw either (it allocates, and remove_all walks the tree), hence its own catch-alls.
+	auto recover = [&](const char * reason) noexcept
+	{
+		//Only remove the directory if this call created it: an existing one belongs to another (queued) snapshot.
+		//Ours was not queued, so nobody else will clean it up.
+		try
+		{
+			if (createdSnapshotDir)
+			{
+				std::error_code ec;
+				std::filesystem::remove_all(snapshotDir, ec);
+			}
+		}
+		catch (...) {}
+
+		try
+		{
+			const std::string error = std::string("Failed to create snapshot (") + reason + ")";
+			Log::log() << "JASP Export: " << error << std::endl;
+			if (errorOut != nullptr)
+				*errorOut = error;
+		}
+		catch (...)
+		{
+			try { if (errorOut != nullptr) *errorOut = "Failed to create snapshot"; }
+			catch (...) {}
+		}
+
+		return false;
+	};
 
 	try
 	{
-		return createSnapshotUnguarded(snapshotPrefix, errorOut, snapshotDir);
+		return createSnapshotUnguarded(snapshotPrefix, errorOut, snapshotDir, createdSnapshotDir);
 	}
-	catch (const std::exception & e)	{ error = std::string("Failed to create snapshot (") + e.what() + ")"; }
-	catch (...)							{ error = "Failed to create snapshot (unknown error)"; }
-
-	//The snapshot was not queued, so nobody else will clean it up
-	if (!snapshotDir.empty())
-	{
-		std::error_code ec;
-		std::filesystem::remove_all(snapshotDir, ec);
-	}
-
-	Log::log() << "JASP Export: " << error << std::endl;
-	if (errorOut != nullptr)
-		*errorOut = error;
-
-	return false;
+	catch (const std::exception & e)	{ return recover(e.what()); }
+	catch (...)							{ return recover("unknown error"); }
 }
 
-bool JASPExporter::createSnapshotUnguarded(const std::string &snapshotPrefix, std::string *errorOut, std::filesystem::path &snapshotDir)
+bool JASPExporter::createSnapshotUnguarded(const std::string &snapshotPrefix, std::string *errorOut, std::filesystem::path &fullSnapshotPath, bool &createdSnapshotDir)
 {
 	auto fail = [errorOut](const std::string &error)
 	{
@@ -96,15 +114,14 @@ bool JASPExporter::createSnapshotUnguarded(const std::string &snapshotPrefix, st
 	auto ns  = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() % 1'000'000'000;
 	std::string timestamp = std::to_string(sec) + "_" + std::to_string(ns);
 
-	std::filesystem::path fullSnapshotPath = std::filesystem::path(QDir::tempPath().toStdString()) / (snapshotPrefix + timestamp);
+	//fullSnapshotPath is createSnapshot's own variable, so it knows what to clean up if something throws after this
+	fullSnapshotPath = std::filesystem::path(QDir::tempPath().toStdString()) / (snapshotPrefix + timestamp);
 
 	std::error_code ec;
-	std::filesystem::create_directories(fullSnapshotPath, ec);
+	createdSnapshotDir = std::filesystem::create_directories(fullSnapshotPath, ec);
 
 	if (ec)
 		return fail("Failed to create snapshot directory (" + ec.message() + ")");
-
-	snapshotDir = fullSnapshotPath;
 
 	std::string sessionDir = TempFiles::sessionDirName();
 	if (!sessionDir.empty())
