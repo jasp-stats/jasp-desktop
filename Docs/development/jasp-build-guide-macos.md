@@ -44,7 +44,7 @@ Then install the other requirements:
 brew install conan cmake bison flex pkg-config automake autoconf create-dmg parallel ninja
 ```
 
-`parallel` (GNU Parallel) is needed for the `install` target: it signs the installed `R.framework` and `JASP.app` (`Tools/macOS/ParallelSigner.sh.in`). `create-dmg` is only needed for the `dmg` target. CMake does not stop if either is missing, so a missing tool only shows up when the step that uses it fails.
+`parallel` (GNU Parallel) is needed for the `install` target: it signs the installed `R.framework` and `JASP.app` (`Tools/macOS/ParallelSigner.sh.in`). `create-dmg` is needed for the `dmg` target. Install both before you build.
 
 ### GNU Fortran
 

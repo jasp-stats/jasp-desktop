@@ -77,7 +77,7 @@ Traceback (most recent calls last):
 ```
 
 To avoid this, create a personal access token (PAT) under `Settings -> Developer settings -> Personal access tokens` on GitHub, or [click here](https://github.com/settings/tokens/new).
-The token needs no scopes or permissions.
+For the public requests the build normally makes, the token needs no scopes or permissions; a bundle URL that points to a draft (unpublished) release asset needs a token with access to that repository.
 ![Shows the settings page on github](img/GithubPersonalToken.png)
 
 The token matters for:
@@ -87,7 +87,7 @@ The token matters for:
 
 The build reads the token from the `GITHUB_PAT` environment variable. Because renv runs during the first configuration, the variable has to be set before CMake runs for the first time, or you have to run CMake again after setting it. You can set it in one of these ways:
 
-- **System-wide** (recommended): set `GITHUB_PAT` as an environment variable of your user account before you start Qt Creator or run CMake. Instances of R outside JASP can then use it as well. On macOS and Linux, add `export GITHUB_PAT=<your token>` to your `~/.zshrc` or `~/.bash_profile`; on Windows, add it under "Edit environment variables for your account". This is also what you need for a [command line build](#command-line-build).
+- **System-wide** (recommended): set `GITHUB_PAT` as an environment variable of your user account before you start Qt Creator or run CMake. Instances of R outside JASP can then use it as well. On macOS and Linux, add `export GITHUB_PAT=<your token>` to your `~/.zshrc` or `~/.bash_profile`; on Windows, add it under "Edit environment variables for your account". This is also what you need for a [command line build](#command-line-build). Qt Creator started from Finder or an application launcher does not read your shell startup files: start it from a terminal in which the variable is set, or set `GITHUB_PAT` in Qt Creator's own environment settings (under "Preferences -> Environment -> System"), before you open the project.
 - **In Qt Creator** (works on every platform): Qt Creator configures the project as soon as you open it and pick a kit, before you can edit its environment. So after opening the project (see [below](#configure-and-build-in-qt-creator)), go to the "Projects" pane, and under "Build Environment" press "Details". Use "Add" to create a variable called `GITHUB_PAT` with your token as its value. Then run CMake again ("Build -> Run CMake").
 ![Shows the projects pane of qt creator with an example of a GITHUB_PAT](img/GithubPatEnv.png)
 
