@@ -37,8 +37,8 @@ New to JASP development? Start with the [`Tutorial: develop a JASP module`](jasp
 ### Internals & investigations
 
 - [`Binary packages as R library paths`](windows-binary-pkgs-libpaths.md) How module R packages are found on Windows
-- [`Windows sandbox, EFS & the save crash`](windows-sandbox-efs-save-crash.md) Analysis and implementation plan
-- [`QtQml GC crash`](qv4-gc-crash.md) Investigation of the `QV4::markDrain` crash
+- [`Windows sandbox, EFS & the save crash`](windows-sandbox-efs-save-crash.md) What was fixed, experiment results and the remaining plan
+- [`QtQml GC crash`](qv4-gc-crash.md) History of the `QV4::markDrain` crash and its workaround
 - [`aiBridge/`](aiBridge/README.md) Design notes and diagrams for the AI feature, and the Entra ID sign-in plan
 
 ### Licensing
