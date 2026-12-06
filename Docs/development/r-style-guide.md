@@ -55,7 +55,7 @@ otherwise, return may be used but is not required.
     sth2
   }
 ```
-- Main analysis functions have the format `SomeCoolAnalysis()`, as well as all other functions called by the user interface.
+- Main analysis functions are the functions named in the `func` field of an analysis in `inst/Description.qml` (for instance `flexplot`, `raincloudPlots` or `Descriptives` in jaspDescriptives: both camelCase and PascalCase occur). If the module has wrappers (`hasWrappers: true`), JASP calls `<func>Internal()` (for instance `flexplotInternal()`), and `<func>()` is a generated wrapper that you do not edit; see [the module structure](jasp-module-structure.md#r).
 - R internal functions have the format `.[name]ReadData()` where `[name]` is a unique short identifier of the analysis.
 - Follow the [R analyses guide](r-analyses-guide.md) for structuring analyses.
 - Each file starts with the following copyright notice (edit the date if necessary):
