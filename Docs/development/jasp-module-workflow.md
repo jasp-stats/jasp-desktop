@@ -4,7 +4,7 @@ So you want to develop a module for JASP? Great!
 ## Step 1. Install a latest version of JASP
 
 ### Windows & macOs
-The easiest way to do so is downloading the latest [nightly for your system](http://static.jasp-stats.org/Nightlies/).
+The easiest way to do so is downloading the latest [nightly for your system](https://static.jasp-stats.org/Nightlies/).
 
 ### Linux
 
@@ -91,5 +91,5 @@ At this point you can start adding the various files the module requires. It is 
 
 JASP does not load your changes automatically: rebuild your module in RStudio (or with `R CMD INSTALL`) and click on the refresh symbol in the Modules list.
 If you add a checkbox in your .qml file, this checkbox will also appear on the analysis input panel of your module. 
-Similarly, if you change the title of your module in the .json file this will immediately change on the ribbon. 
+Similarly, if you change the title of your module in the Description.qml file this will immediately change on the ribbon. 
 As such JASP becomes a development tool, making it much easier to check your changes are correct as you make them. 

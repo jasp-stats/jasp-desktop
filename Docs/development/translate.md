@@ -10,18 +10,18 @@ Since JASP version 0.12 it is possible to make JASP available in different langu
 
 ## Contents:
 
-* [1. Introduction.](#1-Introduction)
-* [2. Inventory: Identifying all the source file types that contain strings that are shown to the user.](#2-Inventory-Identifying-all-the-source-file-types-that-contain-strings-that-are-shown-to-the-user)
-* [3. The translation files used for internationalization.](#3-Definitions-and-terms)
-* [4. Utilities needed for translations.](#4-Utilities-needed-for-translations)
-* [5. Tasks for a translator of JASP.](#5-Tasks-for-a-translator-of-JASP)
-* [6. References.](#6-References)
+* [1. Introduction.](#1-introduction)
+* [2. Inventory: Identifying all the source file types that contain strings that are shown to the user.](#2-inventory-identifying-all-the-source-file-types-that-contain-strings-that-are-shown-to-the-user)
+* [3. The translation files used for internationalization.](#3-definitions-and-terms)
+* [4. Utilities needed for translations.](#4-utilities-needed-for-translations)
+* [5. Tasks for a translator of JASP.](#5-tasks-for-a-translator-of-jasp)
+* [6. References.](#6-references)
 
 ### 1. Introduction.
 
 To aid the internationalization of JASP, the source files were heavily modified. The JASP core code consists of two main functional parts. The first is Interface, which defines the user interface such as windows and file menus. Interface is mainly written in C++ and QML. The second part is Engine, which executes the R-code from each analysis. Engine is mainly written in R (and C++, but this code does not produce any messages for the users).  Internationalization requires us to go through the following three steps:
 
-1. An inventory was made of all the types of source files in JASP that contain messages to the user. These file types are described in the [Inventory: Identifying all the source file types that contain strings that are shown to the user](#2-Preparing-different-type-of-source-files) section.
+1. An inventory was made of all the types of source files in JASP that contain messages to the user. These file types are described in the [Inventory: Identifying all the source file types that contain strings that are shown to the user](#2-inventory-identifying-all-the-source-file-types-that-contain-strings-that-are-shown-to-the-user) section.
 2. From this inventory all strings are extracted and .po files were generated. How all the .po files are structured and how they are created out of the source files is described in the 'How to generate .po files' section.
 3. The .po files can be thought of as dictionaries which are able to translate the messages from language to another in JASP at runtime.
 
@@ -224,6 +224,6 @@ If things are unclear or not working, please make an issue in the https://github
 ### 6. References.
 
 Internationalization with Qt : https://doc.qt.io/qt-5/qtquick-internationalization.html<br>
-Writing source code for translation : https://doc.qt.io/qt-5/i18n-source-translation.html<br>
+Writing source code for translation : https://doc.qt.io/qt-6/i18n-source-translation.html<br>
 GNU gettext utilities : https://www.gnu.org/software/gettext/manual/gettext.html<br>
 Language codes : https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes

@@ -1,57 +1,49 @@
 # Windows Build Guide
 
-If you have not cloned the `jasp-desktop` repository, please head back to the [build introduction](jasp-building-guide.md), and after cloning the repo, and updating the submodules continue with the rest of this article.
+This page lists only what is specific to Windows. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 2, the platform requirements.
 
 ## Requirements
 
-- [Microsoft Visual Studio](https://visualstudio.microsoft.com/downloads/)
-- [Qt Creator](https://www.qt.io/download) / Qt >= 6.7
-    - Qt Creator 13
-- [RTools45](https://cran.r-project.org/bin/windows/Rtools/rtools45/rtools.html), for building the R interface and R modules
-- [Conan](https://github.com/conan-io/conan/releases) > 2.0.0
-- [WIX Toolset](https://wixtoolset.org), if you want to distribute JASP, i.e., creating an installer.
+- [Microsoft Visual Studio](https://visualstudio.microsoft.com/downloads/) 2022 (MSVC v143) or 2026 (MSVC v145), with the C++ desktop tools and the C++ Redistributable MSMs
+- Qt 6.10 or newer with the **MSVC 2022 64-bit** kit, see [Installing Qt](#installing-qt)
+- [Rtools45](https://cran.r-project.org/bin/windows/Rtools/rtools45/rtools.html), for building the R interface and the data importers
+- ReadStat and librdata, built inside Rtools45, see [Full Desktop Importer Dependencies](#full-desktop-importer-dependencies)
+- [Conan](https://github.com/conan-io/conan/releases): the latest Conan 2 release
+
+CMake downloads R for you. Only 64-bit x86 (x64) builds are supported: CMake downloads the x64 build of R and uses the x86_64 toolchain of Rtools45.
 
 ### Installing Visual Studio
 
-Before everything, you need to download and install the Microsoft Visual Studio and make sure that it contains all the necessary C++ libraries and tools. Please follow the steps below:
+Before everything else, install Microsoft Visual Studio with the C++ libraries and tools JASP needs. CMake supports Visual Studio 2022 (MSVC toolset v143) and Visual Studio 2026 (MSVC toolset v145); the GitHub CI and the release buildbot use Visual Studio 2022.
 
-- Download the Visual Studio with C++ Community Edition 2022 from [Microsoft website](https://visualstudio.microsoft.com/downloads/)
+- Download Visual Studio Community from the [Microsoft website](https://visualstudio.microsoft.com/downloads/)
 	- Head to the bottom of the page, select the Windows, and then for the languages and platforms, select the C++. This should give you an installer with all the C++ tools and libraries that we need.
 - If you are installing the VS with C++ Community, you don't need to add or modify your installation, however, if you are downloading the general version, you need to make sure that the following packages are being installed.
 	- During the installation, you will be asked asked to customize your installation, in this section, here, make sure to select the followings, 
 		- From the "Workloads" tab, select the "Desktop Development with C++" item. This package includes several tools, and you should make sure that the followings are selected from the right panel,
 			- C++ code desktop features (probably pre-selected)
-			- MSVC v144 - VS 2022 C++ x64/x86 build tools
-			- Windows 10 SDK
+			- The MSVC x64/x86 build tools (v143 for VS 2022, v145 for VS 2026)
+			- A Windows SDK
 			- Just-In-Time debugger
 			- C++ profiling tools
 			- C++ CMake Tools for Windows
 		- From the "Individual Components" tab, search and select the following
-			- C++ 2022 Redistributable MSMs
+			- The C++ Redistributable MSMs ("C++ 2022 Redistributable MSMs" in VS 2022)
 
-### Installing Qt Creator and Qt 6
+CMake stops with "`Microsoft_VC14x_CRT_x64.msm` cannot be found" if the Redistributable MSMs are missing: it looks for the merge module in `<VS_PATH>\Redist\MSVC\v14x\MergeModules` (see `Tools/CMake/Config.cmake`). `VS_PATH` defaults to `C:\Program Files\Microsoft Visual Studio\2022\Community\VC`. For any other edition or version, set the `VS_PATH` CMake variable to the `VC` folder of your installation, e.g. `C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC` (as the CI does) or, for Visual Studio 2026, `C:\Program Files\Microsoft Visual Studio\18\Community\VC`. Set it before the first configuration (e.g. `-DVS_PATH=...` on the command line, or in the initial CMake configuration in Qt Creator). CMake caches the merge-module path it derives from `VS_PATH` as `VC_MERGE_MODULE_PATH_NATIVE`, so if you change `VS_PATH` after a failed configuration, also delete that cache entry (or start with a fresh build folder) before you run CMake again.
 
-You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries and GUI. For this, 
+### Installing Qt
 
-- You need to download and install the Qt installer from [Qt website](https://www.qt.io/download-open-source).
-- Make sure you scroll all the way down to where the FAQ starts and find the button "Download the Qt online installer". This gives access to both proprietary and open-source installs. They want to hide the open-source installs real bad to get people to buy a developer license but it isn't necessary for us. You *do* need a Qt account but you can signup straight from the installer.
-- After downloading the installer, run the installer and make sure that the following packages are selected for installation
-	- **Qt**
-		- **Qt 6.7.0** (or newest stable Qt)
-			- [x] MSVC 2019 64-bit
-			- [x] MSVC 2019 ARM64 (Optional)
-			- [x] Qt Shader Tools 
-			- **Additional Libraries**
-				- [x] Qt Web Engine
-				- [x] Qt Web Channel
-				- [x] Qt Positioning
-		- **Developer and Designer Tools**
-			- **Qt Creator 13**
-			- [x] Qt Creator 13 CDB Debugger Support 
-			- [x] Qt Creator 13 Debug Symbols
-			- [x] Debugging Tools for Windows
-			- [x] CMake
-			- [x] Ninja
+In the Qt online installer, select the components listed in [Install Qt and Qt Creator](jasp-building-guide.md#install-qt-and-qt-creator) in the building guide, plus these Windows-specific ones:
+
+- **Qt**
+	- **Qt 6.10** or newer
+		- [x] MSVC 2022 64-bit
+- **Developer and Designer Tools**
+	- [x] Qt Creator CDB Debugger Support
+	- [x] Debugging Tools for Windows
+
+The MSVC 2022 64-bit kit is the one the CI and the release buildbot use; the two debugger components let you debug JASP in Qt Creator.
 
 ### Installing Rtools45
 
@@ -85,18 +77,21 @@ Download the [ReadStat 1.1.9 release tarball](https://github.com/WizardMac/ReadS
 3a232b9e852d10173e2f25da9155afe2e129a30d1fc6c9aac142cdc5cbfe527e
 ```
 
-Then build and install it from the "Rtools45 64-bit UCRT" shell:
+Then build and install ReadStat and librdata from the "Rtools45 64-bit UCRT" shell, as the Windows CI workflow (`.github/workflows/windows.yml`) does.
 
 To build ReadStat:
 ```bash
+unset CFLAGS CPPFLAGS
 tar -xzf readstat-1.1.9.tar.gz
 cd readstat-1.1.9
 ./configure --disable-dependency-tracking --host=$MINGW_CHOST --build=$MINGW_CHOST --prefix=$MINGW_PREFIX CFLAGS='-g -O2 -Wno-error=use-after-free' CXXFLAGS='-g -O2 -Wno-error=use-after-free'
+sed -i 's/-D_spawnv=spawnv//g' Makefile
 make -j2
 make install
+cd ..
 ```
 
-To build librdata
+To build librdata:
 ```bash
 git clone https://github.com/WizardMac/librdata.git
 cd librdata
@@ -113,13 +108,13 @@ This builds and installs the importer libraries inside the Rtools45 UCRT environ
 
 It is usually enough to install Rtools45 in the default location. If you use a custom Rtools45 installation or Qt Creator cannot find Rtools tools while configuring, add the relevant Rtools paths to the Qt Creator build environment or set the CMake variables listed above.
 
-For a default install, the most common path to add is `C:\rtools45\ucrt64\bin`. Keep the Visual Studio and Qt paths before Rtools paths so Qt Creator does not accidentally pick the wrong compiler tools.
+For a default install, the most common path to add is `C:\rtools45\ucrt64\bin`. Keep the Visual Studio and Qt paths before the Rtools paths (in Qt Creator: "Build Environment" under "Projects -> Build") so that Qt Creator and CMake do not pick the wrong compiler tools.
 
 ### Installing Conan
 
 We are using Conan to manage some of the dependencies of JASP on Windows, so you need to make sure that Conan is installed in your system.
 
-You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading 1.45.0 or higher, otherwise you might ran into some compatibility issues with Visual Studio and MSVC. You can also install Conan using Python, `pip install --upgrade conan`.
+You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading the latest Conan 2 release, as the Windows CI does: JASP's `conanfile.py` uses the Conan 2 API and does not work with Conan 1, the build calls `conan create --test-missing` (added in Conan 2.3.0), and older Conan 2 releases may not find the recent package versions JASP pins. You can also install Conan using Python, `pip install --upgrade conan`.
 
 > ⚠️ Make sure that you select a box which prompt you for whether or not to add the Conan to your PATH. You should make sure that the box is checked and Conan can be found in your PATH; otherwise, you might run into a problem later.
 
@@ -130,7 +125,7 @@ conan profile detect --name default
 conan profile show
 ```
 
-You should see something like below, you can edit the `default` file in `path\to\user\username\.conan2\profiles` by notepad. CMake later uses this template to modify some of its parameters and download and prepare the dependencies accordingly. For instance, if you are building a Debug version of JASP, CMake will change this profile to account for that.
+You should see something like below (`compiler.version` is `194` for recent Visual Studio 2022 releases and `195` for Visual Studio 2026). You can edit the `default` file in `path\to\user\username\.conan2\profiles` by notepad. CMake later uses this template to modify some of its parameters and download and prepare the dependencies accordingly. For instance, if you are building a Debug version of JASP, CMake will change this profile to account for that.
 
 ```
 [settings]
@@ -149,45 +144,11 @@ tools.cmake.cmaketoolchain:generator=Ninja
 
 > 💡 Although CMake and Qt Creator will run Conan process for you, if it's your very first time configuring JASP, and you ran into any problem, you can run the Conan command manually. If things go wrong, CMake configuration will stop and tells you what you should do to resolve the Conan issue. Sometimes it might even solve the problem, especially if you run it in the "Developer command prompt" of Visual Studio.
 
-### Configuring JASP Desktop
+### Configuring and Building JASP Desktop
 
-At this point, you are ready to start configuring and building JASP. Open the Qt Creator, and select "File → Open Project", then find and open the `CMakeLists.txt` file inside the `jasp-desktop` folder. By opening this file, you are opening the entire JASP project, and and you will be prompted to "Manage Kits". Here you want to select the "Desktop Qt 6.2.3 MSVC2019 64bit" kit by checking the checkbox next to it. 
+Continue with [Configure and Build in Qt Creator](jasp-building-guide.md#configure-and-build-in-qt-creator) or the [command line build](jasp-building-guide.md#command-line-build) in the building guide. In Qt Creator, select the "Desktop Qt 6.x.y MSVC2022 64bit" kit (with the Qt version you installed).
 
-> ⚠️ This is an important step, and if you miss selecting the **Desktop** kit, you will not be able to build JASP.
+> ⚠️ If you do not select the **Desktop** MSVC kit, you cannot build JASP.
 
-After selecting your kit, you can select the "Create Configuration", and observe the Qt Creator starting to configure your project. You can see the progress of the CMake configuration in the "General Messages" output panel, usually Ctrl+6.
-
-If this is your first time preparing your project, CMake is going to configure **everything**, and as a result the *very first* configuration is going to be time confusing depending on your settings, internet speed, and computer performance. During the configuration, CMake downloads and instance of R, unpack it and place it in the appropriate location inside the build folder. In addition, it looks for all the necessary libraries and programs required as well. If any of the requirement isn't met, CMake will stop the configuration and notify you about the problem. However, if everything else is prepared correctly, you will not receive any errors, and your project will be configured, and you will see a set of messages as below:
-
-```
--- Configuring done
--- Generating done
--- Build files have been written to: <path-to-your-build-folder>
-```
-
-#### R-Interface 
-
-CMake builds `R-Interface` with the Rtools45 static compiler toolchain when necessary. You do not need to install the full Desktop importer dependencies or the old broad UCRT package set for `R-Interface`.
-
-If Rtools45 is not installed in `C:\rtools45`, set `RTOOLS45_HOME` or configure `RTOOLS_PATH`, `RTOOLS_STATIC_TOOLCHAIN_PATH`, and `RTOOLS_BUILD_TOOLS_PATH` in CMake. If Qt Creator or CMake picks the wrong compiler, check the "Build Environment" section under "Projects -> Build" and keep the Visual Studio and Qt paths before the Rtools paths.
-
-#### Configuring the CMake Variables
-
-CMake can to some extend configure the JASP project for you. Here are a few of the variables that you can use to customize your build,
-
-- `GITHUB_PAT`
-	- If you don't have a `GITHUB_PAT`, please check the [build introduction](jasp-building-guide.md)
-	- After creating a new PAT, you can set that `GITHUB_PAT` variable in two ways,
-		- If you are using the Qt Creator, under the "Project Settings" on the left panel, find and click on the "Environment" item. Here, you can "Add" a new variable, `GITHUB_PAT`, and for its value enter the PAT that you've created. 
-	- If you are using the command line, CMake looks for this variable in your environment variable and is able to automatically find and use it, if your `GITHUB_PAT` can be found in your environment variables.
-		- Adding this like to your `.bash_profile`, or `.zshrc` will fasciliate this process, `export GITHUB_PAT=your github pat`
-
-Remember that you need to re-run the CMake configuration every time you change any of the variables.
-
-### Building JASP
-
-Before attempting to build JASP, configure the CMake again, by pressing the "Run CMake" button, and wait for everything to finish. If you didn't get any errors, you can start building JASP by pressing "Build" button.
-
-
-### Creating an MSIX Installer
-To turn your JASP build into an installer that may be distributed standalone and on the Microsoft Store see our guide [here](windows-installer.md).
+### Creating an Installer
+CMake can package your build as a ZIP file (`zip` target) and as an MSIX installer (`msix` target). To create an MSIX that may be distributed standalone and on the Microsoft Store, see the [Windows installer guide](windows-installer.md). You do not need the WIX Toolset: CMake still looks for it, but has no WIX target any more.
