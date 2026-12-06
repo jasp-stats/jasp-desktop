@@ -51,7 +51,7 @@ For each data file JASP:
 
 **Every data file gets its own JASP process.** JASP starts a fresh copy of itself per data file, so
 one file cannot influence the next: each one starts from the `.jasp` file again. The only exception
-is a single data file named on the command line (not found through `--inputDataDir`), which is
+is a single data file named on the command line without any `--inputDataDir`, which is
 handled in the JASP you started.
 
 Those processes are started one after the other, each one waited for before the next begins — except
@@ -71,7 +71,7 @@ side. Waiting is also the only reason the exit code can say anything about a dat
 | `--keepJASPOpen` | yes | Leave JASP open at the end instead of closing it. With several data files that means a JASP per data file, all open at once. |
 | `--save` | no | Save the `.jasp` file after refreshing. Same as `--exportType=Jasp` |
 | `--timeOut=<minutes>` | no | How long to wait for the analyses of one data file. Default is 10. |
-| `--logToFile` | no | Write logging to a file, for when a run does something you did not expect. Not passed on to the JASPs started per data file, so it only works for a single data file named on the command line. |
+| `--logToFile` | no | Write logging to a file, for when a run does something you did not expect. Not passed on to the JASPs started per data file, so it only works for a single data file named on the command line without `--inputDataDir`. |
 
 `--save`, `--timeOut` and `--logToFile` are accepted by every build, because they also serve other
 command-line uses such as `--unitTest`. A batch run itself still needs JASP Enterprise.
