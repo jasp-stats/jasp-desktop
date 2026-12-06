@@ -925,7 +925,7 @@ Example:
 
 ## An Example
 We'll create a simple analysis input panel to show the workflow.
-Read first the [tutorial on developing a JASP module](jasp-modules-tutorial.md). In this way, when you edit your QML file, the changes made will be automatically seen in JASP. You can play with the components and their properties, and see immediately the output in JASP.
+Read first the [tutorial on developing a JASP module](jasp-modules-tutorial.md) and install your module as a developer module. Then, each time you edit your QML file, reinstall the module and refresh it in JASP (see [the development cycle](jasp-module-workflow.md#step-5-the-development-cycle)) to see the changes. You can play with the components and their properties, and see the output in JASP.
 
 
 ### 1. Specifying Imports

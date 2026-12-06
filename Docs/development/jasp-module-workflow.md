@@ -61,35 +61,97 @@ Initially you do not need to add any of the .qml, .R or icon files, but you shou
 Forking the aforementioned module template will make all of this for you.
 
 In order to test your module while developing, you'll need to install it on JASP as a development module.
+This takes two steps: install the module as an R package into a project library with `renv` ([Step 3](#step-3-install-your-module-into-a-project-library)), then tell JASP where that library is ([Step 4](#step-4-load-it-in-jasp-as-a-developer-module)).
+The help button at the top of `Preferences > Advanced` in JASP shows the same instructions.
 
-### Precompile your module with renv
-The module installs as a regular R package, _i.e.:_,
+## Step 3. Install your module into a project library
+JASP loads a developer module, and the R packages it needs, from an R library that you point it to: the project library.
+The easiest way to fill that library is `renv`, which installs the package versions listed in the module's `renv.lock` and then the module itself.
+
+First get the code of the module, for instance with `git clone` or `git checkout`.
+An example using `jaspAnova`:
+
 ```sh
-R CMD INSTALL . --preclean --no-multiarch --with-keep.source <module name>
-# If you use RStudio, this is equivalent to pressing `Build > Install` in the GUI.
+# in a terminal:
+git clone https://github.com/jasp-stats/jaspAnova
+cd jaspAnova
+R
 ```
 
-#### Steps to add the module folder as a development module in JASP
-1. Open JASP
-2. Click on the menu in the top left corner
-3. Navigate to 'Preferences'
-4. Navigate to 'Advanced'
-5. Place a checkmark before 'Developer mode'
-6. Choose the libpath where you precompiled your module (not sure?, execute `.libPaths()` in R)
-7. Fill in the module name.
+If you don't have `renv` installed already you can get it by running `install.packages('renv')`.
+Then, in R, from the module folder:
 
-![](./img/dev-install.png)
+```r
+renv::restore(clean = TRUE)     # Project library is filled with renv.lock dependencies
+renv::install('.')              # Install local pkg to project library
 
-8. Go back to JASP's main menu.
-9. Click on the plus symbol in the top right corner
-10. Click on Install Developer Module
+message("R Project library for developer mode:\n", .libPaths()[1])
+```
+
+This prints the project library you need in [Step 4](#step-4-load-it-in-jasp-as-a-developer-module).
+Running the first `renv` command for a project might trigger `renv::init`, which asks you to agree to `renv` managing some files; answer `Y`.
+
+### Where the project library lives
+Often the default library is also your normal R library, for instance something like `C:/Users/A_User/AppData/Local/R/win-library/4.5`.
+`renv::restore(clean = TRUE)` then removes and adds packages there to match the module's `renv.lock`, which can mess up your normal library.
+To keep your usual library as it is, point `renv` at another folder before running the commands above:
+
+- A temporary folder, for instance `C:/Users/A_User/AppData/Local/Temp/RtmpYN3aqC` on Windows:
+
+  ```r
+  .libPaths(tempdir())
+  # restore, install and print project library
+  ```
+
+- A dedicated folder, which is also the way to go if JASP cannot access the temporary folder:
+
+  ```r
+  .libPaths("~/jasp-renv-package-library")
+  # restore, install and print project library
+  ```
+
+  `~` is your home folder, so this is `/home/username/jasp-renv-package-library` on Linux, `/Users/username/jasp-renv-package-library` on macOS or `C:\Users\username\jasp-renv-package-library` on Windows.
+
+### Installing extra packages
+To run analyses in R while developing you might want `jaspTools`: `renv::install('jaspTools')` installs it into your project library.
+The same goes for any other package you need.
+
+If you add a dependency to your module, record it in `renv.lock` with `renv::snapshot()`, excluding the packages that are only there for your own convenience:
+
+```r
+renv::snapshot(exclude = c('jaspTools'))
+```
+
+`jaspTools` should never be a dependency of a JASP module.
+To learn more about project libraries, read the `renv` [getting started guide](https://rstudio.github.io/renv/articles/renv.html).
+
+## Step 4. Load it in JASP as a developer module
+1. Open JASP.
+2. Click on the menu in the top left corner.
+3. Navigate to `Preferences`, then `Advanced`.
+4. Place a checkmark before `Developer mode`. A `Development module` section appears.
+5. In `Project library:`, enter the project library that Step 3 printed. You can also click the `Project library:` button to browse for the folder.
+6. In `Module name:`, enter the package name of your module, as listed in its `DESCRIPTION` (for instance `jaspAnova`).
+7. Go back to JASP's main window and click on the plus symbol in the top right corner.
+8. Click on `Install Developer Module`. Until both fields of step 5 and 6 are filled in, this button reads `Select a Developer Module` and opens the preferences instead.
 
 ![](./img/dev-jasp.png)
 
-### Developing the module
+JASP remembers both preferences, but it does not load the developer module on startup: after restarting JASP, click `Install Developer Module` again.
+
+## Step 5. The development cycle
 At this point you can start adding the various files the module requires. It is advisable to start with the .qml interface file before adding the analysis in R.
 
-JASP does not load your changes automatically: rebuild your module in RStudio (or with `R CMD INSTALL`) and click on the refresh symbol in the Modules list.
-If you add a checkbox in your .qml file, this checkbox will also appear on the analysis input panel of your module. 
-Similarly, if you change the title of your module in the Description.qml file this will immediately change on the ribbon. 
-As such JASP becomes a development tool, making it much easier to check your changes are correct as you make them. 
+JASP loads your developer module from the project library, not from your source folder, so it does not see your changes automatically.
+After every change:
+
+1. Reinstall the module into the project library: run `renv::install('.')` again from the module folder (if you used `.libPaths()` in Step 3, set it the same way first).
+2. Refresh the module in JASP, in one of these ways:
+   - Click on the refresh symbol next to your module in the Modules list (the plus symbol in the top right corner), or press `Ctrl+Shift+D`. This reinstalls the developer module and picks up every change, including the menu in `Description.qml`.
+   - Press `Ctrl+Shift+R` after changing only R code. This restarts the module's R engine and reruns the module's open analyses.
+   - Press `Ctrl+Shift+U` after changing only analysis `.qml` files. This reloads the forms of the module's open analyses.
+
+On macOS, use `Cmd` instead of `Ctrl`.
+If you add a checkbox in your .qml file, this checkbox will then also appear on the analysis input panel of your module.
+Similarly, if you change the title of your module in the Description.qml file this will change on the ribbon.
+As such JASP becomes a development tool, making it much easier to check your changes are correct as you make them.

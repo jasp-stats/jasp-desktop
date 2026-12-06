@@ -15,8 +15,8 @@ New to JASP development? Start with the [`Tutorial: develop a JASP module`](jasp
 
 ### Modules & analyses
 
-- [`Tutorial: develop a JASP module`](jasp-modules-tutorial.md) What a module is and how to install a module you are working on
-- [`Developing modules`](jasp-module-workflow.md) Workflow for developing a (new) module
+- [`Tutorial: develop a JASP module`](jasp-modules-tutorial.md) What a module is, and an overview of writing one
+- [`Developing modules`](jasp-module-workflow.md) Installing a module you work on in JASP, and the development cycle
 - [`Detailed JASP module structure`](jasp-module-structure.md) The files of a module, including `Description.qml`
 - [`QML interfaces guide`](jasp-qml-guide.md) The QML components for analysis input panels, with a [style example](jasp-qml-style-example.qml)
 - [`Upgrades.qml`](jasp-upgrade-qml.md) Keep older `.jasp` files loading after you change options or analyses

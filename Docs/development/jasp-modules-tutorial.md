@@ -12,7 +12,7 @@ By pressing the `+` icon at the right-hand side of the screen, many more modules
 
 ![](./img/extra-mods.png)
 
-This menu also allows you how to install a local module (via `Install Local Module`) and how to install a module you are working on right now (via `Install Developer Module`).
+With `Developer mode` enabled (in `Preferences > Advanced`), this menu also lets you install a module from a local `.JASPModule` file (via `Install Local Module`) and install a module you are working on right now (via `Install Developer Module`).
 
 ## 2. Who can write a module?
 
@@ -50,40 +50,7 @@ The folder structure looks like this:
 
 ```
 
-<details><summary>Click here for an even more detailed folder structure</summary>
-
-```sh
-.
-├── <module_name>.Rproj
-├── DESCRIPTION             # Describes the package and lists its dependencies
-├── LICENSE
-├── NAMESPACE               # Controls function importing
-├── R                       # Where the package functions live
-│   └── functions.R
-│   └── more-functions.R
-│   └── ...
-├── README.md
-├── renv.lock               # (Optional) Environment management...
-├── _processedLockFile.lock # ...files, controlled by package renv
-├── tests/                  # (Optional) Unit tests
-│
-│  # === So far, this is just a standard R package ===
-│  # === Interaction with JASP starts below === 
-│ 
-└──inst
-    ├── Description.qml     # Builds the ribbon menu
-    ├── Upgrades.qml        # Optional
-    ├──  qml                # Folder containing one or more...
-    │   └── analysis_1.qml  # ... module's menus
-    │   └── ...
-    ├── help                # (Optional) Module's help files
-    │   └── ...
-    └── icons               # (Optional) Module's icons
-        ├── <module_name>.svg
-        └── ...
-```
-
-</details>
+For every file and folder of a module, and what goes into `Description.qml`, see the [detailed JASP module structure](jasp-module-structure.md).
 
 ### An example
 
@@ -109,41 +76,27 @@ You can find it [here](https://github.com/jasp-stats/jaspModuleTemplate); take a
 
 ## 4. How to install a developer JASP module
 
-### 4.1 Compile your module
+The [development workflow](jasp-module-workflow.md) has the exact steps; in short:
+
+### 4.1 Install your module into a project library
 In order to install a JASP module, you'll need access to its source code.
 For instance, by cloning or downloading the code from [our GitHub organization](https://github.com/orgs/jasp-stats/repositories), where we host a collection of modules.
 
-After that, you install it as a regular R package.
-The simplest way to do that is by running the code below in a shell console:
-
-```sh
-R CMD INSTALL < module path > --preclean --no-multiarch --with-keep.source < module name >
-```
-
-You can also use RStudio, `renv` or the tool of your preference.
-
-Remember the location of your freshly installed module.
-It will be shown as an output after the installation finishes.
-**Tip**: consider setting it up manually to an easy-to-remember location, such as `~/code/jaspmodsdev/`.
+Then install the module and its dependencies as R packages into a project library with `renv`, and note the path of that library.
+See [Step 3 of the workflow](jasp-module-workflow.md#step-3-install-your-module-into-a-project-library).
 
 ### 4.2 Import to JASP
-1. Open JASP.
-2. Press the three parallel blue lines in the upper left corner.
-3. Go to `Preferences > Advanced`.
-4. Tick `Developer mode`.
-5. At `Development module`, input the path where you installed your module (**Tip**: not sure where that is?, execute `.libPaths()` in R).
-6. Input the module name (as it is listed in `DESCRIPTION`).
+In `Preferences > Advanced`, tick `Developer mode` and fill in the project library and the module name (as it is listed in `DESCRIPTION`).
+Then press the `+` button at the upper right corner and click `Install Developer Module`; you need to do this the first time, and again after restarting JASP.
+See [Step 4 of the workflow](jasp-module-workflow.md#step-4-load-it-in-jasp-as-a-developer-module).
 
 ### 4.3 The development cycle
 
 Developing a module involves a lot of trial and error.
 Every time you change something in the source code, you'll need to do the following in order to see the changes in the JASP window:
 
-1. Recompile the module (see step 4.1).
-2. Refresh the module (from the JASP menu).
-   - Press the `+` button at the upper right corner.
-   - Find your module's name.
-   - Press the blue refresh button.
+1. Reinstall the module into the same project library (see step 4.1).
+2. Refresh the module: press the refresh button next to your module's name in the `+` menu, or use one of the keyboard shortcuts listed in [Step 5 of the workflow](jasp-module-workflow.md#step-5-the-development-cycle).
 
 As long as you didn't change JASP configuration, and the module is still being installed to the same folder, you won't need to reconfigure anything. Which is good, because that would be quite a tedious task!
 
@@ -174,9 +127,9 @@ Quick way:
 
 For a more in-depth approach, check-out these reference materials:
 
-- [Detailed JASP module structure](/Docs/development/jasp-module-structure.md)
-- [JASP QML guide](/Docs/development/jasp-qml-guide.md)
-- [R Analyses guide](/Docs/development/r-analyses-guide.md) (or how to use `jaspResults`)
+- [Detailed JASP module structure](jasp-module-structure.md)
+- [JASP QML guide](jasp-qml-guide.md)
+- [R Analyses guide](r-analyses-guide.md) (or how to use `jaspResults`)
 
 ### How to submit your module to our online module library?
 Send us message! Or make an issue [here](https://github.com/jasp-stats/jasp-issues/issues). 
