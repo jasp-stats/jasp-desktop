@@ -18,7 +18,7 @@ If you want to translate JASP, read the [guideline for translators](jasp-guideli
 
 ## Overview
 
-Translators work on [Weblate](https://hosted.weblate.org/projects/jasp/). Each analysis module has two Weblate components, one for the strings of the input panel (QML) and one for the strings of the results (R); jasp-desktop has one, `jaspdesktop`, for the interface. The component names are set by `QML_REPO` and `R_REPO` in the repository's `.github/workflows/translations.yml` and usually follow the module name (`jaspfactor-qml`, `jaspfactor-r`), but not always: jaspQualityControl uses `jaspprocesscontrol-qml` and `jaspprocesscontrol-r`. Strings that come from jaspBase or jaspGraphs are translated in those packages' own components (`jaspbase`, `jaspgraphs`) and catalogs, not in the module's. Weblate opens pull requests with new translations on the repository the component belongs to, and a weekly GitHub Actions workflow merges them and regenerates the translation files.
+Translators work on [Weblate](https://hosted.weblate.org/projects/jasp/). Each analysis module has two Weblate components, one for the strings of the input panel (QML) and one for the strings of the results (R); jasp-desktop has one, `jaspdesktop`, for the interface. The component names are set by `QML_REPO` and `R_REPO` in the repository's `.github/workflows/translations.yml` and usually follow the module name (`jaspfactor-qml`, `jaspfactor-r`), but not always: jaspQualityControl uses `jaspprocesscontrol-qml` and `jaspprocesscontrol-r`. If the names in a module's workflow look wrong, ask in that module's repository. Strings that come from jaspBase or jaspGraphs are translated in those packages' own components (`jaspbase`, `jaspgraphs`) and catalogs, not in the module's. Weblate opens pull requests with new translations on the repository the component belongs to, and a weekly GitHub Actions workflow merges them and regenerates the translation files.
 
 The files, where `xx` is a language code such as `nl` or `zh_Hans`:
 
@@ -107,7 +107,7 @@ Wrap literal strings in `qsTr()` and insert values with `%1`, `%2` and `.arg()`.
 Text { text: qsTr("File %1 of %2").arg(counter).arg(total) }
 ```
 
-The translation context of a `qsTr()` string is the base name of the QML file. The same text in files with different names gives separate entries on Weblate, but files with the same name in different folders share one entry: jaspMachineLearning has two `ClusterMeans.qml` files with `qsTr("Cluster means")` and a single entry for both. If such strings need different translations, give them a disambiguation, `qsTr("Cluster means", "table title")`, or an explicit context with `qsTranslate("Context", "text")`.
+By default, the translation context of a `qsTr()` string is the base name of the QML file (a `pragma Translator` line in the file overrides it). The same text in files with different names gives separate entries on Weblate, but files with the same name in different folders share one entry: jaspMachineLearning has two `ClusterMeans.qml` files with `qsTr("Cluster means")` and a single entry for both. If such strings need different translations, give them a disambiguation, `qsTr("Cluster means", "table title")`, or an explicit context with `qsTranslate("Context", "text")`.
 
 Do not put a URL inside `qsTr()`; pass it with `.arg()`:
 
@@ -117,7 +117,7 @@ text: qsTr("More information is available at %1.").arg("https://jasp-stats.org")
 
 ## Marking strings in C++
 
-In classes that have the `Q_OBJECT` macro use `tr()`, elsewhere `QObject::tr()`; placeholders work as in QML. A `QObject` subclass without `Q_OBJECT` inherits `tr()` with its base class as context, while lupdate files the string under the subclass name, so the translation is never found.
+Use `tr()` in classes that have the `Q_OBJECT` macro, where the class name is the translation context, and in classes that are not `QObject`s but declare `Q_DECLARE_TR_FUNCTIONS(Context)`, as the data importers in `Desktop/data/importers/` do. Use `QObject::tr()` only where neither is available. Do not change an existing `tr()` into `QObject::tr()`: that changes the context, and the existing translations no longer match. A `QObject` subclass without `Q_OBJECT` inherits `tr()` with its base class as context, while lupdate files the string under the subclass name, so the translation is never found. Placeholders work as in QML:
 
 ```cpp
 errorMsg = tr("Refreshing the analysis may change the results.");
@@ -137,21 +137,11 @@ lupdate scans the `.cpp`, `.h` and `.qml` files of the whole repository. Strings
 
 Module repositories run `.github/workflows/i18nCheck.yml` on every push and pull request that changes `.R`, `.qml`, `.po` or `.yml` files. It calls the reusable workflow `.github/workflows/i18nCheck.yml` in [jasp-actions](https://github.com/jasp-stats/jasp-actions), which installs the R packages `potools` and `cli` and runs [`translations/i18nCheck.R`](https://github.com/jasp-stats/jasp-actions/blob/master/translations/i18nCheck.R) in the repository root. jasp-desktop has no such check.
 
-The check **fails** when:
-
-- a `po/R-*.po` file has errors according to `tools::checkPoFile()`, such as a translation whose placeholders do not match those of the English text;
-- R code contains an empty `gettext("")` or `gettextf("")`;
-- a translatable R string has two or more unnumbered placeholders such as `%s` or `%.2f`, unless it also contains `%%` (in that case number them anyway: the check just does not see them), or the plural message of an `ngettext()` call has three or more, with or without `%%`;
-- a string with numbered placeholders has no `%1$`, or also has an unnumbered placeholder of the form `%` followed by a letter, such as `%s` or `%d`. Other mistakes pass: `%2$s %1$s` is fine (reordering is allowed), and so, wrongly, is `%1$s %.1f`;
-- `gettext()`, not `gettextf()`, is given a string that contains `%`;
-- a translatable R string contains a URL (`http://` or `https://`). Other R strings, such as a URL passed as a `gettextf()` argument, are not checked;
-- a `msgstr` in a `po/QML-*.po` file consists only of spaces or tabs (usually a translator's mistake).
-
-An empty `qsTr()` or a URL inside `qsTr()` is reported but does not fail the check.
+The check fails on some common mistakes in the R code: empty `gettext("")` calls, several unnumbered placeholders in one message, badly numbered placeholders, a `%` inside `gettext()` instead of `gettextf()`, and URLs inside translatable strings. It also fails on `po/R-*.po` files that `tools::checkPoFile()` rejects, for example a translation whose placeholders do not match the English text, and on `po/QML-*.po` translations that consist only of spaces. In QML it only reports empty `qsTr()` calls and URLs inside `qsTr()`. The check catches only part of the mistakes the rules above describe, so passing it does not prove a string is right; `i18nCheck.R` in jasp-actions is the authority on what exactly it checks.
 
 ## The weekly translation workflow
 
-Every repository with translations has a `.github/workflows/translations.yml` that runs once a week, early on Saturday (UTC), and can also be started by hand. In jasp-desktop it always works on the `development` branch. In modules a scheduled run works on the default branch, but a run started by hand works on, and pushes to, the branch it was started from. It sets the Weblate component names (`QML_REPO`, `R_REPO`) and runs two actions from jasp-actions:
+Every repository with translations has a `.github/workflows/translations.yml` that runs once a week, early on Saturday (UTC), and can also be started by hand. In jasp-desktop it always works on the `development` branch. In modules a scheduled run works on the default branch, but a run started by hand works on, and pushes to, the branch it was started from, while it merges the Weblate pull requests into their own target branch. Start manual runs from the default branch. It sets the Weblate component names (`QML_REPO`, `R_REPO`) and runs two actions from jasp-actions:
 
 1. [`wlcLock`](https://github.com/jasp-stats/jasp-actions/tree/master/wlcLock) commits pending changes on Weblate and locks the components, so that nobody translates while the files are regenerated.
 2. [`translations`](https://github.com/jasp-stats/jasp-actions/tree/master/translations) then:
@@ -161,7 +151,7 @@ Every repository with translations has a `.github/workflows/translations.yml` th
    4. commits the changed files as "updated translation files" and pushes them directly to the branch;
    5. resets and unlocks the Weblate components, which then pick up the new strings.
 
-jasp-desktop translations reach users with the next nightly build or release. Module translations need a new release of the module: a JASP build installs the module bundles listed in `Modules/remote-bundles.json`, and users can also update a module from within JASP.
+jasp-desktop translations are part of the next nightly build or release, but only for languages that are compiled and enabled (see [Adding a language](#adding-a-language)). A module translation reaches JASP only once a module release that contains it is the bundle JASP installs: on Windows and macOS the versions listed in `Modules/remote-bundles.json`, which can differ per platform; Flatpak builds use prebuilt modules instead. Users can also update a module from within JASP.
 
 ## Adding a language
 
