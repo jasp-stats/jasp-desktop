@@ -141,9 +141,11 @@ So the root object of your `Description.qml` is a `Description` object that has 
   | `hasWrappers`     | Optional: Whether the analyses have "wrappers" generated for them, which means they are usable with syntax mode. See `hasWrapper` under [Analysis](#analysis).                     |
   | `alwaysSaveState` | Optional: Overrides whether the state and plot objects are always saved, ignoring the user preference.                                                                              |
   | `neverSaveState`  | Optional: Overrides whether the state and plot objects are never saved, ignoring the user preference.                                                                               |
-  | `minJaspVersion`  | Optional: The oldest JASP version the module works with, for instance `"0.96.0"`. An older JASP refuses to load the module and tells the user which version it requires.           |
+  | `minJaspVersion`  | Optional: The oldest JASP version the module works with, for instance `"1.0.0"`. An older JASP refuses to load the module and tells the user which version it requires. See the note below the table. |
   | `maxJaspVersion`  | Optional: The newest JASP version the module works with. A newer JASP refuses to load the module.                                                                                  |
-  | `useSubMenus`     | Optional: If `true`, each `GroupTitle` becomes an entry of the ribbon menu that opens a submenu with the entries that follow it, up to the next `GroupTitle`. Default `false`.    |
+  | `useSubMenus`     | Optional: If `true`, each `GroupTitle` and `GroupTitleSmall` becomes an entry of the ribbon menu that opens a submenu with the entries that follow it, up to the next `GroupTitle` or `GroupTitleSmall`. Default `false`. |
+
+`minJaspVersion` and `maxJaspVersion` were added after JASP 0.99.0. JASP 0.99.0 and older do not know these properties and fail to load a `Description.qml` that sets them, instead of showing the version message.
 
 The name, version, author, maintainer, website and license of the module are taken from its [DESCRIPTION](#package-metadata) file (the fields `Package`, `Version`, `Author`, `Maintainer`, `Website` and `License`).
 `Description` still accepts the properties `name`, `version`, `author`, `maintainer`, `website` and `license`, so that older `Description.qml` files keep loading, but ignores their values.
@@ -184,7 +186,7 @@ It has the following fields:
   | `icon`    | Optional: Filename of the icon to show next to `title` in the menu, can be used by analyses and headers. |
 
 ##### GroupTitleSmall
-A smaller version of `GroupTitle`, with the same fields: the header is less tall and uses a smaller font.
+A smaller version of `GroupTitle`, with the same fields: the header is less tall and uses a smaller font. Like `GroupTitle`, it starts a new submenu when `useSubMenus` is `true`.
   
 ##### Separator
 A nice line to break your menu even better than a GroupTitle would do.
@@ -220,6 +222,6 @@ The optional Upgrades.qml file contains any upgrades that must be done on older,
 
 ### Other files
 - `po/` holds the translation sources of the module (`R-*.po` and `QML-*.po`, with their `.pot` templates); the compiled translations go into `inst/po/` (R) and `inst/qml/translations/` (QML).
-- `inst/qmldir` turns (some of) your qml files into a QML module, so other modules can reuse your components; see [the QML guide](jasp-qml-guide.md#advanced-usage).
+- `inst/qmldir` turns (some of) your qml files into a QML module, so other modules can reuse your components; see [the QML guide](jasp-qml-guide.md#custom-imports).
 - `examples/` holds example `.jasp` files.
 - `NEWS.md` lists the changes per version of the module.
