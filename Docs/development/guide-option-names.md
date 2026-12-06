@@ -47,7 +47,7 @@ Prefer singular form of nouns, *even if the output features multiple instances o
 - `ci`: Do not use `cis` for confidence intervals (even if the output could feature multiple intervals)
 - `pValue`: Do not use `pValues` for p-values (even if the output could feature multiple p-values)
 - `marginalMeanTerms`: Use the singular form `marginalMean` (regardless of there being more marginal means in the output), but the use of the plural `Terms` is allowed to indicate to the user that they may specify multiple terms in the input.
-- `variable`: Use singular in case that the `AssignedVariableList` in Qml specifies `singleVariable: true` to indicate to the user that only one variable is allowed. On the other hand, if it's possible to specify multiple variables, use the plural `variables` (and similarly, `fixedFactors`, `randomFactors`, `covariates`, etc.)
+- `variable`: Use singular in case that the `AssignedVariablesList` in Qml specifies `singleVariable: true` to indicate to the user that only one variable is allowed. On the other hand, if it's possible to specify multiple variables, use the plural `variables` (and similarly, `fixedFactors`, `randomFactors`, `covariates`, etc.)
 - An exception is when the input is a number, such as in `bootstrapSamples`. In this case, the input is still a singular object (a number), but the plural indicates that it expects just that: a number.
 
 ## Same principles in Qml
@@ -143,10 +143,10 @@ In the previous section we had options that are nested in the Qml file, but they
 We already saw this in the previous section. Radio Buttons are a special control because they result in a single argument in the syntax, but can take different character values. These character values need to adhere to the code style as well.
 
 ```qml
-RabioButtonGroup
+RadioButtonGroup
 {
 	name:	"alternative"
-	label:	qsTr("Alternative hypothesis")
+	title:	qsTr("Alternative hypothesis")
 	RadioButton
 	{
 		name:		"twoSided"

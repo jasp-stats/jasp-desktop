@@ -33,6 +33,7 @@ Citations are an important measure of how widely the software is used, and an im
 ### Development
 
 #### General 
+  - [Index of all developer documentation](Docs/development/readme.md)
   - [Licensing](Docs/development/jasp-licensing.md)
   - [Logging](Docs/user-guide/logging-howto.md)
   
@@ -58,6 +59,5 @@ Citations are an important measure of how widely the software is used, and an im
   - [The JASP R package list](https://jasp-stats.org/r-package-list/)
 
 #### Translation
-  - [New translations of JASP](Docs/development/translate.md)
-  - [Prepare source files for translation](Docs/development/jasp-translation-rules.md)
+  - [Translation guide for developers](Docs/development/jasp-translation-guide.md)
   - [Guideline for translating JASP](Docs/development/jasp-guideline-translators.md)

@@ -1,9 +1,9 @@
 Git Guide
 =========
 
-Git ([website](https://git-scm.com/), [Wiki](https://en.wikipedia.org/wiki/Git)) is a version control system that the JASP Team relies upon to manage different versions of JASP throughout its development. This document gives tips for working with `git` and GitHub, specifically in the context of the JASP module development workflow. A summary of the most important commands under the [Summary section](#summary)
+Git ([website](https://git-scm.com/), [Wiki](https://en.wikipedia.org/wiki/Git)) is a version control system that the JASP Team relies upon to manage different versions of JASP throughout its development. This document gives tips for working with `git` and GitHub, specifically in the context of the JASP module development workflow. A summary of the most important commands under the [Summary section](#summary-of-git-commands)
 
-For those familiar with Git, please read our core principles found in the [Principles section at the bottom](#principles)
+For those familiar with Git, please read our core principles found in the [Principles section at the bottom](#summary-of-basic-principles)
 
 ### How often do I commit?
 You should commit often, don't think things like "I will commit later this week" or "I will just finish it up perfectly and then commit it".
@@ -57,7 +57,7 @@ Each JASP module is its own GitHub repository hosted on [the JASP Statistics Pro
 
 Instead, each contributor is required to keep their own "fork" (i.e., a copy) of the module repository, hosted on their own GitHub account, which they can modify as much as they like. Once a contributor is happy with the changes and wants them to appear in JASP itself, they make a "Pull Request" (henceforth: PR) to `jasp-stats/jaspRegression`, which is like saying: "Hi, here are my proposed changes to the module on my "cloud" fork `userName/jaspRegression`, do you want to "pull" (i.e., add) them to the `jasp-stats/jaspRegression` repository?". Someone from the JASP Team will review the changes, and if they approve the PR, the code is then "merged", meaning that the changes were added to the `jasp-stats/jaspRegression` repository. This will then update the module with the proposed code.
 
-Note: Arguably the most important repository is `jasp-stats`, but you probably will not work with very often (if you are an R contributor or translator). Translators might work with the `jasp-desktop` repository at [https://github.com/jasp-stats/jasp-desktop](https://github.com/jasp-stats/jasp-desktop). This repository holds the core code that is required to build the JASP application. Working with this repository requires additional steps, which are described in section [Git submodules: `jasp-stats/jasp-desktop`](#git-submodules-jasp-statsjasp-desktop).
+Note: Arguably the most important repository is `jasp-stats`, but you probably will not work with very often (if you are an R contributor or translator). Translators might work with the `jasp-desktop` repository at [https://github.com/jasp-stats/jasp-desktop](https://github.com/jasp-stats/jasp-desktop). This repository holds the core code that is required to build the JASP application. See the section [The `jasp-stats/jasp-desktop` repository](#the-jasp-statsjasp-desktop-repository) for its branches.
 
 ## Setting up your repository
 These steps need to be done only once per module. When everything is set up, you are ready to contribute to JASP!
@@ -100,7 +100,7 @@ upstream  https://github.com/jasp-stats/jaspRegression.git (push)
 
 f that is the case, great! Your local clone of the repository stored on your computer is now able to communicate both with your personal fork of the `jaspRegression` module under your GitHub account, as well as the one stored under the `jasp-stats` project. The name "upstream" is an abbreviation of the main project `jasp-stats/jaspRegression` and "origin" is the abbreviation of your person fork `userName/jaspRegression`. I
 
-## Rebasing your repository [(GitHub documentation)](https://docs.github.com/en/get-started/using-git/about-git-rebase) {#rebasing}
+## Rebasing your repository [(GitHub documentation)](https://docs.github.com/en/get-started/using-git/about-git-rebase)
 - Sometimes multiple people are working on a module and rebasing keeps you up to date.
 - For instance, you made a fork `userName/jaspRegression` and cloned this to your (local) machine on the 1st of January. `anotherAuthor` made some big improvements, which are merged into `jasp-stats/jaspRegression` on the 2nd of February. To get `anotherAuthor`'s code on your (local) machine you need to rebase and then "push" what is on your local machine to you fork `userName/jaspRegression` ("cloud").
 
@@ -257,7 +257,7 @@ And your PR will correctly contain only your two commits.
 #### Make a feature branch [(GitHub documentation)](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-branches)
 - Feature branches retrieve new code that solve a specific problem (e.g., adding a new analysis or solving a bug)
 
-The `master` branch on the `jasp-stats/jaspRegression` repository is the default branch. Similarly, your the default branch on your own repository `userName/jaspRegression` is also the `master` branch. Your `master` branch should be kept up to date with the master branch of `jasp-stats/jaspRegression`, and you should not work on the master branch. Instead, when you work on a new feature or a bug fix, make a new branch. Here referred to as `myFeatureBranch`. Before making a new feature branch, it is usually good to go to the `master` branch (`git checkout master`), and rebase it so it's up-to-date with `jasp-stats/jaspRegression` [see the previous section on rebasing](#rebasing).
+The `master` branch on the `jasp-stats/jaspRegression` repository is the default branch. Similarly, your the default branch on your own repository `userName/jaspRegression` is also the `master` branch. Your `master` branch should be kept up to date with the master branch of `jasp-stats/jaspRegression`, and you should not work on the master branch. Instead, when you work on a new feature or a bug fix, make a new branch. Here referred to as `myFeatureBranch`. Before making a new feature branch, it is usually good to go to the `master` branch (`git checkout master`), and rebase it so it's up-to-date with `jasp-stats/jaspRegression` [see the previous section on rebasing](#rebasing-your-repository-github-documentation).
 
 Once your master branch is up-to-date, execute the following to make a new feature branch:
 
@@ -473,7 +473,7 @@ When you are done with the testing, switch to one of your branches as normally (
 In case you have been assigned for a review, but do not have time or knowledge to do so, notify the PR's author, one of the senior JASP Team members, or simply write a comment in the PR. You may suggest other contributors you think are more suitable for a review.
 
 
-## Summary of git commands {#summary}
+## Summary of git commands
 Let's recap the git commands that were used in this guide, in a succession, during one cycle of a development workflow.
 
 ### Set up the repository
@@ -532,26 +532,13 @@ git push origin --delete myFeatureBranch
 
 This needs to be done once for each feature branch. Do not delete it if you want to keep the branch!
 
-## Git submodules: `jasp-stats/jasp-desktop`
+## The `jasp-stats/jasp-desktop` repository
 As mentioned previously, JASP modules are separate repositories on GitHub. There is one repository, `jasp-stats/jasp-desktop` ([https://github.com/jasp-stats/jasp-desktop](https://github.com/jasp-stats/jasp-desktop)), that has all the code required to build the JASP application. Usually, you do not need to do anything with this repository, and you should work on the separate "modules" repositories. You need `jasp-desktop` only if you want to build JASP ([Guide to Building JASP](https://github.com/jasp-stats/jasp-desktop/blob/development/Docs/development/jasp-building-guide.md)) or if you want to make changes to the core JASP code and not to the code associated with a specific analysis.
-
-All other repositories are included in `jasp-desktop` as "git submodules". This makes `jasp-desktop` a little bit special because it requires some more steps to keep the submodules up to date. You can rebase as normally, but that will not rebase the individual submodules. Instead, run
-
-```
-git fetch --all
-git submodule init
-git submodule update --remote
-```
-
-`git fetch --all` fetches all remotes and submodules, `git submodule init` initiates all submodules in your local repo that were created, and `git submodule update --remote` updates local submodules to be up to date with the current version of the `master` branch of the submodules on `jasp-stats`. This means that whenever a PR to one of the modules has been accepted the commits are added to that branch and everyone who builds their own copy of JASP then gets this updated code once they run git submodule update --remote. In a nutshell it means that it'll keep all your modules up to date, which the command itself of course already seemed to imply quite strongly.
-
-### Editing in submodules
-Be careful with editing in the submodules though! Because these are copies of the `jasp-stats` based repositories it is unlikely you have push-rights and even if you do you should go through the proper channels, that is, PR + review.
 
 ### Important branches
 All jaspModules (e.g., `jaspRegression`) on `jasp-stats` have a `master` branch, which is the default branch. This is not the case for `jasp-stats/jasp-desktop`. This repository has two important branches, `stable` and `development`. The `stable` branch, as its name suggest, is a version of `jasp-desktop` that is stable, usually very similar to the version that was in the latest release of JASP. This version should be always ready to be build in Qt without problems, and should just work. However, it may not contain the latest hot changes to the JASP application. For that version, there is the branch `development`, which contains the current version of the JASP application being developed for the next release. `development` is the default branch of `jasp-desktop`. **Be careful about which branch you use when you rebase**, i.e., `git rebase upstream/stable` or `git rebase upstream/development`.
 
-## Summary of basic principles {#principles}
+## Summary of basic principles
 1. Do not use git clients for making PRs, unless you know what you are doing.
 2. Learn to work with git comfortably.
 3. Fork and clone jaspModules to make PRs, do not work inside `jasp-desktop` repositories.
