@@ -237,7 +237,7 @@ ParsedArguments::ParsedArguments(int argc, char *argv[])
 	{
 		std::cerr	<< "JASP can be started without arguments, or the following: ";
 		if(AppInfo::proMode())
-			std::cerr	<< "{ --help | -h | filename (filedata1 filedata2 ...) | --unitTest filename | --unitTestRecursive folder | --save | --timeOut=10 | --logToFile | --hide | --rpcPort=48164 | --outputDir | --exportType=<Html/Pdf/No/Jasp> | --inputDataDir | --keepMissingColsWhenSyncing | --keepJASPOpen } \n";
+			std::cerr	<< "{ --help | -h | filename (filedata1 filedata2 ...) | --unitTest filename | --unitTestRecursive folder | --save | --timeOut=10 | --logToFile | --hide | --rpcPort=48164 | --outputDir <folder> | --exportType=<Html/Pdf/No/Jasp> | --inputDataDir <folder> | --keepMissingColsWhenSyncing | --keepJASPOpen } \n";
 		else
 			std::cerr	<< "{ --help | -h | filename | --unitTest filename | --unitTestRecursive folder | --save | --timeOut=10 | --logToFile | --hide | --rpcPort=48164 } \n";
 		std::cerr	<< "If a filename is supplied JASP will try to load it. \n";
