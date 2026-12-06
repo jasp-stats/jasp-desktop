@@ -1,6 +1,6 @@
 # Linux Build Guide
 
-This page lists only what is specific to Linux. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 3, the platform requirements. Alternatively, use the [Dev Container](#using-the-vs-code-dev-container), which comes with the requirements preinstalled.
+This page lists only what is specific to Linux. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 2, the platform requirements. Alternatively, use the [Dev Container](#using-the-vs-code-dev-container), which comes with the requirements preinstalled.
 
 ## Requirements
 

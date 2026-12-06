@@ -10,9 +10,9 @@ This page covers the steps that are the same on every platform. The platform gui
 The steps are:
 
 1. [Clone the repository](#clone-the-jasp-desktop-repository).
-2. [Install Qt and Qt Creator](#install-qt-and-qt-creator).
-3. Install the requirements of your platform, as described in its platform guide.
-4. [Create a `GITHUB_PAT`](#github_pat).
+2. [Install the requirements of your platform](#install-the-platform-requirements), as described in its platform guide.
+3. [Install Qt and Qt Creator](#install-qt-and-qt-creator).
+4. [Create a `GITHUB_PAT`](#github_pat) and make it available before you configure.
 5. Configure and build JASP, either [in Qt Creator](#configure-and-build-in-qt-creator) or [from the command line](#command-line-build).
 
 ## Clone the `jasp-desktop` Repository
@@ -31,6 +31,12 @@ This creates a folder named `jasp-desktop` in your current directory. Then initi
 cd jasp-desktop
 git submodule update --init
 ```
+
+## Install the Platform Requirements
+
+Follow the requirements section of the [macOS](jasp-build-guide-macos.md), [Linux](jasp-build-guide-linux.md) or [Windows](jasp-build-guide-windows.md) guide. Install the compiler toolchain (Xcode on macOS, Visual Studio on Windows) before Qt, so that Qt Creator detects it and sets up the Desktop kit for you.
+
+On Linux you can instead use the [Dev Container](jasp-build-guide-linux.md#using-the-vs-code-dev-container), which comes with the requirements and Qt preinstalled; you can then skip the next step.
 
 ## Install Qt and Qt Creator
 
@@ -59,8 +65,7 @@ The platform guides name any extra kits or tools you need on that platform.
 
 ## GITHUB_PAT
 
-We use R both inside JASP and while building it. During configuration [renv](https://github.com/rstudio/renv) restores a few R packages (Rcpp, RInside and the dependencies of `jaspModuleBundleManager`). During the build, on Windows and macOS, the prebuilt module bundles are downloaded from GitHub (see `Modules/remote-bundles.json`); on Linux you build the module bundles yourself, see the [Linux guide](jasp-build-guide-linux.md#module-bundles).
-Both steps query [GitHub](https://github.com), and anonymous requests easily run into GitHub's rate limit.
+We use R both inside JASP and while building it. During the first configuration, [renv](https://github.com/rstudio/renv) restores a few R packages (Rcpp, RInside and the dependencies of `jaspModuleBundleManager`), and in doing so it can query the GitHub API. Anonymous requests easily run into GitHub's rate limit.
 
 That looks like this:
 ```
@@ -75,11 +80,16 @@ To avoid this, create a personal access token (PAT) under `Settings -> Developer
 The token needs no scopes or permissions.
 ![Shows the settings page on github](img/GithubPersonalToken.png)
 
-The build reads the token from the `GITHUB_PAT` environment variable. You can set it in one of these ways:
+The token matters for:
 
-- **In Qt Creator** (works on every platform): open the project (see [below](#configure-and-build-in-qt-creator)), go to the "Projects" pane, and under "Build Environment" press "Details". Use "Add" to create a variable called `GITHUB_PAT` with your token as its value.
+- the GitHub API requests renv makes while restoring packages during configuration;
+- module bundles whose URL in `Modules/remote-bundles.json` is an `api.github.com` asset URL (draft releases). `install-modules.R` sends the token only with those URLs. The bundles currently listed use plain `github.com/.../releases/download/...` URLs, which are downloaded without the token. (On Linux you build the module bundles yourself, see the [Linux guide](jasp-build-guide-linux.md#module-bundles).)
+
+The build reads the token from the `GITHUB_PAT` environment variable. Because renv runs during the first configuration, the variable has to be set before CMake runs for the first time, or you have to run CMake again after setting it. You can set it in one of these ways:
+
+- **System-wide** (recommended): set `GITHUB_PAT` as an environment variable of your user account before you start Qt Creator or run CMake. Instances of R outside JASP can then use it as well. On macOS and Linux, add `export GITHUB_PAT=<your token>` to your `~/.zshrc` or `~/.bash_profile`; on Windows, add it under "Edit environment variables for your account". This is also what you need for a [command line build](#command-line-build).
+- **In Qt Creator** (works on every platform): Qt Creator configures the project as soon as you open it and pick a kit, before you can edit its environment. So after opening the project (see [below](#configure-and-build-in-qt-creator)), go to the "Projects" pane, and under "Build Environment" press "Details". Use "Add" to create a variable called `GITHUB_PAT` with your token as its value. Then run CMake again ("Build -> Run CMake").
 ![Shows the projects pane of qt creator with an example of a GITHUB_PAT](img/GithubPatEnv.png)
-- **System-wide**: set `GITHUB_PAT` as an environment variable of your user account. Instances of R outside JASP can then use it as well. On macOS and Linux, add `export GITHUB_PAT=<your token>` to your `~/.zshrc` or `~/.bash_profile`; on Windows, add it under "Edit environment variables for your account". This is also what you need for a [command line build](#command-line-build).
 
 Setting `-DGITHUB_PAT=<token>` on the CMake command line does not replace the environment variable: renv and the module download read the environment. Note also that CMake compiles the token it finds into your build as JASP's default token (`GITHUB_PAT_DEF`, see `Tools/CMake/Config.cmake`), so do not distribute a build made with your personal token.
 

@@ -1,6 +1,6 @@
 # Windows Build Guide
 
-This page lists only what is specific to Windows. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 3, the platform requirements.
+This page lists only what is specific to Windows. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 2, the platform requirements.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ Before everything else, install Microsoft Visual Studio with the C++ libraries a
 		- From the "Individual Components" tab, search and select the following
 			- The C++ Redistributable MSMs ("C++ 2022 Redistributable MSMs" in VS 2022)
 
-CMake stops with "`Microsoft_VC14x_CRT_x64.msm` cannot be found" if the Redistributable MSMs are missing: it looks for the merge module in `<VS_PATH>\Redist\MSVC\v14x\MergeModules` (see `Tools/CMake/Config.cmake`). `VS_PATH` defaults to `C:\Program Files\Microsoft Visual Studio\2022\Community\VC`. For any other edition or version, set the `VS_PATH` CMake variable to the `VC` folder of your installation, e.g. `C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC` (as the CI does) or, for Visual Studio 2026, `C:\Program Files\Microsoft Visual Studio\18\Community\VC`.
+CMake stops with "`Microsoft_VC14x_CRT_x64.msm` cannot be found" if the Redistributable MSMs are missing: it looks for the merge module in `<VS_PATH>\Redist\MSVC\v14x\MergeModules` (see `Tools/CMake/Config.cmake`). `VS_PATH` defaults to `C:\Program Files\Microsoft Visual Studio\2022\Community\VC`. For any other edition or version, set the `VS_PATH` CMake variable to the `VC` folder of your installation, e.g. `C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC` (as the CI does) or, for Visual Studio 2026, `C:\Program Files\Microsoft Visual Studio\18\Community\VC`. Set it before the first configuration (e.g. `-DVS_PATH=...` on the command line, or in the initial CMake configuration in Qt Creator). CMake caches the merge-module path it derives from `VS_PATH` as `VC_MERGE_MODULE_PATH_NATIVE`, so if you change `VS_PATH` after a failed configuration, also delete that cache entry (or start with a fresh build folder) before you run CMake again.
 
 ### Installing Qt
 

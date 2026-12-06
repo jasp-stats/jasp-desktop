@@ -1,6 +1,6 @@
 # macOS Build Guide
 
-This page lists only what is specific to macOS. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 3, the platform requirements.
+This page lists only what is specific to macOS. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 2, the platform requirements.
 
 ## Requirements
 
@@ -44,7 +44,7 @@ Then install the other requirements:
 brew install conan cmake bison flex pkg-config automake autoconf create-dmg parallel ninja
 ```
 
-`create-dmg` and `parallel` are only needed to create and sign a `.dmg`; CMake warns if they are missing but continues.
+`parallel` (GNU Parallel) is needed for the `install` target: it signs the installed `R.framework` and `JASP.app` (`Tools/macOS/ParallelSigner.sh.in`). `create-dmg` is only needed for the `dmg` target. CMake does not stop if either is missing, so a missing tool only shows up when the step that uses it fails.
 
 ### GNU Fortran
 
