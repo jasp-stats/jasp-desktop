@@ -103,7 +103,7 @@ CheckBox { name: "aCheckBox"; label: qsTr("A check box"); info: qsTr("Can be tur
 The info will be combined with that of all the other components and displayed as markdown in the help window. The info is also shown as the tooltip of the component, unless `toolTip` is set.
 
 ### Properties that all controls have
-Besides `name`, `info`, `enabled` and `visible`, the controls built on `JASPControl` have these properties (they are defined in [jaspcontrol.h](../../QMLComponents/controls/jaspcontrol.h)). This includes every control that has a `name`, and also Group and VariablesForm, but not Section, Divider, Label or the layouts:
+Besides `name`, `info`, `enabled` and `visible`, most controls have these properties: they are defined in [jaspcontrol.h](../../QMLComponents/controls/jaspcontrol.h) for the controls built on `JASPControl`. Some controls (for example Section, Divider, Label, the layouts and the ready-made table views) are not, so check the reference before using them there:
 - `toolTip`: text shown when the mouse hovers over the control. Use it when the tooltip should be shorter or simpler than the `info` text; by default the tooltip is the `info`.
 - `infoLabel`: the label used for this control in the generated help, in place of its label or title. This is how a control without a label, such as a `VariablesForm`, gets a heading in the help (`infoLabel: qsTr("Input")`).
 - `indent`: if `true`, the control is moved to the right by the standard indentation (it sets `Layout.leftMargin`).
@@ -208,7 +208,7 @@ A list of values of which the user selects one. [Reference](../../QMLComponents/
 Common properties:
 - `name`, `label`: identifier of the option and the text shown to the left of the dropdown (above it if `setLabelAbove` is `true`).
 - `values`: array of values shown in the dropdown. With an array of strings, the value and the label are the same. With an array of `{ label: ..., value: ... }` objects, the label shown to the user can be different from the value sent to R (see the example below).
-- `source`: take the values from a VariablesList or another kind of source (see [Sources](#sources)). If neither `values` nor `source` is set, all columns of the data set are used.
+- `source`: take the values from a VariablesList or another kind of source (see [Sources](#sources)). With none of `values`, `source` and `rSource` set, all columns of the data set are used.
 - `indexDefaultValue` or `startValue`: the index, or the value, of the item that is selected by default.
 - `currentValue`, `currentText` (also `currentLabel`), `currentIndex`: the value, label and index of the selected item.
 - `currentColumnType`: [read-only] if the values are variables of the data set, the type of the selected variable (`scale`, `ordinal`, `nominal`).
@@ -383,7 +383,7 @@ A TextField for an R expression that must give a number, for example `1/3`, `pi`
 Besides the TextField properties it has:
 - `min`, `max`: [default: `-Infinity` and `Infinity`] the range of the result.
 - `inclusive`: [default: `JASP.MinMax`] as for the DoubleField.
-- `realValue`: [read-only] the value of the formula.
+- `realValue`: [read-only] the value of the formula, computed when the user edits it.
 
 ```qml
 FormulaField { name: "priorMean"; label: qsTr("Prior mean"); defaultValue: "0"; min: -10; max: 10 }
@@ -471,7 +471,7 @@ VariablesLists, DropDowns, ComponentsLists, TabViews and TableViews can take the
   	* if you want only some variables with specific types, type: `[{name: "source", use: "type=nominal|ordinal"}]`.
   	* if you do not want the interaction terms of the source, type: `[{name: "modelTerms", use: "noInteraction"}]`.
   * `discard` (or `discardSource`): another source (or sources) whose values are removed. For example `source: [{ name: "modelTerms", discard: "covariates" }]`
-  * `condition`: if a Variables List source has some row components, and you want to retrieve the variables whose components have some specific values, type: `[ { name: "contrasts", condition: "contrast == 'custom'" } ]` where `contrast` is the name of a DropDown component (added in the `contrasts` Variables List). In the condition, the name of a row component stands for its value. In this example only variables with contrast having `custom` as value will be read from the source `contrasts`.
+  * `condition`: if a Variables List source has some row components, and you want to retrieve the variables whose components have some specific values, type: `[ { name: "contrasts", condition: "contrast == 'custom'" } ]` where `contrast` is the name of a DropDown component (added in the `contrasts` Variables List). In the condition, the name of a row component stands for its value; this only works for components with a simple value (a boolean, number or string). In this example only variables with contrast having `custom` as value will be read from the source `contrasts`.
   * `values`: if you want to add specific values to the list, you can add them in this way `source: [ { values: ["one", "two"] }, "myvariables" ]`. Here the values `one` and `two` are prepended to the names of the variables of the Variables List `myvariables`. If you want to display a label (that can be translated) different from the value used in the analysis, use: `source: [ { values: [ { label: qsTr("One"), value: "one" }, { label: qsTr("Two"), value: "two" } ] }, "myvariables" ]`.
   * `rSource`: name of an R source. This source should be generated in R with the `createJaspQmlSource` function of jaspBase.
   * `combineTerms`: combine the variables of the source. By default this is `JASP.NoCombination`, but it can be set to `JASP.CombinationCross` (all combinations), `JASP.CombinationInteraction` (gives only one term with all variables of the source, eg. var1 * var2 * var3), `JASP.Combination2Way` (all combinations of 2 variables), `JASP.Combination3Way`, `JASP.Combination4Way` or `JASP.Combination5Way`.
@@ -488,11 +488,11 @@ Common properties:
 - `singleVariable`: [default: `false`] accept only one variable; `maxRows` [default: `-1`, no limit] sets another maximum.
 - `columns`: [default: `1`] number of columns of the list.
 - `listViewType`: [default: `JASP.AssignedVariables`] `JASP.Interaction` makes a list of model terms with interactions (see ANOVA), `JASP.Layers` a list of layers (see Contingency Tables) and `JASP.RepeatedMeasures` a list of repeated measures cells (see [FactorLevelList](#factorlevellist)).
-- `addInteractionsByDefault`: [default: `true`] whether interactions are added automatically when variables are assigned. Only used if `listViewType` is `JASP.Interaction`.
+- `addInteractionsByDefault`: [default: `true`] whether interactions are added automatically when variables are added from the available list. Only used if `listViewType` is `JASP.Interaction`.
 - `height`: by default the lists share the height of the VariablesForm. If you set the height of one AssignedVariablesList, the others share what is left.
 - `count`: [read-only] the number of rows of the list.
 - `rowComponent`, `rowComponentTitle`: components added to each row, see below.
-- `optionKey`: [default: `variable`, for `JASP.Interaction` lists `components`] in a plain list the value is an array of strings (a single string for `singleVariable`). With row components, and in a `JASP.Interaction` list, each element of the array is an object: the variable (or the components of the term) is stored under the `optionKey` key, and the value of each row component under its name.
+- `optionKey`: [default: `variable`, for `JASP.Interaction` lists `components`] a plain list usually gives an array of strings. With row components, or when the list contains interactions, each element is an object: the variable (or the components of the term) is stored under the `optionKey` key, and the value of each row component under its name.
 
 It is possible to add one or more components for each assigned variable with the `rowComponent` property. If you want to add just one extra component, a CheckBox for example, just add it here:
 ```qml
@@ -515,9 +515,9 @@ You can use so-called context properties in the components:
 * `rowType`: gives the type of the variable in the same row
 * `listView`: the list itself
 
-You can also use the `getVariableType` function of the list (here through `listView`) to check, for example, whether a variable has some type (the type can be `columnTypeScale`, `columnTypeOrdinal` or `columnTypeNominal`):
+With `rowType` you can, for example, enable a component only for variables of some type:
 ```qml
-rowComponent: CheckBox { name: "enableNumber"; checked: true; enabled: listView.getVariableType(rowValue) === columnTypeScale }
+rowComponent: CheckBox { name: "enableNumber"; checked: true; enabled: rowType === "scale" }
 ```
 
 <details>
@@ -695,7 +695,7 @@ Properties
 - `itemType`: [default: `JASP.Double`, can be also `JASP.Integer` or `JASP.String`] the type of the cells.
 - `itemTypePerColumn`, `itemTypePerRow`: [optional] arrays of item types (`JASP.String`, `JASP.Double`, `JASP.Integer`) for the first columns or rows; the other cells use `itemType`.
 - `initialColumnCount`, `initialRowCount`, `columnNames`, `rowNames`, `cornerText`: the size and the headers of the table.
-- `colName`: [default: `data`] for `JASP.FilteredDataEntryModel`, the name of the generated column (it has another meaning for `JASP.CustomContrasts`, see the reference).
+- `colName`: for `JASP.FilteredDataEntryModel`, the name of the generated column (default `data`). Leave it unset for `JASP.CustomContrasts`, where it has another meaning.
 - `source`: the source of the values the table is based on (see [Sources](#sources)).
 
 There are ready-made tables for common cases: [SimpleTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-simpletableview.md), [Chi2TestTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-chi2testtableview.md), [CustomContrastsTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-customcontraststableview.md) and [JagsTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-jagstableview.md); they add Add/Delete/Reset buttons to the table.

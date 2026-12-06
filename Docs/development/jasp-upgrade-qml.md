@@ -39,7 +39,7 @@ The module author or maintainer makes sure that the version in `DESCRIPTION` and
 If, of course, any changes were made, but this is the usual case.
 Those versions are then used to specify the `to` and `from` fields.
 
-Since we do try to keep the version number of the module the same as that of JASP it might not be obvious, but the versions you need to specify in upgrades are those **versions of the module** and not those of JASP. JASP refuses `.jasp` files saved by a JASP version older than 0.18.0 (`JASPImporter::minJaspVersion`), so an upgrade never has to start from a version older than the one your module had in JASP 0.18.0.
+Since we do try to keep the version number of the module the same as that of JASP it might not be obvious, but the versions you need to specify in upgrades are those **versions of the module** and not those of JASP. Upgrades start from the module version stored with each analysis, and a file saved by a recent JASP can still contain analyses made with an old version of your module, so keep your existing upgrades.
 
 # Changing Options
 Besides changing the name of your module or the function called for analysis you can also change the options stored in a jasp-file by older versions of your module. In case you aren't sure what is meant by options: these are the values stored in a json format by the QML form of your analysis. Each option has a name and this is the exact same `name:` as you specify in the QML forms. 
@@ -157,7 +157,7 @@ Upgrade
 }
 ```
 
-Note that by default the option `name` must already exist in `options`: otherwise the `ChangeJS` is skipped and only a line is written in the log. For a module loaded in development mode JASP shows an "Analysis Upgrade Failed" warning instead, and the rest of the upgrade of that analysis is not applied. If the checkboxes are new elements, set `isNewOption: true`; the `ChangeJS` then creates the option:
+Note that by default the option `name` must already exist in `options`: otherwise the `ChangeJS` is skipped and only a line is written in the log. For a module loaded in development mode, opening a saved analysis shows an "Analysis Upgrade Failed" warning instead, and the rest of the upgrade of that analysis is not applied. If the checkboxes are new elements, set `isNewOption: true`; the `ChangeJS` then creates the option:
 ```qml
 Upgrade
 {
