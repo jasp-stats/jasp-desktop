@@ -307,6 +307,7 @@ add_test(NAME testEngine                   COMMAND JASPTestEngine)
 add_test(NAME testEngineImages             COMMAND JASPTestEngineImages)
 add_test(NAME testQuick                    COMMAND JASPQuickTest)
 add_test(NAME testColumnEncoderContext     COMMAND JASPTestColumnEncoderContext)
+add_test(NAME testJsonDiff                 COMMAND JASPTestJsonDiff)
 
 # --- RPC gate/fuzz smokes (Tests/gatetest) ---
 # These launch the full JASP app with `-platform offscreen` and drive it over its

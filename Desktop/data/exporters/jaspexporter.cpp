@@ -54,6 +54,53 @@ JASPExporter::JASPExporter()
 
 bool JASPExporter::createSnapshot(const std::string &snapshotPrefix, std::string *errorOut)
 {
+	//Failure is reported through the return value and errorOut, never by throwing (the save in MainWindow relies on it).
+	//The unguarded version reports the failures it expects itself; this catches whatever else escapes, such as the
+	//std::system_error MSVC's std::filesystem::path throws for a name it cannot convert between narrow and wide.
+	std::filesystem::path	snapshotDir;
+	bool					createdSnapshotDir = false;
+
+	//The recovery itself must not throw either (it allocates, and remove_all walks the tree), hence its own catch-alls.
+	auto recover = [&](const char * reason) noexcept
+	{
+		//Only remove the directory if this call created it: an existing one belongs to another (queued) snapshot.
+		//Ours was not queued, so nobody else will clean it up.
+		try
+		{
+			if (createdSnapshotDir)
+			{
+				std::error_code ec;
+				std::filesystem::remove_all(snapshotDir, ec);
+			}
+		}
+		catch (...) {}
+
+		try
+		{
+			const std::string error = std::string("Failed to create snapshot (") + reason + ")";
+			Log::log() << "JASP Export: " << error << std::endl;
+			if (errorOut != nullptr)
+				*errorOut = error;
+		}
+		catch (...)
+		{
+			try { if (errorOut != nullptr) *errorOut = "Failed to create snapshot"; }
+			catch (...) {}
+		}
+
+		return false;
+	};
+
+	try
+	{
+		return createSnapshotUnguarded(snapshotPrefix, errorOut, snapshotDir, createdSnapshotDir);
+	}
+	catch (const std::exception & e)	{ return recover(e.what()); }
+	catch (...)							{ return recover("unknown error"); }
+}
+
+bool JASPExporter::createSnapshotUnguarded(const std::string &snapshotPrefix, std::string *errorOut, std::filesystem::path &fullSnapshotPath, bool &createdSnapshotDir)
+{
 	auto fail = [errorOut](const std::string &error)
 	{
 		Log::log() << "JASP Export: " << error << std::endl;
@@ -67,10 +114,11 @@ bool JASPExporter::createSnapshot(const std::string &snapshotPrefix, std::string
 	auto ns  = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() % 1'000'000'000;
 	std::string timestamp = std::to_string(sec) + "_" + std::to_string(ns);
 
-	std::filesystem::path fullSnapshotPath = std::filesystem::path(QDir::tempPath().toStdString()) / (snapshotPrefix + timestamp);
+	//fullSnapshotPath is createSnapshot's own variable, so it knows what to clean up if something throws after this
+	fullSnapshotPath = std::filesystem::path(QDir::tempPath().toStdString()) / (snapshotPrefix + timestamp);
 
 	std::error_code ec;
-	std::filesystem::create_directories(fullSnapshotPath, ec);
+	createdSnapshotDir = std::filesystem::create_directories(fullSnapshotPath, ec);
 
 	if (ec)
 		return fail("Failed to create snapshot directory (" + ec.message() + ")");
@@ -91,7 +139,7 @@ bool JASPExporter::createSnapshot(const std::string &snapshotPrefix, std::string
 
 		if (walkEc)
 		{
-			std::filesystem::remove_all(fullSnapshotPath, ec);
+			if (createdSnapshotDir) std::filesystem::remove_all(fullSnapshotPath, ec);
 			return fail("Failed to open session directory '" + sessionDir + "' (" + walkEc.message() + ")");
 		}
 
@@ -131,7 +179,7 @@ bool JASPExporter::createSnapshot(const std::string &snapshotPrefix, std::string
 
 						if (isDb)
 						{
-							std::filesystem::remove_all(fullSnapshotPath, ec);
+							if (createdSnapshotDir) std::filesystem::remove_all(fullSnapshotPath, ec);
 							return fail("Could not copy the database file '" + relativePath.string() + "' (" + reason + ")");
 						}
 
@@ -143,7 +191,7 @@ bool JASPExporter::createSnapshot(const std::string &snapshotPrefix, std::string
 			dirIt.increment(walkEc);
 			if (walkEc)
 			{
-				std::filesystem::remove_all(fullSnapshotPath, ec);
+				if (createdSnapshotDir) std::filesystem::remove_all(fullSnapshotPath, ec);
 				return fail("Failed to enumerate session directory '" + sessionDir + "' (" + walkEc.message() + ")");
 			}
 		}
@@ -186,35 +234,61 @@ void JASPExporter::cleanupSnapshot(const std::string &snapshotPath)
 
 void JASPExporter::printSnapshotContents(const std::string &snapshotPath)
 {
-	std::error_code ec;
-
+	//Only diagnostic logging, called at the end of createSnapshot, which reports failure through its return value
+	//instead of throwing. So use the error_code overloads throughout (the iterator increment included): an entry whose
+	//type or size cannot be read is logged and skipped, an error while listing is logged and ends the listing. Anything
+	//that throws all the same (MSVC's path::string() for a name it cannot convert, say) is logged and ends it too.
 	Log::log() << "JASP Export: Snapshot contents:" << std::endl;
 
-	if (!std::filesystem::exists(snapshotPath, ec) || ec)
+	try
 	{
-		Log::log() << "  [Error accessing snapshot directory: " << ec.message() << "]" << std::endl;
-		return;
-	}
+		std::error_code ec;
 
-	for (auto entry : std::filesystem::directory_iterator(snapshotPath, ec))
-	{
-		std::string name = entry.path().filename().string();
-		std::string relativePath = name;
-		if (entry.path().is_absolute() && entry.path().parent_path() != std::filesystem::path(snapshotPath))
-			relativePath = entry.path().relative_path().string();
+		if (!std::filesystem::exists(snapshotPath, ec) || ec)
+		{
+			Log::log() << "  [Error accessing snapshot directory: " << ec.message() << "]" << std::endl;
+			return;
+		}
 
-		if (entry.is_regular_file())
+		std::filesystem::directory_iterator dirIt(snapshotPath, ec);
+
+		while (!ec && dirIt != std::filesystem::directory_iterator())
 		{
-			std::error_code sizeEc;
-			auto size = std::filesystem::file_size(entry.path(), sizeEc);
-			if (!sizeEc)
-				Log::log() << "  File: " << relativePath << " (" << (size / 1024) << " KB)" << std::endl;
+			const std::filesystem::directory_entry & entry = *dirIt;
+
+			std::string name = entry.path().filename().string();
+			std::string relativePath = name;
+			if (entry.path().is_absolute() && entry.path().parent_path() != std::filesystem::path(snapshotPath))
+				relativePath = entry.path().relative_path().string();
+
+			std::error_code typeEc;
+			const bool	isFile	= entry.is_regular_file(typeEc),
+						isDir	= !typeEc && !isFile && entry.is_directory(typeEc);
+
+			if (typeEc)
+				Log::log() << "  [Error reading the type of " << relativePath << ": " << typeEc.message() << "]" << std::endl;
+			else if (isFile)
+			{
+				std::error_code sizeEc;
+				auto size = std::filesystem::file_size(entry.path(), sizeEc);
+				if (!sizeEc)
+					Log::log() << "  File: " << relativePath << " (" << (size / 1024) << " KB)" << std::endl;
+				else
+					Log::log() << "  [Error reading the size of " << relativePath << ": " << sizeEc.message() << "]" << std::endl;
+			}
+			else if (isDir)
+			{
+				Log::log() << "  Dir: " << relativePath << "/" << std::endl;
+			}
+
+			dirIt.increment(ec);
 		}
-		else if (entry.is_directory())
-		{
-			Log::log() << "  Dir: " << relativePath << "/" << std::endl;
-		}
+
+		if (ec)
+			Log::log() << "  [Error listing snapshot directory: " << ec.message() << "]" << std::endl;
 	}
+	catch (const std::exception & e)	{ Log::log() << "  [Error listing snapshot directory: " << e.what() << "]" << std::endl; }
+	catch (...)							{ Log::log() << "  [Error listing snapshot directory: unknown error]" << std::endl; }
 }
 
 void JASPExporter::saveDataSet(const std::string &path, std::function<void(int)> progressCallback)

@@ -53,7 +53,7 @@ RUN python3 -m venv /opt/aqt-venv \
 # 6) Install Qt with required modules via aqt from venv
 RUN set -eux; \
     /opt/aqt-venv/bin/aqt install-qt -O /opt/Qt linux desktop ${QT_VERSION} linux_gcc_64 -m ${QT_MODULES}; \
-    ln -s /opt/Qt/${QT_VERSION}/linux_gcc_64/bin/qmake /usr/local/bin/qmake || true
+    ln -s /opt/Qt/${QT_VERSION}/gcc_64/bin/qmake /usr/local/bin/qmake || true
 
 # 7) Install Qt Creator and other tools
 RUN /opt/aqt-venv/bin/aqt install-tool -O /opt/Qt linux desktop tools_qtcreator qt.tools.qtcreator && \

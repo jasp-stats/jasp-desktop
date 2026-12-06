@@ -24,6 +24,7 @@
 #include <time.h>
 #include <queue>
 #include <mutex>
+#include <filesystem>
 #include "version.h"
 #include "../datasetpackage.h"
 
@@ -48,6 +49,7 @@ public:
 	static bool isSaveInProgress();
 
 private:
+	static bool createSnapshotUnguarded(const std::string &snapshotPrefix, std::string *errorOut, std::filesystem::path &fullSnapshotPath, bool &createdSnapshotDir);
 	static void saveManifest(archive * a);
 	static void saveResults(archive * a);
 	static void saveAnalyses(archive * a, const std::string &sourceDir);
