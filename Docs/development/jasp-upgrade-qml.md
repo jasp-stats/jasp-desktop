@@ -11,8 +11,6 @@ This file contains a description of what upgrades your module offers, of which t
 
 The rough structure of `Upgrades.qml` is an `Upgrades{}` QML Item with one or more `Upgrade{}` items in it. Each of these upgrades consists at least of a `functionName`, `fromVersion` and a `toVersion` field. The `functionName`-field specifies which analysis (called `function` here) is targeted while `fromVersion` and `toVersion` predictably define from which module-version it will be upgraded and to which one. 
 
-If you are writing an `Upgrade` for an analysis as it was in JASP before version `0.15` see [migrating from oldschool modules](#migrating-from-oldschool-modules).
-
 Just having a `functionName` and the two `version`s would do very little and the minimal sensible change you could make is adding `newFunctionName` with a new name for the analysis.
 A very short example of that would be fixing the typo that someone could have made in 0.9 of a fictional module:
 ```qml
@@ -41,7 +39,7 @@ The module author or maintainer makes sure that the version in `DESCRIPTION` and
 If, of course, any changes were made, but this is the usual case.
 Those versions are then used to specify the `to` and `from` fields.
 
-Since we do try to keep the version number of the module the same as that of JASP it might not be obvious, but the versions you need to specify in upgrades are those **versions of the module** and not those of JASP. Analyses saved before JASP 0.15 only have the version of JASP itself, see [migrating from oldschool modules](#migrating-from-oldschool-modules).
+Since we do try to keep the version number of the module the same as that of JASP it might not be obvious, but the versions you need to specify in upgrades are those **versions of the module** and not those of JASP. JASP refuses `.jasp` files saved by a JASP version older than 0.18.0 (`JASPImporter::minJaspVersion`), so an upgrade never has to start from a version older than the one your module had in JASP 0.18.0.
 
 # Changing Options
 Besides changing the name of your module or the function called for analysis you can also change the options stored in a jasp-file by older versions of your module. In case you aren't sure what is meant by options: these are the values stored in a json format by the QML form of your analysis. Each option has a name and this is the exact same `name:` as you specify in the QML forms. 
@@ -159,7 +157,7 @@ Upgrade
 }
 ```
 
-Note that by default the option `name` must already exist in `options`: otherwise the `ChangeJS` is skipped and only a line is written in the log (for a module loaded in development mode JASP shows an "Analysis Upgrade Failed" warning instead). If the checkboxes are new elements, set `isNewOption: true`; the `ChangeJS` then creates the option:
+Note that by default the option `name` must already exist in `options`: otherwise the `ChangeJS` is skipped and only a line is written in the log. For a module loaded in development mode JASP shows an "Analysis Upgrade Failed" warning instead, and the rest of the upgrade of that analysis is not applied. If the checkboxes are new elements, set `isNewOption: true`; the `ChangeJS` then creates the option:
 ```qml
 Upgrade
 {
@@ -170,19 +168,19 @@ Upgrade
 	{
 		name:			"checkboxDoSomething";
 		isNewOption:	true
-		jsFunction:		function(options) { return options["radiobuttons"] === "something";	}
+		jsFunction:		function(options) { return options && options["radiobuttons"] === "something";	}
 	}
 
 	ChangeJS
 	{
 		name:			"checkboxDoSomethingElse";
 		isNewOption:	true
-		jsFunction:		function(options) { return options["radiobuttons"] === "somethingElse";	}
+		jsFunction:		function(options) { return options && options["radiobuttons"] === "somethingElse";	}
 	}
 }
 ```
 
-Keep in mind that JASP applies every change twice: to the options and to the column-encoding metadata in `options[".meta"]` (errors in that second pass are only logged). So a `ChangeJS` also calls `jsFunction` with the `.meta` object, and stores the result there, when `.meta` contains `name` or when `isNewOption` is `true`.
+Keep in mind that JASP applies every change twice: to the options and to the column-encoding metadata in `options[".meta"]` (errors in that second pass are only logged). So a `ChangeJS` also calls `jsFunction` with the `.meta` object, and stores the result there, when `.meta` contains `name` or when `isNewOption` is `true`. Files saved by current versions have no `.meta`, so with `isNewOption: true` the function can get `null` on that second pass: check for it, as the `options &&` in the example above does.
 
 Another way is to first add the options with a `ChangeCopy` item:
 ```qml
@@ -521,9 +519,4 @@ Once opened it reveals a normal control message (while keeping the section expan
 ![Control message inside earlier folded section](img/upgrades/ControlMessageInSection.png)
 
 ## Mistakes in Upgrades.qml
-JASP checks the structure of `Upgrades.qml` while it loads it: no two `Upgrade`s may have the same `functionName` and `fromVersion`, every `Upgrade` must be a child of `Upgrades`, and every `Change*` item must be a child of an `Upgrade`. If a check fails, or the file is not valid QML, the module is still loaded, but none of its upgrades are used: JASP shows the warning "Loading upgrades for module ... failed" with the errors, and files made with older versions of the module are opened without any upgrade.
-
-## Migrating from Oldschool Modules
-Modules with their own versions and `Upgrades.qml` were introduced with JASP `0.15`. Analyses saved by older versions of JASP have no module version, so JASP uses the version of JASP that saved them. The last version before `0.15` was `0.14.3` (a silent release after `0.14.1`), so an `Upgrade` for these analyses should use `fromVersion: "0.14.3"`: thanks to the version chaining described in the [upgrade order](#upgrade-order) it also applies to files saved with `0.14.1` or earlier.
-
-The modules were also renamed, for instance from "Reliability" to "jaspReliability", but JASP handles that for you.
+JASP checks the structure of `Upgrades.qml` while it loads it: no two `Upgrade`s may have the same `functionName` and `fromVersion`, every `Upgrade` must be a child of `Upgrades`, and every `Change*` item must be a child of an `Upgrade`. If a check fails, or the file is not valid QML, the module is still loaded, but none of its upgrades are used: JASP shows the warning "Loading upgrades for module ... failed" with the errors, and files made with older versions of the module are opened without any upgrade. An analysis whose function was renamed with `newFunctionName` is then not found at all: JASP leaves it out when it opens the file and says that the analysis was removed. (An empty `Upgrades.qml` is only reported in the log.)
