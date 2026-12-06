@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 1 complete and verified. Browser sign-in backend **written, not yet built or run**. |
+| **Status** | Phases 1–3 done, Phase 0 except the secondary test tenant. Browser sign-in was verified end-to-end on macOS, but with the earlier `http://localhost` redirect; re-verification with `http://127.0.0.1/callback` is pending. Phase 4 (OS vault) mostly done, Phase 6 partly done; Phases 5 and 7 open. See §5. |
 | **Scope** | Identity-based auth for the AI chat feature (`AiBridge`) |
 | **Driver** | Enterprise customers require identity-based auth; no static API keys distributed to users |
 | **Decision** | **System browser + loopback PKCE** (QtNetworkAuth). **No third-party binaries.** |
@@ -40,17 +40,23 @@ already compatible. The work is **token acquisition and lifecycle**.
 
 | Item | Value |
 |---|---|
-| Entra tenant | `JASPServicesBV.onmicrosoft.com` |
-| Verified custom domain | `jasp-services.com` |
+| Entra tenant | `<tenant>.onmicrosoft.com` |
+| Verified custom domain | `<company-domain>` |
 | App registration | `JASP AI Desktop` |
-| Application (client) ID | `fc57bc92-9de6-405e-8a47-4161cc3e27d3` |
+| Application (client) ID | `<jasp-client-id>` |
 | Platform | Mobile and desktop applications (public client) |
 | Supported accounts | Multiple Entra ID tenants (allow all) |
-| Redirect URIs | `http://127.0.0.1/callback` (Claude-parity; replaced `http://localhost` 2026-09-23, end-to-end re-verification pending); `ms-appx-web://Microsoft.AAD.BrokerPlugin/fc57bc92-…`; `msalfc57bc92-…://auth` |
-| Delegated permission | Microsoft Cognitive Services → `user_impersonation` — **NOT YET GRANTED**, see below |
+| Redirect URIs | `http://127.0.0.1/callback` (Claude-parity; replaced `http://localhost` 2026-09-23, end-to-end re-verification pending); `ms-appx-web://Microsoft.AAD.BrokerPlugin/<jasp-client-id>`; `msal<jasp-client-id>://auth` |
+| Delegated permission | Microsoft Cognitive Services → `user_impersonation` — granted as user consent, see below |
 | Partner Center | Company account, **fully verified** (identity + business) |
 | Partner program | Microsoft AI Cloud Partner Program |
 | Publisher verification | ✅ Verified — PartnerGlobal ID linked to the app |
+
+The tenant, domain and resource names of the vendor tenant are replaced by `<placeholders>`
+in this document. `<jasp-client-id>` is the value of `BrowserTokenProvider::defaultClientId()`
+in `Desktop/auth/browsertokenprovider.cpp`. The GUIDs that remain are Microsoft's own
+first-party IDs, the same in every tenant (`00000003-…`, `7d312290-…`, `5f1e8914-…`), and the ID
+of the shipped preset in `Resources/defaultProviders.json` (`f2b9a4d1-…`).
 
 **RESOLVED — sign-in verified end-to-end.** Kept in full because the sequence is the
 map for onboarding any customer tenant, and because three of the four failures were
@@ -79,7 +85,7 @@ misleading. The chain, in order:
    order to create the required service principal."*
 
 3. **`AADSTS700016` on the admin-consent URL** — it was aimed at tenant
-   `1ef0aea6-…` and found no app there. This was a **wrong-tenant redirect on our
+   `<tenant-id>` and found no app there. This was a **wrong-tenant redirect on our
    side**: that GUID was lifted from the *sign-in* error, not from the app
    registration. Consent from inside the app's own directory in the portal avoids the
    guessing entirely.
@@ -135,7 +141,7 @@ holds for a tenant that already has a product attached, and fails for an empty o
 
 ### How it was actually resolved
 
-Creating Azure OpenAI resource `test888` in a tenant with a real subscription did two
+Creating Azure OpenAI resource `<openai-resource>` in a tenant with a real subscription did two
 things at once:
 
 - it provisioned the Cognitive Services service principal, clearing `650052`; and
@@ -178,7 +184,7 @@ provider `f2b9a4d1-…`):
 
 - `authAuthority` is **`organizations`**, not a fixed tenant. Sign-in therefore lands
   in whichever tenant owns the account being used, and **consent must be granted in
-  that tenant**. This is exactly what produced the `1ef0aea6-…` mix-up: Entra named
+  that tenant**. This is exactly what produced the `<tenant-id>` mix-up: Entra named
   the *target* tenant, while the app registration and its permissions live in the
   vendor tenant. When testing, deliberately sign in with an account from the tenant
   you intend to consent in. `organizations` is right for shipping — it is what lets
@@ -193,14 +199,14 @@ provider `f2b9a4d1-…`):
 Because the `auth*` surface is protocol-shaped rather than vendor-shaped (§4),
 moving from a direct endpoint to a gateway is a configuration change, not a code
 change — but whether it works at all is the customer's gateway policy to state. This
-is question 3 in the customer questionnaire in §…, and it cannot be answered from our
+is question 3 in the customer questionnaire in §9, and it cannot be answered from our
 side.
 
 **Account structure** (important for future admin work):
 
 - **Company** Partner Center account → signed in with the Entra work account.
   Used for the partner program and publisher verification.
-- **Store (Individual)** account → `jasp-stats@outlook.com`. Holds the published
+- **Store (Individual)** account → `<store-account-email>`. Holds the published
   Store app. Its Entra tenant link was removed when the Company account was made.
 - The published Store app is unaffected by any of this.
 
@@ -787,7 +793,7 @@ onboarded Claude Desktop can onboard JASP the same way.
 | `scopes` (default `openid profile email offline_access`) | `authScope` + those three implicit | ✅ have |
 | `authorizationUrl` / `tokenUrl` | `authAuthorizationUrl` / `authTokenUrl` | ✅ have — explicit endpoints, filled either by hand or by the **Discover endpoints** button, which fetches the IdP's `.well-known/openid-configuration` (a configuration-time action; the sign-in flow never fetches it) |
 | `redirectPort` (fixed loopback port) | `authRedirectPort` (0 = ephemeral) | ✅ have — Entra ignores the loopback port; Okta needs it pinned |
-| `appendOfflineAccess` | hardcoded | ❌ **make configurable** — some IdPs reject `offline_access` |
+| `appendOfflineAccess` | `authOfflineAccess` | ✅ have — the "Request offline access" checkbox in PrefsAI; some IdPs reject `offline_access` |
 | `bearerTokenType` — `id_token` (default) \| `access_token` | `authTokenType` (default `access_token`) | ✅ have (2026-09-23) — the gateway shape: an id_token's `aud` is the client id itself |
 | `resource` (RFC 8707) | — | not needed — Entra rejects the parameter; AD FS only |
 | `additionalRedirectReferrerHosts` | — | not applicable to our callback handling |
@@ -857,8 +863,8 @@ says *whose app signs the user in*. All four combinations are valid:
 
 | | Our shared app | BYO app |
 |---|---|---|
-| **Direct to Azure OpenAI** | shape 1 — the one thing tested | needs a gateway to be meaningful |
-| **Behind APIM** | shapes 2 / 3 | endpoint + `authClientId` + `id_token` |
+| **Direct to Azure OpenAI** | shape 1 — tested | needs a gateway to be meaningful |
+| **Behind APIM** | shapes 2 / 3 (shape 2 tested, see `10_apim_test_checklist.md`) | endpoint + `authClientId` + `id_token` |
 
 The useful consequence: **if a customer wants shape 3's property — a gateway that accepts only
 tokens minted for its own app — BYO is the easy route to it.** Shape 3 with our shared app needs
@@ -1010,7 +1016,7 @@ stays the default for that preset; gateway presets should default to `id_token`.
   (OIDC Core 11 treats it as requiring explicit consent), so their silent refresh degrades to
   hourly re-prompts unless the administrator includes it. We ship `authOfflineAccess` instead:
   appended by default — Entra grants it, and persistence is a feature users feel — while "off"
-  sends exactly the configured scopes for IdPs that reject or specially consent it. The
+  stops JASP from adding `offline_access` itself (it still adds `openid profile`, and a configured `authScope` that names `offline_access` is still sent) for IdPs that reject or specially consent it. The
   consequence is surfaced in the log at token acquisition, so the failure is no longer
   invisible until a session outlives an hour.
 - **Their `Token exchange failed (HTTP 401)` troubleshooting entry** — the IdP app was
@@ -1048,7 +1054,7 @@ customer-controlled. Those are different questions, and the second may be answer
 the first is not. Worth putting to Microsoft before we tell a customer we cannot serve them.
 
 Note our app registration already carries
-`ms-appx-web://Microsoft.AAD.BrokerPlugin/fc57bc92-…` in its redirect URIs (§1b) — the Windows
+`ms-appx-web://Microsoft.AAD.BrokerPlugin/<jasp-client-id>` in its redirect URIs (§1b) — the Windows
 broker redirect Claude requires is already registered.
 
 ### If the customer runs LiteLLM
@@ -1150,7 +1156,7 @@ identity provider is configuration rather than new fields:
 | loopback | `authRedirectPort` | `0` = ephemeral (default) | pinned only for IdPs that match the port exactly (Okta) |
 | endpoints | `authAuthorizationUrl` / `authTokenUrl` | optional, set together | empty = derived — the fixed v2 layout for Entra; foreign issuers press **Discover endpoints** (manual OIDC discovery) or paste their URLs |
 | wire token | `authTokenType` | `access_token` (default) / `id_token` | which JWT is the bearer; `id_token` gives `aud` = client id — the gateway shape |
-| persistence | `authOfflineAccess` | "" / `on` (default) = append `offline_access` / `off` | `off` = exactly the configured scopes — no refresh token, so no persistence and a re-prompt at expiry (logged) |
+| persistence | `authOfflineAccess` | "" / `on` (default) = append `offline_access` / `off` | `off` = JASP does not add `offline_access` (still `openid profile` + the configured scope, which could itself name it) — normally no refresh token, so a re-prompt at expiry (logged); a refresh token stored earlier is still used |
 
 Pre-rename keys — `entraTenant`, `entraScope`, and the `entra` scheme value — are
 still **read** on load so config written before the rename keeps resolving; only
@@ -1178,12 +1184,12 @@ Shipped preset in `Resources/defaultProviders.json`: **"Azure OpenAI (Entra ID)"
 
 ## 5. Phases
 
-### Phase 0 — Prerequisites — ✅ DONE
+### Phase 0 — Prerequisites — ✅ DONE except the secondary test tenant
 
 - [x] Tenant is Entra-primary (no ADFS involved)
 - [x] App registration created (values in §1b)
 - [x] Publisher verification complete (PartnerGlobal ID linked)
-- [x] Redirect URI `http://localhost` registered
+- [x] Redirect URI `http://localhost` registered (replaced by `http://127.0.0.1/callback` on 2026-09-23, see Phase 2)
 - [x] Delegated `Microsoft Cognitive Services` → `user_impersonation` present in
       `requiredResourceAccess` (added via the manifest — the portal picker cannot
       offer an API the tenant has no service principal for, Appendix A)
@@ -1231,7 +1237,7 @@ available in that build, before any backend existed).
       provider already renews ahead of expiry.
 
 **Acceptance met:** a user signs in via the browser and completes an Azure OpenAI
-call. Verified against resource `test888`. API-key providers are untouched —
+call. Verified against resource `<openai-resource>`. API-key providers are untouched —
 `apiKey` keeps the original synchronous path.
 
 Debugging additions made while chasing the 401, all worth keeping:
@@ -1243,19 +1249,22 @@ Debugging additions made while chasing the 401, all worth keeping:
 - `describeToken()` logs `oid` and `tid` alongside `aud`/`scp`, because a token for the
   wrong identity and a missing role are otherwise indistinguishable.
 
-### Phase 3 — UI
+### Phase 3 — UI — ✅ DONE
 
-- [ ] `PrefsAI.qml`: sign-in method selector; hide the API-key field when
-      `authMode` is `oidc`; **Sign in / account / Sign out**; surface
-      `authInteractionRequired` and auth errors.
-- [ ] Show the signed-in account (`accountName()`) and expiry (`expiresAt()`).
+- [x] `PrefsAI.qml`: sign-in method selector (API key / sign-in buttons, PRO only);
+      the API-key field is hidden when `authMode` is `oidc`; a sign-in card with
+      **Sign in** / **Sign out**; it shows `authInteractionRequired` messages and
+      stream errors while signed out.
+- [x] Show the signed-in account (`aiBridge.authAccountName`) and token expiry
+      (`aiBridge.authExpiresAt`).
 
 ### Phase 4 — Token persistence (OS vault)
 
 - [x] `Desktop/auth/secretvault.{h,cpp}` — generic key→blob vault, **Windows
       Credential Manager backend** (DPAPI-protected, user-visible in Control Panel).
-      macOS Keychain verified (2026-09-23); Linux stays in memory until libsecret
-      is exercised — same behaviour as before, no regression.
+      macOS Keychain verified (2026-09-23). On Linux the Secret Service backend
+      (below) stores the token when a keyring is available; in-app verification is
+      still pending.
       `SecretStore` is **not** used for refresh tokens (hardcoded `kMasterKeySeed` =
       obfuscation); it is the intended *fallback* backend for non-token secrets only.
 - [x] `BrowserTokenProvider` persists the refresh token (plus the account name) per
@@ -1299,16 +1308,18 @@ Debugging additions made while chasing the 401, all worth keeping:
 - [ ] `DeviceCodeTokenProvider` on `QOAuth2DeviceAuthorizationFlow`. Pure HTTPS:
       no browser, no loopback listener, no binaries. Covers locked-down machines,
       broken default browsers, remote/kiosk sessions.
-- [ ] `authBackend: "devicecode"` currently reports "not implemented yet" — wire
-      it up here.
+- [ ] `authBackend: "devicecode"` reports "not implemented yet" when the token
+      provider is set up (`AiBridge::configureTokenProvider()` in `aiBridge.cpp`) — wire it up here.
 - [ ] Caveats to document: clunky UX, weaker against device code phishing, and it
       cannot satisfy device-compliance Conditional Access (no device presented).
 
 ### Phase 6 — Hardening & privacy (before pilot)
 
-- [ ] Remove the **unconditional request-body log** (`aiBridge.cpp`, in
-      `postStreamingRequest`). It writes full request bodies on every request.
-- [ ] Default `m_debugDumpEnabled` to `false` (currently `true`).
+- [x] The request-body log in `AiBridge::postStreamingRequest()` is no longer
+      unconditional: it is written only when verbose logging is on
+      (`m_verboseLogging`, default `false`).
+- [x] `m_debugDumpEnabled` defaults to `false` (`aiBridge.h`); the conversation dump
+      to `<tempDir>/ai-request.json` is opt-in.
 - [ ] Sign-out / revocation; shared-machine handling; temp-file cleanup.
 
 ### Phase 7 — Test matrix
@@ -1336,9 +1347,10 @@ it needs no shipped binary.
 |---|---|---|
 | `Desktop/auth/tokenprovider.h` | Interface | ✅ Phase 1 |
 | `Desktop/auth/apitokenprovider.{h,cpp}` | Existing key behavior | ✅ Phase 1 |
-| `Desktop/auth/browsertokenprovider.{h,cpp}` | System browser + loopback PKCE | 🚧 Phase 2, unbuilt |
-| `Desktop/auth/devicecodetokenprovider.{h,cpp}` | Device-code fallback | Phase 5 |
-| `Desktop/utilities/securetokenstore.{h,cpp}` | OS-vault refresh-token storage | Phase 4 |
+| `Desktop/auth/browsertokenprovider.{h,cpp}` | System browser + loopback PKCE | ✅ Phase 2 |
+| `Desktop/auth/secretvault.{h,cpp}` | OS-vault storage (refresh tokens, API keys) | ✅ Phase 4 |
+| `Desktop/auth/encryptedsettingsstore.{h,cpp}` | Settings-based fallback used inside `SecretVault` (formerly `SecretStore`) | ✅ Phase 4 |
+| `Desktop/auth/devicecodetokenprovider.{h,cpp}` | Device-code fallback | Phase 5, not started |
 
 **Modified**
 
@@ -1346,7 +1358,7 @@ it needs no shipped binary.
 |---|---|
 | `Desktop/ai/aiBridge.{h,cpp}` | Provider selection, deferred request path, sign-in API |
 | `Desktop/gui/aiconfigmodel.{h,cpp}` | Auth fields + persistence |
-| `Tools/CMake/Libraries.cmake`, `Desktop/CMakeLists.txt` | `NetworkAuth` component + link |
+| `Tools/CMake/Libraries.cmake`, `Desktop/CMakeLists.txt` | `NetworkAuth` component + link; `-framework Security` on macOS |
 | `Desktop/components/JASP/Widgets/FileMenu/PrefsAI.qml` | Auth UI (Phase 3) |
 | `Resources/defaultProviders.json` | Azure OpenAI preset |
 
@@ -1362,9 +1374,9 @@ it needs no shipped binary.
 | No supported C++ SDK from Microsoft | Medium | Browser flow uses standard OAuth 2.0 + OIDC; nothing Microsoft-specific to break |
 | CA policy that *mandates* brokered auth | High | Cannot be served today — see §3b. Surfaced by the §9 onboarding questions, not discovered at pilot |
 | Loopback blocked / browser cannot launch | Low | Device-code fallback (Phase 5) |
-| No token persistence yet | Medium | Server-side SSO cookie means re-sign-in is usually silent; Phase 4 removes it |
+| Linux token persistence not verified in the app | Low | Refresh tokens persist in the OS vault (Phase 4): restart verified on macOS only, Windows uses Credential Manager without a recorded restart test; on Linux the Secret Service backend writes to the default keyring when one is available, but in-app verification is pending |
 | ADFS / B2C tenants | Medium | Broker unsupported there anyway; the browser flow is the documented fallback |
-| `SecretStore` master key is a binary constant | Medium | Never store refresh tokens there — Phase 4 uses the OS vault |
+| `EncryptedSettingsStore` (formerly `SecretStore`) derives its key from a compiled-in seed plus machine and user identity | Medium | Never store refresh tokens there — Phase 4 uses the OS vault (`SecretVault::Degrade::Never`) |
 | Windows-only broker | — | No longer relevant: the browser flow is cross-platform |
 
 ---
@@ -1373,12 +1385,12 @@ it needs no shipped binary.
 
 Address before a client pilot:
 
-1. **Unconditional prompt logging.** `AiBridge::postStreamingRequest()` logs the
-   full request body on every request, not only in debug mode. In an enterprise
-   this writes research data to log files.
-2. **Debug dump default on.** `m_debugDumpEnabled = true` writes request bodies to
-   `<tempDir>/ai-request.json`.
-3. **`SecretStore` is obfuscation, not confidentiality.** See §7.
+1. ~~**Unconditional prompt logging.**~~ Resolved: `AiBridge::postStreamingRequest()`
+   logs the request body only with verbose logging on (Phase 6).
+2. ~~**Debug dump default on.**~~ Resolved: `m_debugDumpEnabled` defaults to `false`
+   (Phase 6).
+3. **`EncryptedSettingsStore` (formerly `SecretStore`) is obfuscation, not
+   confidentiality.** See §7.
 
 ---
 
@@ -1417,7 +1429,7 @@ Gather these **before each deployment**. None block development.
 | Platform | **Mobile and desktop applications** (not Web, not SPA) |
 | `allowPublicClient` | `true` |
 | Redirect URI (browser) | `http://127.0.0.1/callback` — Claude-parity, switched from `http://localhost` 2026-09-23; **port is ignored when matching** |
-| Delegated permission | Microsoft Cognitive Services → `user_impersonation` (**required — currently missing**) |
+| Delegated permission | Microsoft Cognitive Services → `user_impersonation` (required; present via the manifest, see below) |
 | Resource-side RBAC (client tenant) | `Cognitive Services OpenAI User` |
 | Admin consent URL | `https://login.microsoftonline.com/{tenant}/adminconsent?client_id={client_id}` |
 
@@ -1471,13 +1483,13 @@ Notes:
 Recorded because it was the hardest part of the setup, and the same path applies
 to any future Microsoft app we publish.
 
-1. Entra tenant created; `jasp-services.com` verified via DNS TXT.
+1. Entra tenant created; `<company-domain>` verified via DNS TXT.
 2. Partner Center: **Company** account (Individual cannot be used for this).
    - Individual accounts must use a personal MSA, and cannot be converted.
    - A Company account can sign in with an Entra work account; onboarding it
      onboards the whole tenant.
 3. Join **Microsoft AI Cloud Partner Program** (Account settings → Programs).
-4. Set the **Primary Contact** to a working `@jasp-services.com` mailbox — this is
+4. Set the **Primary Contact** to a working `@<company-domain>` mailbox — this is
    the domain-match requirement.
 5. Upload proof of domain ownership. Microsoft accepts exactly three types:
    - WHOIS record
@@ -1487,7 +1499,7 @@ to any future Microsoft app we publish.
    Documents must be under 12 months old (or expire more than 2 months out), and
    the entity name + domain must match the profile exactly.
 6. Get the **PartnerGlobal (PGA)** ID — *not* the Partner Location ID.
-7. Entra app → **Branding & properties** → publisher domain = `jasp-services.com`.
+7. Entra app → **Branding & properties** → publisher domain = `<company-domain>`.
 8. Entra app → **Add MPN ID to verify publisher** → paste the PartnerGlobal ID.
 
 **Gotchas hit along the way:** `*.onmicrosoft.com` can never be the publisher

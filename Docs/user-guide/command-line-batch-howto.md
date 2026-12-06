@@ -6,11 +6,13 @@ folders) and it does that once per file, which makes it useful for a monthly rep
 measurements that arrives per subject, or any other situation where the analyses stay the same and
 only the data changes.
 
-These options are part of the JASP Pro feature set and are ignored by a build that does not run in
-pro mode.
+Running a `.jasp` file against data files is part of **JASP Enterprise**. A build without
+Enterprise refuses data files after the `.jasp` file and does not recognize the options marked
+*Enterprise only* in the table below. (In the source code this is the `PRO` build option, checked
+through `AppInfo::proMode()`.)
 
-You can also put such a run together inside JASP itself, under *File* > *Sync Data* > *Batch*. That
-page has the options below that are about which files to use, and shows the commandline it is going
+In JASP Enterprise you can also put such a run together inside JASP itself, under *File* >
+*Sync Data* > *Batch*. That page has the options below that are about which files to use, and shows the commandline it is going
 to run, so it doubles as a way to write the line you want to use here.
 
 ## The short version
@@ -49,7 +51,8 @@ For each data file JASP:
 
 **Every data file gets its own JASP process.** JASP starts a fresh copy of itself per data file, so
 one file cannot influence the next: each one starts from the `.jasp` file again. The only exception
-is a single data file combined with `--keepJASPOpen`, which is handled in the JASP you started.
+is a single data file named on the command line without any `--inputDataDir`, which is
+handled in the JASP you started.
 
 Those processes are started one after the other, each one waited for before the next begins — except
 with `--keepJASPOpen`, where none of them ever finishes on its own. There they are all started at
@@ -59,16 +62,19 @@ side. Waiting is also the only reason the exit code can say anything about a dat
 
 ## Options
 
-| Option | What it does |
-| --- | --- |
-| `--inputDataDir <folder>` | Use every data file in this folder *and its subfolders* instead of naming them one by one. Give it more than once to use several folders. |
-| `--outputDir <folder>` | Write all results here. Without it, each result lands next to its own data file. The folder is created if it does not exist. |
-| `--exportType=Html/Pdf/Jasp/No` | Default is Html. If `No` is used, only synchronize and refresh is done: can be useful to check that a set of data files runs through without errors. |
-| `--keepMissingColsWhenSyncing` | Keep columns that the new data file does not have, instead of removing them. See below. |
-| `--keepJASPOpen` | Leave JASP open at the end instead of closing it. With several data files that means a JASP per data file, all open at once. |
-| `--save` | Save the `.jasp` file after refreshing. Same as `--exportType=Jasp` |
-| `--timeOut=<minutes>` | How long to wait for the analyses of one data file. Default is 10. |
-| `--logToFile` | Write logging to a file, for when a run does something you did not expect. |
+| Option | Enterprise only | What it does |
+| --- | --- | --- |
+| `--inputDataDir <folder>` | yes | Use every data file in this folder *and its subfolders* instead of naming them one by one. Give it more than once to use several folders. |
+| `--outputDir <folder>` | yes | Write all results here. Without it, each result lands next to its own data file. The folder must already exist. |
+| `--exportType=Html/Pdf/Jasp/No` | yes | Default is Html. If `No` is used, only synchronize and refresh is done: can be useful to check that a set of data files runs through without errors. |
+| `--keepMissingColsWhenSyncing` | yes | Keep columns that the new data file does not have, instead of removing them. See below. |
+| `--keepJASPOpen` | yes | Leave JASP open at the end instead of closing it. With several data files that means a JASP per data file, all open at once. |
+| `--save` | no | Save the `.jasp` file after refreshing. Same as `--exportType=Jasp` |
+| `--timeOut=<minutes>` | no | How long to wait for the analyses of one data file. Default is 10. |
+| `--logToFile` | no | Write logging to a file, for when a run does something you did not expect. Not passed on to the JASPs started per data file, so it only works for a single data file named on the command line without `--inputDataDir`. |
+
+`--save`, `--timeOut` and `--logToFile` are accepted by every build, because they also serve other
+command-line uses such as `--unitTest`. A batch run itself still needs JASP Enterprise.
 
 ## Which files count as data files
 
@@ -180,6 +186,6 @@ fi
 
 ## When something goes wrong
 
-* Add `--logToFile` and look at the log if a run fails without a clear message.
+* If a run fails without a clear message, run the failing data file on its own with `--logToFile` and look at the log.
 * Use `--exportType=No` together with `--keepJASPOpen` and one data file to inspect the
   synchronized data by hand.

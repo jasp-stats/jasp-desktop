@@ -1,7 +1,7 @@
 # EFSPoC — Phase 3 proof-of-concept package
 
 A tiny self-contained MSIX that answers the Phase 3 spike questions from
-`windows-sandbox-efs-save-crash.md` **without** building the whole JASP MSIX
+`Docs/development/windows-sandbox-efs-save-crash.md` **without** building the whole JASP MSIX
 (the buildbot script wipes `build/` and expects buildbot paths — do not run it locally).
 
 It mirrors JASP's exact MSIX manifest shape (`packagedClassicApp` + `mediumIL` +

@@ -7,15 +7,43 @@ JASP is made up of two parts, or executables. The *JASP* graphical user interfac
  - As an executable binary, the JASP graphical user interface is released under the [GNU Affero General Public License, version 3](https://www.gnu.org/licenses/agpl.txt)
  - As an executable binary, the JASP engine is released under the [GNU General Public License, version 2](https://www.gnu.org/licenses/gpl2.txt)
 
+The license texts are in the repository: `COPYING.txt` (AGPL3) at the top level and `Engine/COPYING` (GPL2). `NOTICE.txt` covers the R logo and Qt; the third-party code inside the source tree (jsoncpp, base64, SimpleCrypt, toml++) carries its own license header.
+
 The JASP source code itself is licensed:
 
  - Common: GPL2+
  - Engine: GPL2+
  - Desktop: AGPL3+
 
-The JASP graphical user interface, with the filename *JASP*, is built from the *Desktop* and *Common* folders in the JASP source tree. As a binary, it is released under the AGPL3 (Desktop and Common can be combined because GPL2+ can be treated as GPL3, and the GPL3 and the AGPL3 are compatible)
+The repository has more C++ folders than these three. The table lists every folder that is built into JASP, what it is built into, and the license headers its source files (`.c`, `.cpp`, `.h`, `.hpp`, `.cc`, `.mm`) carry. Counted with a script on the files tracked in git, December 2026; "other" means a third-party license (jsoncpp, base64, SimpleCrypt, toml++).
 
-The JASP engine, with the filename *JASPEngine* is built from the *Engine* and *Common* folders in the JASP source tree. As a binary, it is released under the GPL2 (and cannot be released under the GPL3 because, at present, it has a number of R package dependencies which are GPL2 only).
+| Folder | Built as | AGPL3+ | GPL2+ | other | no header |
+|---|---|---|---|---|---|
+| `Common` | static library | 5 | 12 | 13 | 16 |
+| `CommonData` | static library | 15 | 6 | 3 | 34 |
+| `QMLComponents` | static library (QML module) | 133 | 0 | 0 | 71 |
+| `R-Interface` | static library; on Windows a DLL built with MinGW | 0 | 3 | 0 | 0 |
+| `SyntaxInterface` | shared library for the jaspSyntax R package | 1 | 2 | 0 | 0 |
+| `Engine` | the `JASPEngine` executable | 0 | 3 | 0 | 0 |
+| `Desktop` | `JASPDesktopLib` and the `JASP` executable | 88 | 37 | 1 | 185 |
+
+The JASP graphical user interface, with the filename *JASP*, is built from the *Desktop* folder and the libraries it links: *QMLComponents*, *CommonData* and *Common* (`Desktop/CMakeLists.txt`). As a binary, it is released under the AGPL3 (GPL2+ code can be combined with it because GPL2+ can be treated as GPL3, and the GPL3 and the AGPL3 are compatible).
+
+The JASP engine, with the filename *JASPEngine*, is built from the *Engine* folder and links *QMLComponents*, *CommonData*, *Common* and *R-Interface* (on Windows a separate DLL; `Engine/CMakeLists.txt`). As a binary, it is released under the GPL2 (and cannot be released under the GPL3 because, at present, it has a number of R package dependencies which are GPL2 only). See the open question below.
+
+The R code that runs the analyses is not in this repository's `Engine` folder. It lives in the `Engine/jaspBase` submodule and in the module repositories (`jaspDescriptives`, `jaspRegression`, …). jaspBase and the modules checked for this document (jaspDescriptives, jaspRegression) declare GPL version 2 or later in their `DESCRIPTION` files, and their own `.R` files that carry a header use the GPL2+ header shown below. Code copied from other packages keeps its upstream notice (for example the MASS `stepAIC` code in jaspRegression). A few `.R` helper files are in `CommonData/R/`.
+
+Open question for the maintainers
+---------------------------------
+
+This section states facts only; it does not draw a legal conclusion.
+
+ - This document says the engine binary is released under the GPL2, and `Engine/COPYING` is the GPL2 text.
+ - `Engine/CMakeLists.txt` (`target_link_libraries(JASPEngine …)`) links `QMLComponents` and `CommonData` into the engine, besides `Common` (and `R-Interface`, which on Windows is a separate DLL).
+ - Per the table above, `QMLComponents` has 133 files with the AGPL3+ header and none with the GPL2+ header; `CommonData` has 15 AGPL3+ and 6 GPL2+ headers; `Common`, listed above as GPL2+, has 5 files with the AGPL3+ header (`otoolstuff.cpp`, `tempfiles.{h,cpp}`, `utils.{h,cpp}`).
+ - `SyntaxInterface`, a shared library loaded by an R package, links `Common`, `CommonData`, `QMLComponents` and `R-Interface`.
+
+Whether the engine binary can still be distributed under the GPL2 only, and which header new files in `CommonData`, `QMLComponents`, `R-Interface` and `SyntaxInterface` should carry, is for the maintainers to decide.
 
 Contributing to JASP
 ====================
@@ -41,7 +69,7 @@ If you are modifying or adding to an existing file in the JASP project, then sim
 License statement in source code
 --------------------------------
 
-Following the copyright statement, a statement of the license should follow.
+Following the copyright statement, a statement of the license should follow. For `CommonData`, `QMLComponents`, `R-Interface` and `SyntaxInterface`, see the open question above.
 
 ### Desktop
 
@@ -86,9 +114,9 @@ Following the copyright statement, a statement of the license should follow.
     // along with this program.  If not, see <http://www.gnu.org/licenses/>.
     //
 
-### Engine/JASP/R
+### R code
 
-.R files in Engine/JASP/R/* should have the following GPL2+ header (note that this is the same as above, but the lines begin with #'es) (year and copyright holders may vary).
+.R files (in jaspBase, the module repositories and `CommonData/R`) should have the following GPL2+ header (note that this is the same as above, but the lines begin with #'es) (year and copyright holders may vary).
 
     #
     # Copyright (C) 2013-2015 University of Amsterdam
@@ -106,6 +134,3 @@ Following the copyright statement, a statement of the license should follow.
     # You should have received a copy of the GNU General Public License
     # along with this program.  If not, see <http://www.gnu.org/licenses/>.
     #
-
-
-

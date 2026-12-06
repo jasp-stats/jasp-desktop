@@ -5,33 +5,33 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 ## Requirements
 
 - Libraries
-	- `autoconf`^1
-	- `bison`^1
-	- `boost (>=1.78)`^1
-	- `cmake (>3.21)`^1
-	- `gcc`^1
-	- `gcc-fortran`^1
-	- `git`^1
+	- `autoconf`<sup>1</sup>
+	- `bison`<sup>1</sup>
+	- `boost (>=1.78)`<sup>1</sup>
+	- `cmake (>3.21)`<sup>1</sup>
+	- `gcc`<sup>1</sup>
+	- `gcc-fortran`<sup>1</sup>
+	- `git`<sup>1</sup>
 	- `glpk`
-	- `flex`^1
-	- `jags`^1,2^
-	- `jsoncpp (>=1.9)`^1
+	- `flex`<sup>1</sup>
+	- `jags`
 	- `libarchive (>=3.5)`
-	- `openssl (1.1.1m)`^1
-	- `patchelf`^1
-	- `readstat`^2
-	- `sqlite`^1
+	- `librdata`
+	- `libsodium`
+	- `openssl (>= 1.1.1)`<sup>1</sup>
+	- `patchelf`<sup>1</sup>
+	- `readstat`<sup>2</sup>
+	- `sqlite`
 	- `V8` (for `jaspProcess`)
-	- `zlib`^1
-	- `freexl`^1
+	- `zlib`<sup>1</sup>
+	- `freexl`<sup>2</sup>
 
-- Qt (>= 6.7)
-	- Qt Creator 13
+- Qt 6.10 or newer (the GitHub CI builds with 6.10)
+	- Qt Creator
 
-*1: make dependencies (i.e., required for building but not for running JASP)*
+<sup>1</sup> *make dependencies (i.e., required for building but not for running JASP)*
 
-*2: On Linux JASP's CMake script will download and install ReadStat and JAGS
-for you when necessary.*
+<sup>2</sup> *JASP's CMake script does not download these for you on Linux. Install ReadStat with your package manager if your distribution has a package (e.g., `libreadstat-dev` on recent Ubuntu, `readstat` on Arch), otherwise build it from source as described below. For FreeXL, build JASP's fork (see below): it contains fixes the upstream `freexl` packages lack.*
 
 ### Installing Dependencies
 
@@ -40,7 +40,22 @@ Based on your system, you can install the mentioned libraries using your package
 On Ubuntu, you can use `apt`.
 
 ```
-sudo apt install libboost-dev libjsoncpp25 libjsoncpp-dev libarchive13 libarchive-dev libxcb-xkb-dev libxcb-xkb1 libxcb-xinerama0 libxcb-cursor0 libxkbcommon-dev libxkbcommon-x11-dev autoconf zlib1g zlib1g-dev cmake gfortran build-essential flex libssl-dev libgl1-mesa-dev libsqlite3-dev r-base libglpk-dev libminizip-dev libfreexl-dev
+sudo apt install libboost-dev libarchive-dev libxcb-xkb-dev libxcb-xkb1 libxcb-xinerama0 libxcb-cursor0 libxkbcommon-dev libxkbcommon-x11-dev autoconf zlib1g zlib1g-dev cmake gfortran build-essential flex libssl-dev libgl1-mesa-dev libsqlite3-dev r-base libglpk-dev libminizip-dev librdata-dev libsodium-dev jags
+# required by some R packages that the modules use
+sudo apt install libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff-dev libjpeg-dev libcurl4-openssl-dev libmpfr-dev libfontconfig1-dev libcairo2-dev netcdf-bin
+# shared libraries Qt (WebEngine) needs that a minimal installation may lack
+sudo apt install libnss3-dev libnspr4-dev libxcomposite-dev libxdamage-dev libxrandr-dev libxtst-dev libxi-dev libasound2-dev libxkbfile-dev
+```
+
+Building ReadStat from source (if your distribution has no package for it) and building JASP's FreeXL fork works like this; it is what the Ubuntu CI workflow (`.github/workflows/ubuntu.yml`) does:
+
+```
+wget https://github.com/WizardMac/ReadStat/releases/download/v1.1.9/readstat-1.1.9.tar.gz
+tar -xzf readstat-1.1.9.tar.gz && cd readstat-1.1.9
+./configure && make CFLAGS='-Wno-error=use-after-free' CXXFLAGS='-Wno-error=use-after-free' && sudo make install
+cd ..
+git clone https://github.com/jasp-stats/freexl.git
+cd freexl && ./configure && make && sudo make install
 ```
 
 > ⚠️ Some of these libraries might not be up-to-date and as a result JASP will complain. If this happens, you need to download, make and install those libraries individually. Alternatively, you can use the [Linux version of Homebrew](https://docs.brew.sh/Homebrew-on-Linux) and install the up-to-dated libraries locally.
@@ -48,7 +63,9 @@ sudo apt install libboost-dev libjsoncpp25 libjsoncpp-dev libarchive13 libarchiv
 On Manjaro / Arch
 
 ```
-sudo pacman -Syu autoconf bison boost cmake gcc gcc-fortran git glpk flex jags jsoncpp libarchive openssl patchelf r readstat zlib
+sudo pacman -Syu autoconf bison boost cmake gcc gcc-fortran git glpk flex libarchive libsodium minizip openssl patchelf r readstat zlib
+# librdata: install it from your package sources if available, otherwise build it from source
+# freexl: build JASP's fork as shown above for Ubuntu (the Arch libfreexl package lacks its fixes)
 # JAGS and Google's V8 are only available through the aur
 # Note that only jaspProcess requires V8 and V8 takes a lot of time to compile
 # To install them using the `yay` aur helper run:
@@ -74,27 +91,20 @@ You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries 
 - You need to download and install the Qt installer from [Qt website](https://www.qt.io/download).
 - After downloading the installer, run the installer and make sure that the following packages are selected for installation
 	- **Qt**
-		- **Qt 6.7.0** (or newest stable Qt)
+		- **Qt 6.10** (or newer)
 			- [x] Desktop gcc 64-bit
-			- [x] Qt 5 Compatibility Module
 			- [x] Qt Shader Tools 
 			- **Additional Libraries**
 				- [x] Qt Web Engine
 				- [x] Qt Web Channel
 				- [x] Qt Positioning
+				- [x] Qt HTTP Server
+				- [x] Qt Network Authorization
 		- **Developer and Designer Tools**
-			- **Qt Creator 13**
-			- [x] Qt Creator 13 Debug Symbols
+			- **Qt Creator**
+			- [x] Qt Creator Debug Symbols
 			- [x] CMake
 			- [x] Ninja
-
-### Dependencies
-
-On Linux JASP's CMake script will download and install ReadStat, JAGS and FreeXL for you when necessary.
-
-### Installing Qt Creator / Qt
-
-Similar to Windows and macOS, you can download and install the Qt Framework from Qt website, [here](https://www.qt.io/download). 
 
 > 💡 Sometimes, dependeing on your Linux distribution, you might be able to get the Qt libraries using your package manager. For instance, if you are running any variant of an Arch Linux, e.g., Manjaro, `pacman` readily offers the latest build of the Qt libraries, and you can download it by running the following command, `pacman -Syu qt6`.
 
@@ -104,32 +114,32 @@ After installing all the libraries and the Qt library, open the Qt Creator, and 
 
 On Linux, you can configure the `jasp-desktop` to use a custom R installation on your system, to do so, you can set the `CUSTOM_R_PATH` variable to the home of your R installation, e.g., `/usr/lib64/R`.
 
-In addition, if you do not wish to pollute your custom library directory, you can construct CMake to install all its libraries into the build folder. You can do this by setting the `LINUX_LOCAL_BUILD` to `ON`. In this case, JASP creates a new directory at `<build-folder>/R/library` and installs everything there.
+In addition, so that your R installation is not polluted, CMake installs all its R packages into the build folder by default (`LINUX_LOCAL_BUILD` is `ON`). In this case JASP uses `<build-folder>/R/library` as its R library. Set `LINUX_LOCAL_BUILD` to `OFF` to use the library of your R installation instead (needed if you want to install JASP, e.g., on Flatpak); outside Flatpak, the build tools (Rcpp, RInside, renv and the bundle manager) stay in the build folder either way.
 
 
 ## Module Bundles
 Each module is now delivered through our own R binary package repo. For Windows and MacOS we have some assurances on easily available binary packages from CRAN so we can prepackage these bundles and make them available via our own servers.
 However these are not available for linux, so you will have to roll your own.
-To make this a bit easier we have placed some scripts in `jasp-desktop/Tools`, which can be just to build one or more bundles easily.
+To make this a bit easier we have placed some R scripts in `jasp-desktop/Tools`, which can be used to build one or more bundles easily.
 
 ### Building All Modules
-Often when building JASP you want to have all modules available to you. The following commands and a good deal of patience will get you there:
+Often when building JASP you want to have the common modules available to you. The following commands and a good deal of patience will get you there:
 ```
 cd jasp-desktop/Tools
-./buildAllDefaultJaspModules.sh
+./buildAllDefaultJaspModules.R
 ```
 
-This will create a folder `jasp-desktop/Tools/ModuleBundleBuildDir/Modules/` where it will clone all the modules JASP offers.
+This will create a folder `jasp-desktop/Tools/ModuleBundleBuildDir/Modules/` where it will clone the modules listed in the script (not necessarily every module JASP offers).
 After cloning all of these modules it will build and install them all to `jasp-desktop/Modules/local` making them available for each build of JASP, even if you cleaned the buildfolder completely.
 
 ### Building Some Modules
-The previously mentioned script achieves the build of each module by calling `./buildModuleBundlesLocally.sh ModuleBundleBuildDir/Modules/*` in `Tools`.
+The previously mentioned script achieves the build of each module by calling `./buildModuleBundlesLocally.R ModuleBundleBuildDir/Modules/*` in `Tools`.
 If you want to reinstall those modules (possibly after checking out different commits in there) you can of course run that line yourself.
-And suppose you have a module installed anywhere and you would like to simply build and install only that module you can run `./buildModuleBundlesLocally.sh /path/to/your/module`.
+And suppose you have a module installed anywhere and you would like to simply build and install only that module you can run `./buildModuleBundlesLocally.R /path/to/your/module`.
 
 ## Using the VS Code Dev Container
 
-The repository includes a ready-to-use Dev Container that provides all build dependencies (CMake, Ninja, R, JAGS, Qt 6.8.3, …) preconfigured.
+The repository includes a ready-to-use Dev Container that provides all build dependencies (CMake, Ninja, R, JAGS, Qt 6.10.3, …) preconfigured.
 
 ### Prerequisites
 - Docker or a compatible container runtime
@@ -138,9 +148,6 @@ The repository includes a ready-to-use Dev Container that provides all build dep
 ### Open in the Dev Container
 1. Open the `jasp-desktop` folder in VS Code.
 2. When prompted, select “Reopen in Container” (or open the Command Palette and run “Dev Containers: Reopen in Container”).
-3. First start will:
-	 - Initialize submodules
-	 - Detect a Conan profile
 
 
 ### Build & run inside the container
