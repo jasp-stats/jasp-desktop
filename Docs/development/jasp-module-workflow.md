@@ -95,16 +95,19 @@ stopifnot(dir.exists(lib))
 # 2. Fill it with the package versions in renv.lock
 renv::restore(library = lib)
 
-# 3. renv skips locked packages that your R's own library (.Library) already has
-#    in the same version, but JASP does not use that library: copy them into lib
-locked  <- names(renv::lockfile_read("renv.lock")$Packages)
-skipped <- intersect(setdiff(locked, list.files(lib)),
-                     rownames(installed.packages(.Library, priority = "NA")))
-file.copy(file.path(.Library, skipped), lib, recursive = TRUE)
+# 3. renv skips locked packages that R's own library already has, but JASP
+#    does not use that library: install those into lib too, then check versions
+lock    <- renv::lockfile_read("renv.lock")$Packages
+locked  <- vapply(lock, function(p) p$Version, "")
+missing <- setdiff(names(locked), list.files(lib))
+if (length(missing))
+  renv::install(paste0(missing, "@", locked[missing]), library = lib)
+stopifnot(all(installed.packages(lib)[names(locked), "Version"] == locked))
 
 # 4. Install only the module itself, so the restored versions stay as they are
-.libPaths(c(lib, .libPaths()))
-utils::install.packages(".", repos = NULL, type = "source", lib = lib)
+status <- system2(file.path(R.home("bin"), "R"),
+                  c("CMD", "INSTALL", "-l", shQuote(lib), "."))
+stopifnot(status == 0)
 
 # 5. Give this path to JASP
 print(normalizePath(lib))
@@ -119,7 +122,8 @@ Some notes on this code:
 - Do not use your normal R library, and do not use `tempdir()`: R deletes that folder when the R session ends, and JASP then no longer finds your module.
 - The library is passed to `renv` explicitly. Do not set it with `.libPaths()` alone: `.libPaths()` silently ignores a folder that does not exist, which leaves `renv` working in your normal library.
 - Do not add `clean = TRUE` to `renv::restore()`: with `library = lib` it can remove packages from the module's default `renv` library instead of from `lib`.
-- Step 4 installs only the module. It calls `utils::install.packages()` explicitly, so that `renv`, which replaces `install.packages()` in an activated project, cannot turn it into `renv::install()`. `renv::install('.')` would resolve the dependencies in `DESCRIPTION` again, and can replace a version that `renv.lock` pins, for instance a `jaspBase` commit, by the latest one. From a shell, `R CMD INSTALL -l <project library> .` installs only the module as well.
+- `renv::restore()` leaves out locked packages that the library of your R installation already has in the same version, including recommended packages such as `lattice`. JASP has its own R and does not see that library, so step 3 installs those into the project library as well, and then stops if a locked package in the project library has another version than `renv.lock` lists.
+- Step 4 installs only the module, with `R CMD INSTALL`, and stops if that fails, so the path is printed only when the module installed. `renv::install('.')` would resolve the dependencies in `DESCRIPTION` again, and can replace a version that `renv.lock` pins, for instance a `jaspBase` commit, by the latest one.
 
 If the module has no `renv.lock`, `renv::restore()` stops with an error.
 Then skip steps 2 and 3 and run `renv::install('.', library = lib)` instead of step 4: it installs the module together with the dependencies listed in its `DESCRIPTION` (packages from GitHub, such as `jaspBase`, need to be listed under `Remotes`).
@@ -159,7 +163,7 @@ At this point you can start adding the various files the module requires. It is 
 JASP loads your developer module from the project library, not from your source folder, so it does not see your changes automatically.
 After every change:
 
-1. Reinstall the module into the project library: with `lib` set as in Step 3, run `utils::install.packages(".", repos = NULL, type = "source", lib = lib)` again from the module folder (or `renv::install('.', library = lib)` for a module without `renv.lock`).
+1. Reinstall the module into the project library: with `lib` set as in Step 3, run step 4 of the Step 3 code again from the module folder (or `renv::install('.', library = lib)` for a module without `renv.lock`).
 2. Refresh the module in JASP, in one of these ways:
    - Click on the refresh symbol next to your module in the Modules list (the plus symbol in the top right corner), or press `Ctrl+Shift+D`. This reinstalls the developer module and picks up every change, including the menu in `Description.qml`.
    - On Windows and Linux, press `Ctrl+Shift+R` after changing only R code. This restarts the module's R engine and reruns the module's open analyses.
