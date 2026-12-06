@@ -33,6 +33,7 @@ Citations are an important measure of how widely the software is used, and an im
 ### Development
 
 #### General 
+  - [Index of all developer documentation](Docs/development/readme.md)
   - [Licensing](Docs/development/jasp-licensing.md)
   - [Logging](Docs/user-guide/logging-howto.md)
   

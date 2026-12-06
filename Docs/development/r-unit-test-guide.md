@@ -102,7 +102,7 @@ Some modules still have a hand-written `NAMESPACE` (one that does not start with
 If the analysis function is not exported, `jaspTools::analysisOptions("MyAnalysis")`, `jaspTools::runAnalysis()`, `jaspTools::testAnalysis()`, `jaspTools::agentTestAnalysis()` and `jaspTools::manageTestPlots("MyAnalysis")` stop with `Could not locate R function`. If the module also exports `MyAnalysisInternal`, jaspTools runs that function instead of `MyAnalysis`. The analysis must also be declared in `inst/Description.qml`; otherwise `runAnalysis()` and `analysisOptions("MyAnalysis")` stop with `Could not find analysis ... in the Description.qml of the module`.
 
 ## Creating unit tests
-The analysis tests in modules are based on the R package `testthat` (for more information about this package see [this online book chapter by Hadley Wickam](http://r-pkgs.had.co.nz/tests.html)).
+The analysis tests in modules are based on the R package `testthat` (for more information about this package see [this online book chapter by Hadley Wickham](https://r-pkgs.org/testing-basics.html)).
 
 The basic idea is that your `testthat` folder will contain one or more files that each hold a number of unit tests. Each unit test (identified by `test_that(...)`) is be comprised of one or more expectations (identified by `expect_...()`). These expectations allow you to verify that certain aspects of the analysis output did not change when compared to earlier versions of your module.
 

@@ -80,7 +80,7 @@ Description
     
 	GroupTitle
 	{
-		title:    "English Analyses",
+		title:    "English Analyses"
 		icon:     "englishFlag.svg"
 	}
 
@@ -111,14 +111,14 @@ Description
 	{
 		title:    "Analyse een"
 		qml:      "analyseEen.qml"
-		function: "analysisOne"
+		func:     "analyseEen"
 	}
 
 	Analysis
 	{
 		title:    	"Analyse twee"
 		qml:      	"analyseTwee.qml"
-		function:	"analysisTwo"
+		func:    	"analyseTwee"
 		icon:    	"romanNumeralII.svg"
 	}
 }
@@ -132,18 +132,18 @@ So the root object of your `Description.qml` is a `Description` object that has 
 
   | property       | description                                                                                                                                                                                                                                                                                                                                                     |
   |----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-  | `name`         | Specifies the name of the module, only necessary if you are not adding your own [DESCRIPTION](#packageMetadata) file. This name should contain only ASCII letters, numbers and dots, have at least two characters and start with a letter and not end in a dot.                                                                                                 |
+  | `name`         | Specifies the name of the module, only necessary if you are not adding your own [DESCRIPTION](#package-metadata) file. This name should contain only ASCII letters, numbers and dots, have at least two characters and start with a letter and not end in a dot.                                                                                                 |
   | `title`        | The user-friendly name that is shown in the ribbonbar (top of JASP) and the modules-menu (the right-hand-side menu in JASP).                                                                                                                                                                                                                                    |
   | `description`  | A description of the module that will be shown during install.                                                                                                                                                                                                                                                                                                  |
   | `icon`         | The filename of the icon to show in the ribbonbar.                                                                                                                                                                                                                                                                                                              
   | `requiresData` | Optional: Whether the analyses and/or module require a dataset or not.                                                                                                                                                                                                                                                                                          |
   | `preloadData`  | Optional: Whether the analyses can handle getting the dataset as an argument to the R-function.                                                                                                                                                                                                                                                                 |
-| `hasWrappers`  | Optional: Whether the analyses have "wrappers" generated for thm, which means they are usable with syntax mode.                                                                                                                                 |
+| `hasWrappers`  | Optional: Whether the analyses have "wrappers" generated for them, which means they are usable with syntax mode.                                                                                                                                 |
 | `alwaysSaveState`  | Optional: Overrides whether the state and plot objects are always saved, ignoring the user preference.   |
-| `preloadData`  | Optional: Overrides whether the state and plot objects are never saved, ignoring the user preference.              |
+| `neverSaveState`  | Optional: Overrides whether the state and plot objects are never saved, ignoring the user preference.              |
 
 #### Submenu(s) specification
-A very important part of [Description.qml](#Description.qml) is the menu specification, as this makes it possible for a user of your module to actually run your analyses. You specify the analyses your module offers, what their titles are, which [options form](#qml) they use and which R-functions should be called to run them. Furthermore you can add separators between groups of analyses and you can add headers with icons inside the menu to make it clearer what category each group of analyses embodies. 
+A very important part of [Description.qml](#descriptionqml) is the menu specification, as this makes it possible for a user of your module to actually run your analyses. You specify the analyses your module offers, what their titles are, which [options form](#qml) they use and which R-functions should be called to run them. Furthermore you can add separators between groups of analyses and you can add headers with icons inside the menu to make it clearer what category each group of analyses embodies. 
 
 This menu is specified by a succession of `GroupTitle`, `Separator` and `Analysis` QML objects.
 
@@ -168,7 +168,7 @@ It has the following fields:
 
   | fieldname | description                                                                                              |
   |-----------|----------------------------------------------------------------------------------------------------------|
-  | `title`   | Name of the analysis and, if `menu` is missing, the text shown in the ribbonbutton-menu.                 |
+  | `title`   | The text of the header shown in the ribbonbutton-menu.                                                   |
   | `icon`    | Optional: Filename of the icon to show next to `title` in the menu, can be used by analyses and headers. |
   
 ##### Separator
@@ -176,10 +176,10 @@ A nice line to break your menu even better than a GroupTitle would do.
 It has no properties.
 
 ### `qml/`
-The qml folder is where you place your [qml](https://en.wikipedia.org/wiki/QML) files. In practice you probably want to have at least a single qml file per analysis. You can then specify which file to use per analysis in the [menu](#description-menu), the names should include the extension `.qml` as well. A detailed guide on creating QML files can be found [here](jasp-qml-guide.md). As an aside, if you want to go for creating you own reusable qml components you can store them here as well. This is described in more detail [here](jasp-qml-guide.md#advanced-usage).
+The qml folder is where you place your [qml](https://en.wikipedia.org/wiki/QML) files. In practice you probably want to have at least a single qml file per analysis. You can then specify which file to use per analysis in the [menu](#submenus-specification), the names should include the extension `.qml` as well. A detailed guide on creating QML files can be found [here](jasp-qml-guide.md). As an aside, if you want to go for creating you own reusable qml components you can store them here as well. This is described in more detail [here](jasp-qml-guide.md#advanced-usage).
 
 ### `help/`
-The help folder is where you place the documentation for your module. You should name the helpfile for each analysis with the exact same functionname as your analysis has. **Only all characters should be lowercase**. 
+The help folder is where you place the documentation for your module. You should name the helpfile for each analysis with the exact same name as the `func` of that analysis, with the same capitalisation and the extension `.md` (for instance, jaspRegression has `inst/help/RegressionLinear.md` for `func: "RegressionLinear"`). 
 - **Image**:To be able to refer to another helpfile or an image in your module's  helpfile or in the `info` field of the = options in QML you can use a special string.
 This string is `%HELP_FOLDER%` and when loaded it will be replaced with the path to the `help`-folder of your module.
 So suppose you have an image in `module/help/img/picture.png`, to link to it you would put `"%HELP_FOLDER%/img/picture.png"` in your markdown.
@@ -187,16 +187,16 @@ So suppose you have an image in `module/help/img/picture.png`, to link to it you
 - **R Code**:Suppose want to display example R code block or highlighting in the help documentation, you can use ` ```r ``` ` with your R code.
 
 ### `icons/`
-The icons folder is where you should place all icons you want to show, aka one for the ribbonbar that opens the [menu](#description-menu) and possibly more for use with headers and/or analyses. Preferably this is an [svg](https://nl.wikipedia.org/wiki/Scalable_Vector_Graphics) because this scales very gracefully. You could also use [png](https://nl.wikipedia.org/wiki/Portable_network_graphics) or [jpg](https://nl.wikipedia.org/wiki/JPEG) but since these do not scale very well they could make your icon look pretty bad on some computers.  If you specify an icon somewhere in [Description.qml](#Description.qml) you should include the extension but not the path. As an example, the file `ModuleName/inst/icons/myGorgeousIcon.svg` would be specified only as `myGorgeousIcon.svg` and JASP will make sure to retrieve it from this directory.
+The icons folder is where you should place all icons you want to show, aka one for the ribbonbar that opens the [menu](#submenus-specification) and possibly more for use with headers and/or analyses. Preferably this is an [svg](https://nl.wikipedia.org/wiki/Scalable_Vector_Graphics) because this scales very gracefully. You could also use [png](https://nl.wikipedia.org/wiki/Portable_network_graphics) or [jpg](https://nl.wikipedia.org/wiki/JPEG) but since these do not scale very well they could make your icon look pretty bad on some computers.  If you specify an icon somewhere in [Description.qml](#descriptionqml) you should include the extension but not the path. As an example, the file `ModuleName/inst/icons/myGorgeousIcon.svg` would be specified only as `myGorgeousIcon.svg` and JASP will make sure to retrieve it from this directory.
 
 ### `R/`
-In the R folder you should place your R file(s). You could add all your analyses into one file, or store separately them into separate files (recommended). You might event want to separate the reusable parts of your code further into their own file(s). The important part is that the name(s) of your main function(s) match the name(s) you specified under `function` in the analysis-entries of the [menu](#description-menu). A detailed guide on creating R analyses can be found [here](r-analyses-guide.md).
+In the R folder you should place your R file(s). You could add all your analyses into one file, or store separately them into separate files (recommended). You might event want to separate the reusable parts of your code further into their own file(s). The important part is that the name(s) of your main function(s) match the name(s) you specified under `func` in the analysis-entries of the [menu](#submenus-specification). A detailed guide on creating R analyses can be found [here](r-analyses-guide.md).
 
 ### Package Metadata
 Because a JASP Module is also an R package it should contain a [DESCRIPTION](https://cran.r-project.org/doc/manuals/r-devel/R-exts.html#The-DESCRIPTION-file) file and a [NAMESPACE](https://cran.r-project.org/doc/manuals/r-devel/R-exts.html#Package-namespaces) file. 
 JASP uses the Imports field in a DESCRIPTION file to understand which dependencies it needs to install from [CRAN](https://cran.r-project.org/), in fact it lets R figure this out for it. It also installs the module as an actual R-package which means you must specify each of the main-analysis-functions in the NAMESPACE file to make sure JASP can see these functions. 
 
-To actually use this shiny new module and work on it see: [development workflow](./jasp-module-workflow.md)).
+To actually use this shiny new module and work on it see: [development workflow](./jasp-module-workflow.md).
 
 ### `Upgrades.qml`
 The optional Upgrades.qml file contains any upgrades that must be done on older, saved, versions of your analyses. So this is only of importance after you release a second or later version of your module and it will allow for seamless loading of these older files. For more information on this, see [the manual on Upgrades.qml](jasp-upgrade-qml.md).
