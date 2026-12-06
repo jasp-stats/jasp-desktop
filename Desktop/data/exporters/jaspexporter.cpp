@@ -186,6 +186,9 @@ void JASPExporter::cleanupSnapshot(const std::string &snapshotPath)
 
 void JASPExporter::printSnapshotContents(const std::string &snapshotPath)
 {
+	//Only diagnostic logging, called at the end of createSnapshot, which reports failure through its return value
+	//instead of throwing: use the error_code overloads throughout (the iterator increment included), and on an
+	//error log it and stop listing.
 	std::error_code ec;
 
 	Log::log() << "JASP Export: Snapshot contents:" << std::endl;
@@ -196,25 +199,35 @@ void JASPExporter::printSnapshotContents(const std::string &snapshotPath)
 		return;
 	}
 
-	for (auto entry : std::filesystem::directory_iterator(snapshotPath, ec))
+	std::filesystem::directory_iterator dirIt(snapshotPath, ec);
+
+	while (!ec && dirIt != std::filesystem::directory_iterator())
 	{
+		const std::filesystem::directory_entry & entry = *dirIt;
+
 		std::string name = entry.path().filename().string();
 		std::string relativePath = name;
 		if (entry.path().is_absolute() && entry.path().parent_path() != std::filesystem::path(snapshotPath))
 			relativePath = entry.path().relative_path().string();
 
-		if (entry.is_regular_file())
+		std::error_code typeEc;
+		if (entry.is_regular_file(typeEc))
 		{
 			std::error_code sizeEc;
 			auto size = std::filesystem::file_size(entry.path(), sizeEc);
 			if (!sizeEc)
 				Log::log() << "  File: " << relativePath << " (" << (size / 1024) << " KB)" << std::endl;
 		}
-		else if (entry.is_directory())
+		else if (entry.is_directory(typeEc))
 		{
 			Log::log() << "  Dir: " << relativePath << "/" << std::endl;
 		}
+
+		dirIt.increment(ec);
 	}
+
+	if (ec)
+		Log::log() << "  [Error listing snapshot directory: " << ec.message() << "]" << std::endl;
 }
 
 void JASPExporter::saveDataSet(const std::string &path, std::function<void(int)> progressCallback)
