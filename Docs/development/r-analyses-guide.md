@@ -20,7 +20,7 @@ Every JASP R analysis will consist of several types of functions:
 2. one or multiple create functions that create output elements (such as tables and plots), and
 3. one or multiple fill up functions that compute results and fill the output elements.
 
-In the remainder of this document, you will learn how to write these types of functions. Explanations will be illustrated using a simplified version of the Binomial Test from [jaspFrequencies](https://github.com/jasp-stats/jaspFrequencies). If you're writing a simple analysis it may suffice to work through steps 1 to 5. During these steps you will learn how to write a straightforward analysis that contains a table and a plot. The addenda at the end of this guide cover, among other things, (1) how multiple related tables or plots may be grouped together and (2) how we write analyses whose tables and plots revolve around a single computed model (as opposed to separately calculating results for each table and/or plot).
+In the remainder of this document, you will learn how to write these types of functions. Explanations will be illustrated using a simplified version of the Binomial Test from [jaspFrequencies](https://github.com/jasp-stats/jaspFrequencies). Its form has the options `variables`, `testValue`, `alternative`, `ci`, `ciLevel`, `vovkSellke`, `descriptivesPlot` and `descriptivesPlotCiLevel`; unlike the real analysis it has no optional Counts variable, so every row of the data is one observation. If you're writing a simple analysis it may suffice to work through steps 1 to 5. During these steps you will learn how to write a straightforward analysis that contains a table and a plot. The addenda at the end of this guide cover, among other things, (1) how multiple related tables or plots may be grouped together and (2) how we write analyses whose tables and plots revolve around a single computed model (as opposed to separately calculating results for each table and/or plot).
 
 Please note that R code for JASP should follow JASP's [R style guide](r-style-guide.md), option names should follow the [option name guide](guide-option-names.md), and every text shown to the user must be translatable (see [translation rules](jasp-translation-rules.md)): wrap it in `gettext()` or `gettextf()`.
 
@@ -80,7 +80,7 @@ Table of Contents:
 ## Step 1 - Creating the Main Analysis Function
 Each analysis in JASP needs a main analysis function. This function will provide an overview of all output elements and steps that are needed to conduct the full analysis. The name of the function must match the (case sensitive) name you specified in the `func` property of the [`Analysis`](jasp-module-structure.md#analysis) in your `inst/Description.qml` file.
 
-If the module sets `hasWrappers: true` (as jaspFrequencies does), JASP calls `<func>Internal` instead, so your function is then called `BinomialTestInternal`; see [ADDENDUM V - Wrappers and R Syntax](#addendum-v---wrappers-and-r-syntax).
+The example in this guide assumes a module without wrappers, so the function is called `BinomialTest`. If the module sets `hasWrappers: true` (as jaspFrequencies does), JASP calls `<func>Internal` instead, so the function you write must then be called `BinomialTestInternal`, and `BinomialTest` is the generated wrapper; see [ADDENDUM V - Wrappers and R Syntax](#addendum-v---wrappers-and-r-syntax).
 
 ### Step 1.1 - The Arguments
 The main analysis function has the following arguments:
@@ -120,14 +120,18 @@ We have to determine early in the analysis whether we are ready to compute the r
 
     ready <- (length(options$variables) > 0) # Only TRUE if 1 or more variables are provided
 
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
+
     # the next steps continue here
   }
   ```
 
 </details>
 
+The test value comes from a `FormulaField`, in which the user may also type a formula such as `1/2`. `.parseAndStoreFormulaOptions()` replaces `options$testValue` with the computed number, keeps what the user typed in `options$testValueUnparsed`, and stores the number in a state in `jaspResults`, so it is computed only once.
+
 ## Step 3 - The Dataset
-JASP loads the data before it calls your analysis and passes it as `dataset`. This is controlled by the `preloadData` property in `inst/Description.qml`: it can be set for the whole module on the `Description` object, or for a single `Analysis`, and it defaults to `true` (see [the Description.qml documentation](jasp-module-structure.md#module-description)). With `preloadData: false`, `dataset` is `NULL` and the analysis has to read the data itself, for example with `readDataSetByVariableTypes()`.
+JASP loads the data before it calls your analysis and passes it as `dataset`. This is controlled by the `preloadData` property in `inst/Description.qml`: it can be set for the whole module on the `Description` object, or for a single `Analysis`, and it defaults to `true` (see [the Description.qml documentation](jasp-module-structure.md#module-description)). With `preloadData: false`, `dataset` is `NULL` and the analysis has to read the data itself, for example with `readDataSetByVariableTypes()`. An analysis that uses multiple datasets always gets its data preloaded, in `datasets` (see [ADDENDUM VI - Analyses that Use Multiple Datasets](#addendum-vi---analyses-that-use-multiple-datasets)).
 
 Reading data is always a tricky matter. Computers are devoid of common sense, so very often we have to explicitly specify how variables must be interpreted (are they a scale?, a nominal?, an ordinal?, ...). Each column in the data has a type set on it, which is how it is shown in the dataviewer. However, for an analysis you might well want to get a different type, just for that analysis. Or even get a scale *and* a nominal version of the column.
 The preloading of data in JASP actually takes that into account and adds every column selected in any qml component to a dataset, converted to exactly the type requested by the user.
@@ -169,7 +173,7 @@ The error checks that should be conducted depend on the analysis. Most common er
 - `exitAnalysisIfErrors`: boolean [default: `FALSE`], should the entire analysis be aborted when a failing check is encountered (`TRUE`), or should the analysis continue running (`FALSE`).
 - `...`: arguments passed on to each individual error check -- see below.
 
-`.hasErrors` returns `FALSE` when all checks pass (unless you specify `exitAnalysisIfErrors=TRUE`, in which case a failing check stops the analysis). Otherwise it returns a list with the error `message` and, for each failed check, the variables that failed it: `list(message=..., error-check-name1=c(variables-that-failed), error-check-name2=c(variables-that-failed))`.
+`.hasErrors` returns `FALSE` when all checks pass (unless you specify `exitAnalysisIfErrors=TRUE`, in which case a failing check stops the analysis). Otherwise it returns a list with the error `message` and an element for each failed check, named after the check: `list(message=..., error-check-name1=..., error-check-name2=...)`. That element holds the variables that failed the check when the check reports them, and `TRUE` otherwise (for example for `varCovMatrix` and for named custom checks). An unnamed custom check (a single function) adds only to the `message`.
 
 Each error check can be further customized by supplying check-specific arguments. For `.hasErrors` to understand where each argument has to go you need to prefix them with the checks name. So if check `aCheck` has argument `anArg` that you wish to supply with `value` then you call `aCheck.anArg = value`. If multiple checks have the same argument then you can also specify `all.anArg = value`; the `all.` prefix supplies it to all checks with argument `anArg`. Note that for most checks you can specify the `target` variable they must check, e.g., `aCheck.target=options$dependent`, you can (1) specify these targets individually per check, or (2) use `all.target=options$dependent` or (3) omit the target to automatically check all columns in the provided dataset. The check names and arguments are as follows (\* denotes required arguments):
 
@@ -234,8 +238,8 @@ Each error check can be further customized by supplying check-specific arguments
 - `grouping`: string vector indicating the grouping variables.
 
 13. `missingRows`: Check if too many rows consist entirely of missing values.
-- `target`: string vector indicating the target variables.
-- `grouping`: string vector indicating the grouping variables.
+- `target`: string vector indicating two or more target variables (with a single target the check currently never fails).
+- `grouping`: a single grouping variable (more than one is not supported).
 - `maximumPercentageMissing`: number [default: `30`], the highest allowed percentage of rows in which all target variables are missing.
 
 Some examples:
@@ -269,6 +273,8 @@ For the Binomial Test, we need to make sure that there is a least one factor lev
   BinomialTest <- function(jaspResults, dataset, options) {
 
     ready <- (length(options$variables) > 0)
+
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
 
     if (ready)
       .binomCheckErrors(dataset, options)
@@ -325,6 +331,8 @@ At this point we start using `jaspResults` which was passed into our function at
   BinomialTest <- function(jaspResults, dataset, options) {
 
     ready <- (length(options$variables) > 0)
+
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
 
     if (ready)
       .binomCheckErrors(dataset, options)
@@ -460,9 +468,9 @@ If we wish to display a message about the table output we can do so with a footn
 
   ```r
     note <- switch(options$alternative,
-                   "twoSided" = gettextf("Proportions tested against value: %s.", options$testValue),
-                   "greater"  = gettextf("For all tests, the alternative hypothesis specifies that the proportion is greater than %s.", options$testValue),
-                   "less"     = gettextf("For all tests, the alternative hypothesis specifies that the proportion is less than %s.", options$testValue)
+                   "twoSided" = gettextf("Proportions tested against value: %s.", options$testValueUnparsed),
+                   "greater"  = gettextf("For all tests, the alternative hypothesis specifies that the proportion is greater than %s.", options$testValueUnparsed),
+                   "less"     = gettextf("For all tests, the alternative hypothesis specifies that the proportion is less than %s.", options$testValueUnparsed)
     )
     binomialTable$addFootnote(note)
   ```
@@ -524,9 +532,9 @@ This is the complete function:
       binomialTable$setExpectedSize(length(options$variables))
 
     note <- switch(options$alternative,
-                   "twoSided" = gettextf("Proportions tested against value: %s.", options$testValue),
-                   "greater"  = gettextf("For all tests, the alternative hypothesis specifies that the proportion is greater than %s.", options$testValue),
-                   "less"     = gettextf("For all tests, the alternative hypothesis specifies that the proportion is less than %s.", options$testValue)
+                   "twoSided" = gettextf("Proportions tested against value: %s.", options$testValueUnparsed),
+                   "greater"  = gettextf("For all tests, the alternative hypothesis specifies that the proportion is greater than %s.", options$testValueUnparsed),
+                   "less"     = gettextf("For all tests, the alternative hypothesis specifies that the proportion is less than %s.", options$testValueUnparsed)
     )
     binomialTable$addFootnote(note)
 
@@ -615,6 +623,8 @@ We have one table so far, let's create a plot, too. This will be the final outpu
 
     ready <- (length(options$variables) > 0)
 
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
+
     if (ready)
       .binomCheckErrors(dataset, options)
 
@@ -640,7 +650,7 @@ A JASP plot requires fairly little markup. All we have to do at the start is cre
 
   ```r
   .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
-    binomialPlot <- createJaspPlot(title = gettext("Descriptives"),  width = 160, height = 320)
+    binomialPlot <- createJaspPlot(title = gettext("Descriptives"),  width = 480, height = 320)
 
     # the next steps continue here
   }
@@ -695,7 +705,7 @@ If we are indeed ready, then it is time to create a ggplot object. This will be 
 
   ```r
   .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
-    binomialPlot <- createJaspPlot(title = gettext("Descriptives"),  width = 160, height = 320)
+    binomialPlot <- createJaspPlot(title = gettext("Descriptives"),  width = 480, height = 320)
 
     binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlot", "descriptivesPlotCiLevel"))
 
@@ -722,14 +732,38 @@ Just like we did with the table earlier, we can use the pass-by-reference mechan
   ```r
   .binomFillPlotDescriptives <- function(binomialPlot, dataset, options) {
 
-    plotData <- .binomPlotData(dataset, options) # a data.frame with the proportion of each level
+    plotData <- .binomPlotData(dataset, options)
 
-    plot <- ggplot2::ggplot(plotData, ggplot2::aes(x = level, y = proportion)) +
-      ggplot2::geom_point(size = 4)
+    plot <- ggplot2::ggplot(plotData, ggplot2::aes(x = label, y = proportion)) +
+      ggplot2::geom_point(size = 4) +
+      ggplot2::labs(x = gettext("Level"), y = gettext("Proportion"))
 
     binomialPlot$plotObject <- plot
 
     return()
+  }
+  ```
+
+</details>
+
+The data for the plot come from a helper that computes the proportion of each level of each variable. The labels are used as tick labels, so they contain the decoded variable names (see [A note on column names](#a-note-on-column-names)):
+
+<details>
+	<summary>Code</summary>
+
+  ```r
+  .binomPlotData <- function(dataset, options) {
+
+    plotData <- NULL
+    for (variable in options$variables) {
+      data     <- na.omit(dataset[[variable]])
+      plotData <- rbind(plotData, data.frame(
+        label      = paste(decodeColNames(variable), levels(data), sep = ": "),
+        proportion = as.numeric(table(data)) / length(data)
+      ))
+    }
+
+    return(plotData)
   }
   ```
 
@@ -752,8 +786,9 @@ It's entirely possible that an analysis still crashes even after our error check
       return()
     }
 
-    plot <- ggplot2::ggplot(plotData, ggplot2::aes(x = level, y = proportion)) +
-      ggplot2::geom_point(size = 4)
+    plot <- ggplot2::ggplot(plotData, ggplot2::aes(x = label, y = proportion)) +
+      ggplot2::geom_point(size = 4) +
+      ggplot2::labs(x = gettext("Level"), y = gettext("Proportion"))
 
     binomialPlot$plotObject <- plot
 
@@ -931,9 +966,13 @@ We can go one step further still. We can tell JASP to look at the actual values 
 	<summary>Code</summary>
 
   ```r
-  descriptivePlotContainer <- createJaspContainer(title = gettext("Descriptive Plots"))
-  descriptivePlotContainer$dependOn(c("ci", "descriptivesPlot"))
-  jaspResults[["descriptivePlotContainer"]] <- descriptivePlotContainer
+  # only create the container if it does not exist yet, otherwise its plots are thrown away
+  if (is.null(jaspResults[["descriptivePlotContainer"]])) {
+    descriptivePlotContainer <- createJaspContainer(title = gettext("Descriptive Plots"))
+    descriptivePlotContainer$dependOn(c("ci", "descriptivesPlot"))
+    jaspResults[["descriptivePlotContainer"]] <- descriptivePlotContainer
+  }
+  descriptivePlotContainer <- jaspResults[["descriptivePlotContainer"]]
 
   # create empty plots in the output
   for (variable in options$independentVariables) {
@@ -1152,7 +1191,7 @@ They can then be used as desired in `<img>`'s in  `jaspHtml` to clarify things l
 An example would be:
 
 ```r
-createJaspHtml(title = "an image", text = '<img src="img:jaspLearnBayes/icons/bayes.png" width="500">')
+createJaspHtml(title = "an image", text = '<img src="img:jaspLearnBayes/icons/person.png" width="500">')
 ```
 
 As you might or might not have noticed, it doesnt say "file://" but "img:", this is important because JASP has to understand the path.
@@ -1184,21 +1223,21 @@ ADDENDUM V - Wrappers and R Syntax
 ---------------------------------------------------------
 A module can make its analyses callable from R (for example with the syntax that JASP shows when you click the R icon of an analysis, see the [jaspSyntax guide](jasp-syntax-guide.md)). To do so it sets `hasWrappers: true` on the `Description` in `inst/Description.qml`, or `hasWrapper: true` on a single `Analysis`. Then:
 
-- every analysis gets a generated wrapper `<func>` in `R/<name>Wrapper.R`, which has an argument with a default for every option of the form; do not edit these files, they start with `This is a generated file. Don't change it!`. In developer mode, JASP shows a *Generate Wrapper* button with the R syntax of an analysis, and jaspSyntax can generate them too; regenerate the wrapper whenever the options of the form change,
+- every analysis needs a wrapper `<func>`, a function with an argument and its default for the options of the form. Generate the wrappers with `jaspSyntax::generateModuleWrappers(<path of the module>)`, which writes `R/<func>Wrapper.R` for each analysis (or `jaspSyntax::generateAnalysisWrapper()` for one analysis), and regenerate them whenever the options of a form change. Do not edit these files: they start with `This is a generated file. Don't change it!`. Options whose name cannot be an R argument, or clashes with `data`, `datasets` or `version`, get no argument. The *Generate Wrapper* button that JASP shows with the R syntax in developer mode only displays the text,
 - JASP itself calls `<func>Internal`, so the main analysis function you write is called, for example, `BinomialTestInternal`,
 - both functions have to be exported from the package; the wrappers do not contain `@export`, see [NAMESPACE in the unit test guide](r-unit-test-guide.md#namespace) for how to export them.
 
 ADDENDUM VI - Analyses that Use Multiple Datasets
 ---------------------------------------------------------
-An analysis can use columns from more than one dataset or filter when its form lets the user choose the dataset of a variables list, through the `dataSetSelectionOption` property of that list. JASP then calls the analysis with `dataset = NULL` and an extra argument `datasets`:
+An analysis can use columns from more than one dataset or filter when its form lets the user choose the dataset of a variables list, through the `dataSetSelectionOption` property of that list. JASP then always preloads the data, whatever `preloadData` says, and calls the analysis with `dataset = NULL` and an extra argument `datasets`:
 
 ```r
 MyAnalysis <- function(jaspResults, dataset, options, datasets) {
-  # datasets is a named list of data.frames, one per filter the options refer to
+  # datasets is a named list of data.frames, one per filter
 }
 ```
 
-The names of `datasets` are filter ids, the value that the dataset selection option holds, and the attribute `"dataSetNames"` gives the dataset title of each entry. The variable names in `options` are encoded for the dataset they come from, so you index a column with `datasets[[key]][[options$variables[1]]]`. `readDataSetByVariableTypes()` and the other functions that read "the" dataset stop with an error in such an analysis. The comment "the datasets contract" in `R/common.R` of [jaspBase](https://github.com/jasp-stats/jaspBase) describes all of it.
+The names of `datasets` are filter ids, the value that the dataset selection option holds, and the attribute `"dataSetNames"` gives the dataset title of each entry. `datasets` also always contains the analysis' own filter (named in the attribute `"primarySliceKey"`), even when no option refers to it, so look up the entries your options select instead of looping over all of them. The variable names in `options` are encoded for the dataset they come from, so you index a column with `datasets[[key]][[options$variables[1]]]`. `readDataSetByVariableTypes()` and the other functions that read "the" dataset stop with an error in such an analysis. The comment "the datasets contract" in `R/common.R` of [jaspBase](https://github.com/jasp-stats/jaspBase) describes all of it.
 
 ADDENDUM VII - Progress Bar
 ---------------------------------------------------------
