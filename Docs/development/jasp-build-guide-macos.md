@@ -1,107 +1,73 @@
 # macOS Build Guide
 
-If you have not cloned the `jasp-desktop` repository, please head back to the [build introduction](jasp-building-guide.md), and after cloning the repo, and updating the submodules continue with the rest of this article.
+This page lists only what is specific to macOS. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 3, the platform requirements.
 
 ## Requirements
 
 - [Xcode](https://apps.apple.com/us/app/xcode/id497799835?mt=12)
-- [Qt Framework and Qt Creator](https://www.qt.io/download)
-- [Homebrew](https://brew.sh)
-- CMake: Installed via Homebrew and Qt Creator
-- Conan: Installed via Homebrew
-- Third-party Libraries
-	- R.framework, installed automatically
-	- GNU Fortran, installed automatically (but you still need to install it!)
-	- ReadStat, installed automatically
-	- JAGS, installed automatically
+- [Homebrew](https://brew.sh), with Conan, CMake, Ninja and a few build tools
+- Qt 6.10 or newer with the **macOS** desktop kit, see [Install Qt and Qt Creator](jasp-building-guide.md#install-qt-and-qt-creator)
+- A code-signing identity, which can be a self-signed one (see [Code signing](#code-signing))
 
-#### Install Xcode
+CMake downloads and prepares the following for you; you do not need to install them:
+
+- R (`R.framework`)
+- GNU Fortran, unpacked into the build's `R.framework` (see [GNU Fortran](#gnu-fortran))
+- ReadStat
+- JAGS
+
+### Install Xcode
 
 You can install Xcode from the [Mac App Store](https://apps.apple.com/us/app/xcode/id497799835?mt=12).
 
-> ⚠️ This is going to take a while, and it has to be finished before you can configure with the rest of the process.
+> ⚠️ This takes a while, and it has to finish before you can continue.
 
-#### Qt Framework and Qt Creator
+### Qt
 
-You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries and GUI. For this, 
+In the Qt online installer, select the **macOS** desktop kit under your Qt version, plus the components listed in the [building guide](jasp-building-guide.md#install-qt-and-qt-creator).
 
-- You need to download and install the Qt installer from [Qt website](https://www.qt.io/download-open-source).
-- Make sure you scroll all the way down to where the FAQ starts and find the button "Download the Qt online installer". This gives access to both proprietary and open-source installs. They want to hide the open-source installs real bad to get people to buy a developer license but it isn't necessary for us. You *do* need a Qt account but you can signup straight from the installer.
-- After downloading the installer, run the installer and make sure that the following packages are selected for installation
-	- **Qt**
-		- **Qt 6.10** or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
-			- [x] Desktop
-			- [x] Qt Shader Tools 
-			- **Additional Libraries**
-				- [x] Qt Web Engine
-				- [x] Qt Web Channel
-				- [x] Qt Positioning
-				- [x] Qt HTTP Server
-				- [x] Qt Network Authorization
-		- **Developer and Designer Tools**
-			- **Qt Creator**
-			- [x] Qt Creator Debug Symbols
-			- [x] CMake
-			- [x] Ninja
+> 💡 Instead of the Qt online installer you can also install Qt with Homebrew, `brew install qt`, and point `CMAKE_PREFIX_PATH` at it.
 
-#### Fortran
-Install the latest `gfortran` for macOs from https://cran.r-project.org/bin/macosx/tools/
-As of writing this is: https://mac.r-project.org/tools/gfortran-14.2-universal.pkg
+### Homebrew and Homebrew Packages (Conan, CMake, etc.)
 
-#### Homebrew and Homebrew Packages (Conan, CMake, etc.)
-
-You can download and install Homebrew using the following command, which might prompt you to install Xcode Command Line Tools. If that's the case, please do so. 
+You can install Homebrew with the following command, which might ask you to install the Xcode Command Line Tools. If it does, please do so.
 
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 ```
 
-> ⚠️ Please pay close attention to outputs of the following command, and if you ran into any problems installing Homebrew, check out their [Documentation](https://docs.brew.sh) and ask for help in [GitHub Discussions](https://github.com/orgs/Homebrew/discussions).
+> ⚠️ Pay close attention to the output of this command. If you run into problems installing Homebrew, check their [documentation](https://docs.brew.sh) and ask for help in [GitHub Discussions](https://github.com/orgs/Homebrew/discussions).
 
-After installing Homebrew, you can start install the other requirements by running the following command in the Terminal.
+Then install the other requirements:
 
 ```bash
 brew install conan cmake bison flex pkg-config automake autoconf create-dmg parallel ninja
 ```
 
-> 💡 Optionally, you can install the Qt from the command line, and build JASP using that, e.g., `brew install qt`.
+`create-dmg` and `parallel` are only needed to create and sign a `.dmg`; CMake warns if they are missing but continues.
 
-#### Code signing
-JASP moves a copy of R around in its buildfolder, for which it needs to change things in all executables and binaries within.
-These changes break the cryptographic checks on such files and macOs won't allow you to run it in such cases.
-To get around this you need a sign certificate, at JASP we use an official one from Apple that allows us to distribute it.
-If you just want to build and run JASP locally however you do not need this.
-Instead you can create your own key and use that, [see this guide for more information](self-signing-macos.md)
+### GNU Fortran
 
-### Configuring and Building JASP with Qt
+You do not need to install gfortran to configure and build JASP. When CMake prepares `R.framework`, it downloads gfortran 14.2 (`Tools/CMake/R.cmake`), unpacks it inside the build's `R.framework`, and looks for `gfortran` only there. It uses that copy to build JAGS.
 
-After installing all your dependencies, go to the Qt Creator app - go to open - your cloned `jasp-desktop` folder and open `CMakeLists.txt`. By doing so, Qt Creator configures the JASP project using CMake.
+However, the `etc/Makeconf` of the copied R still points R at `/opt/gfortran/bin/gfortran`, where CRAN's gfortran installer puts it; CMake does not rewrite that path. So if you install R packages that contain Fortran code from source with JASP's R, for example the dependencies of a module you develop, install the gfortran package from [CRAN's macOS tools page](https://mac.r-project.org/tools/) first (at the time of writing, [gfortran-14.2-universal.pkg](https://mac.r-project.org/tools/gfortran-14.2-universal.pkg)).
 
-JASP's CMake configuration file provides several variables that allow you to customise your build. Here, we mention a few important ones, and you can find the rest of the variables for further customisation in your "Projects" tab.
+### Code signing
 
-- `GITHUB_PAT`
-	- If you don't have a `GITHUB_PAT`, please check the [build introduction](jasp-building-guide.md)
-	- After creating a new PAT, you can set that `GITHUB_PAT` variable in two ways,
-		- If you are using the Qt Creator, under the "Project Settings" on the left panel, find and click on the "Environment" item. Here, you can "Add" a new variable, `GITHUB_PAT`, and for its value enter the PAT that you've created. 
-	- If you are using the command line, CMake looks for this variable in your environment variable and is able to automatically find and use it, if your `GITHUB_PAT` can be found in your environment variables.
-		- Adding the following to your `.bash_profile`, or `.zshrc` will facilitate this process, `export GITHUB_PAT=your github pat`
+JASP copies R into its build folder, and to do so it has to change all executables and libraries inside it.
+These changes break the code signatures of those files, and macOS refuses to run them.
+CMake therefore signs them again, which needs a signing identity. At JASP we use an official certificate from Apple, which also allows us to distribute JASP.
+If you only want to build and run JASP locally, you do not need such a certificate: create your own key and set the `LOCAL_CODESIGN_IDENTITY` environment variable to it, as described in [this guide](self-signing-macos.md). Without that variable CMake signs with JASP's own identity, which works only on machines that hold JASP's Apple certificate.
 
-If you change any of these parameters, you need to reconfigure the CMake. This as soon as you press the `Run CMake`. At this point, Qt Creator rerun the CMake configuration, and prepares everything for a build. You can check the progress of the CMake configuration in the "General Messages" output panel. If you don't get any error, the last few messages will look like this, and you are ready to build JASP.
+## Configure and Build
 
-```
--- Configuring done
--- Generating done
--- Build files have been written to: <path-to-your-build-folder>
-```
+Continue with [Configure and Build in Qt Creator](jasp-building-guide.md#configure-and-build-in-qt-creator) or the [command line build](jasp-building-guide.md#command-line-build) in the building guide. In Qt Creator, select the kit of the macOS Qt you installed.
 
-Now you can press the "Build" button, and start building JASP. If everything goes well, you have not missed anything, the build will be successful, and you should be able to run JASP by pressing the "Play" button in the left bottom corner.
-
-
-### Troubleshooting
+## Troubleshooting
 
 Here is a list of issues we encountered in the past and possible solutions for them.
 
-#### When creating a .dmg installer
+### When creating a .dmg installer
 
 - If under Build Steps `install` and `dmg` targets are selected, and the following error occurs:
 

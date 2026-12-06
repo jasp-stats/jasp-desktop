@@ -4,10 +4,10 @@ New to JASP development? Start with the [`Tutorial: develop a JASP module`](jasp
 
 ### Getting started & building
 
-- [`JASP building guide`](jasp-building-guide.md) How to clone JASP, set up a `GITHUB_PAT` and build from the command line
-	- [`macOS`](jasp-build-guide-macos.md) Build requirements and steps on macOS
-	- [`Linux`](jasp-build-guide-linux.md) Build requirements and steps on Linux, including the Dev Container
-	- [`Windows`](jasp-build-guide-windows.md) Build requirements and steps on Windows
+- [`JASP building guide`](jasp-building-guide.md) The steps common to all platforms: cloning JASP, installing Qt, setting up a `GITHUB_PAT`, and building in Qt Creator or from the command line
+	- [`macOS`](jasp-build-guide-macos.md) macOS-specific requirements and steps
+	- [`Linux`](jasp-build-guide-linux.md) Linux-specific requirements and steps, including the Dev Container
+	- [`Windows`](jasp-build-guide-windows.md) Windows-specific requirements and steps
 - [`Self-signing on macOS`](self-signing-macos.md) Create your own codesigning certificate for local macOS builds
 - [`Windows installer`](windows-installer.md) Build and sign MSIX installers yourself
 - [`MSIX nightly testing`](msix-nightly-testing.md) Install the certificate needed to test the MSIX nightlies

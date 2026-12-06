@@ -1,6 +1,6 @@
 # Linux Build Guide
 
-If you have not cloned the `jasp-desktop` repository, please head back to the [build introduction](jasp-building-guide.md), and after cloning the repo, and updating the submodules continue with the rest of this article.
+This page lists only what is specific to Linux. Cloning the repository, installing Qt and Qt Creator, setting up a `GITHUB_PAT`, and configuring and building JASP are described in the [building guide](jasp-building-guide.md); follow it, and come here for step 3, the platform requirements. Alternatively, use the [Dev Container](#using-the-vs-code-dev-container), which comes with the requirements preinstalled.
 
 ## Requirements
 
@@ -26,8 +26,7 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 	- `zlib`<sup>1</sup>
 	- `freexl`<sup>2</sup>
 
-- Qt 6.10 or newer (the GitHub CI builds with 6.10)
-	- Qt Creator
+- Qt 6.10 or newer with the **Desktop gcc 64-bit** kit, and Qt Creator, see [Qt](#qt)
 
 <sup>1</sup> *make dependencies (i.e., required for building but not for running JASP)*
 
@@ -84,33 +83,15 @@ We recommend you compile and install R from source to a location in your home fo
 Additionally recommend you install JAGS from [source](https://mcmc-jags.sourceforge.io/) and do not make use of platform binaries which may be provided by your distro. If needed you can add the JAGS path to the `CMAKE_PREFIX_PATH` variable.
 
 
-### Qt Framework and Qt Creator
+### Qt
 
-You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries and GUI. For this, 
+In the Qt online installer, select the **Desktop gcc 64-bit** kit under your Qt version, plus the components listed in [Install Qt and Qt Creator](jasp-building-guide.md#install-qt-and-qt-creator) in the building guide.
 
-- You need to download and install the Qt installer from [Qt website](https://www.qt.io/download).
-- After downloading the installer, run the installer and make sure that the following packages are selected for installation
-	- **Qt**
-		- **Qt 6.10** (or newer)
-			- [x] Desktop gcc 64-bit
-			- [x] Qt Shader Tools 
-			- **Additional Libraries**
-				- [x] Qt Web Engine
-				- [x] Qt Web Channel
-				- [x] Qt Positioning
-				- [x] Qt HTTP Server
-				- [x] Qt Network Authorization
-		- **Developer and Designer Tools**
-			- **Qt Creator**
-			- [x] Qt Creator Debug Symbols
-			- [x] CMake
-			- [x] Ninja
-
-> 💡 Sometimes, dependeing on your Linux distribution, you might be able to get the Qt libraries using your package manager. For instance, if you are running any variant of an Arch Linux, e.g., Manjaro, `pacman` readily offers the latest build of the Qt libraries, and you can download it by running the following command, `pacman -Syu qt6`.
+> 💡 Depending on your Linux distribution, you might be able to get the Qt libraries from your package manager instead. For instance, if you are running any variant of an Arch Linux, e.g., Manjaro, `pacman` readily offers the latest build of the Qt libraries, and you can download it by running the following command, `pacman -Syu qt6`.
 
 ### Configuring and Building JASP Desktop
 
-After installing all the libraries and the Qt library, open the Qt Creator, and open the `jasp-desktop/CMakeLists.txt`. This initiates the configuration of the `jasp-desktop/`. 
+After installing the libraries and Qt, continue with [Configure and Build in Qt Creator](jasp-building-guide.md#configure-and-build-in-qt-creator) or the [command line build](jasp-building-guide.md#command-line-build) in the building guide. Two CMake variables are specific to Linux.
 
 On Linux, you can configure the `jasp-desktop` to use a custom R installation on your system, to do so, you can set the `CUSTOM_R_PATH` variable to the home of your R installation, e.g., `/usr/lib64/R`.
 
@@ -139,7 +120,7 @@ And suppose you have a module installed anywhere and you would like to simply bu
 
 ## Using the VS Code Dev Container
 
-The repository includes a ready-to-use Dev Container that provides all build dependencies (CMake, Ninja, R, JAGS, Qt 6.10.3, …) preconfigured.
+The repository includes a Dev Container (`.devcontainer/`) that provides the build dependencies (CMake, Ninja, R, JAGS, ReadStat, Qt 6.10.3 and Qt Creator, …) preconfigured.
 
 ### Prerequisites
 - Docker or a compatible container runtime
