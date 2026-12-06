@@ -20,19 +20,21 @@ Every JASP R analysis will consist of several types of functions:
 2. one or multiple create functions that create output elements (such as tables and plots), and
 3. one or multiple fill up functions that compute results and fill the output elements.
 
-In the remainder of this document, you will learn how to write these types of functions. Explanations will be illustrated using excerpts from a few JASP analyses, mainly the relatively simple Binomial Test. If you're writing a simple analysis it may suffice to work through steps 1 to 5. During these steps you will learn how to write a straightforward analysis that contains a table and a plot. In the two sections at the end of this guide we'll delve into (1) how multiple related tables or plots may be grouped together and (2) how we write analyses whose tables and plots revolve around a single computed model (as opposed to separately calculating results for each table and/or plot).
+In the remainder of this document, you will learn how to write these types of functions. Explanations will be illustrated using a simplified version of the Binomial Test from [jaspFrequencies](https://github.com/jasp-stats/jaspFrequencies). Its form has the options `variables`, `testValue`, `alternative`, `ci`, `ciLevel`, `vovkSellke` and `descriptivesPlot`; unlike the real analysis it has no optional Counts variable and its plot shows no confidence interval, so every row of the data is one observation. If you're writing a simple analysis it may suffice to work through steps 1 to 5. During these steps you will learn how to write a straightforward analysis that contains a table and a plot. The addenda at the end of this guide cover, among other things, (1) how multiple related tables or plots may be grouped together and (2) how we write analyses whose tables and plots revolve around a single computed model (as opposed to separately calculating results for each table and/or plot).
 
-Please note that R code for JASP should follow JASP's [R style guide](https://github.com/jasp-stats/jasp-desktop/blob/development/Docs/development/r-style-guide.md).
+Please note that R code for JASP should follow JASP's [R style guide](r-style-guide.md), option names should follow the [option name guide](guide-option-names.md), and every text shown to the user must be translatable (see [translation rules](jasp-translation-rules.md)): wrap it in `gettext()` or `gettextf()`.
 
 Table of Contents:
 - [Step 1 - Creating the Main Analysis Function](#step-1---creating-the-main-analysis-function)
   * [Step 1.1 - The Arguments](#step-11---the-arguments)
 - [Step 2 - Checking if Results can be Computed](#step-2---checking-if-results-can-be-computed)
-- [Step 3 - Reading the Dataset](#step-3---reading-the-dataset)
+- [Step 3 - The Dataset](#step-3---the-dataset)
+  * [A note on column names](#a-note-on-column-names)
 - [Step 4 - Checking for Errors](#step-4---checking-for-errors)
+  * [Step 4.1 - Stopping the Analysis Yourself](#step-41---stopping-the-analysis-yourself)
 - [Step 5 - Creating Output Tables and Plots](#step-5---creating-output-tables-and-plots)
   * [Step 5.1 - Tables](#step-51---tables)
-    + [Step 5.1.1 - Creating a JASP Table](#step-511---creating-a-jasp-table)
+    + [Step 5.1.1 - Title](#step-511---title)
     + [Step 5.1.2 - Dependencies](#step-512---dependencies)
     + [Step 5.1.3 - Citations](#step-513---citations)
     + [Step 5.1.4 - Column Specification](#step-514---column-specification)
@@ -51,7 +53,7 @@ Table of Contents:
     + [Step 5.2.6 - Reporting Errors](#step-526---reporting-errors)
     + [Step 5.2.7 - Multiple Plots](#step-527---multiple-plots)
   * [Step 5.3 - Text](#step-53---text)
-    + [Step 5.3.1 - Displaying text in JASP](#step-531---displaying-text-in-jasp)
+    + [Step 5.3.1 - Displaying Text in JASP](#step-531---displaying-text-in-jasp)
     + [Step 5.3.2 - Dependencies](#step-532---dependencies)
     + [Step 5.3.3 - Adding the Text to the Output](#step-533---adding-the-text-to-the-output)
     + [Step 5.3.4 - Formatting the Text](#step-534---formatting-the-text)
@@ -69,37 +71,38 @@ Table of Contents:
   * [Storing Results in the State](#storing-results-in-the-state)
   * [Retrieving the State Object](#retrieving-the-state-object)
 - [ADDENDUM III - Images](#addendum-iii---images)
-- [ADDENDUM Ⅳ - Math](#addendum-Ⅳ---math)
+- [ADDENDUM IV - Math](#addendum-iv---math)
+- [ADDENDUM V - Wrappers and R Syntax](#addendum-v---wrappers-and-r-syntax)
+- [ADDENDUM VI - Analyses that Use Multiple Datasets](#addendum-vi---analyses-that-use-multiple-datasets)
+- [ADDENDUM VII - Progress Bar](#addendum-vii---progress-bar)
+- [Testing Your Analysis](#testing-your-analysis)
 
 ## Step 1 - Creating the Main Analysis Function
-Each analysis in JASP needs a main analysis function. This function will provide an overview of all output elements and steps that are needed to conduct the full analysis. The name of your analysis must match the (case sensitive) name you specified in your `inst/description.qml` file under `"function":`.
+Each analysis in JASP needs a main analysis function. This function will provide an overview of all output elements and steps that are needed to conduct the full analysis. The name of the function must match the (case sensitive) name you specified in the `func` property of the [`Analysis`](jasp-module-structure.md#analysis) in your `inst/Description.qml` file.
 
-<details>
-	<summary>Code</summary>
-
-  ```r
-  BinomialTest <- function() {
-  ```
-
-</details>
+The example in this guide assumes a module without wrappers, so the function is called `BinomialTest`. If the module sets `hasWrappers: true` (as jaspFrequencies does), JASP calls `<func>Internal` instead, so the function you write must then be called `BinomialTestInternal`, and `BinomialTest` is the generated wrapper; see [ADDENDUM V - Wrappers and R Syntax](#addendum-v---wrappers-and-r-syntax).
 
 ### Step 1.1 - The Arguments
 The main analysis function has the following arguments:
 - `jaspResults`: the object that will contain all results from this analysis and connects them to the output
-- `dataset`: an empty placeholder we will start using in the future when analyses can be run interactively from R through the JASP R package
+- `dataset`: a `data.frame` with the data the analysis needs, already loaded by JASP (see [Step 3 - The Dataset](#step-3---the-dataset))
 - `options`: a named list of interface options selected by the user; each name matches the name of a QML component
+
+An analysis that works with more than one dataset gets `dataset = NULL` and an extra argument `datasets`; see [ADDENDUM VI - Analyses that Use Multiple Datasets](#addendum-vi---analyses-that-use-multiple-datasets).
 
 <details>
 	<summary>Code</summary>
 
   ```r
   BinomialTest <- function(jaspResults, dataset, options) {
+    # the next steps fill in the body of this function
+  }
   ```
 
 </details>
 
 ## Step 2 - Checking if Results can be Computed
-Analyses usually require a minimum input before they can run. For example, an analysis might need at least one value, or some data, to be provided by the user. The behavior of the code should be different depending on this value being already provided or not. For instance, it should show tables but filled with dots instead of actual results, plots inlcuding just the axes, ... See an example in the diagram below: 
+Analyses usually require a minimum input before they can run. For example, an analysis might need at least one value, or some data, to be provided by the user. The behavior of the code should be different depending on this value being already provided or not. For instance, it should show tables but filled with dots instead of actual results, plots including just the axes, ... See an example in the diagram below:
 
 ```mermaid
 flowchart LR
@@ -117,34 +120,35 @@ We have to determine early in the analysis whether we are ready to compute the r
 
     ready <- (length(options$variables) > 0) # Only TRUE if 1 or more variables are provided
 
-   ```
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
+
+    # the next steps continue here
+  }
+  ```
 
 </details>
 
-## Step 3 - Reading the Dataset
-By default, recent versions of JASP immediately load your dataset into your R analysis.
+The test value comes from a `FormulaField`, in which the user may also type a formula such as `1/2`. `.parseAndStoreFormulaOptions()` replaces `options$testValue` with the computed number, keeps what the user typed in `options$testValueUnparsed`, and stores the number in a state in `jaspResults`, so it is computed only once.
 
-**Tip**: If you don't want the data to be automatically loaded, you have to set `preloadData: false` in the corresponding `qml` file.
+## Step 3 - The Dataset
+JASP loads the data before it calls your analysis and passes it as `dataset`. This is controlled by the `preloadData` property in `inst/Description.qml`: it can be set for the whole module on the `Description` object, or for a single `Analysis`, and it defaults to `true` (see [the Description.qml documentation](jasp-module-structure.md#module-description)). With `preloadData: false`, `dataset` is `NULL` and the analysis has to read the data itself, for example with `readDataSetByVariableTypes()`. An analysis that uses multiple datasets always gets its data preloaded, in `datasets` (see [ADDENDUM VI - Analyses that Use Multiple Datasets](#addendum-vi---analyses-that-use-multiple-datasets)).
 
 Reading data is always a tricky matter. Computers are devoid of common sense, so very often we have to explicitly specify how variables must be interpreted (are they a scale?, a nominal?, an ordinal?, ...). Each column in the data has a type set on it, which is how it is shown in the dataviewer. However, for an analysis you might well want to get a different type, just for that analysis. Or even get a scale *and* a nominal version of the column.
 The preloading of data in JASP actually takes that into account and adds every column selected in any qml component to a dataset, converted to exactly the type requested by the user.
 Just like you can write `columnName.scale` or `columnName.nominal` in a JASP filter or computed column.
 
 ### A note on column names
-Notice that the column titles in the `dataset` will look a bit jumbled, _e.g._, the first column is titled `JaspColumn_.1._Encoded`, the second column is titled `JaspColumn_.2._Encoded`. This is due to the encoding we perform on the column titles, which allows us to handle foreign characters. The values in `options$variables` are also encoded and therefore you can use them directly to subset the data. Usually, the results from an analysis are automatically decoded (e.g., tables will not show `JaspColumn_.1._Encoded` but instead the actual column name in the dataset) and the fact that encoding happens can be completely ignored by the developers. In some scenarios, however, you may need to do the decoding manually. For example, if you use column names as axis tick labels in a plot, then the width of the string becomes relevant, as a longer string means that `ggplot2` reserves more space for the tick label. In this case, you should manually decode the tick labels (Note that for the more common scenario where column names are used as axis titles this is not necessary). To this end, we can use `decodeColNames()` to decode column names and `encodeColNames` to encode column names. To exemplify this, the following would return `TRUE`:
-
-- `"firstColumnTitle" == decodeColNames("JaspColumn_.1._Encoded")`
-- `encodeColNames("firstColumnTitle") == "JaspColumn_.1._Encoded"`
-
-Hence, whenever you wish to match an option to a `dataset` column you must encode or decode one of the two. It is quite possible that an analysis crashes when it encounters uncommon characters. Such an error can be caused by the code in the analysis itself, but it can also be caused by a dependency that cannot handle these characters. To play it safe, we recommend only decoding column names at the very last moment before presenting output in a table of plot. To subset in a data set we recommend *encoding* the names in `options$variables`. For example,
+The column names in `dataset` are encoded: they look like `JASPColumn_D<dsId>_F<filterId>_<n>_Encoded`, where `<dsId>` and `<filterId>` identify the dataset and the filter and `<n>` the column. The encoding lets JASP handle any character in a column name, also when a dependency of your analysis cannot. The variable names in `options` are encoded the same way, so you can use them directly and should not encode them again:
 
 ```r
-dataset[, encodeColNames(options$variables[1])]
+dataset[[options$variables[1]]]
 ```
-is preferred over
+
+JASP decodes the output for you: the text in tables, footnotes and titles is decoded before it reaches the results, and the axis titles and legend titles of a ggplot2 plot are decoded before the plot is drawn. Other text in a plot, such as axis tick labels, is only decoded after ggplot2 has laid out the plot, so the space reserved for it is based on the much longer encoded name. If you use column names as tick labels, decode them yourself with `decodeColNames()` (`encodeColNames()` does the opposite), for example:
+
 ```r
-colnames(dataset) <- decodeColNames(dataset)
-dataset[, options$variables[1]]
+plot <- ggplot2::ggplot(plotData, ggplot2::aes(x = variable, y = value)) +
+  ggplot2::scale_x_discrete(labels = decodeColNames)
 ```
 
 ## Step 4 - Checking for Errors
@@ -160,16 +164,16 @@ Test --"no"--> B["Compute results and show them"]
 Decision --"not yet"--> C["Print empty results placeholder"]
 ```
 
-The error checks that should be conducted depend on the analysis. Most common error checks are implemented in the convenience function `.hasErrors()`. The arguments you can supply are as follows (\* denotes required arguments):
+The error checks that should be conducted depend on the analysis. Most common error checks are implemented in the convenience function `.hasErrors(dataset, type, custom, message, exitAnalysisIfErrors, ...)`. The arguments you can supply are as follows:
 
-- `dataset`\*: the dataset you obtained in the previous step
+- `dataset`: the dataset to check, usually the `dataset` argument of your analysis
 - `type`: vector of strings containing names of the checks -- see below.
+- `custom`: either a function or a named list of functions. If you wish to check for something that is not included you can include your own checks here. If a function returns a character string `.hasErrors` assumes it is an error. If a function returns `NULL` then no error will be reported. E.g., `function() { if (options$testValue == 1 && options$alternative == "greater") return(gettext("Cannot test the hypothesis that the test value is greater than 1.")) }`
 - `message`: `short` or `default` [default: `default`], should only the first failure of a check be reported in footnote style (`short`), or should every check failure be mentioned in multi-line form?
 - `exitAnalysisIfErrors`: boolean [default: `FALSE`], should the entire analysis be aborted when a failing check is encountered (`TRUE`), or should the analysis continue running (`FALSE`).
-- `custom`: either a function or a named list of functions. If you wish to check for something that is not included you can include your own checks here. If a function returns a character string `.hasErrors` assumes it is an error. If a function returns `NULL` then no error will be reported. E.g., `function() { if (options$exProbVar != "" && options$counts == "") return("Expected counts not supported without observed counts.") }`
 - `...`: arguments passed on to each individual error check -- see below.
 
-`.hasErrors` returns its check results in list form (unless you specify `exitAnalysisIfErrors=TRUE`). Each failed check will be included in the list like `list(error-check-name1=c(variables-that-failed), error-check-name2=c(variables-that-failed)`).
+`.hasErrors` returns `FALSE` when all checks pass (unless you specify `exitAnalysisIfErrors=TRUE`, in which case a failing check stops the analysis). Otherwise it returns a list with the error `message` and an element for each failed check, named after the check: `list(message=..., error-check-name1=..., error-check-name2=...)`. That element holds the variables that failed the check when the check reports them, and `TRUE` otherwise (for example for `varCovMatrix` and for named custom checks). An unnamed custom check (a single function) adds only to the `message`.
 
 Each error check can be further customized by supplying check-specific arguments. For `.hasErrors` to understand where each argument has to go you need to prefix them with the checks name. So if check `aCheck` has argument `anArg` that you wish to supply with `value` then you call `aCheck.anArg = value`. If multiple checks have the same argument then you can also specify `all.anArg = value`; the `all.` prefix supplies it to all checks with argument `anArg`. Note that for most checks you can specify the `target` variable they must check, e.g., `aCheck.target=options$dependent`, you can (1) specify these targets individually per check, or (2) use `all.target=options$dependent` or (3) omit the target to automatically check all columns in the provided dataset. The check names and arguments are as follows (\* denotes required arguments):
 
@@ -223,11 +227,20 @@ Each error check can be further customized by supplying check-specific arguments
 10. `varCovData`: Check if the matrix returned by specified function is positive definite.
 - `target`: string vector indicating the target variables.
 - `grouping`: string vector indicating the grouping variables.
-- `corFun`: a function [default: `cor`] that calculates a correlation matrix or covariance matrix (e.g., `cor` or `cov` are recommended)
+- `corFun`: a function [default: `stats::cor`] that calculates a correlation matrix or covariance matrix (e.g., `cor` or `cov` are recommended)
 - `corArgs`: list with additional arguments to `corFun`, i.e. `use = "pairwise"`.
 
 11. `modelInteractions`: In case of interactions, check whether all main effects and lower-order interaction terms are in the model.
 - `modelTerms`\*: a list of models terms, generated by specifying `listViewType: JASP.Interaction` in an AssignedVariablesList.
+
+12. `duplicateColumns`: Check if a variable occurs more than once in the dataset.
+- `target`: string vector indicating the target variables [default: all variables in the dataset].
+- `grouping`: string vector indicating the grouping variables.
+
+13. `missingRows`: Check if too many rows consist entirely of missing values.
+- `target`: string vector indicating the target variables (without `grouping`, a single target currently never fails the check; use two or more).
+- `grouping`: a single grouping variable (more than one is not supported).
+- `maximumPercentageMissing`: number [default: `30`], the highest allowed percentage of rows in which all target variables are missing.
 
 Some examples:
 
@@ -245,7 +258,7 @@ Some examples:
     # Error check: Check for non-positive definite variance-covariance matrix
     covnwt <- stats::cov
     .hasErrors(dataset, type = 'varCovData',
-              varCovData.target = c(options$dependent.variable, options$main.effects.numeric),
+              varCovData.target = c(options$dependent, options$covariates),
               varCovData.corFun = covnwt, exitAnalysisIfErrors = TRUE)
   ```
 
@@ -261,11 +274,13 @@ For the Binomial Test, we need to make sure that there is a least one factor lev
 
     ready <- (length(options$variables) > 0)
 
-    if (ready) {
-      dataset <- .binomReadData(dataset, options)
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
 
+    if (ready)
       .binomCheckErrors(dataset, options)
-    }
+
+    # the next steps continue here
+  }
   ```
 
 </details></p>
@@ -295,6 +310,14 @@ Where `.binomCheckErrors()` looks like:
 
 </details></p>
 
+### Step 4.1 - Stopping the Analysis Yourself
+If your analysis finds a problem that `.hasErrors()` does not check for and continuing makes no sense, call `.quitAnalysis(message)`. It stops the analysis with a `validationError`, so the user sees your message instead of a crash report. This is also what `.hasErrors(..., exitAnalysisIfErrors = TRUE)` does when a check fails.
+
+```r
+if (nlevels(dataset[[options$variables[1]]]) > 50)
+  .quitAnalysis(gettext("The variable has more than 50 levels."))
+```
+
 ## Step 5 - Creating Output Tables and Plots
 It is now time to think about our output. What tables and plots do we want to display? In most analyses you will have one main output table that is always shown and then a number of tables and plots that are optional. As a table is almost always shown we will first start explaining how to create it.
 
@@ -309,19 +332,23 @@ At this point we start using `jaspResults` which was passed into our function at
 
     ready <- (length(options$variables) > 0)
 
-    if (ready) {
-	    dataset <- .binomReadData(dataset, options)
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
 
-	    .binomCheckErrors(dataset, options, ready)
-    }
+    if (ready)
+      .binomCheckErrors(dataset, options)
 
     if (is.null(jaspResults[["binomialTable"]]))
       .binomTableMain(jaspResults, dataset, options, ready)
+
+    # the next steps continue here
+  }
   ```
 
 </details></p>
 
 Don't worry about the name `"binomialTable"` nor the function `.binomTableMain` for now. We'll show where this comes from in [Step 5.1.7 - Adding the Table to the Output](#step-517---adding-the-table-to-the-output).
+
+The steps below build `.binomTableMain()` piece by piece; each code block only shows the lines that the step adds. [Step 5.1.8 - Filling the table](#step-518---filling-the-table) shows the complete function.
 
 #### Step 5.1.1 - Title
 A table is a bit more than just a `data.frame`. It contains attributes such as a title, dependencies, etc. Let's start by creating a JASP table object and giving it a title that will be displayed in the output:
@@ -331,7 +358,10 @@ A table is a bit more than just a `data.frame`. It contains attributes such as a
 
   ```r
   .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
+    binomialTable <- createJaspTable(title = gettext("Binomial Test"))
+
+    # the next steps continue here
+  }
   ```
 
 </details>
@@ -343,29 +373,19 @@ Now we need to specify the analysis options on which the table depends. If the v
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
-
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
+    binomialTable$dependOn(c("variables", "testValue", "alternative", "ci", "ciLevel", "vovkSellke"))
   ```
 
 </details>
 
 #### Step 5.1.3 - Citations
-Many analyses in JASP are based on the work of others and it is important we give them credit. To add citations to a JASP table you can use `$addCitation()`; if no citation is given it defaults to the JASP Team.
+Many analyses in JASP are based on the work of others and it is important we give them credit. To add citations to a JASP table you can use `$addCitation()`. You do not have to cite JASP itself: JASP adds the JASP Team citation to every analysis.
 
 <details>
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
-
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
-
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
+    binomialTable$addCitation("Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. Biometrika, 26(4), 404-413.")
   ```
 
 </details>
@@ -374,13 +394,15 @@ Many analyses in JASP are based on the work of others and it is important we giv
 We'll also have to specify what columns our table will have. Some columns are always part of the table. Others depend on whether the user selected the corresponding option in the interface or not. Each column requires a description of what it is and how it should be displayed. The descriptions may contain any of the following (\* denotes required fields):
   - `name`\*: the column identifier
   - `title`\*: displayed at the top of the column; if not specified (set to `""`) the `name` argument is used
-  - `type`\*: one of `string`, `number`, `integer` or `pvalue`
+  - `type`\*: one of `string`, `number`, `integer` or `pvalue` (or the less common `mixed` and `separator`)
   - `format`: format specifiers for `type` is `number` (multiple can be specified, separated by semicolons), default value is `sf:4;dp:3`:
       - `dp:X` - format to X decimal places
       - `sf:X` - format to X significant figures
       - `p:X`  - if the value is less than X, substitute `< X` in its place (`p:.001` is common)
       - `pc`   - format the number as a percentage (multiply it by 100, and add a % sign) (does not work in conjunction with sf)
-      - `currency` or `currency:X` where X is a string like `EUR` or `JPY`.
+      - `monetary` or `monetary:X` - format the number as an amount of money in currency X, a currency code such as `USD` or `JPY` (default `EUR`)
+      - `thousands` - use thousands separators
+      - `~`    - put `~` in front of the number, to show that it is approximate
   - `combine`: boolean specifying if cells in the column should be merged if they contain the same value
   - `overtitle`: adds a title which is positioned above all columns that specify the same overtitle (often used for confidence intervals, where the lower and upper bound are in separate columns, but the added overtitle groups them together)
 
@@ -388,71 +410,38 @@ We'll also have to specify what columns our table will have. Some columns are al
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
+    binomialTable$addColumnInfo(name = "variable",   title = gettext("Variable"),   type = "string", combine = TRUE)
+    binomialTable$addColumnInfo(name = "level",      title = gettext("Level"),      type = "string")
+    binomialTable$addColumnInfo(name = "counts",     title = gettext("Counts"),     type = "integer")
+    binomialTable$addColumnInfo(name = "total",      title = gettext("Total"),      type = "integer")
+    binomialTable$addColumnInfo(name = "proportion", title = gettext("Proportion"), type = "number")
+    binomialTable$addColumnInfo(name = "p",          title = gettext("p"),          type = "pvalue")
 
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
+    if (options$vovkSellke) # This column is only added if the user selects it
+      binomialTable$addColumnInfo(name = "vovkSellke", title = gettext("VS-MPR"), type = "number", format = "sf:4")
 
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
-
-    binomialTable$addColumnInfo(name = "variable",   title = "Variable",   type = "string", combine = TRUE)
-    binomialTable$addColumnInfo(name = "level",      title = "Level",      type = "string")
-    binomialTable$addColumnInfo(name = "counts",     title = "Counts",     type = "integer")
-    binomialTable$addColumnInfo(name = "total",      title = "Total",      type = "integer")
-    binomialTable$addColumnInfo(name = "proportion", title = "Proportion", type = "number")
-    binomialTable$addColumnInfo(name = "p",          title = "p",          type = "pvalue")
-
-    if (options$VovkSellkeMPR) # This column is only added if the user selects it
-      binomialTable$addColumnInfo(name = "VovkSellkeMPR", title = "VS-MPR", type = "number", format = "sf:4")
-
-    if (options$confidenceInterval) {
-      binomialTable$addColumnInfo(name = "lowerCI", title = "Lower", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-      binomialTable$addColumnInfo(name = "upperCI", title = "Upper", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
+    if (options$ci) {
+      binomialTable$addColumnInfo(name = "lowerCI", title = gettext("Lower"), type = "number", format = "sf:4",
+        overtitle = gettextf("%s%% CI for Proportion", 100 * options$ciLevel))
+      binomialTable$addColumnInfo(name = "upperCI", title = gettext("Upper"), type = "number", format = "sf:4",
+        overtitle = gettextf("%s%% CI for Proportion", 100 * options$ciLevel))
     }
   ```
 
 </details></p>
 
-Another setting you may consider tweaking is whether JASP should display all columns it receives data for, or only the columns which were specified through `$addColumnInfo()`. This can be useful as results function are often blown up by complicated, nested if-statements in order to compute only the necessary statistics. By using `$showSpecifiedColumnsOnly`, we can avoid this complexity by computing the results for all statistics (even those that the user does not require). Note that the default behaviour is to show all columns for which data is received, unless `$showSpecifiedColumsnOnly` is set to `TRUE`.
+Another setting you may consider tweaking is whether JASP should display all columns it receives data for, or only the columns which were specified through `$addColumnInfo()`. This can be useful as results function are often blown up by complicated, nested if-statements in order to compute only the necessary statistics. By using `$showSpecifiedColumnsOnly`, we can avoid this complexity by computing the results for all statistics (even those that the user does not require). Note that the default behaviour is to show all columns for which data is received, unless `$showSpecifiedColumnsOnly` is set to `TRUE`.
 
 <p><details>
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
-
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
-
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
-
-    binomialTable$addColumnInfo(name = "variable",   title = "Variable",   type = "string", combine = TRUE)
-    binomialTable$addColumnInfo(name = "level",      title = "Level",      type = "string")
-    binomialTable$addColumnInfo(name = "counts",     title = "Counts",     type = "integer")
-    binomialTable$addColumnInfo(name = "total",      title = "Total",      type = "integer")
-    binomialTable$addColumnInfo(name = "proportion", title = "Proportion", type = "number")
-    binomialTable$addColumnInfo(name = "p",          title = "p",          type = "pvalue")
-
-    if (options$VovkSellkeMPR) # This column is only added if the user selects it
-      binomialTable$addColumnInfo(name = "VovkSellkeMPR", title = "VS-MPR", type = "number", format = "sf:4")
-
-    if (options$confidenceInterval) {
-      binomialTable$addColumnInfo(name = "lowerCI", title = "Lower", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-      binomialTable$addColumnInfo(name = "upperCI", title = "Upper", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-    }
-
     binomialTable$showSpecifiedColumnsOnly <- TRUE
   ```
 
  </details></p>
 
-In the example given above, the column description added through `$addColumnInfo()` with `name = "VovkSellkeMPR"` will only be included when the VovkSellkeMPR checkbox in the interface is checked. By setting `$showSpecifiedColumnsOnly` to `TRUE` it does not matter if we include the VovkSellkeMPR statistic in our results anyway, as it won't be added to the table.
+In the example given above, the column description added through `$addColumnInfo()` with `name = "vovkSellke"` will only be included when the `vovkSellke` checkbox in the interface is checked. By setting `$showSpecifiedColumnsOnly` to `TRUE` it does not matter if we include the Vovk-Sellke statistic in our results anyway, as it won't be added to the table.
 
 #### Step 5.1.5 - Expected Table Size
 Optionally, we can tell JASP how many rows (and columns if you did not specify them with `$addColumnInfo()`) our table will have through `$setExpectedSize()`. In analyses that do not take a lot of time to run (_i.e._, their computations are quick) this is not really required. In this case, JASP will default to showing an empty table with a single row filled with dots until it receives your actual results. However, if your analysis is slow, it's recommended to create an empty table of the correct size and then fill this table row by row. The binomial test is quick, but we'll add it anyway:
@@ -461,36 +450,8 @@ Optionally, we can tell JASP how many rows (and columns if you did not specify t
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
-
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
-
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")    
-
-    binomialTable$addColumnInfo(name = "variable",   title = "Variable",   type = "string", combine = TRUE)
-    binomialTable$addColumnInfo(name = "level",      title = "Level",      type = "string")
-    binomialTable$addColumnInfo(name = "counts",     title = "Counts",     type = "integer")
-    binomialTable$addColumnInfo(name = "total",      title = "Total",      type = "integer")
-    binomialTable$addColumnInfo(name = "proportion", title = "Proportion", type = "number")
-    binomialTable$addColumnInfo(name = "p",          title = "p",          type = "pvalue")
-
-    if (options$VovkSellkeMPR)
-      binomialTable$addColumnInfo(name = "VovkSellkeMPR", title = "VS-MPR", type = "number", format = "sf:4")
-
-    if (options$confidenceInterval) {
-      binomialTable$addColumnInfo(name = "lowerCI", title = "Lower", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-      binomialTable$addColumnInfo(name = "upperCI", title = "Upper", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-    }
-
-    binomialTable$showSpecifiedColumnsOnly <- TRUE
-
     if (ready)
       binomialTable$setExpectedSize(length(options$variables))
-
   ```
 
 </details>
@@ -498,7 +459,7 @@ Optionally, we can tell JASP how many rows (and columns if you did not specify t
 #### Step 5.1.6 - Footnotes
 If we wish to display a message about the table output we can do so with a footnote. This message will be displayed below the table and may refer to the table as a whole, a column, an entire row or to a specific cell in specific. To add a footnote use `$addFootnote()` with the following arguments (\* denotes required arguments):
 - `message`\*: string message we wish to display below the table
-- `symbol`: a symbol (for example the unicode character `\u207A`) that will be used to connect the footnote to a specific column, row or cell. JASP will automatically allocate symbols for you, so in general you should not use this argument, unless you have a good reason to choose a symbol yourself
+- `symbol`: a symbol (for example the unicode character `⁺`) that will be used to connect the footnote to a specific column, row or cell. JASP will automatically allocate symbols for you, so in general you should not use this argument, unless you have a good reason to choose a symbol yourself
 - `colNames`: string (vector) with column name(s) the footnote will point to (if used in conjunction with `rowNames`, the footnote will point to the intersecting cell(s))
 - `rowNames`: string (vector) with row name(s) the footnote will point to (if used in conjunction with `colNames`, the footnote will point to the intersecting cell(s))
 
@@ -506,42 +467,12 @@ If we wish to display a message about the table output we can do so with a footn
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
-
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
-
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
-
-    binomialTable$addColumnInfo(name = "variable",   title = "Variable",   type = "string", combine = TRUE)
-    binomialTable$addColumnInfo(name = "level",      title = "Level",      type = "string")
-    binomialTable$addColumnInfo(name = "counts",     title = "Counts",     type = "integer")
-    binomialTable$addColumnInfo(name = "total",      title = "Total",      type = "integer")
-    binomialTable$addColumnInfo(name = "proportion", title = "Proportion", type = "number")
-    binomialTable$addColumnInfo(name = "p",          title = "p",          type = "pvalue")
-
-    if (options$VovkSellkeMPR)
-      binomialTable$addColumnInfo(name = "VovkSellkeMPR", title = "VS-MPR", type = "number", format = "sf:4")
-
-    if (options$confidenceInterval) {
-      binomialTable$addColumnInfo(name = "lowerCI", title = "Lower", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-      binomialTable$addColumnInfo(name = "upperCI", title = "Upper", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-    }
-
-    binomialTable$showSpecifiedColumnsOnly <- TRUE
-
-    if (ready)
-      binomialTable$setExpectedSize(length(options$variables))
-
-    message <- switch(options$hypothesis,
-                      "notEqualToTestValue"  = paste0("Proportions tested against value: ", options$testValue, "."),
-                      "greaterThanTestValue" = paste0("For all tests, the alternative hypothesis specifies that the proportion is greater than ", options$testValue, "."),
-                      "lessThanTestValue"    = paste0("For all tests, the alternative hypothesis specifies that the proportion is less than ", options$testValue, ".")
+    note <- switch(options$alternative,
+                   "twoSided" = gettextf("Proportions tested against value: %s.", options$testValueUnparsed),
+                   "greater"  = gettextf("For all tests, the alternative hypothesis specifies that the proportion is greater than %s.", options$testValueUnparsed),
+                   "less"     = gettextf("For all tests, the alternative hypothesis specifies that the proportion is less than %s.", options$testValueUnparsed)
     )
-    binomialTable$addFootnote(message)
+    binomialTable$addFootnote(note)
   ```
 
 </details>
@@ -553,43 +484,6 @@ The markup part of the table is complete and we can now give it to `jaspResults`
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
-
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
-
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
-
-    binomialTable$addColumnInfo(name = "variable",   title = "Variable",   type = "string", combine = TRUE)
-    binomialTable$addColumnInfo(name = "level",      title = "Level",      type = "string")
-    binomialTable$addColumnInfo(name = "counts",     title = "Counts",     type = "integer")
-    binomialTable$addColumnInfo(name = "total",      title = "Total",      type = "integer")
-    binomialTable$addColumnInfo(name = "proportion", title = "Proportion", type = "number")
-    binomialTable$addColumnInfo(name = "p",          title = "p",          type = "pvalue")
-
-    if (options$VovkSellkeMPR)
-      binomialTable$addColumnInfo(name = "VovkSellkeMPR", title = "VS-MPR", type = "number", format = "sf:4")
-
-    if (options$confidenceInterval) {
-      binomialTable$addColumnInfo(name = "lowerCI", title = "Lower", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-      binomialTable$addColumnInfo(name = "upperCI", title = "Upper", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-    }
-
-    binomialTable$showSpecifiedColumnsOnly <- TRUE
-
-    if (ready)
-      binomialTable$setExpectedSize(length(options$variables))
-
-    message <- switch(options$hypothesis,
-                      "notEqualToTestValue"  = paste0("Proportions tested against value: ", options$testValue, "."),
-                      "greaterThanTestValue" = paste0("For all tests, the alternative hypothesis specifies that the proportion is greater than ", options$testValue, "."),
-                      "lessThanTestValue"    = paste0("For all tests, the alternative hypothesis specifies that the proportion is less than ", options$testValue, ".")
-    )
-    binomialTable$addFootnote(message)
-
     jaspResults[["binomialTable"]] <- binomialTable # This is the crucial step to output the table
 
     if (!ready)
@@ -602,33 +496,34 @@ The markup part of the table is complete and we can now give it to `jaspResults`
 #### Step 5.1.8 - Filling the table
 If we are indeed ready, then it is time to fill the table with computed results. This will be the final thing our table function does and we can return after we fill the table. Note that in this example we compute the results in the "fill function" although this is not strictly necessary. You can also create a dedicated function to compute results. Having separate functions is especially useful when multiple output elements make use of the same computed results. For more information on how to approach this see [ADDENDUM II - Reusing Results for Multiple Output Elements](#addendum-ii---reusing-results-for-multiple-output-elements).
 
+This is the complete function:
+
 <p><details>
 	<summary>Code</summary>
 
   ```r
   .binomTableMain <- function(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
+    binomialTable <- createJaspTable(title = gettext("Binomial Test"))
 
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                             "confidenceIntervalInterval", "VovkSellkeMPR"))
+    binomialTable$dependOn(c("variables", "testValue", "alternative", "ci", "ciLevel", "vovkSellke"))
 
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
+    binomialTable$addCitation("Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. Biometrika, 26(4), 404-413.")
 
-    binomialTable$addColumnInfo(name = "variable",   title = "Variable",   type = "string", combine = TRUE)
-    binomialTable$addColumnInfo(name = "level",      title = "Level",      type = "string")
-    binomialTable$addColumnInfo(name = "counts",     title = "Counts",     type = "integer")
-    binomialTable$addColumnInfo(name = "total",      title = "Total",      type = "integer")
-    binomialTable$addColumnInfo(name = "proportion", title = "Proportion", type = "number")
-    binomialTable$addColumnInfo(name = "p",          title = "p",          type = "pvalue")
+    binomialTable$addColumnInfo(name = "variable",   title = gettext("Variable"),   type = "string", combine = TRUE)
+    binomialTable$addColumnInfo(name = "level",      title = gettext("Level"),      type = "string")
+    binomialTable$addColumnInfo(name = "counts",     title = gettext("Counts"),     type = "integer")
+    binomialTable$addColumnInfo(name = "total",      title = gettext("Total"),      type = "integer")
+    binomialTable$addColumnInfo(name = "proportion", title = gettext("Proportion"), type = "number")
+    binomialTable$addColumnInfo(name = "p",          title = gettext("p"),          type = "pvalue")
 
-    if (options$VovkSellkeMPR)
-      binomialTable$addColumnInfo(name = "VovkSellkeMPR", title = "VS-MPR", type = "number", format = "sf:4")
+    if (options$vovkSellke)
+      binomialTable$addColumnInfo(name = "vovkSellke", title = gettext("VS-MPR"), type = "number", format = "sf:4")
 
-    if (options$confidenceInterval) {
-      binomialTable$addColumnInfo(name = "lowerCI", title = "Lower", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-      binomialTable$addColumnInfo(name = "upperCI", title = "Upper", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
+    if (options$ci) {
+      binomialTable$addColumnInfo(name = "lowerCI", title = gettext("Lower"), type = "number", format = "sf:4",
+        overtitle = gettextf("%s%% CI for Proportion", 100 * options$ciLevel))
+      binomialTable$addColumnInfo(name = "upperCI", title = gettext("Upper"), type = "number", format = "sf:4",
+        overtitle = gettextf("%s%% CI for Proportion", 100 * options$ciLevel))
     }
 
     binomialTable$showSpecifiedColumnsOnly <- TRUE
@@ -636,12 +531,12 @@ If we are indeed ready, then it is time to fill the table with computed results.
     if (ready)
       binomialTable$setExpectedSize(length(options$variables))
 
-    message <- switch(options$hypothesis,
-                      "notEqualToTestValue"  = paste0("Proportions tested against value: ", options$testValue, "."),
-                      "greaterThanTestValue" = paste0("For all tests, the alternative hypothesis specifies that the proportion is greater than ", options$testValue, "."),
-                      "lessThanTestValue"    = paste0("For all tests, the alternative hypothesis specifies that the proportion is less than ", options$testValue, ".")
+    note <- switch(options$alternative,
+                   "twoSided" = gettextf("Proportions tested against value: %s.", options$testValueUnparsed),
+                   "greater"  = gettextf("For all tests, the alternative hypothesis specifies that the proportion is greater than %s.", options$testValueUnparsed),
+                   "less"     = gettextf("For all tests, the alternative hypothesis specifies that the proportion is less than %s.", options$testValueUnparsed)
     )
-    binomialTable$addFootnote(message)
+    binomialTable$addFootnote(note)
 
     jaspResults[["binomialTable"]] <- binomialTable
 
@@ -656,7 +551,7 @@ If we are indeed ready, then it is time to fill the table with computed results.
 
 </details></p>
 
-Oftentimes, we need to add one row for each dependent variable or for each predictor. Therefore, the results are often added in for loops. In the example provided below, one row with results is added for each level of each dependent variable. The actual computations are not that important, so we'll limit what we show of `.binomFillTableMain` to the parts that are more generally applicable. It is important to note that we add these rows directly to the `binomialTable` we pass into the function and do not need to do anything further to `jaspResults`. The reason for this is that JASP tables are special objects that can use pass-by-reference mechanics. In this case `binomialTable` is passed by reference, which means that we are not just passing a copy of `binomialTable`, but an alias to the variable `binomialTable` from `.binomTableMain`. Consequently, any changes we make to `binomialTable` in `.binomFillTableMain` will be reflected by changes in `binomialTable` in `.binomTableMain`. And, as we added `binomialTable` to `jaspResults[["binomialTable"]]` earlier, all changes are automatically incorporated there, too. This means we do not need to return anything from the function and can simply exit with `NULL`.
+Oftentimes, we need to add one row for each dependent variable or for each predictor. Therefore, the results are often added in for loops. In the example provided below, one row with results is added for each level of each dependent variable. It is important to note that we add these rows directly to the `binomialTable` we pass into the function and do not need to do anything further to `jaspResults`. The reason for this is that JASP tables are special objects that can use pass-by-reference mechanics. In this case `binomialTable` is passed by reference, which means that we are not just passing a copy of `binomialTable`, but an alias to the variable `binomialTable` from `.binomTableMain`. Consequently, any changes we make to `binomialTable` in `.binomFillTableMain` will be reflected by changes in `binomialTable` in `.binomTableMain`. And, as we added `binomialTable` to `jaspResults[["binomialTable"]]` earlier, all changes are automatically incorporated there, too. This means we do not need to return anything from the function and can simply exit with `NULL`.
 
 <details>
 	<summary>Code</summary>
@@ -664,19 +559,26 @@ Oftentimes, we need to add one row for each dependent variable or for each predi
   ```r
   .binomFillTableMain <- function(binomialTable, dataset, options) {
 
+    alternative <- if (options$alternative == "twoSided") "two.sided" else options$alternative
+
     for (variable in options$variables) {
+      data <- na.omit(dataset[[variable]])
 
-      <calculate our results with stats::binom.test>
+      for (level in levels(data)) {
+        counts <- sum(data == level)
+        test   <- stats::binom.test(x = counts, n = length(data), p = options$testValue,
+                                    alternative = alternative, conf.level = options$ciLevel)
 
-      binomialTable$addRows(list(variable = variable,
-                            level         = level,
-                            counts        = counts,
-                            total         = nObs,
-                            proportion    = prop,
-                            p             = p,
-                            VovkSellkeMPR = vovkSellkeMPR,
-                            lowerCI       = lowerCI,
-                            upperCI       = upperCI))
+        binomialTable$addRows(list(variable   = variable,
+                                   level      = level,
+                                   counts     = counts,
+                                   total      = length(data),
+                                   proportion = counts / length(data),
+                                   p          = test$p.value,
+                                   vovkSellke = VovkSellkeMPR(test$p.value),
+                                   lowerCI    = test$conf.int[1],
+                                   upperCI    = test$conf.int[2]))
+      }
     }
 
     return()
@@ -689,37 +591,20 @@ Note that `$addRows()` also takes a second argument: `rowNames`, you can use thi
 
 
 #### Step 5.1.9 - Reporting Errors
-It's entirely possible that an analysis still crashes even after our error checking in [Step 4 - Checking for Errors](#step-4---checking-for-errors). There are two things we can about this. One, nothing at all. If the analysis crashes it will crash hard and message 'the analysis terminated unexpectedly' will be shown. This would be the situation in step 5.1.8. On the other hand, we could also try to still compute other results if possible (_i.e._, there might be a different part of the analysis which could still be computed) and then exit the analysis normally. To accomplish the second situation you will have to use R's `try()` and combine it with JASP's `$setError()`.
+It's entirely possible that an analysis still crashes even after our error checking in [Step 4 - Checking for Errors](#step-4---checking-for-errors). There are two things we can about this. One, nothing at all. If the analysis crashes it will crash hard and message 'the analysis terminated unexpectedly' will be shown. This would be the situation in step 5.1.8. On the other hand, we could also try to still compute other results if possible (_i.e._, there might be a different part of the analysis which could still be computed) and then exit the analysis normally. To accomplish the second situation you will have to use R's `try()` and combine it with JASP's `$setError()`. In `.binomFillTableMain()`, the call to `stats::binom.test()` then becomes:
 
 <details>
 	<summary>Code</summary>
 
   ```r
-  .binomFillTableMain <- function(binomialTable, dataset, options) {
+        test <- try(stats::binom.test(x = counts, n = length(data), p = options$testValue,
+                                      alternative = alternative, conf.level = options$ciLevel))
 
-    for (variable in options$variables) {
-
-      results <- try(<calculate our results with stats::binom.test>)
-
-      if (inherits(results, "try-error")) {
-        errorMessage <- as.character(results)
-        binomialTable$setError(errorMessage)
-        return()
-      }
-
-      binomialTable$addRows(list(variable = variable,
-                            level         = results$level,
-                            counts        = results$counts,
-                            total         = results$nObs,
-                            proportion    = results$prop,
-                            p             = results$p,
-                            VovkSellkeMPR = results$vovkSellkeMPR,
-                            lowerCI       = results$lowerCI,
-                            upperCI       = results$upperCI))
-    }
-
-    return()
-  }
+        if (inherits(test, "try-error")) {
+          errorMessage <- as.character(test)
+          binomialTable$setError(errorMessage)
+          return()
+        }
   ```
 
 </details>
@@ -738,16 +623,15 @@ We have one table so far, let's create a plot, too. This will be the final outpu
 
     ready <- (length(options$variables) > 0)
 
-    if (ready) {
-      dataset <- .binomReadData(dataset, options)
+    options <- .parseAndStoreFormulaOptions(jaspResults, options, "testValue")
 
-      .binomCheckErrors(dataset, options, ready)
-    }
+    if (ready)
+      .binomCheckErrors(dataset, options)
 
     if (is.null(jaspResults[["binomialTable"]]))
       .binomTableMain(jaspResults, dataset, options, ready)
 
-    if (is.null(jaspResults[["binomialPlot"]]))
+    if (options$descriptivesPlot && is.null(jaspResults[["binomialPlot"]]))
       .binomPlotDescriptives(jaspResults, dataset, options, ready)
 
     return()
@@ -756,7 +640,7 @@ We have one table so far, let's create a plot, too. This will be the final outpu
 
 </details></p>
 
-The origin of the name `"binomialPlot"` will become apparent in [Step 5.2.5 - Adding the Plot to the Output](#step-525---adding-the-plot-to-the-output).
+The origin of the name `"binomialPlot"` will become apparent in [Step 5.2.4 - Adding the Plot to the Output](#step-524---adding-the-plot-to-the-output). As for the table, the code blocks of the next steps only show the lines that each step adds; [Step 5.2.5 - Filling the Plot](#step-525---filling-the-plot) shows the complete function.
 
 #### Step 5.2.1 - Creating a JASP Plot
 A JASP plot requires fairly little markup. All we have to do at the start is create a JASP plot object with a title, a width and height (in pixels):
@@ -766,8 +650,10 @@ A JASP plot requires fairly little markup. All we have to do at the start is cre
 
   ```r
   .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
-    binomialPlot <- createJaspPlot(title = "Descriptives",  width = 160, height = 320)
+    binomialPlot <- createJaspPlot(title = gettext("Descriptives"),  width = 480, height = 320)
 
+    # the next steps continue here
+  }
   ```
 
 </details>
@@ -779,27 +665,19 @@ Now we need to specify the analysis options on which the plot depends. If the va
 	<summary>Code</summary>
 
   ```r
-  .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
-    binomialPlot <- createJaspPlot(title = "Descriptives",  width = 160, height = 320)
-
-    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlotsConfidenceInterval"))
+    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlot"))
   ```
 
 </details>
 
 #### Step 5.2.3 - Citations
-Many analyses in JASP are based on the work of others and it is important we give them credit. To add citations to a JASP plot you can use `$addCitation()`; if no citation is given it defaults to the JASP Team.
+Many analyses in JASP are based on the work of others and it is important we give them credit. To add citations to a JASP plot you can use `$addCitation()`, just as for a table.
 
 <details>
 	<summary>Code</summary>
 
   ```r
-  .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
-    binomialPlot <- createJaspPlot(title = "Descriptives",  width = 160, height = 320)
-
-    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlotsConfidenceInterval"))
-
-    binomialPlot$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
+    binomialPlot$addCitation("Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. Biometrika, 26(4), 404-413.")
   ```
 
 </details>
@@ -811,13 +689,6 @@ We can now give it to `jaspResults` (and if we're not ready to compute anything 
 	<summary>Code</summary>
 
   ```r
-  .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
-    binomialPlot <- createJaspPlot(title = "Descriptives",  width = 160, height = 320)
-
-    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlotsConfidenceInterval"))
-
-    binomialPlot$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
-
     jaspResults[["binomialPlot"]] <- binomialPlot
 
     if (!ready)
@@ -827,18 +698,18 @@ We can now give it to `jaspResults` (and if we're not ready to compute anything 
 </details>
 
 #### Step 5.2.5 - Filling the Plot
-If we are indeed ready, then it is time to create a ggplot object. This will be the final thing our plot function does and we can return after we created the plot.
+If we are indeed ready, then it is time to create a ggplot object. This will be the final thing our plot function does and we can return after we created the plot. This is the complete function:
 
 <p><details>
 	<summary>Code</summary>
 
   ```r
   .binomPlotDescriptives <- function(jaspResults, dataset, options, ready) {
-    binomialPlot <- createJaspPlot(title = "Descriptives",  width = 160, height = 320)
+    binomialPlot <- createJaspPlot(title = gettext("Descriptives"),  width = 480, height = 320)
 
-    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlotsConfidenceInterval"))
+    binomialPlot$dependOn(c("variables", "testValue", "descriptivesPlot"))
 
-    binomialPlot$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
+    binomialPlot$addCitation("Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. Biometrika, 26(4), 404-413.")
 
     jaspResults[["binomialPlot"]] <- binomialPlot
 
@@ -853,15 +724,19 @@ If we are indeed ready, then it is time to create a ggplot object. This will be 
 
 </details></p>
 
-Just like we did with the table earlier, we can use the pass-by-reference mechanics of `binomialPlot` to avoid having to return anything from our plotting function. Instead we just set the `plotObject` property of `binomialPlot` to a ggplot object. JASP does not support any other plotting method than ggplot, as we wish to create a uniform plot editing solution in the future.
+Just like we did with the table earlier, we can use the pass-by-reference mechanics of `binomialPlot` to avoid having to return anything from our plotting function. Instead we just set the `plotObject` property of `binomialPlot` to a ggplot object. Use ggplot2 (directly or through [jaspGraphs](https://github.com/jasp-stats/jaspGraphs)) for your plots: JASP accepts a few other kinds of plots, but plot editing only works for ggplot2 plots.
 
 <details>
 	<summary>Code</summary>
 
   ```r
-  .binomFillPlotDescriptives <- function(binomialPlot, dataset, options)
+  .binomFillPlotDescriptives <- function(binomialPlot, dataset, options) {
 
-    plot <- ggplot2::ggplot(<code>)
+    plotData <- .binomPlotData(dataset, options)
+
+    plot <- ggplot2::ggplot(plotData, ggplot2::aes(x = label, y = proportion)) +
+      ggplot2::geom_point(size = 4) +
+      ggplot2::labs(x = gettext("Level"), y = gettext("Proportion"))
 
     binomialPlot$plotObject <- plot
 
@@ -871,22 +746,49 @@ Just like we did with the table earlier, we can use the pass-by-reference mechan
 
 </details>
 
-#### Step 5.2.6 - Reporting Errors
-It's entirely possible that an analysis still crashes even after our error checking in [Step 4 - Checking for Errors](#step-4---checking-for-errors). There are two things we can about this. One, nothing at all. If the analysis crashes it will crash hard and 'the analysis terminated unexpectedly' will be shown. This would be the situation in step 5.2.6. On the other hand, we could also still try to compute other results if possible (i.e., there might be a different part of the analysis which could still be computed) and then exit the analysis normally. To accomplish the second situation you will have to use R's `try()` and combine it with JASP's `$setError()`.
+The data for the plot come from a helper that computes the proportion of each level of each variable. The labels are used as tick labels, so they contain the decoded variable names (see [A note on column names](#a-note-on-column-names)):
 
 <details>
 	<summary>Code</summary>
 
   ```r
-  .binomFillPlotDescriptives <- function(binomialPlot, dataset, options)
+  .binomPlotData <- function(dataset, options) {
 
-    plot <- try(ggplot2::ggplot(<code>))
+    plotData <- NULL
+    for (variable in options$variables) {
+      data     <- na.omit(dataset[[variable]])
+      plotData <- rbind(plotData, data.frame(
+        label      = paste(decodeColNames(variable), levels(data), sep = ": "),
+        proportion = as.numeric(table(data)) / length(data)
+      ))
+    }
 
-    if (inherits(plot, "try-error") {
-      errorMessage <- as.character(plot)
+    return(plotData)
+  }
+  ```
+
+</details>
+
+#### Step 5.2.6 - Reporting Errors
+It's entirely possible that an analysis still crashes even after our error checking in [Step 4 - Checking for Errors](#step-4---checking-for-errors). There are two things we can about this. One, nothing at all. If the analysis crashes it will crash hard and 'the analysis terminated unexpectedly' will be shown. This would be the situation in step 5.2.5. On the other hand, we could also still try to compute other results if possible (i.e., there might be a different part of the analysis which could still be computed) and then exit the analysis normally. To accomplish the second situation you will have to use R's `try()` and combine it with JASP's `$setError()`.
+
+<details>
+	<summary>Code</summary>
+
+  ```r
+  .binomFillPlotDescriptives <- function(binomialPlot, dataset, options) {
+
+    plotData <- try(.binomPlotData(dataset, options))
+
+    if (inherits(plotData, "try-error")) {
+      errorMessage <- as.character(plotData)
       binomialPlot$setError(errorMessage)
       return()
     }
+
+    plot <- ggplot2::ggplot(plotData, ggplot2::aes(x = label, y = proportion)) +
+      ggplot2::geom_point(size = 4) +
+      ggplot2::labs(x = gettext("Level"), y = gettext("Proportion"))
 
     binomialPlot$plotObject <- plot
 
@@ -947,14 +849,13 @@ Text in JASP can be formatted using [HTML tags](https://www.w3schools.com/html/h
 
   ```r
   binomTextDescriptives <- createJaspHtml(text = gettextf("The variable <b>%1$s</b> has more than <i>%2$d</i> unique values and is omitted.", variable, 2))
-  }
   ```
 
 </details></p>
 
 #### Step 5.3.5 - Multiple Texts
 To add more text blocks to your analysis, you can simply repeat the steps above. If you need to reuse certain results to avoid regeneration of some text output, you can look at [ADDENDUM II - Reusing Results for Multiple Output Elements](#addendum-ii---reusing-results-for-multiple-output-elements). Similarly, the steps needed to visually group multiple output elements together are described in [ADDENDUM I - Grouping Multiple Output Elements Together](#addendum-i---grouping-multiple-output-elements-together).
-	
+
 
 ADDENDUM I - Grouping Multiple Output Elements Together
 ------------------------------------------------------
@@ -972,7 +873,7 @@ It's simple to create a container through `createJaspContainer()`:
 	<summary>Code</summary>
 
   ```r
-  modelContainer <- createJaspContainer(title = "Some Title")
+  modelContainer <- createJaspContainer(title = gettext("Some Title"))
   jaspResults[["modelContainer"]] <- modelContainer
   ```
 
@@ -986,15 +887,11 @@ We can nest as many containers as we want:
 	<summary>Code</summary>
 
   ```r
-  modelContainer <- createJaspContainer(title = "Some Title")
-  deeperModelContainer <- createJaspContainer(title = "Some Title Too")
+  modelContainer <- createJaspContainer(title = gettext("Some Title"))
+  deeperModelContainer <- createJaspContainer(title = gettext("Some Title Too"))
   jaspResults[["modelContainer"]] <- modelContainer
 
-  # we can add the container like this:
   modelContainer[["deeperModelContainer"]] <- deeperModelContainer
-
-  # or this:
-  modelContainer <- deeperModelContainer
   ```
 
 </details>
@@ -1006,11 +903,11 @@ It's fairly straightforward to make use of a container as it doesn't change the 
 	<summary>Code</summary>
 
   ```r
-  mixedContainer <- createJaspContainer(title = "Collection of a Table and a Plot")
+  mixedContainer <- createJaspContainer(title = gettext("Collection of a Table and a Plot"))
   jaspResults[["mixedContainer"]] <- mixedContainer
 
-  plot <- createJaspPlot(title = "Plot",  width = 320, height = 320)
-  table <- createJaspTable(title = "Table")
+  plot <- createJaspPlot(title = gettext("Plot"),  width = 320, height = 320)
+  table <- createJaspTable(title = gettext("Table"))
 
   mixedContainer[["plot"]] <- plot
   # or
@@ -1026,12 +923,12 @@ The neat thing about a container is that the dependencies we set on it are impli
 	<summary>Code</summary>
 
   ```r
-  mixedContainer <- createJaspContainer(title = "Collection of a Table and a Plot")
+  mixedContainer <- createJaspContainer(title = gettext("Collection of a Table and a Plot"))
   mixedContainer$dependOn(c("opt1", "opt2", "opt3"))
   jaspResults[["mixedContainer"]] <- mixedContainer
 
-  plot <- createJaspPlot(title = "Plot",  width = 320, height = 320)
-  table <- createJaspTable(title = "Table")
+  plot <- createJaspPlot(title = gettext("Plot"),  width = 320, height = 320)
+  table <- createJaspTable(title = gettext("Table"))
 
   mixedContainer[["plot"]] <- plot
   mixedContainer[["table"]] <- table
@@ -1045,13 +942,13 @@ Of course we can still also set dependencies on the tables and plots in the cont
 	<summary>Code</summary>
 
   ```r
-  mixedContainer <- createJaspContainer(title = "Collection of a Table and a Plot")
+  mixedContainer <- createJaspContainer(title = gettext("Collection of a Table and a Plot"))
   mixedContainer$dependOn(c("opt1", "opt2", "opt3"))
   jaspResults[["mixedContainer"]] <- mixedContainer
 
-  plot <- createJaspPlot(title = "Plot",  width = 320, height = 320)
+  plot <- createJaspPlot(title = gettext("Plot"),  width = 320, height = 320)
   plot$dependOn("opt4")
-  table <- createJaspTable(title = "Table")
+  table <- createJaspTable(title = gettext("Table"))
   table$dependOn("opt5")
 
   mixedContainer[["plot"]] <- plot
@@ -1069,9 +966,13 @@ We can go one step further still. We can tell JASP to look at the actual values 
 	<summary>Code</summary>
 
   ```r
-  descriptivePlotContainer <- createJaspContainer(title = "Descriptive Plots")
-  descriptivePlotContainer$dependOn(c("confidenceInterval", "plotDescriptives"))
-  jaspResults[["descriptivePlotContainer"]] <- descriptivePlotContainer
+  # only create the container if it does not exist yet, otherwise its plots are thrown away
+  if (is.null(jaspResults[["descriptivePlotContainer"]])) {
+    descriptivePlotContainer <- createJaspContainer(title = gettext("Descriptive Plots"))
+    descriptivePlotContainer$dependOn(c("ci", "descriptivesPlot"))
+    jaspResults[["descriptivePlotContainer"]] <- descriptivePlotContainer
+  }
+  descriptivePlotContainer <- jaspResults[["descriptivePlotContainer"]]
 
   # create empty plots in the output
   for (variable in options$independentVariables) {
@@ -1083,7 +984,7 @@ We can go one step further still. We can tell JASP to look at the actual values 
     descriptivePlotContainer[[variable]] <- plot
   }
 
-  <now we can start adding actual plot objects given that they do not yet exist>
+  # now we can start adding actual plot objects given that they do not yet exist
   ```
 
 </details>
@@ -1095,13 +996,13 @@ Suppose we are in the process of adding multiple output elements to a container,
 	<summary>Code</summary>
 
   ```r
-  mixedContainer <- createJaspContainer(title = "Collection of a Table and a Plot")
+  mixedContainer <- createJaspContainer(title = gettext("Collection of a Table and a Plot"))
   jaspResults[["mixedContainer"]] <- mixedContainer
 
-  mixedContainer$setError("This is an error message")
+  mixedContainer$setError(gettext("This is an error message"))
 
-  plot <- createJaspPlot(title = "Plot",  width = 320, height = 320)
-  table <- createJaspTable(title = "Table")
+  plot <- createJaspPlot(title = gettext("Plot"),  width = 320, height = 320)
+  table <- createJaspTable(title = gettext("Table"))
 
   mixedContainer[["plot"]] <- plot
   mixedContainer[["table"]] <- table
@@ -1109,8 +1010,8 @@ Suppose we are in the process of adding multiple output elements to a container,
   if (mixedContainer$getError())
     return()
 
-  <.fillInPlot(plot)>
-  <.fillInTable(table)>
+  .fillInPlot(plot)
+  .fillInTable(table)
   ```
 
 </details>
@@ -1126,19 +1027,28 @@ There are multiple approaches to the way you can write an analysis (e.g., comput
   ```r
   .binomComputeResults <- function(dataset, options) {
 
+    alternative <- if (options$alternative == "twoSided") "two.sided" else options$alternative
+
     results <- list()
     for (variable in options$variables) {
+      data <- na.omit(dataset[[variable]])
 
-      <calculate our results with stats::binom.test>
+      for (level in levels(data)) {
+        counts <- sum(data == level)
+        test   <- stats::binom.test(x = counts, n = length(data), p = options$testValue,
+                                    alternative = alternative, conf.level = options$ciLevel)
 
-      results[[variable]] <- list(level         = level,
-                                  counts        = counts,
-                                  total         = nObs,
-                                  proportion    = prop,
-                                  p             = p,
-                                  VovkSellkeMPR = vovkSellkeMPR,
-                                  lowerCI       = lowerCI,
-                                  upperCI       = upperCI)
+        # one row of the table
+        results[[variable]][[level]] <- list(variable   = variable,
+                                             level      = level,
+                                             counts     = counts,
+                                             total      = length(data),
+                                             proportion = counts / length(data),
+                                             p          = test$p.value,
+                                             vovkSellke = VovkSellkeMPR(test$p.value),
+                                             lowerCI    = test$conf.int[1],
+                                             upperCI    = test$conf.int[2])
+      }
     }
 
     return(results)
@@ -1150,7 +1060,7 @@ There are multiple approaches to the way you can write an analysis (e.g., comput
 However, this approach poses two problems, (1) there is no way to store these results and avoid performing the computations every time our analysis is run. And (2) we have no efficient way to pass the results object around between the functions that use the results to fill tables and plots.
 
 ### Creating a JASP State
-In a JASP state we may store any R object and all the stored R objects will be available during subsequent runs of the analysis, given that the dependencies have not changed. They are hidden from the user and only available to the analysis. Creating a JASP state is much like creating a JASP container:
+In a JASP state we may store any R object and all the stored R objects will be available during subsequent runs of the analysis, given that the dependencies have not changed. They are hidden from the user and only available to the analysis. Creating a JASP state is much like creating a JASP container. We'll now give `.binomComputeResults()` a `jaspResults` argument and create the state at its start:
 
 <details>
 	<summary>Code</summary>
@@ -1160,6 +1070,9 @@ In a JASP state we may store any R object and all the stored R objects will be a
 
     binomResults <- createJaspState()
     jaspResults[["binomResults"]] <- binomResults
+
+    # the next steps continue here
+  }
   ```
 
 </details>
@@ -1171,45 +1084,13 @@ Now we need to specify the analysis options on which the state object will depen
 	<summary>Code</summary>
 
   ```r
-  .binomComputeResults <- function(jaspResults, dataset, options) {
-
-    binomResults <- createJaspState()
-    jaspResults[["binomResults"]] <- binomResults
-    binomResults$dependOn(c("variables", "testValue", "hypothesis", "confidenceIntervalInterval"))
+    binomResults$dependOn(c("variables", "testValue", "alternative", "ciLevel"))
   ```
 
 </details>
 
 ### Computing Results
-Time to compute results that we will be able to store in the state:
-
-<details>
-	<summary>Code</summary>
-
-  ```r
-  .binomComputeResults <- function(jaspResults, dataset, options) {
-
-    binomResults <- createJaspState()
-    jaspResults[["binomResults"]] <- binomResults
-    binomResults$dependOn(c("variables", "testValue", "hypothesis", "confidenceIntervalInterval"))
-
-    results <- list()
-    for (variable in options$variables) {
-
-      <calculate our results with stats::binom.test>
-
-      results[[variable]] <- list(level         = level,
-                                  counts        = counts,
-                                  total         = nObs,
-                                  proportion    = prop,
-                                  p             = p,
-                                  VovkSellkeMPR = vovkSellkeMPR,
-                                  lowerCI       = lowerCI,
-                                  upperCI       = upperCI)
-    } # end for-loop
-  ```
-
-</details>
+Next come the computations, which are the same as in the first version of `.binomComputeResults()` above; the complete function is shown in the next section.
 
 ### Storing Results in the State
 We computed our results and are ready to use them to fill any table and plot that requires them. But first we must store them in the JASP state `$object` so we may fetch them at any point during this analysis or a subsequent run.
@@ -1222,21 +1103,29 @@ We computed our results and are ready to use them to fill any table and plot tha
 
     binomResults <- createJaspState()
     jaspResults[["binomResults"]] <- binomResults
-    binomResults$dependOn(c("variables", "testValue", "hypothesis", "confidenceIntervalInterval"))
+    binomResults$dependOn(c("variables", "testValue", "alternative", "ciLevel"))
+
+    alternative <- if (options$alternative == "twoSided") "two.sided" else options$alternative
 
     results <- list()
     for (variable in options$variables) {
+      data <- na.omit(dataset[[variable]])
 
-      <calculate our results with stats::binom.test>
+      for (level in levels(data)) {
+        counts <- sum(data == level)
+        test   <- stats::binom.test(x = counts, n = length(data), p = options$testValue,
+                                    alternative = alternative, conf.level = options$ciLevel)
 
-      results[[variable]] <- list(level         = level,
-                                  counts        = counts,
-                                  total         = nObs,
-                                  proportion    = prop,
-                                  p             = p,
-                                  VovkSellkeMPR = vovkSellkeMPR,
-                                  lowerCI       = lowerCI,
-                                  upperCI       = upperCI)
+        results[[variable]][[level]] <- list(variable   = variable,
+                                             level      = level,
+                                             counts     = counts,
+                                             total      = length(data),
+                                             proportion = counts / length(data),
+                                             p          = test$p.value,
+                                             vovkSellke = VovkSellkeMPR(test$p.value),
+                                             lowerCI    = test$conf.int[1],
+                                             upperCI    = test$conf.int[2])
+      }
     }
 
     binomResults$object <- results
@@ -1248,48 +1137,16 @@ We computed our results and are ready to use them to fill any table and plot tha
 </details>
 
 ### Retrieving the State Object
-At this point we have the functionality to compute the binomial results whenever we need them, in whichever table or plot. Furthermore, the results may be retrieved directly from `jaspResults` without us having to pass it around. To exemplify how you could approach the retrieval process of these results, we'll rewrite [Step 5.1.8 - Filling the table](#step-518---filling-the-table) to make use of `.binomComputeResults()`. Note that the changes can found in the last five statements.
+At this point we have the functionality to compute the binomial results whenever we need them, in whichever table or plot. Furthermore, the results may be retrieved directly from `jaspResults` without us having to pass it around. To exemplify how you could approach the retrieval process of these results, we'll rewrite [Step 5.1.8 - Filling the table](#step-518---filling-the-table) to make use of `.binomComputeResults()`. Only the end of `.binomTableMain()` changes:
 
 <p><details>
 	<summary>Code</summary>
 
   ```r
-  .binomTableMain(jaspResults, dataset, options, ready) {
-    binomialTable <- createJaspTable(title = "Binomial Test")
+  .binomTableMain <- function(jaspResults, dataset, options, ready) {
+    binomialTable <- createJaspTable(title = gettext("Binomial Test"))
 
-    binomialTable$dependOn(c("variables", "testValue", "hypothesis", "confidenceInterval",
-                                    "confidenceIntervalInterval", "VovkSellkeMPR"))
-
-    binomialTable$addCitation("JASP Team (2018). JASP (Version 0.9.2) [Computer software].")
-
-    binomialTable$addColumnInfo(name = "variable",   title = "Variable",   type = "string", combine = TRUE)
-    binomialTable$addColumnInfo(name = "level",      title = "Level",      type = "string")
-    binomialTable$addColumnInfo(name = "counts",     title = "Counts",     type = "integer")
-    binomialTable$addColumnInfo(name = "total",      title = "Total",      type = "integer")
-    binomialTable$addColumnInfo(name = "proportion", title = "Proportion", type = "number")
-    binomialTable$addColumnInfo(name = "p",          title = "p",          type = "pvalue")
-
-    if (options$VovkSellkeMPR)
-      binomialTable$addColumnInfo(name = "VovkSellkeMPR", title = "VS-MPR", type = "number", format = "sf:4")
-
-    if (options$confidenceInterval) {
-      binomialTable$addColumnInfo(name = "lowerCI", title = "Lower", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-      binomialTable$addColumnInfo(name = "upperCI", title = "Upper", type = "number", format = "sf:4",
-        overtitle = paste0(100 * options$confidenceIntervalInterval, "% CI for Proportion"))
-    }
-
-    binomialTable$showSpecifiedColumnsOnly <- TRUE
-
-    if (ready)
-      binomialTable$setExpectedSize(length(options$variables))     
-
-    message <- switch(options$hypothesis,
-                      "notEqualToTestValue"  = paste0("Proportions tested against value: ", options$testValue, "."),
-                      "greaterThanTestValue" = paste0("For all tests, the alternative hypothesis specifies that the proportion is greater than ", options$testValue, "."),
-                      "lessThanTestValue"    = paste0("For all tests, the alternative hypothesis specifies that the proportion is less than ", options$testValue, ".")
-    )
-    binomialTable$addFootnote(message)
+    # ... dependencies, citation, columns, expected size and footnote as in Step 5.1.8
 
     jaspResults[["binomialTable"]] <- binomialTable
 
@@ -1309,7 +1166,7 @@ At this point we have the functionality to compute the binomial results whenever
 
 </details></p>
 
-And now we can call `.binomFillTableMain()` with the added `binomResults` argument (`dataset` and `options` are no longer needed):
+And now `.binomFillTableMain()` takes the `binomResults` argument instead of `dataset` and `options`; each element of `binomResults` already is a complete row:
 
 <details>
 	<summary>Code</summary>
@@ -1317,19 +1174,9 @@ And now we can call `.binomFillTableMain()` with the added `binomResults` argume
   ```r
   .binomFillTableMain <- function(binomialTable, binomResults) {
 
-    for (variable in options$variables) {
-      results <- binomResults[[variable]]
-
-      binomialTable$addRows(list(variable = variable,
-                            level         = results$level,
-                            counts        = results$counts,
-                            total         = results$nObs,
-                            proportion    = results$prop,
-                            p             = results$p,
-                            VovkSellkeMPR = results$vovkSellkeMPR,
-                            lowerCI       = results$lowerCI,
-                            upperCI       = results$upperCI))
-    }
+    for (variable in names(binomResults))
+      for (row in binomResults[[variable]])
+        binomialTable$addRows(row)
 
     return()
   }
@@ -1343,16 +1190,16 @@ It is possible to ship images in your R-package (in inst/), these can be either 
 They can then be used as desired in `<img>`'s in  `jaspHtml` to clarify things like introductory texts.
 An example would be:
 
-```
-createJaspHtml(title="an image", text="<img src = "img:jaspLearnBayes/icons/bayes.png", width="500">")
+```r
+createJaspHtml(title = "an image", text = '<img src="img:jaspLearnBayes/icons/person.png" width="500">')
 ```
 
 As you might or might not have noticed, it doesnt say "file://" but "img:", this is important because JASP has to understand the path.
 The first element of the path must always be the name of the module that shipped the image, in this case `jaspLearnBayes`.
-JASP then replaces that part with the actual directory on the users computer. 
-The end result is an image in the results, enjoy! 
+JASP then replaces that part with the actual directory on the users computer.
+The end result is an image in the results, enjoy!
 
-ADDENDUM Ⅳ - Math
+ADDENDUM IV - Math
 ---------------------------------------------------------
 Math expressions will clearly show the analysis method or pretty displaying in the output. If you want them showing in output just add your [TeX](https://en.wikipedia.org/wiki/TeX)/[LaTex](https://www.latex-project.org/help/) code with the built-in `jaspBase::mathExpression()` function.
 - Escape the backslash character for TeX/LaTeX code
@@ -1372,4 +1219,38 @@ then we will get math expression as
 $$\bar{x} = \frac{\sum_i^n x_i}{n}$$
 showing for display mode.
 
+ADDENDUM V - Wrappers and R Syntax
+---------------------------------------------------------
+A module can make its analyses callable from R (for example with the syntax that JASP shows when you click the R icon of an analysis, see the [jaspSyntax guide](jasp-syntax-guide.md)). To do so it sets `hasWrappers: true` on the `Description` in `inst/Description.qml`, or `hasWrapper: true` on a single `Analysis`. Then:
 
+- every analysis needs a wrapper `<func>`, a function with an argument and its default for the options of the form. Generate the wrappers with `jaspSyntax::generateModuleWrappers(<path of the module>)`, which writes them to files `R/<func>Wrapper.R` (or `jaspSyntax::generateAnalysisWrapper()` for one analysis), and regenerate them whenever the options of a form change. Do not edit these files: they start with `This is a generated file. Don't change it!`. Give the options names that are valid R argument names (the generator does not check this fully); `data`, `datasets` and `version` get no argument. The `func` of an analysis must not itself end in `Internal`: no wrapper file is written for such a function. Check the generated wrapper. The *Generate Wrapper* button that JASP shows with the R syntax in developer mode only displays the text,
+- JASP itself calls `<func>Internal`, so the main analysis function you write is called, for example, `BinomialTestInternal`,
+- both functions have to be exported from the package; the wrappers do not contain `@export`, see [NAMESPACE in the unit test guide](r-unit-test-guide.md#namespace) for how to export them.
+
+ADDENDUM VI - Analyses that Use Multiple Datasets
+---------------------------------------------------------
+An analysis can use columns from more than one dataset or filter when its form lets the user choose the dataset of a variables list, through the `dataSetSelectionOption` property of that list. JASP then always preloads the data, whatever `preloadData` says, and calls the analysis with `dataset = NULL` and an extra argument `datasets`:
+
+```r
+MyAnalysis <- function(jaspResults, dataset, options, datasets) {
+  # datasets is a named list of data.frames, one per filter
+}
+```
+
+The names of `datasets` are filter ids, the value that the dataset selection option holds, and the attribute `"dataSetNames"` gives the dataset title of each entry. When the analysis has data, `datasets` also contains the analysis' own filter (named in the attribute `"primarySliceKey"`), even when no option refers to it, so look up the entries your options select instead of looping over all of them. The variable names in `options` are encoded for the dataset they come from, so you index a column with `datasets[[key]][[options$variables[1]]]`. `readDataSetByVariableTypes()` and the other functions that read "the" dataset stop with an error in such an analysis. The comment "the datasets contract" in `R/common.R` of [jaspBase](https://github.com/jasp-stats/jaspBase) describes all of it.
+
+ADDENDUM VII - Progress Bar
+---------------------------------------------------------
+For an analysis that takes a while, show a progress bar: call `startProgressbar(expectedTicks, label)` with the number of steps and a short label (longer than 80 characters gets cut off), and `progressbarTick()` after each step.
+
+```r
+startProgressbar(length(options$variables), gettext("Computing the binomial tests"))
+for (variable in options$variables) {
+  # compute the results for this variable
+  progressbarTick()
+}
+```
+
+Testing Your Analysis
+---------------------------------------------------------
+Every analysis should have unit tests, which you write and run with jaspTools; see the [R unit test guide](r-unit-test-guide.md).

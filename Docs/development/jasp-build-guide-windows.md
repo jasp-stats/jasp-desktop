@@ -5,10 +5,9 @@ If you have not cloned the `jasp-desktop` repository, please head back to the [b
 ## Requirements
 
 - [Microsoft Visual Studio](https://visualstudio.microsoft.com/downloads/)
-- [Qt Creator](https://www.qt.io/download) / Qt >= 6.7
-    - Qt Creator 13
+- [Qt Creator](https://www.qt.io/download) / Qt 6.10 or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
 - [RTools45](https://cran.r-project.org/bin/windows/Rtools/rtools45/rtools.html), for building the R interface and R modules
-- [Conan](https://github.com/conan-io/conan/releases) > 2.0.0
+- [Conan](https://github.com/conan-io/conan/releases): the latest Conan 2 release
 - [WIX Toolset](https://wixtoolset.org), if you want to distribute JASP, i.e., creating an installer.
 
 ### Installing Visual Studio
@@ -21,7 +20,7 @@ Before everything, you need to download and install the Microsoft Visual Studio 
 	- During the installation, you will be asked asked to customize your installation, in this section, here, make sure to select the followings, 
 		- From the "Workloads" tab, select the "Desktop Development with C++" item. This package includes several tools, and you should make sure that the followings are selected from the right panel,
 			- C++ code desktop features (probably pre-selected)
-			- MSVC v144 - VS 2022 C++ x64/x86 build tools
+			- MSVC v143 - VS 2022 C++ x64/x86 build tools
 			- Windows 10 SDK
 			- Just-In-Time debugger
 			- C++ profiling tools
@@ -37,18 +36,20 @@ You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries 
 - Make sure you scroll all the way down to where the FAQ starts and find the button "Download the Qt online installer". This gives access to both proprietary and open-source installs. They want to hide the open-source installs real bad to get people to buy a developer license but it isn't necessary for us. You *do* need a Qt account but you can signup straight from the installer.
 - After downloading the installer, run the installer and make sure that the following packages are selected for installation
 	- **Qt**
-		- **Qt 6.7.0** (or newest stable Qt)
-			- [x] MSVC 2019 64-bit
-			- [x] MSVC 2019 ARM64 (Optional)
+		- **Qt 6.10** or newer (the GitHub CI builds with 6.10, the release buildbots with 6.12)
+			- [x] MSVC 2022 64-bit
+			- [x] MSVC 2022 ARM64 (Optional)
 			- [x] Qt Shader Tools 
 			- **Additional Libraries**
 				- [x] Qt Web Engine
 				- [x] Qt Web Channel
 				- [x] Qt Positioning
+				- [x] Qt HTTP Server
+				- [x] Qt Network Authorization
 		- **Developer and Designer Tools**
-			- **Qt Creator 13**
-			- [x] Qt Creator 13 CDB Debugger Support 
-			- [x] Qt Creator 13 Debug Symbols
+			- **Qt Creator**
+			- [x] Qt Creator CDB Debugger Support 
+			- [x] Qt Creator Debug Symbols
 			- [x] Debugging Tools for Windows
 			- [x] CMake
 			- [x] Ninja
@@ -119,7 +120,7 @@ For a default install, the most common path to add is `C:\rtools45\ucrt64\bin`. 
 
 We are using Conan to manage some of the dependencies of JASP on Windows, so you need to make sure that Conan is installed in your system.
 
-You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading 1.45.0 or higher, otherwise you might ran into some compatibility issues with Visual Studio and MSVC. You can also install Conan using Python, `pip install --upgrade conan`.
+You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading the latest Conan 2 release, as the Windows CI does: JASP's `conanfile.py` uses the Conan 2 API and does not work with Conan 1, the build calls `conan create --test-missing` (added in Conan 2.3.0), and older Conan 2 releases may not find the recent package versions JASP pins. You can also install Conan using Python, `pip install --upgrade conan`.
 
 > ⚠️ Make sure that you select a box which prompt you for whether or not to add the Conan to your PATH. You should make sure that the box is checked and Conan can be found in your PATH; otherwise, you might run into a problem later.
 
@@ -151,7 +152,7 @@ tools.cmake.cmaketoolchain:generator=Ninja
 
 ### Configuring JASP Desktop
 
-At this point, you are ready to start configuring and building JASP. Open the Qt Creator, and select "File → Open Project", then find and open the `CMakeLists.txt` file inside the `jasp-desktop` folder. By opening this file, you are opening the entire JASP project, and and you will be prompted to "Manage Kits". Here you want to select the "Desktop Qt 6.2.3 MSVC2019 64bit" kit by checking the checkbox next to it. 
+At this point, you are ready to start configuring and building JASP. Open the Qt Creator, and select "File → Open Project", then find and open the `CMakeLists.txt` file inside the `jasp-desktop` folder. By opening this file, you are opening the entire JASP project, and and you will be prompted to "Manage Kits". Here you want to select the "Desktop Qt 6.x.y MSVC2022 64bit" kit (with the Qt version you installed) by checking the checkbox next to it. 
 
 > ⚠️ This is an important step, and if you miss selecting the **Desktop** kit, you will not be able to build JASP.
 
@@ -180,7 +181,7 @@ CMake can to some extend configure the JASP project for you. Here are a few of t
 	- After creating a new PAT, you can set that `GITHUB_PAT` variable in two ways,
 		- If you are using the Qt Creator, under the "Project Settings" on the left panel, find and click on the "Environment" item. Here, you can "Add" a new variable, `GITHUB_PAT`, and for its value enter the PAT that you've created. 
 	- If you are using the command line, CMake looks for this variable in your environment variable and is able to automatically find and use it, if your `GITHUB_PAT` can be found in your environment variables.
-		- Adding this like to your `.bash_profile`, or `.zshrc` will fasciliate this process, `export GITHUB_PAT=your github pat`
+		- Adding this like to your `.bash_profile`, or `.zshrc` will facilitate this process, `export GITHUB_PAT=your github pat`
 
 Remember that you need to re-run the CMake configuration every time you change any of the variables.
 

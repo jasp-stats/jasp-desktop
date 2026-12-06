@@ -197,7 +197,7 @@ Full-sweep findings (2026-09, ~2600 mutations across all 271 analyses):
   fuzzSmoke run produced no repro files.) The QML validators clamp user
   input; the RPC path bypasses them, so a range clamp at the option layer is
   the likely fix.
-- **SIGSEGV in the QML JS GC (flaky, unfixed)** — under heavy churn
+- **SIGSEGV in the QML JS GC (worked around)** — under heavy churn
   (analysis_remove while a run is in flight + fresh analysis_create re-binding),
   the desktop dies in `QV4::markDrain` (QtQml incremental GC marking) with
   EXC_BAD_ACCESS on a mangled/PAC-style address: a stale JS reference to a
@@ -206,7 +206,9 @@ Full-sweep findings (2026-09, ~2600 mutations across all 271 analyses):
   with SIGBUS (-10) or SIGSEGV (-11). Not a gate-harness artifact: reproduced
   under lldb launch-supervision with the stack captured, and predates the
   #6313 branch. Qt/QML ownership territory (JS heap vs AnalysisForm/destroyForm
-  timing during remove-while-in-flight); needs a Qt-level or ownership fix.
+  timing during remove-while-in-flight) was the original suspicion; the actual
+  cause is two bugs in Qt's incremental QML GC, worked around by
+  `installQmlGcRescan` (see `Desktop/utilities/qmlgcrescan.h`).
   Full write-up: `Docs/development/qv4-gc-crash.md`.
 
   Full-sweep data point (2026-09-10, commit `309fe5227`, seed 77,

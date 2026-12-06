@@ -4,10 +4,10 @@ Guide to setting up an upgrade file for a JASP Module
 After you have [made a module](jasp-modules-tutorial.md) and released it you might want to change some things.
 The name of an option in your qml form for instance or the name of an analysis.  
 To make this possible you can add a file to your module, `Upgrades.qml`, which you place under `ModuleName/inst/` next to your `Description.qml`.
-Then whenever a jasp-file is loaded
+Then whenever a jasp-file is loaded that contains analyses made with an older version of your module, JASP applies the upgrades from this file to them.
 
 # Upgrades.qml
-This file contains a description of what upgrades your module offers, of which the simplest case is simply [renaming an analysis function](#rename-analysis). Further possibilities are [renaming an option](#rename-option) or [adding an option with a default value](#set-option). You can also [remove an option](#set-option) or even run custom [javascript](#javascript). And in all cases this can be done under certain [conditions](#conditionals) but that might only be rarely used. Furthermore there is the possibility of showing [messages](#messages) to the user which can be useful in the case of breaking changes.
+This file contains a description of what upgrades your module offers, of which the simplest case is simply [renaming an analysis function](#upgradesqml). Further possibilities are [renaming an option](#rename-option) or [adding an option with a default value](#set-option). You can also [remove an option](#remove-option) or even run custom [javascript](#javascript). And in all cases this can be done under certain [conditions](#conditionals) but that might only be rarely used. Furthermore there is the possibility of showing [messages](#messages) to the user which can be useful in the case of breaking changes.
 
 The rough structure of `Upgrades.qml` is an `Upgrades{}` QML Item with one or more `Upgrade{}` items in it. Each of these upgrades consists at least of a `functionName`, `fromVersion` and a `toVersion` field. The `functionName`-field specifies which analysis (called `function` here) is targeted while `fromVersion` and `toVersion` predictably define from which module-version it will be upgraded and to which one. 
 
@@ -391,7 +391,7 @@ Upgrade
 	ChangeRemove
 	{
 		id: 		dangerousChange
-		name:		itDoesntReallyMatter
+		name:		"itDoesntReallyMatter"
 		condition:	function(options)
 		{
 			weirdRename.condition = true; 
