@@ -117,7 +117,7 @@ text: qsTr("More information is available at %1.").arg("https://jasp-stats.org")
 
 ## Marking strings in C++
 
-Use `tr()` in classes that have the `Q_OBJECT` macro, where the class name is the translation context, and in classes that are not `QObject`s but declare `Q_DECLARE_TR_FUNCTIONS(Context)`, as the data importers in `Desktop/data/importers/` do. Use `QObject::tr()` only where neither is available. Do not change an existing `tr()` into `QObject::tr()`: that changes the context, and the existing translations no longer match. A `QObject` subclass without `Q_OBJECT` inherits `tr()` with its base class as context, while lupdate files the string under the subclass name, so the translation is never found. Placeholders work as in QML:
+Use `tr()` in classes that have the `Q_OBJECT` macro, where the class name is the translation context, and in any class that declares `Q_DECLARE_TR_FUNCTIONS(Context)`, whatever its base class, as the data importers in `Desktop/data/importers/` do (`DatabaseImporter` is a `QObject` subclass without `Q_OBJECT`; the macro gives it its own context). Use `QObject::tr()` only where neither is available. Do not change an existing `tr()` into `QObject::tr()`: that changes the context, and the existing translations no longer match. A `QObject` subclass with neither macro inherits `tr()` with its base class as context, while lupdate files the string under the subclass name, so the translation is never found. Placeholders work as in QML:
 
 ```cpp
 errorMsg = tr("Refreshing the analysis may change the results.");
@@ -151,7 +151,7 @@ Every repository with translations has a `.github/workflows/translations.yml` th
    4. commits the changed files as "updated translation files" and pushes them directly to the branch;
    5. resets and unlocks the Weblate components, which then pick up the new strings.
 
-jasp-desktop translations are part of the next nightly build or release, but only for languages that are compiled and enabled (see [Adding a language](#adding-a-language)). A module translation reaches JASP only once a module release that contains it is the bundle JASP installs: on Windows and macOS the versions listed in `Modules/remote-bundles.json`, which can differ per platform; Flatpak builds use prebuilt modules instead. Users can also update a module from within JASP.
+jasp-desktop translations are part of the next nightly build or release, but only for languages that are in the workflow's `LANGUAGE_CODES` list and enabled in JASP (see [Adding a language](#adding-a-language)); for other languages the `.qm` file is not rebuilt or not used. A module translation reaches JASP only once a module release that contains it is the bundle JASP installs: on Windows and macOS the versions listed in `Modules/remote-bundles.json`, which can differ per platform; Flatpak builds use prebuilt modules instead. Users can also update a module from within JASP.
 
 ## Adding a language
 

@@ -102,7 +102,7 @@ Knowledge of these steps are not necessary to contribute translations.
     - If new translatable strings were added to the code, they will become available on *Weblate* for translation.
     - More technically, this step involves multiple sub-tasks and file conversions (e.g., from `.po` files to `.qm` and `.mo` files); if you are interested, you can read [more technical details here](jasp-translation-guide.md#the-weekly-translation-workflow).
 3. The translations then have to be included in JASP.
-    - Translations of the JASP interface itself (the `jaspdesktop` component) are part of the next [nightly build](https://static.jasp-stats.org/Nightlies/), which you can download and test, provided that the developers have enabled the language in JASP.
+    - Translations of the JASP interface itself (the `jaspdesktop` component) are part of the next [nightly build](https://static.jasp-stats.org/Nightlies/), which you can download and test, provided that the developers have set the language up in JASP and in the translation workflow ([details](jasp-translation-guide.md#adding-a-language)).
     - Translations of a module arrive once JASP includes a release of that module that contains them; JASP includes a fixed version of each module. Users can also update a module from within JASP.
     - Alternatively, you can also compile JASP on your own computer by following the [JASP building guide](jasp-building-guide.md).
     - Finally, your translations become available to everybody in the next [JASP release](https://jasp-stats.org/release-notes/) that includes them.
