@@ -488,7 +488,7 @@ Common properties:
 - `singleVariable`: [default: `false`] accept only one variable; `maxRows` [default: `-1`, no limit] sets another maximum.
 - `columns`: [default: `1`] number of columns of the list.
 - `listViewType`: [default: `JASP.AssignedVariables`] `JASP.Interaction` makes a list of model terms with interactions (see ANOVA), `JASP.Layers` a list of layers (see Contingency Tables) and `JASP.RepeatedMeasures` a list of repeated measures cells (see [FactorLevelList](#factorlevellist)).
-- `addInteractionsByDefault`: [default: `true`] whether interactions are added automatically when variables are added from the available list. Only used if `listViewType` is `JASP.Interaction`.
+- `addInteractionsByDefault`: [default: `true`] whether interactions are added automatically when the available list gains variables. Dragging several variables together into the list still adds their interaction. Only used if `listViewType` is `JASP.Interaction`.
 - `height`: by default the lists share the height of the VariablesForm. If you set the height of one AssignedVariablesList, the others share what is left.
 - `count`: [read-only] the number of rows of the list.
 - `rowComponent`, `rowComponentTitle`: components added to each row, see below.
@@ -695,7 +695,7 @@ Properties
 - `itemType`: [default: `JASP.Double`, can be also `JASP.Integer` or `JASP.String`] the type of the cells.
 - `itemTypePerColumn`, `itemTypePerRow`: [optional] arrays of item types (`JASP.String`, `JASP.Double`, `JASP.Integer`) for the first columns or rows; the other cells use `itemType`.
 - `initialColumnCount`, `initialRowCount`, `columnNames`, `rowNames`, `cornerText`: the size and the headers of the table.
-- `colName`: for `JASP.FilteredDataEntryModel`, the name of the generated column (default `data`). Leave it unset for `JASP.CustomContrasts`, where it has another meaning.
+- `colName`: for `JASP.FilteredDataEntryModel`, the name of the generated column (default `data`). For `JASP.CustomContrasts` it names the factor whose levels make the rows (`CustomContrastsTableView` exposes it as `columnName`, and `ContrastsList` sets that to the factor of each row); left empty, the factors come from the source.
 - `source`: the source of the values the table is based on (see [Sources](#sources)).
 
 There are ready-made tables for common cases: [SimpleTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-simpletableview.md), [Chi2TestTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-chi2testtableview.md), [CustomContrastsTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-customcontraststableview.md) and [JagsTableView](../../QMLComponents/doc/md_out/qml-jasp-controls-jagstableview.md); they add Add/Delete/Reset buttons to the table.
