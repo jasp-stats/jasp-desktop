@@ -45,8 +45,18 @@ jobs:
             echo "$(brew --prefix flex)/bin"  >> "$GITHUB_PATH"
             conan profile detect --force
 
+      - name: Install gfortran
+        # The gfortran CMake puts in R.framework looks for its compiler parts (f951, libraries, SDK link)
+        # under /opt/gfortran, so it cannot compile anything (e.g. JAGS) without R's gfortran installed there.
+        # Same requirement as a local build, see Docs/development/jasp-build-guide-macos.md.
+        run: |
+            curl -fsSL -o gfortran.pkg https://mac.r-project.org/tools/gfortran-14.2-universal.pkg
+            sudo installer -pkg gfortran.pkg -target /
+            rm gfortran.pkg
+            printf '      program t\n      end\n' > t.f && /opt/gfortran/bin/gfortran -c t.f -o t.o && rm t.f t.o
+
       - name: Configure JASP desktop
-        # R.framework, gfortran, ReadStat and the Conan libraries are fetched by CMake itself
+        # R.framework, ReadStat and the Conan libraries are fetched by CMake itself
         run: |
             cmake -GNinja -S . -B jasp-build \
                   -DCMAKE_BUILD_TYPE=Release \
