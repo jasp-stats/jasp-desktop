@@ -52,7 +52,7 @@ jobs:
             sudo apt install -y libglpk-dev libcurl4-openssl-dev libmpfr-dev libfontconfig1-dev libcairo2-dev netcdf-bin #required by some r packages
             sudo apt install -y jags
             sudo apt install -y libminizip-dev # required by freexl
-            sudo apt install -y librdata-dev
+            sudo apt install -y automake libtool # to build librdata
             # to solve qt missing so files.
             sudo apt install -y libnss3-dev libnspr4-dev
             sudo apt install -y libxcomposite-dev libxdamage-dev libxrandr-dev libxtst-dev libxi-dev
@@ -72,6 +72,19 @@ jobs:
             # https://github.com/MarkusJx/prebuilt-boost/blob/main/versions-manifest.json
             boost_version: 1.83.0
             platform_version: 22.04
+
+      - name: Install librdata
+        # The same librdata commit as the Windows build: Ubuntu's librdata-dev is older and cannot read
+        # every .rds file JASP's tests import (Tests/TestLibrary/rdata/debug.rds).
+        run: |
+            git clone https://github.com/WizardMac/librdata.git
+            cd librdata
+            git -c advice.detachedHead=false checkout 33bd276ecb0bbcd8997ccc71a544149b3da0d940
+            ./autogen.sh
+            ./configure --disable-dependency-tracking
+            make -j4
+            sudo make install
+            sudo ldconfig
 
       - name: Install Readstat
         run: |
