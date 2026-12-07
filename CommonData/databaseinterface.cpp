@@ -2578,7 +2578,11 @@ void DatabaseInterface::create()
 	//runStatements("pragma synchronous=full;");
 	
 	sqlite3_busy_timeout(_dbCreated, 100);
-	
+
+	// Claim the connection for this thread before running the construction statements, otherwise _db() does
+	// not recognise the creator and opens a second connection through load(), which cannot work for ":memory:".
+	_dbCreator = std::this_thread::get_id();
+
 	bool	constructionWorked	= false;
 	size_t	constructionAttempt = 0; 
 isItReallyALabel:
@@ -2607,8 +2611,6 @@ isItReallyALabel:
 		std::this_thread::sleep_for(std::chrono::nanoseconds(1000000));
 		goto isItReallyALabel;
 	}
-	
-	_dbCreator = std::this_thread::get_id();
 }
 
 void DatabaseInterface::preloadInterfaceForThread()
