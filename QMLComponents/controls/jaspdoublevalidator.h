@@ -38,6 +38,10 @@ public:
 	JASPDoubleValidator (QObject* parent = nullptr) : QDoubleValidator(parent) {}
 
 	QValidator::State	validate(QString& s, int& pos) const override;
+	/// QDoubleValidator::fixup (Qt >= 6.3) silently rounds a rejected value to the allowed decimals when the control loses the focus,
+	/// but only if the text parses in the validator's (system) locale. That hides the error the TextField must show and makes the
+	/// behaviour depend on the user's locale, so a rejected value is never changed here.
+	void				fixup(QString &) const override {}
 
 	Q_INVOKABLE QString	validationMessage(const QString& fieldName);
 
