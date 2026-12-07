@@ -8,10 +8,17 @@
 #include "utilities/qmlutils.h"
 #include "utilities/settings.h"
 #include "qquick/scriptconstructorview.h"
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
 TestQml::TestQml(QObject *parent)
 	: QObject{parent}
 {
+	// tst_webengine.qml has a WebEngineView, and QtWebEngine has to be initialized before the
+	// QGuiApplication exists (same order as main.cpp). QUICK_TEST_MAIN_WITH_SETUP constructs this
+	// object before quick_test_main_with_setup creates the application. Without it the results page
+	// never loaded on the Windows CI runner.
+	QtWebEngineQuick::initialize();
+
 	//Keep the session dir out of the CWD, see TestAll::initTestCase.
 	Dirs::setLocalAppdataDir(QDir::tempPath().toStdString() + "/jasp-test-runs");
 	TempFiles::init(ProcessInfo::currentPID());
