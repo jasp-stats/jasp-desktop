@@ -26,6 +26,42 @@
 #include <algorithm>
 #include "appinfo.h"
 #include "qquick/rcommander.h"
+#include "enginedefinitions.h"
+#include <QStandardPaths>
+
+namespace
+{
+	///A library with jaspBase and its dependencies: the batch R code serializes with jsonlite, which an engine only
+	///has once a module (and so jaspBase) is loaded in it, as JASP does before anything runs in the R console.
+	QString batchModuleLib()
+	{
+		QString lib = qgetenv("JASP_TEST_MODULE_LIB");
+
+		if(lib.isEmpty()) //The library of the installed jaspDescriptives module, as AppDirs::userModulesLibDir() gives it in JASP itself
+			lib = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/JASP/JASP/Modules/module_libs/jaspDescriptives";
+
+		return QDir(lib + "/jaspBase").exists() && QDir(lib + "/jsonlite").exists() ? lib : QString();
+	}
+
+	///Puts the module library on the engine's library path and loads jaspBase, the way a module load request from JASP does
+	bool loadJaspBase(EngineRepresentation * engine, const QString & moduleLib)
+	{
+		Json::Value request			= Json::objectValue;
+		request["moduleRequest"]	= moduleStatusToString(moduleStatus::loading);
+		request["moduleName"]		= "jaspDescriptives";
+		request["moduleLibPaths"]	= "c('" + fq(moduleLib) + "', .libPaths())";
+		request["moduleCode"]		= "library('jaspBase');\nreturn('succes!')";
+
+		engine->runModuleLoadRequestOnProcess(request);
+
+		QElapsedTimer timer;
+		timer.start();
+		while(engine->moduleLoading() && timer.elapsed() < 120000)
+			QTest::qWait(50);
+
+		return engine->moduleLoaded() && engine->idle();
+	}
+}
 
 void TestEngine::initTestCase()
 {
@@ -366,6 +402,11 @@ void TestEngine::testBatchAnalysis()
 	//resume/settings handshake to finish before sending anything.
 	QTRY_VERIFY_WITH_TIMEOUT(rcmd->idle(), 60000);
 
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+	QVERIFY2(loadJaspBase(rcmd, moduleLib), "Could not load jaspBase in the commander engine");
+
 	QSignalSpy spy(rcmd, SIGNAL(rCodeReturnedLog(const QString &, bool)));
 	QVERIFY2(spy.isValid(), "Spy is broken!");
 
@@ -499,6 +540,14 @@ void TestEngine::testBatchCreationGate()
 	EngineRepresentation * rcmd = _engines->createRCmdEngine();
 	_engines->startStoppedEngine(rcmd);
 	QTRY_VERIFY_WITH_TIMEOUT(rcmd->idle(), 60000);
+
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+	{
+		AppInfo::setProMode(wasPro);
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+	}
+	QVERIFY2(loadJaspBase(rcmd, moduleLib), "Could not load jaspBase in the commander engine");
 
 	RCommander commander;
 

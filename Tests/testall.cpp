@@ -167,6 +167,10 @@ void TestAll::testMainWindowShowsFilterWindow()
 	// Makes MainWindow::checkForUpdates() bail out (mainwindow.cpp).
 	QCoreApplication::setApplicationName("JASPTest");
 
+	// This test needs the QML UI: the CLI sync-chain tests that run before it (_newMainWindowWithExitSpy)
+	// leave JASP_TEST_BACKENDLESS set, which keeps MainWindow from ever loading its QML.
+	qunsetenv("JASP_TEST_BACKENDLESS");
+
 	// The full QML UI contains WebEngine views (ChatWindow, results page), so WebEngine must be
 	// initialized before MainWindow creates its QQmlApplicationEngine (same order as main.cpp).
 	QtWebEngineQuick::initialize();
@@ -8059,11 +8063,11 @@ void TestAll::testScriptConstructorGoldenR()
 		checkR(formulas({rowFuncNode("rowMean", {aJson, "null", bJson})}), "rowMeanNaRm(contNormal.scale, contBinom.scale)\n");
 	}
 
-	// Column with an explicit user type override ignores the provider
-	checkR(formulas({colNode("group", 2)}), "group.ordinal\n");
+	// Column with an explicit user type override ignores the provider; ordinal columns compare as integers
+	checkR(formulas({colNode("group", 2)}), "as.integer(group.ordinal)\n");
 
 	// %|% conditional operator in filter mode
-	checkR(formulas({opNode("%|%", opNode(">", colNode("contNormal"), numNode(0)), colNode("group"))}), "((contNormal.scale > 0) %|% group.nominal)\n");
+	checkR(formulas({opNode("%|%", opNode(">", colNode("contNormal"), numNode(0)), colNode("group"))}), "((contNormal.scale > 0) %|% as.character(group.nominal))\n");
 
 	// sqrt (operator-bar-only function) wraps a single number argument
 	checkR(formulas({funcNode("sqrt", {funcArg("value(s)", {"number"}, colNode("contNormal"))})}), "sqrt(contNormal.scale)\n");
@@ -9280,7 +9284,7 @@ void TestAll::testScriptConstructorMirroredKeys()
 
 	// A scale column still fits, as a type that compares with strings (like the old JASPColumn.qml).
 	model.insertNode(new ScriptNodeColumn("contNormal"), DropTarget::none());
-	QCOMPARE(model.toR(), std::string("(contNormal.ordinal == 'abc')\n"));
+	QCOMPARE(model.toR(), std::string("(as.integer(contNormal.ordinal) == 'abc')\n"));
 
 	// The mirroring works in both directions: a scale column on the left of != wants numbers.
 	model.fromJson(formulas({opNode("!=", colNode("contNormal", -1, 1), Json::nullValue)}));
