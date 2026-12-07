@@ -1,0 +1,137 @@
+name: 'macOS ARM'
+
+on:
+   push:
+     branches: [development]
+     paths: ['**.cpp', '**.h', '**.R', '**.cmake', '**.txt', '**.in', '**.py', '.github/workflows/macos-arm.yml']
+   schedule:
+     - cron: '0 3 * * 0'   # every Sunday 03:00 UTC, on the default branch
+   workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+
+jobs:
+   build-jasp:
+
+    runs-on: macos-15   # Apple Silicon (arm64)
+    env:
+       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+       # No Developer ID certificate on the runner: sign ad-hoc. This also disables runtime hardening (Tools/CMake/Config.cmake).
+       LOCAL_CODESIGN_IDENTITY: '-'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+            version: 6.10.*
+            aqtversion: '==3.1.*'
+            host: 'mac'
+            target: 'desktop'
+            arch: 'clang_64'
+            cache: 'true'
+            modules: 'qtpositioning qtwebchannel qtwebengine qtwebsockets qtwebview debug_info qt5compat qtshadertools qthttpserver qtnetworkauth'
+
+      - name: Install dependencies of build system
+        run: |
+            brew install conan bison flex pkg-config automake autoconf libtool ninja coreutils
+            # bison and flex are keg-only: put them before the Xcode versions, which are too old
+            echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+            echo "$(brew --prefix flex)/bin"  >> "$GITHUB_PATH"
+            conan profile detect --force
+
+      - name: Configure JASP desktop
+        # R.framework, gfortran, ReadStat and the Conan libraries are fetched by CMake itself
+        run: |
+            cmake -GNinja -S . -B jasp-build \
+                  -DCMAKE_BUILD_TYPE=Release \
+                  -DCMAKE_OSX_ARCHITECTURES=arm64 \
+                  -DTIMESTAMP_AT_BUILD_TIME=OFF \
+                  -DBUILD_TESTS=ON
+
+      - name: Build JASP desktop
+        run: cmake --build jasp-build --target all
+
+      - name: Run Tests
+        working-directory: jasp-build/Tests
+        shell: bash
+        run: |
+            # JASPTest runs one process per test function: a test that aborts the program
+            # (e.g. an uncaught exception) would otherwise take all the later tests down with it.
+            # Written for macOS' bash 3.2 (no mapfile, no associative arrays).
+            export QT_QPA_PLATFORM=offscreen
+            timeoutSec=900
+            mkdir -p test-logs
+            failed=()
+            summary="test-logs/summary.md"
+            printf '## Unit tests (macOS ARM)\n\n| Test | Result | Exit code | Duration |\n|---|---|---|---|\n' > "$summary"
+
+            run_one() { # $1 = label, $2 = executable, $3 = optional test function
+                local label="$1" exe="$2" fn="$3" safe
+                safe=$(printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_')
+                local log="test-logs/$safe.log" res="test-logs/$safe.results.txt"
+                local start=$SECONDS code
+                echo "::group::$label output"
+                code=0 # the step runs under `bash -e`, so catch the failure instead of letting it end the step
+                gtimeout -k 30 "$timeoutSec" "./$exe" -o "$res,txt" ${fn:+"$fn"} > "$log" 2>&1 || code=$?
+                cat "$log"
+                echo "::endgroup::"
+                local duration=$((SECONDS - start))
+                if [ "$code" -eq 0 ]; then
+                    echo "| $label | :white_check_mark: passed | 0 | ${duration}s |" >> "$summary"
+                    return
+                fi
+                echo "===== $label QtTest results ====="
+                if [ -s "$res" ]; then cat "$res"; else echo "(no QtTest results written; last log lines:)"; tail -n 50 "$log"; fi
+                failed+=("$label")
+                if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+                    echo "::error::$label timed out after ${timeoutSec}s"
+                    echo "| $label | :x: timeout | $code | ${duration}s |" >> "$summary"
+                else
+                    echo "::error::$label failed with exit code $code"
+                    echo "| $label | :x: failed | $code | ${duration}s |" >> "$summary"
+                fi
+            }
+
+            # List JASPTest's test functions (QtTest prints them as `name()`).
+            jaspTestFunctions=$(./JASPTest -functions 2>/dev/null | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)()$/\1/p' || true)
+            if [ -z "$jaspTestFunctions" ]; then
+                echo "::error::JASPTest -functions listed no tests"
+                failed+=("JASPTest -functions")
+                echo "| JASPTest -functions | :x: listed no tests | | |" >> "$summary"
+            fi
+            for fn in $jaspTestFunctions; do
+                run_one "JASPTest $fn" JASPTest "$fn"
+            done
+
+            for exe in JASPTestParsedArgs JASPTestCsvPrev JASPTestDbMigration JASPTestDebugData JASPTestEngine \
+                       JASPTestEngineImages JASPQuickTest JASPTestColumnEncoderContext JASPTestJsonDiff \
+                       JASPTestBatchResult JASPTestBatchInputsModel; do
+                if [ ! -x "$exe" ]; then
+                    echo "::error::$exe was not built"
+                    failed+=("$exe")
+                    echo "| $exe | :x: not built | | |" >> "$summary"
+                    continue
+                fi
+                run_one "$exe" "$exe"
+            done
+
+            cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            if [ "${#failed[@]}" -gt 0 ]; then
+                echo "Failing tests:"
+                printf '  %s\n' "${failed[@]}"
+                exit 1
+            fi
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm-test-logs
+          path: jasp-build/Tests/test-logs
+          if-no-files-found: ignore
