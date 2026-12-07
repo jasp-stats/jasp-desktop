@@ -1,9 +1,16 @@
 name: 'Windows'
 
 on:
-   pull_request:
+   push:
+     branches: [development]
      paths: ['**.cpp', '**.h', '**.R', '**.cmake', '**.txt', '**.in', '.github/workflows/windows.yml']
+   schedule:
+     - cron: '0 3 * * 0'   # every Sunday 03:00 UTC, on the default branch
    workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
 
 jobs:
 
