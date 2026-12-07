@@ -167,6 +167,10 @@ void TestAll::testMainWindowShowsFilterWindow()
 	// Makes MainWindow::checkForUpdates() bail out (mainwindow.cpp).
 	QCoreApplication::setApplicationName("JASPTest");
 
+	// This test needs the QML UI: the CLI sync-chain tests that run before it (_newMainWindowWithExitSpy)
+	// leave JASP_TEST_BACKENDLESS set, which keeps MainWindow from ever loading its QML.
+	qunsetenv("JASP_TEST_BACKENDLESS");
+
 	// The full QML UI contains WebEngine views (ChatWindow, results page), so WebEngine must be
 	// initialized before MainWindow creates its QQmlApplicationEngine (same order as main.cpp).
 	QtWebEngineQuick::initialize();
