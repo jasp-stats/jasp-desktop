@@ -17,11 +17,21 @@ TestCase
 		
 		signal jsDone(result: var);
 		signal resultsLoaded();
-		
+
+		// Why the page did not load, for the failure message of waitForResultsPage
+		property string loadProblem: ""
+
 		onLoadingChanged: (loadRequest)=>
 		{
 			if(loadRequest.status === WebEngineView.LoadSucceededStatus)
 				resultsLoaded();
+			else if(loadRequest.status === WebEngineView.LoadFailedStatus)
+				loadProblem = "loading " + loadRequest.url + " failed: " + loadRequest.errorString + " (error domain " + loadRequest.errorDomain + ", code " + loadRequest.errorCode + ")";
+		}
+
+		onRenderProcessTerminated: (terminationStatus, exitCode)=>
+		{
+			loadProblem = "the render process ended (termination status " + terminationStatus + ", exit code " + exitCode + ")";
 		}
 		
 	}
@@ -44,7 +54,10 @@ TestCase
 	// tryCompare also passes when the page already finished loading, where SignalSpy.wait would time out.
 	function waitForResultsPage()
 	{
-		tryCompare(spyLoader, "count", 1, 30000, "the results page did not load");
+		tryVerify(function() { return spyLoader.count > 0 || resultsView.loadProblem !== ""; }, 30000,
+				  "the results page did not finish loading within 30 s (no load result; loadProgress " + resultsView.loadProgress + ")");
+		verify(resultsView.loadProblem === "", resultsView.loadProblem);
+		compare(spyLoader.count, 1);
 	}
 
 	function test_format()
