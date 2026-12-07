@@ -931,14 +931,28 @@ bool JASPControl::dependingControlsAreInitialized()
 
 void JASPControl::setInitialized(const Json::Value &value)
 {
+	// Only the latest request counts: an initialization still waiting for the dependencies must not bind its older value
+	// after this one (e.g. a row control initialized with its defaults when the form was set up, and then bound with the
+	// options of a parse while its sources were bound only later).
+	_dropDeferredInitialization();
+
 	if (dependingControlsAreInitialized())
 		_setInitialized(value);
 	else
 	{
 		for (JASPControl* c : _depends)
 			if (!c->initialized())
-				connect(c, &JASPControl::initializedChanged, this, [this, value]() { if (dependingControlsAreInitialized()) _setInitialized(value); });
+				_deferredInitialization.push_back(
+					connect(c, &JASPControl::initializedChanged, this, [this, value]() { if (dependingControlsAreInitialized()) _setInitialized(value); }));
 	}
+}
+
+void JASPControl::_dropDeferredInitialization()
+{
+	for (const QMetaObject::Connection & connection : _deferredInitialization)
+		disconnect(connection);
+
+	_deferredInitialization.clear();
 }
 
 void JASPControl::setUnitialized()
@@ -954,6 +968,10 @@ void JASPControl::cleanUp()
 
 void JASPControl::_setInitialized(const Json::Value &value)
 {
+	// The control gets its value now: a deferred initialization must not fire later on (each dependency that gets
+	// initialized again would rebind it with the value of that older request, see setInitialized).
+	_dropDeferredInitialization();
+
 	// Until this control is bound, it is not initialized with the value of this bind: a value change during its own
 	// bindTo must not be 'restored' by _resetBindingValue to the value of a previous bind of the same form.
 	_initializedWithValue = false;
