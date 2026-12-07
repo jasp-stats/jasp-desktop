@@ -335,6 +335,7 @@ protected:
 	void					_addExplicitDependency(const QVariant& depends);
 	void					_insertDependency(JASPControl* item);
 	bool					dependingControlsAreInitialized();
+	void					_dropDeferredInitialization();
 	virtual void			_setInitialized(const Json::Value &value);
 	virtual QString			printLabelMD(int depth)												const;
 	virtual JASPControls	getMDSubItems(const QQuickItem* parentItem = nullptr)	const;
@@ -342,6 +343,8 @@ protected:
 protected:
 	Set						_depends;		// The controls this one depends on. Raw pointers: kept in sync with _dependents, so that a destroyed control removes itself from here.
 	Set						_dependents;	// The controls that have this one in their _depends.
+	std::vector<QMetaObject::Connection>
+							_deferredInitialization;	// setInitialized waiting for the controls this one depends on: dropped as soon as the control is initialized, so a stale value never rebinds it.
 	ControlType				_controlType;
 	AnalysisForm*			_form						= nullptr;
 	QString					_name,
