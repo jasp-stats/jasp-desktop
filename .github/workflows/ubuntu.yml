@@ -95,3 +95,91 @@ jobs:
         run: |
             # speed up build with -j
             cmake --build jasp-build --target all -j6
+
+      - name: Install test dependencies
+        run: sudo apt install -y xvfb xauth
+        env:
+          DEBIAN_FRONTEND: noninteractive
+
+      - name: Run Tests
+        working-directory: jasp-build/Tests
+        run: |
+            # JASPTest runs one process per test function: a test that aborts the program
+            # (e.g. an uncaught exception) would otherwise take all the later tests down with it.
+            export QT_QPA_PLATFORM=offscreen
+            timeoutSec=900
+            mkdir -p test-logs
+            failed=()
+            summary="test-logs/summary.md"
+            printf '## Unit tests (Ubuntu)\n\n| Test | Result | Exit code | Duration |\n|---|---|---|---|\n' > "$summary"
+
+            run_one() { # $1 = label, $2 = executable, $3 = optional test function
+                local label="$1" exe="$2" fn="$3" safe="${1//[^A-Za-z0-9_.-]/_}"
+                local log="test-logs/$safe.log" res="test-logs/$safe.results.txt"
+                local start=$SECONDS code
+                echo "::group::$label output"
+                code=0 # the step runs under `bash -e`, so catch the failure instead of letting it end the step
+                xvfb-run -a timeout -k 30 "$timeoutSec" "./$exe" -o "$res,txt" ${fn:+"$fn"} > "$log" 2>&1 || code=$?
+                cat "$log"
+                echo "::endgroup::"
+                local duration=$((SECONDS - start))
+                if [ "$code" -eq 0 ]; then
+                    echo "| $label | :white_check_mark: passed | 0 | ${duration}s |" >> "$summary"
+                    return
+                fi
+                echo "===== $label QtTest results ====="
+                if [ -s "$res" ]; then cat "$res"; else echo "(no QtTest results written; last log lines:)"; tail -n 50 "$log"; fi
+                failed+=("$label")
+                if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+                    echo "::error::$label timed out after ${timeoutSec}s"
+                    echo "| $label | :x: timeout | $code | ${duration}s |" >> "$summary"
+                else
+                    echo "::error::$label failed with exit code $code"
+                    echo "| $label | :x: failed | $code | ${duration}s |" >> "$summary"
+                fi
+            }
+
+            # List JASPTest's test functions (QtTest prints them as `name()`).
+            mapfile -t jaspTestFunctions < <(xvfb-run -a ./JASPTest -functions 2>/dev/null | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)()$/\1/p')
+            if [ "${#jaspTestFunctions[@]}" -eq 0 ]; then
+                echo "::error::JASPTest -functions listed no tests"
+                failed+=("JASPTest -functions")
+                echo "| JASPTest -functions | :x: listed no tests | | |" >> "$summary"
+            fi
+            for fn in "${jaspTestFunctions[@]}"; do
+                run_one "JASPTest $fn" JASPTest "$fn"
+            done
+
+            for exe in JASPTestParsedArgs JASPTestCsvPrev JASPTestDbMigration JASPTestDebugData JASPTestEngine \
+                       JASPTestEngineImages JASPQuickTest JASPTestColumnEncoderContext JASPTestJsonDiff \
+                       JASPTestBatchResult JASPTestBatchInputsModel; do
+                if [ ! -x "$exe" ]; then
+                    echo "::error::$exe was not built"
+                    failed+=("$exe")
+                    echo "| $exe | :x: not built | | |" >> "$summary"
+                    continue
+                fi
+                run_one "$exe" "$exe"
+            done
+
+            cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            if [ "${#failed[@]}" -gt 0 ]; then
+                echo "Failing tests:"
+                printf '  %s\n' "${failed[@]}"
+                exit 1
+            fi
+
+      - name: Run R logic tests
+        # Needs only R and the jaspBase submodule, so run it even when the unit tests failed.
+        if: ${{ !cancelled() }}
+        env:
+          JASP_SOURCE_DIR: ${{ github.workspace }}
+        run: Rscript Tests/R/test_multidataset_rlogic.R
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-test-logs
+          path: jasp-build/Tests/test-logs
+          if-no-files-found: ignore

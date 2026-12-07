@@ -10670,19 +10670,23 @@ msgstr "オプション '%1' は不明なため無視します"
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "JASP %1 up to and including %2"
-msgstr ""
+msgstr "JASP %1 以上 %2 以下"
 
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "JASP %1 or newer"
-msgstr ""
+msgstr "JASP %1 以降"
 
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "JASP %1 or older"
-msgstr ""
+msgstr "JASP %1 以前"
 
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "This module requires %1, but this is JASP %2."
+msgstr "このモジュールには %1 が必要ですが、お使いのものは JASP %2 です。"
+
+msgctxt "DatabaseFileMenu|"
+msgid "ClickHouse (HTTP interface)"
 msgstr ""

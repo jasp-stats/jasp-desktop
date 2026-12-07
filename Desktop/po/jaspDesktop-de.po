@@ -10370,7 +10370,6 @@ msgid ""
 "expires (roughly every hour)."
 msgstr ""
 
-#, fuzzy
 msgctxt "FilterWindow|"
 msgid "Note: "
 msgstr "Hinweis: "
@@ -10432,7 +10431,7 @@ msgstr "Konnte die Daten nicht fürs Speichern vorbereiten: %1"
 
 msgctxt "RCommander|"
 msgid "Batch analysis creation requires JASP Enterprise."
-msgstr ""
+msgstr "Zum Erstellen von Stapel-Analysen wird JASP Enterprise benötigt."
 
 msgctxt "RCommander|"
 msgid "Could not read the analyses returned by the R code"
@@ -11017,22 +11016,22 @@ msgstr ""
 
 msgctxt "RCommander|"
 msgid "'options' must be a named list"
-msgstr ""
+msgstr "'options' muss eine benannte Liste sein"
 
 #, qt-format
 msgctxt "RCommander|"
 msgid "module '%1' not found"
-msgstr ""
+msgstr "Modul '%1' nicht gefunden"
 
 #, qt-format
 msgctxt "AnalysisForm|"
 msgid "The version '%1' is not understood"
-msgstr ""
+msgstr "Die Version '%1' wird nicht verstanden"
 
 #, qt-format
 msgctxt "AnalysisForm|"
 msgid "The options of version %1 could not be upgraded: %2"
-msgstr ""
+msgstr "Die Optionen der Version %1 konnten nicht aktualisiert werden: %2"
 
 #, qt-format
 msgctxt "AnalysisForm|"
@@ -11057,4 +11056,8 @@ msgstr ""
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "This module requires %1, but this is JASP %2."
+msgstr "Dieses Modul benötigt %1, aber dies ist JASP %2."
+
+msgctxt "DatabaseFileMenu|"
+msgid "ClickHouse (HTTP interface)"
 msgstr ""

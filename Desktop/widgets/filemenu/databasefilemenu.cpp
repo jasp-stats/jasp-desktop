@@ -21,7 +21,8 @@ const QStringList DatabaseFileMenu::dbTypes()
 				tr("Oracle Call Interface Driver"					),
 				tr("ODBC Driver (includes Microsoft SQL Server)"	),
 				tr("PostgreSQL Driver"								),
-				tr("SQLite version 3 or above"						)
+				tr("SQLite version 3 or above"						),
+				tr("ClickHouse (HTTP interface)"					)
 				
 				/*,
 				tr("SQLite version 2"								),
@@ -114,7 +115,7 @@ void DatabaseFileMenu::resetEphemeralFields()
 
 void DatabaseFileMenu::setDbTypeFromIndex(int dbTypeIdx)
 {
-	if(dbTypeIdx > 0 && dbTypeIdx <= int(DbType::QSQLITE)) //is it really a DbType?
+	if(dbTypeIdx > 0 && dbTypeIdx <= int(DbType::QCLICKHOUSE)) //is it really a DbType?
 		setDbType(static_cast<DbType>(dbTypeIdx));
 }
 
