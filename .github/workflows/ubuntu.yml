@@ -169,6 +169,13 @@ jobs:
                 exit 1
             fi
 
+      - name: Run R logic tests
+        # Needs only R and the jaspBase submodule, so run it even when the unit tests failed.
+        if: ${{ !cancelled() }}
+        env:
+          JASP_SOURCE_DIR: ${{ github.workspace }}
+        run: Rscript Tests/R/test_multidataset_rlogic.R
+
       - name: Upload test logs
         if: always()
         uses: actions/upload-artifact@v4
