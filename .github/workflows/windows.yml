@@ -277,6 +277,12 @@ jobs:
             cd jasp-build
             $env:QT_QPA_PLATFORM         = "offscreen"
             $env:QT_FORCE_STDERR_LOGGING = "1"
+            # The engine runs in an AppContainer sandbox that can only read the folders JASP grants it. From a build
+            # tree the Qt DLLs are not next to JASPEngine.exe, and JASP only grants their folder through QTDIR
+            # (WinContainerManager::launchSandboxedEngine); without it the engine dies with STATUS_DLL_NOT_FOUND.
+            $env:QTDIR = $env:QT_ROOT_DIR
+            if (-not $env:QTDIR) { $env:QTDIR = Split-Path -Parent (Split-Path -Parent (Get-Command Qt6Core.dll).Source) }
+            Write-Host "QTDIR: $env:QTDIR"
             $timeoutSec = 3600
             $tests = @(
                 "JASPTest",
