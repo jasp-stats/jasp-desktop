@@ -109,7 +109,7 @@ Item
 			compare(twoDecimals.control.acceptableInput, false, "1.234 has too many decimals")
 
 			noDecimals.control.forceActiveFocus()	// The error is only shown when the control loses the focus
-			tryCompare(twoDecimals, "hasError", true, 5000, "The value has too many decimals")
+			compare(twoDecimals.hasError, true, "The value has too many decimals")
 			compare(twoDecimals.boundJson(), 1.23, "The value is set back to the previous valid value")
 		}
 

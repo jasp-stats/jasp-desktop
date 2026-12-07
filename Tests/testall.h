@@ -519,6 +519,9 @@ private slots:
 	// regression test that the full UI bootstrap + filter window opening works headlessly.
 	void	testMainWindowShowsFilterWindow();
 
+	// JASPDoubleValidator must not round a value with too many decimals away (QDoubleValidator::fixup), whatever the locale.
+	void	testDoubleValidatorKeepsRejectedValue();
+
 private:
 	DataSetPackage		*	_pkg		= nullptr;
 	Importer			*	_importer	= nullptr;

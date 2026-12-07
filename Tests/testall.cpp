@@ -58,6 +58,7 @@
 #include "data/expanddataproxymodel.h"
 #include "archivereader.h"
 #include "datasetprovider.h"
+#include "controls/jaspdoublevalidator.h"
 #include "version.h"
 #include "mainwindow.h"
 #include "modules/dynamicmodule.h"
@@ -160,6 +161,27 @@ QQuickItem * TestAll::_findQuickItemByName(const QString & objectName)
 			if(QQuickItem * item = quickWindow->findChild<QQuickItem*>(objectName))
 				return item;
 	return nullptr;
+}
+
+void TestAll::testDoubleValidatorKeepsRejectedValue()
+{
+	JASPDoubleValidator validator;
+	validator.setRange(0, 1000, 2);
+	validator.setNotation(QDoubleValidator::StandardNotation);
+
+	// With a '.' decimal point (en_US, C) QDoubleValidator::fixup would round "1.234" to "1.23", which then passes and
+	// hides the error a DoubleField must show (tst_doublefieldDecimals.qml); nl_NL would leave it alone either way.
+	for(const char * localeName : {"en_US", "C", "nl_NL"})
+	{
+		validator.setLocale(QLocale(localeName));
+
+		QString	text	= "1.234";
+		int		pos		= text.size();
+		QCOMPARE(validator.validate(text, pos), QValidator::Invalid);
+
+		validator.fixup(text);
+		QVERIFY2(text == "1.234", qPrintable(QString("fixup changed the rejected value to '%1' in locale %2").arg(text, localeName)));
+	}
 }
 
 void TestAll::testMainWindowShowsFilterWindow()
