@@ -26,7 +26,7 @@ Item
 	id:				jaspRibbons
 
 	Accessible.role:	Accessible.List
-	Accessible.name:	qsTr("Module ribbons")
+	Accessible.name:	qsTr("Ribbonbar")
 
 	objectName:		"jaspRibbon"
 	width:			500
