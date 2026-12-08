@@ -213,6 +213,17 @@ void ActionButtons::selectButtonDown()
 	}
 }
 
+void ActionButtons::selectFirstButtonIfNoneSelected()
+{
+	if(_selected == None)
+		for(const DataRow & row : _data)
+			if(row.enabled)
+			{
+				setSelectedAction(row.operation);
+				return;
+			}
+}
+
 int ActionButtons::width() const
 {
 	return _width;

@@ -31,6 +31,9 @@ Window
 	modality:               Qt.ApplicationModal
 	color:                  jaspTheme.white
 
+	Accessible.role:		Accessible.Window
+	Accessible.name:		title
+
 	property real windowPadding: 20 * jaspTheme.uiScale
 
 	onVisibleChanged:
@@ -38,7 +41,13 @@ Window
 		if (!visible) return
 
 		submitButton.forceActiveFocus()
+		// The window can become visible before it is active (and screen readers
+		// may sync focus at activation time): re-assert Load so Enter always
+		// means "load this file".
+		Qt.callLater(function() { if (csvPreviewWindow.visible) submitButton.forceActiveFocus(); })
 	}
+
+	onActiveChanged: if (active) submitButton.forceActiveFocus()
 
 	onClosing:
 	{
@@ -153,6 +162,7 @@ Window
 				JC.DropDown
 				{
 					id:						importLanguage
+					activeFocusOnTab:		true
 					label:					qsTr("Read numbers as written in")
 					values:					csvPreviewModel.languages
 					startValue:				csvPreviewModel.language
@@ -168,6 +178,7 @@ Window
 				JC.CheckBox
 				{
 					id:						moreLanguages
+					activeFocusOnTab:		true
 					anchors.verticalCenter:	importLanguage.verticalCenter
 					label:					qsTr("More languages")
 					toolTip:				qsTr("Offer every language instead of the ones JASP is translated into, and let the territory be chosen as well.")
@@ -184,6 +195,7 @@ Window
 			JC.DropDown
 			{
 				id:						importTerritory
+				activeFocusOnTab:		true
 				label:					qsTr("Territory")
 				values:					csvPreviewModel.territories
 				startValue:				csvPreviewModel.territory
@@ -323,6 +335,7 @@ Window
 		JC.Button
 		{
 			id: submitButton
+			activeFocusOnTab:		true
 			text: qsTr("Load")
 			width: buttons.buttonWidth
 
@@ -336,6 +349,7 @@ Window
 		JC.Button
 		{
 			id: cancelButton
+			activeFocusOnTab:		true
 			text: qsTr("Cancel")
 			width: buttons.buttonWidth
 			onClicked:

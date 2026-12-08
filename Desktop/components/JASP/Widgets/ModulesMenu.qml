@@ -11,6 +11,9 @@ FocusScope
 {
 	id:			modulesMenu
 
+	Accessible.role:	Accessible.Pane
+	Accessible.name:	qsTr("Modules menu")
+
 	width:		slidePart.width
 	height:		600
 	z:			1
@@ -23,7 +26,16 @@ FocusScope
 
 	onOpenedChanged: {
 
-		if(!opened) ribbonModel.highlightedModuleIndex = -1; else forceActiveFocus();
+		if(!opened)
+			ribbonModel.highlightedModuleIndex = -1;
+		else
+		{
+			// Always land on the first module when opening: a stale currentIndex
+			// (left by earlier menu visits) may point at an entry that is not in
+			// the list anymore, which would leave the menu focus-less.
+			currentIndex = 0;
+			focusCurrentItem();
+		}
 
 
 	}
@@ -35,13 +47,37 @@ FocusScope
 	function closeAndFocusRibbon()
 	{
 		opened       = false;
-		ribbon.focus = true;
+		ribbon.focusModulesMenuButton();
 	}
 
 	Keys.onTabPressed:		{ increaseIndex(); }
 	Keys.onBacktabPressed:	{ decreaseIndex(); }
 	Keys.onDownPressed:		{ increaseIndex(); }
-	Keys.onUpPressed:		{ decreaseIndex(); }
+	// Up from the top-most entry (the developer extras in developer mode,
+	// otherwise the first module) leaves the menu to the Modules menu button
+	// (the anchor it dropped down from); otherwise walk to the previous entry.
+	Keys.onUpPressed:
+	{
+		if (currentIndex === (preferencesModel.developerMode ? -2 : 0))
+			ribbon.focusModulesMenuButton();
+		else
+			decreaseIndex();
+	}
+
+	function focusCurrentItem()
+	{
+		// Focus is managed explicitly (not via focus-bindings): imperative
+		// focus moves elsewhere would break those bindings and leave the menu
+		// focus-less.
+		if (currentIndex === -2)       addModuleButton.forceActiveFocus();
+		else if (currentIndex === -1)  addDeveloperModuleDirectButton.forceActiveFocus();
+		else if (currentIndex >= 0)
+		{
+			const row = repeater.itemAt(currentIndex);
+			if (row && row.moduleCheckBox) row.moduleCheckBox.forceActiveFocus();
+		}
+		// currentIndex === -3: the initial developer-mode state, nothing to focus yet
+	}
 
 	function increaseIndex()
 	{
@@ -54,6 +90,7 @@ FocusScope
 		}
 		else
 			currentIndex   = mod(currentIndex + 1, repeater.count);
+		focusCurrentItem();
 	}
 
 	function decreaseIndex()
@@ -67,6 +104,7 @@ FocusScope
 		}
 		else
 			currentIndex = mod(currentIndex - 1, repeater.count);
+		focusCurrentItem();
 	}
 
 	onCurrentIndexChanged:
@@ -483,7 +521,6 @@ FocusScope
 					iconLeft:			false
 					toolTip:			qsTr("Install a local module")
 					visible:			preferencesModel.developerMode
-					focus:				currentIndex === -2
 					activeFocusOnTab:	false
 				}
 
@@ -504,7 +541,6 @@ FocusScope
 					onClicked: 			moduleSelected ? dynamicModules.installJASPDeveloperModule() : fileMenuModel.showAdvancedPreferences()
 					toolTip:			moduleSelected ? qsTr("Install selected developer module") : qsTr("Select a developer module by filling in the relevant preferences")
 					visible:			preferencesModel.developerMode
-					focus:				currentIndex === -1
 					activeFocusOnTab:	false
 
 					readonly property bool moduleSelected: preferencesModel.directLibpathFolder != "" && preferencesModel.directDevModName != ""
@@ -549,6 +585,11 @@ FocusScope
 						width:				modules.buttonWidth
 						height:				modules.buttonHeight
 						keys:				["module"]
+
+						// Exposed so the menu can focus this row's checkbox
+						// directly (focus is managed explicitly, not via
+						// focus-bindings, which break on imperative moves).
+						property alias moduleCheckBox: moduleButton
 
 						//Dragging over a row marks it as the spot to land on and the rows in between slide over at
 						//once, but nothing is reordered until the mouse is released. Special rows (R console and the
@@ -648,7 +689,6 @@ FocusScope
 								onCheckedChanged:	ribbonModelUncommon.setModuleEnabled(index, checked)
 								enabled:			isSpecial || !(dynamicModule.loading || dynamicModule.installing)
 								font:				jaspTheme.fontRibbon
-								focus:				index === currentIndex
 								forwardKeys:		true
 								Keys.forwardTo:		[modulesMenu]
 

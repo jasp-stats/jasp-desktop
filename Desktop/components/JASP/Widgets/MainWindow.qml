@@ -24,6 +24,9 @@ import QtQuick.Controls
 Window
 {
     id:					mainWindowRoot
+    
+    Accessible.name:	mainWindow.windowTitle
+    
     title:				mainWindow.windowTitle
 	visible:			!mainWindow.startedForBatch
 	width:				1280
@@ -83,13 +86,17 @@ Window
 
 	function changeFocusToModulesMenu()
 	{
-		ribbon.showModulesMenuPressed();
+		ribbon.focusModulesMenuButton();
 	}
 
 	function changeFocusToFileMenu()
 	{
-		ribbon.forceActiveFocus();
-		ribbon.showFileMenuPressed();
+		ribbon.focusFileMenuButton();
+	}
+
+	function changeFocusToDataViewer()
+	{
+		mainpage.changeFocusToDataViewer();
 	}
 
 	function mod (a, n)

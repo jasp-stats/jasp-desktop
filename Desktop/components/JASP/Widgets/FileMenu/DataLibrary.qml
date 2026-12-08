@@ -30,6 +30,10 @@ Item
 		font.family:			jaspTheme.font.family
 		text:					qsTr('Click here to open the Online Data Library')
 
+		Accessible.role:			Accessible.Link
+		Accessible.name:			text
+		Accessible.onPressAction:	Qt.openUrlExternally("https://jasp-stats.github.io/jasp-data-library")
+
 		MouseArea
 		{
 			anchors.fill:	parent

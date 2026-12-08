@@ -21,7 +21,7 @@ ListView
 	model:					cppModel
 	keyNavigationWraps:		true
 
-	Keys.onEscapePressed:	resourceMenu.forceActiveFocus();
+	Keys.onEscapePressed:	fileMenu.focusSelectedResourceButton();
 	Keys.onTabPressed:		(event) =>
 							{
 								if (currentItem.datafile && !currentItem.datafile.activeFocus)
@@ -36,7 +36,10 @@ ListView
 	Keys.onBacktabPressed: 	(event) =>
 							{
 								if (currentItem.datafile && currentItem.datafile.activeFocus)
+								{
 									currentItem.datafile.focus = false;
+									currentItem.forceActiveFocus(); // hand focus back to the entry itself, not out of the list
+								}
 								else if (tabbingEscapes && currentIndex === 0)
 									event.accepted = false;
 								else

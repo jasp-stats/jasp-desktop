@@ -27,6 +27,9 @@ Item
 {
 	id: splitViewContainer
 
+	Accessible.role:	Accessible.Pane
+	Accessible.name:	qsTr("Main Page")
+
 	// The MainPage has 3 panels: Data, Analyses form and Results.
 	// There are 3 configurations: only data, only analyses with results or all 3 panels.
 	// Between these 3 panels, there are 2 handles: handleBetweenDataAndAnalyses & handleBetweenAnalysesAndResults: if there are only data
@@ -52,6 +55,12 @@ Item
 	function maximizeDataPanel()
 	{
 		handleDataAnalyses.x = splitViewContainer.width - (hasAnalysis ? handleAnalysesResults.width : 0)
+	}
+
+	function changeFocusToDataViewer()
+	{
+		maximizeDataPanel();
+		dataPanel.focusDataTableView();
 	}
 
 	Connections
@@ -237,7 +246,7 @@ Item
 
 		JC.ALTNavigation.enabled:				true
 		JC.ALTNavigation.requestedPostfix:		"R"
-		JC.ALTNavigation.onTagMatch:			{ resultsView.nextItemInFocusChain().forceActiveFocus(); }
+		JC.ALTNavigation.onTagMatch:			{ resultsView.forceActiveFocus(); }
 
 		Rectangle
 		{
@@ -316,6 +325,14 @@ Item
 			anchors.fill:			parent
 			anchors.leftMargin:		1
 
+			focus:					true
+			activeFocusOnTab:		true
+
+			Accessible.role:			Accessible.WebDocument
+			Accessible.name:			qsTr("Results")
+			Accessible.description:		qsTr("Results")
+			
+
 			url:					resultsJsInterface.resultsPageUrl
 
 			zoomFactor:				resultsJsInterface.zoom
@@ -328,8 +345,8 @@ Item
 			{
 				switch(event)
 				{
-				case Qt.Key_PageDown:	resultsView.runJavaScript("windows.pageDown();");	event.accepted=true; break;
-				case Qt.Key_PageUp:		resultsView.runJavaScript("windows.pageUp();");		event.accepted=true; break;
+				case Qt.Key_PageDown:	resultsView.runJavaScript("window.pageDown();");	event.accepted=true; break;
+				case Qt.Key_PageUp:		resultsView.runJavaScript("window.pageUp();");		event.accepted=true; break;
 				}
 			}
 

@@ -32,6 +32,7 @@ public:
 
 	Q_INVOKABLE	void selectButtonUp();
 	Q_INVOKABLE	void selectButtonDown();
+	Q_INVOKABLE	void selectFirstButtonIfNoneSelected();
 
 	std::set<ResourceButtons::ButtonType> resourceButtonsForButton(FileOperation button);
 	void refresh();
