@@ -1629,10 +1629,9 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 	//analysis, which rewrites the same values, ad infinitum. jaspBase reports the per-row truth
 	//(jaspColumn::dataEntry "dataChanged", or the computeColumn reply), so an unchanged rewrite
 	//only picks the values up above and settles here.
-	if(!dataChanged)
-		return;
+	//Instead of avoiding the below just only "refreshMe" if dataChanged. Should stop the re-invalidation
 
-	column->checkForDependentColumnsToBeSent();
+	column->checkForDependentColumnsToBeSent(!dataChanged);
 
 	//Any filter that uses this computed column needs to be recomputed as well, otherwise it will
 	//silently keep the (now outdated) result for the whole dataset it belongs to.
