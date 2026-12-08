@@ -13,6 +13,7 @@
 #include <QClipboard>
 #include "utils.h"
 #include "emptyvalues.h"
+#include <QAccessible>
 
 
 DataSetViewBase::DataSetViewBase(QQuickItem *parent)
@@ -1131,6 +1132,9 @@ void DataSetViewBase::positionEditItem(int row, int col)
 	}
 
 	setTextItemInfo(row, col, _editItemContextual->item); //Will set it visible
+
+	QAccessibleEvent event(_editItemContextual->item, QAccessible::ObjectCreated);
+	QAccessible::updateAccessibility(&event);
 	//_editItemContextual->item->setFocus(true);
 }
 
@@ -1518,6 +1522,12 @@ QQmlContext * DataSetViewBase::setStyleDataItem(QQmlContext * previousContext, b
 	previousContext->setContextProperty("itemInputType",	_model->data(modelIndex, getRole("itemInputValue")));
 	previousContext->setContextProperty("columnIndex",		static_cast<int>(col));
 	previousContext->setContextProperty("rowIndex",			static_cast<int>(row));
+
+	QString colName = _model->headerData(col, Qt::Horizontal, Qt::DisplayRole).toString();
+	QString colDesc = _model->headerData(col, Qt::Horizontal, getRole("description")).toString();
+	previousContext->setContextProperty("columnName",			colName);
+	previousContext->setContextProperty("columnDescription",	colDesc);
+
 	//previousContext->setContextProperty("index",			idx);
 	previousContext->setContextProperty("isDynamic",		true);
 	previousContext->setContextProperty("tableView",		_tableViewItem);

@@ -10,20 +10,55 @@ FocusScope
 {
 	id: fileMenu
 
+	Accessible.role:	Accessible.Pane
+	Accessible.name:	qsTr("File menu")
+
 	Keys.onEscapePressed:
 	{
-		ribbon.focus			 = true;
 		ribbon.isFileMenuPressed = true;  // Close FileMenu but show the button as pressed
 		fileMenuModel.visible	= false;
+		ribbon.focusFileMenuButton();     // hand focus back to the anchor button
 	}
-	Keys.onDownPressed:		fileMenuModel.actionButtons.selectButtonDown();
-	Keys.onUpPressed:		fileMenuModel.actionButtons.selectButtonUp();
-	Keys.onTabPressed:		fileMenuModel.actionButtons.selectButtonDown();
-	Keys.onBacktabPressed:  fileMenuModel.actionButtons.selectButtonUp();
+	Keys.onDownPressed:		{ fileMenuModel.actionButtons.selectButtonDown(); focusSelectedActionButton(); }
+	Keys.onUpPressed:
+	{
+		// Up from the top-most action button leaves the menu to the Main menu
+		// button (the anchor it dropped down from).
+		if (fileMenuModel.actionButtons.selectedAction === FileOperation.New)
+			ribbon.focusFileMenuButton();
+		else
+		{
+			fileMenuModel.actionButtons.selectButtonUp();
+			focusSelectedActionButton();
+		}
+	}
+	Keys.onTabPressed:		{ fileMenuModel.actionButtons.selectButtonDown(); focusSelectedActionButton(); }
+	Keys.onBacktabPressed:  { fileMenuModel.actionButtons.selectButtonUp();   focusSelectedActionButton(); }
 
 	function showToolSeperator(typeRole)
 	{
 		return typeRole === FileOperation.Close || typeRole === FileOperation.Preferences || typeRole === FileOperation.About
+	}
+
+	// Keyboard focus must sit on the selected MenuButton, never on the Flickables:
+	// a focused Flickable consumes the arrow keys to scroll (so Down/Up never reach
+	// the buttons) and forceActiveFocus() on it breaks the buttons' focus handling.
+	function focusSelectedActionButton()
+	{
+		for(let i = 0; i < actionRepeaterId.count; ++i)
+		{
+			const item = actionRepeaterId.itemAt(i);
+			if (item && item.isSelected) { item.focusButton(); return; }
+		}
+	}
+
+	function focusSelectedResourceButton()
+	{
+		for(let i = 0; i < resourceRepeaterId.count; ++i)
+		{
+			const item = resourceRepeaterId.itemAt(i);
+			if (item && item.isSelected) { item.focusButton(); return; }
+		}
 	}
 
 	width:		slidePart.width
@@ -41,7 +76,12 @@ FocusScope
 		function onVisibleChanged()
 		{
 			if (fileMenuModel.visible)
-				actionMenu.forceActiveFocus();
+			{
+				// Open with focus on the (first) action button so arrow-key
+				// navigation works right away and screen readers announce it.
+				fileMenuModel.actionButtons.selectFirstButtonIfNoneSelected();
+				focusSelectedActionButton();
+			}
 		}
 	}
 
@@ -141,6 +181,9 @@ FocusScope
 						height:			actionButtionHeight + actionToolSeperator.height
 						enabled:		enabledRole
 
+						property bool isSelected: selectedRole
+						function focusButton() { actionMenuButton.forceActiveFocus(); }
+
 						MenuButton
 						{
 							id:					actionMenuButton
@@ -149,7 +192,6 @@ FocusScope
 							height:				actionButtionHeight
 							text:				nameRole
 							selected:			selectedRole
-							focus:				selectedRole
 
 							ALTNavigation.enabled:		true
 							ALTNavigation.x:			width * 0.9
@@ -159,11 +201,22 @@ FocusScope
 							{
 								fileMenuModel.visible    = false;
 								ribbon.isFileMenuPressed = true;
-								ribbon.focus             = true;
+								ribbon.focusFileMenuButton();
 							}
-							Keys.onRightPressed:	if(hasSubMenuRole) resourceMenu.forceActiveFocus()
-							Keys.onDownPressed:		fileMenuModel.actionButtons.selectButtonDown()
-							Keys.onUpPressed:		fileMenuModel.actionButtons.selectButtonUp()
+							Keys.onRightPressed:	if(hasSubMenuRole) { fileMenuModel.resourceButtons.selectFirstButtonIfNoneSelected(); focusSelectedResourceButton(); }
+							Keys.onDownPressed:		{ fileMenuModel.actionButtons.selectButtonDown(); focusSelectedActionButton(); }
+							// Up from the top-most action button leaves the menu to the
+							// Main menu button (the anchor it dropped down from).
+							Keys.onUpPressed:
+							{
+								if (index === 0 && selectedRole)
+									ribbon.focusFileMenuButton();
+								else
+								{
+									fileMenuModel.actionButtons.selectButtonUp();
+									focusSelectedActionButton();
+								}
+							}
 							onHoverClicked:
 							{
 								actionMenuButton.forceActiveFocus();
@@ -174,7 +227,10 @@ FocusScope
 							{
 								hoverClicked();
 								if(hasSubMenuRole)
-									resourceMenu.forceActiveFocus()
+								{
+									fileMenuModel.resourceButtons.selectFirstButtonIfNoneSelected();
+									focusSelectedResourceButton();
+								}
 							}
 						}
 
@@ -249,8 +305,8 @@ FocusScope
 
 			onFocusChanged:		if(focus) fileMenuModel.resourceButtons.selectFirstButtonIfNoneSelected();
 
-			Keys.onLeftPressed:		actionMenu.forceActiveFocus();
-			Keys.onEscapePressed:	actionMenu.forceActiveFocus();
+			Keys.onLeftPressed:		focusSelectedActionButton();
+			Keys.onEscapePressed:	focusSelectedActionButton();
 			
 			
 			
@@ -296,6 +352,9 @@ FocusScope
 						height:				resourceButtonHeight
 						enabled:			enabledRole
 
+						property bool isSelected: selectedRole
+						function focusButton() { resourceButton.forceActiveFocus(); }
+
 						MenuButton
 						{
 							id:						resourceButton
@@ -307,14 +366,13 @@ FocusScope
 
 							text:					nameRole
 							selected:				selectedRole
-							focus:					selectedRole
 
-							Keys.onLeftPressed:		actionMenu.forceActiveFocus();
+							Keys.onLeftPressed:		focusSelectedActionButton();
 							Keys.onRightPressed:	showSelectedSubScreen.forceActiveFocus()
-							Keys.onDownPressed:		fileMenuModel.resourceButtons.selectButtonDown()
-							Keys.onUpPressed:		fileMenuModel.resourceButtons.selectButtonUp()
-							Keys.onTabPressed:		fileMenuModel.resourceButtons.selectButtonDown()
-							Keys.onBacktabPressed: 	fileMenuModel.resourceButtons.selectButtonUp()
+							Keys.onDownPressed:		{ fileMenuModel.resourceButtons.selectButtonDown(); focusSelectedResourceButton(); }
+							Keys.onUpPressed:		{ fileMenuModel.resourceButtons.selectButtonUp();   focusSelectedResourceButton(); }
+							Keys.onTabPressed:		{ fileMenuModel.resourceButtons.selectButtonDown(); focusSelectedResourceButton(); }
+							Keys.onBacktabPressed: 	{ fileMenuModel.resourceButtons.selectButtonUp();   focusSelectedResourceButton(); }
 							onHoverClicked:			fileMenuModel.resourceButtons.selectedButton = typeRole
 							onClicked:
 							{
@@ -409,8 +467,8 @@ FocusScope
 				anchors.fill:			parent
 				anchors.margins:		parent.border.width
 				source:					resourceScreen.currentQML === "" && resourceScreen.x > resourceScreen.desiredX ? resourceScreen.previousQML : resourceScreen.currentQML
-				Keys.onLeftPressed:		resourceMenu.forceActiveFocus()
-				Keys.onEscapePressed:	resourceMenu.forceActiveFocus()
+				Keys.onLeftPressed:		focusSelectedResourceButton()
+				Keys.onEscapePressed:	focusSelectedResourceButton()
 				clip:					true
 			}
 		}

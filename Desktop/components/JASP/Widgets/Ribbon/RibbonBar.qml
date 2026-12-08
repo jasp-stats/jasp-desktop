@@ -24,6 +24,10 @@ import JASP.Controls
 FocusScope
 {
 	id		: ribbonBar
+
+	Accessible.role:	Accessible.ToolBar
+	Accessible.name:	qsTr("Ribbon Bar")
+
 	height	: ribbonMenu.height
 
 	// This property is required to show filemenu button press in KeyNavigation
@@ -33,7 +37,21 @@ FocusScope
 	function focusOnRibbonMenu()
 	{
 		ribbonMenu.focus = true;
-		ribbonMenu.setCurrentIndex('first');
+		ribbonMenu.focusRibbonButton(0, 1);
+	}
+
+	function focusFileMenuButton()
+	{
+		// Keyboard navigation target: hand focus back to the Main menu button
+		// (and light it up, since MenuArrowButton has no separate focus visual).
+		isFileMenuPressed        = true;
+		fileMenuOpenButton.forceActiveFocus();
+	}
+
+	function focusModulesMenuButton()
+	{
+		modulesPlusButton.showPressed = true;
+		modulesPlusButton.forceActiveFocus();
 	}
 
 	function focusOutRibbonBar()
@@ -74,13 +92,13 @@ FocusScope
 				modulesPlusButton.focus        = false;
 				modulesPlusButton.showPressed  = false;
 				ribbonMenu.focus               = true;
-				ribbonMenu.setCurrentIndex('last');
+				ribbonMenu.focusRibbonButton(-1, -1);
 			}
 			else if (fileMenuOpenButton.focus)
 			{
 				fileMenuOpenButton.focus = false;
 				isFileMenuPressed        = false;
-				showModulesMenuPressed();
+				focusModulesMenuButton();
 			}
 			event.accepted = true;
 		}
@@ -90,14 +108,13 @@ FocusScope
 			{
 				modulesPlusButton.focus       = false;
 				modulesPlusButton.showPressed = false;
-				showFileMenuPressed();
+				focusFileMenuButton();
 			}
 			else if (fileMenuOpenButton.focus)
 			{
 				fileMenuOpenButton.focus = false;
 				isFileMenuPressed        = false;
-				ribbonMenu.focus         = true;
-				ribbonMenu.setCurrentIndex('first')
+				focusOnRibbonMenu();
 			}
 			event.accepted = true;
 		}
@@ -133,14 +150,18 @@ FocusScope
 
 	function showModulesMenuPressed()
 	{
-		modulesPlusButton.forceActiveFocus()
+		// Visual only: keyboard focus belongs inside the opened ModulesMenu
+		// (it focuses its first entry when opened). Pressing the ribbon button
+		// again (Enter/Space) toggles it closed.
 		modulesPlusButton.showPressed = true;
 	}
 
 	function showFileMenuPressed()
 	{
+		// Visual only: keyboard focus belongs inside the opened FileMenu
+		// (it focuses its first entry when opened). Pressing the ribbon button
+		// again (Enter/Space) toggles it closed.
 		isFileMenuPressed        = true;
-		fileMenuOpenButton.forceActiveFocus();
 	}
 
 	Rectangle
@@ -159,6 +180,15 @@ FocusScope
 		z			: 2
 		width		: 0.75 * height
 		focus		: true
+
+		// Keyboard: Return/Enter/Space toggle the menu (same as a mouse click);
+		// Down opens the file menu and moves focus straight into its first
+		// entry; Right/Tab step into the ribbon. Escape or Left inside the
+		// menu hand focus back here.
+		Keys.onReturnPressed:	(event) => { clicked(); event.accepted = true; }
+		Keys.onEnterPressed:	(event) => { clicked(); event.accepted = true; }
+		Keys.onSpacePressed:	(event) => { clicked(); event.accepted = true; }
+		Keys.onDownPressed:		(event) => { if (!fileMenuModel.visible) { clicked(); event.accepted = true; } }
 
 		ALTNavigation.enabled: true
 		ALTNavigation.requestedPostfix: "O"
@@ -211,6 +241,15 @@ FocusScope
 		width		: 0.75 * height
 		showPressed	: modulesMenu.opened
 		z			: 2
+
+		// Keyboard: Return/Enter/Space toggle the menu (same as a mouse click);
+		// Down opens it and moves focus straight into its first entry; Left
+		// steps into the ribbon. Escape or Left/Right inside the menu hand
+		// focus back here.
+		Keys.onReturnPressed:	(event) => { clicked(); event.accepted = true; }
+		Keys.onEnterPressed:	(event) => { clicked(); event.accepted = true; }
+		Keys.onSpacePressed:	(event) => { clicked(); event.accepted = true; }
+		Keys.onDownPressed:		(event) => { if (!modulesMenu.opened) { clicked(); event.accepted = true; } }
 
 		ALTNavigation.enabled: true
 		ALTNavigation.requestedPostfix: "I"
