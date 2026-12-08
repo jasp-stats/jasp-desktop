@@ -1,9 +1,13 @@
 #include <QCoreApplication>
 #include <QSet>
+#include <functional>
 #include "workspace.h"
 #include "qutils.h"
 #include "log.h"
 #include "undostack.h"
+#include "jsonutilities.h"
+#include "datasetrecipes.h"
+#include "recipeparamsmodel.h"
 
 Workspace * Workspace::_singleton = nullptr;
 
@@ -13,6 +17,12 @@ Workspace::Workspace(QObject *parent)
 {
 	assert(!_singleton);
 	_singleton = this;
+
+	//The recipe params models: editor state of the three recipe panes (proper QObjects, so
+	//the pane bindings are reactive by construction instead of relying on var-object writes).
+	_longToWideParams	= new LongToWideParams(this);
+	_wideToLongParams	= new WideToLongParams(this);
+	_mergeParams		= new MergeParams(this);
 
 	//The input-filter list (for the shown computed dataset) depends on the set of datasets, their
 	//filters, and which dataset is shown; forward all of those so QML's `values` binding stays reactive.
@@ -71,7 +81,7 @@ QVariant Workspace::data(const QModelIndex &index, int role) const
 	case int(dataPkgRoles::title):							return cur->title();
 	case int(dataPkgRoles::description):					return cur->descriptionQ();
 	case int(dataPkgRoles::id):								return cur->id();
-	case int(dataPkgRoles::computedColumnType):				return int(cur->codeType());
+	case int(dataPkgRoles::computedColumnType):				return int(cur->dataSetType());
 	case int(dataPkgRoles::columnIsComputed):				return cur->isComputed();
 	}
 	
@@ -120,6 +130,20 @@ void Workspace::dbLoad(std::function<void(float)> progressCallback, Version doUp
 		
 		if(!_shownDataSet)
 			setShownDataSet(_dataSets[id]);
+	}
+	
+	//Storage v2: a database that predates the self-describing cells was just read in
+	//legacy mode - markers ignored, so a legacy string "#123#" stayed the string it always was.
+	//One write-back pass re-encodes every loaded column through the storage-v2 writer (strings
+	//quoted, date/datetime values marked, load-time promotions included), after which the database
+	//is stamped and this happens exactly once per legacy file.
+	if(db().cellsAreLegacy())
+	{
+		for(const auto & idData : _dataSets)
+			for(Column * column : idData.second->columns())
+				column->dbUpdateValues();
+		
+		db().storageCellsUpgraded();
 	}
 	
 	bool prev = _showRSyntax;
@@ -478,7 +502,7 @@ Column *Workspace::createComputedColumn(const std::string &name, int dataSetId, 
 	return nullptr;
 }
 
-DataSet *Workspace::createComputedDataSet(const std::string &name, int defaultInputFilterId, computedColumnType desiredType)
+DataSet *Workspace::createComputedDataSet(const std::string &name, int defaultInputFilterId, computedDataSetType desiredType)
 {
 	DataSet * newSet = createDataSet();
 
@@ -486,13 +510,182 @@ DataSet *Workspace::createComputedDataSet(const std::string &name, int defaultIn
 		return nullptr;
 
 	newSet->setTitle(tq(name));
-	newSet->setCodeType(desiredType);
+	newSet->setDataSetType(desiredType);
 	newSet->setDefaultInputFilterId(defaultInputFilterId);
 	newSet->invalidate();
 
 	setShownDataSet(newSet);
 
 	return newSet;
+}
+
+QStringList Workspace::dataSetColumnNamesByFilter(int filterId)
+{
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!dataSet)
+		return {};
+
+	QStringList out;
+	for(Column * column : dataSet->columns())
+		out << tq(column->name());
+	return out;
+}
+
+QVariantList Workspace::dataSetColumnInfoByFilter(int filterId)
+{
+	//The recipe panes' column lists: each column with its real stored type, so the lists can
+	//show the type icon and compute a transform-on-demand override's "differs" state.
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!dataSet)
+		return {};
+
+	QVariantList out;
+	for(Column * column : dataSet->columns())
+		out.append(QVariantMap{ { "name", tq(column->name()) }, { "type", int(column->type()) } });
+	return out;
+}
+
+QVariantMap Workspace::filterInfo(int filterId)
+{
+	QVariantMap out;
+
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!filter || !dataSet)
+		return out;
+
+	out["dataSetId"]	= dataSet->id();
+	out["dataSetTitle"]	= dataSet->title();
+	out["filterName"]	= tq(filter->name());
+	return out;
+}
+
+QStringList Workspace::columnLabelsByFilter(int filterId, const QString & columnName)
+{
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!dataSet)
+		return {};
+
+	Column * column = dataSet->column(fq(columnName));
+	if(!column)
+		return {};
+
+	QStringList out;
+	for(const Label * label : column->labels())
+		out << tq(label->labelDisplay());
+	return out;
+}
+
+QVariantList Workspace::dataSetTypeOptions() const
+{
+	//The dataset-type dropdown: one entry per computedDataSetType, in enum order. The labels
+	//are user-facing; the value is the enum (as int) the window switches its panes on.
+	static const QMap<computedDataSetType, QString> labels = {
+		{ computedDataSetType::notComputed,			QCoreApplication::translate("Workspace", "Data") },
+		{ computedDataSetType::rCode,				QCoreApplication::translate("Workspace", "R code") },
+		{ computedDataSetType::constructorCode,		QCoreApplication::translate("Workspace", "Constructor") },
+		{ computedDataSetType::longToWide,			QCoreApplication::translate("Workspace", "Long to wide") },
+		{ computedDataSetType::wideToLong,			QCoreApplication::translate("Workspace", "Wide to long") },
+		{ computedDataSetType::merge,				QCoreApplication::translate("Workspace", "Merge datasets") }
+	};
+
+	QVariantList out;
+	for(const computedDataSetType type : computedDataSetTypeToVector())
+		out.append(QVariantMap{ { "label", labels.value(type) }, { "value", int(type) } });
+	return out;
+}
+
+QVariantMap Workspace::generateRecipeRCode(const QString & recipeJson) const
+{
+	QVariantMap out;
+
+	Json::Value root;
+	if(!Json::Reader().parse(fq(recipeJson), root))
+	{
+		out["error"] = "The recipe parameters are not valid JSON.";
+		return out;
+	}
+
+	const std::string recipe = root.get("recipe", "").asString();
+	const Json::Value & params = root.get("params", Json::nullValue);
+
+	try
+	{
+		std::string code;
+		if(recipe == "longToWide")			code = DataSetRecipes::longToWideRCode(params);
+		else if(recipe == "wideToLong")		code = DataSetRecipes::wideToLongRCode(params);
+		else if(recipe == "merge")			code = DataSetRecipes::mergeRCode(params);
+		else
+		{
+			out["error"] = tq("Unknown recipe '" + recipe + "'.");
+			return out;
+		}
+
+		out["code"] = tq(code);
+	}
+	catch(const std::exception & e)
+	{
+		out["error"] = e.what();
+	}
+
+	return out;
+}
+
+void Workspace::syncRecipeParams()
+{
+	//Re-read the shown dataset's constructorJson into the recipe param models: the editor state
+	//is the stored shape, so an apply round-trips exactly. A constructorJson of another type
+	//(the easy constructor's node json, or garbage) resets all three to their defaults.
+	LongToWideParams *		longToWide	= _longToWideParams;
+	WideToLongParams *		wideToLong	= _wideToLongParams;
+	MergeParams *			merge		= _mergeParams;
+
+	longToWide->fromJson(Json::Value(Json::objectValue));	//defaults first
+	wideToLong->fromJson(Json::Value(Json::objectValue));
+	merge->fromJson(Json::Value(Json::objectValue));
+
+	if(!shownDataSet())
+		return;
+
+	Json::Value root;
+	if(!Json::Reader().parse(shownDataSet()->constructorJson(), root) || !root.isObject())
+		return;
+
+	const std::string recipe = root.get("recipe", "").asString();
+	const Json::Value & params = root.get("params", Json::nullValue);
+
+	if(recipe == "longToWide")			longToWide->fromJson(params);
+	else if(recipe == "wideToLong")		wideToLong->fromJson(params);
+	else if(recipe == "merge")			merge->fromJson(params);
+}
+
+QString Workspace::recipeRequestJson(int dataSetType) const
+{
+	const std::string recipe = dataSetType == int(computedDataSetType::longToWide)	? "longToWide"
+							: dataSetType == int(computedDataSetType::wideToLong)	? "wideToLong"
+							: dataSetType == int(computedDataSetType::merge)		? "merge"
+							: "";
+
+	if(recipe.empty())
+		return "";
+
+	Json::Value root(Json::objectValue);
+	root["recipe"] = recipe;
+
+	switch(computedDataSetType(dataSetType))
+	{
+	case computedDataSetType::longToWide:	root["params"] = _longToWideParams->toJson();	break;
+	case computedDataSetType::wideToLong:	root["params"] = _wideToLongParams->toJson();	break;
+	case computedDataSetType::merge:		root["params"] = _mergeParams->toJson();		break;
+	default:								return "";
+	}
+
+	Json::StreamWriterBuilder builder;
+	builder["indentation"] = "";
+	return tq(Json::writeString(builder, root));
 }
 
 QStringList Workspace::dataSetNames() const
@@ -1408,95 +1601,283 @@ int Workspace::filterIdByName(int dataSetId, const QString & filterName)
 	return filter ? filter->id() : -1;
 }
 
-bool Workspace::wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target) const
+std::vector<DataSet *> Workspace::computedDataSetInputDataSets(DataSet * ds)
 {
-	std::set<int> visited;
-	DataSet * cur = target;
-	while (cur)
-	{
-		if (cur == me)
-			return true;
+	std::vector<DataSet *> out;
 
-		if (!visited.insert(cur->id()).second)
-			return false; //Reached a node we have seen; not a loop involving me.
+	if(!ds)
+		return out;
 
-		if (!cur->isComputed() || !cur->defaultInputDataSet())
-			return false;
+	std::set<int> dataSetIds;
+	for(const int filterId : ds->allInputFilterIds())
+		if(Filter * filter = filterById(filterId))
+			if(filter->data() && dataSetIds.insert(filter->data()->id()).second)
+				out.push_back(filter->data());
 
-		cur = cur->defaultInputDataSet();
-	}
-
-	return false;
+	return out;
 }
 
-bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage) const
-{
-	std::set<int> globalVisited;
+static const std::string kComputedDataSetLoopMessage = "A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle.";
 
-	for (const auto & idData : _dataSets)
+void Workspace::refreshComputedDataSetLoopWarnings()
+{
+	std::string loopError;
+	const bool loop = computedDataSetsHaveLoop(loopError);
+
+	for(const auto & idData : _dataSets)
 	{
 		DataSet * ds = idData.second;
-		if (!ds->isComputed() || globalVisited.count(ds->id()))
+		if(!ds->isComputed())
 			continue;
 
-		std::set<int> chain;
-		DataSet * cur = ds;
-
-		while (cur && cur->isComputed())
+		if(loop)
 		{
-			if (!chain.insert(cur->id()).second)
-			{
-				errorMessage = "A loop was found between your computed datasets and their input datasets. Change one of the input selections to break the circle.";
-				return true;
-			}
-
-			if (!cur->defaultInputDataSet())
-				break;
-
-			cur = cur->defaultInputDataSet();
+			if(ds->invalidated())
+				ds->setError(loopError);
 		}
+		else if(ds->error() == kComputedDataSetLoopMessage)
+			ds->setError("");	//the circle was broken: only the loop message clears, real compute errors survive
+	}
+}
 
-		globalVisited.insert(chain.begin(), chain.end());
+bool Workspace::wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target)
+{
+	//Is `me` reachable from `target` by following each computed dataset's inputs (the persisted
+	//default input plus the qualified references in its code)? If so, making me depend on target
+	//closes a cycle.
+	std::set<int> visited;
+
+	//Note: this walks through const-ness on purpose (see computedDataSetInputDataSets).
+	std::vector<DataSet *> open{ target };
+
+	while(!open.empty())
+	{
+		DataSet * cur = open.back();
+		open.pop_back();
+
+		if(!cur)
+			continue;
+
+		if(cur == me)
+			return true;
+
+		if(!visited.insert(cur->id()).second || !cur->isComputed())
+			continue;
+
+		for(DataSet * input : const_cast<Workspace *>(this)->computedDataSetInputDataSets(cur))
+			open.push_back(input);
 	}
 
 	return false;
 }
 
-void Workspace::setDataSetComputed(const QString & name, bool computed)
+bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage)
+{
+	//Depth-first over the computed datasets' inputs: a dataset that re-enters the current path
+	//closes a cycle. The detector over-approximates on purpose (the shared scanner also sees
+	//column names inside string literals), which is fine: loops are a warning, never a refusal
+	//(same philosophy as computed columns).
+	std::set<int> done,
+					onPath;
+
+	std::function<bool(DataSet *)> visit = [&](DataSet * ds) -> bool
+	{
+		if(!ds || !ds->isComputed() || done.count(ds->id()))
+			return false;
+
+		if(!onPath.insert(ds->id()).second)
+		{
+			errorMessage = kComputedDataSetLoopMessage;
+			return true;
+		}
+
+		for(DataSet * input : computedDataSetInputDataSets(ds))
+			if(visit(input))
+				return true;
+
+		onPath.erase(ds->id());
+		done.insert(ds->id());
+		return false;
+	};
+
+	for(const auto & idData : _dataSets)
+		if(visit(idData.second))
+			return true;
+
+	return false;
+}
+
+void Workspace::patchConstructorJsonsForColumnChurn(DataSet * churned, const strstrmap & renamed, const stringvec & removed)
+{
+	if(!churned || (renamed.empty() && removed.empty()))
+		return;
+
+	const stringset removedSet(removed.begin(), removed.end());
+	const std::string churnedTitle = fq(churned->title());
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		//computed datasets: their constructor's BARE nodes are the input dataset's columns.
+		if(ds->isComputed())
+		{
+			const std::string patched = JsonUtilities::replaceColumnNamesInScriptJSONStr(ds->constructorJson(), renamed, churnedTitle, ds->defaultInputDataSet() == churned);
+			const std::string afterRemove = removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, ds->defaultInputDataSet() == churned);
+			if(afterRemove != ds->constructorJson())
+				ds->setConstructorJson(afterRemove);
+		}
+
+		//filters: a filter constructor's BARE nodes are its own dataset's columns.
+		for(Filter * filter : ds->filters())
+			if(filter)
+			{
+				const std::string patched = JsonUtilities::replaceColumnNamesInScriptJSONStr(filter->constructorJson(), renamed, churnedTitle, ds == churned);
+				const std::string afterRemove = removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, ds == churned);
+				if(afterRemove != filter->constructorJson())
+					filter->setConstructorJson(afterRemove);
+			}
+
+		//computed columns: their constructor's BARE nodes are the column's own dataset's columns.
+		for(Column * col : ds->columns())
+			if(col && col->isComputed())
+			{
+				const Json::Value & before = col->constructorJson();
+				Json::Value patched = before;
+				if(!renamed.empty())
+					JsonUtilities::replaceColumnNamesInScriptJSONRef(patched, renamed, churnedTitle, ds == churned);
+				if(!removedSet.empty())
+					JsonUtilities::removeColumnsFromScriptJSONRef(patched, removedSet, churnedTitle, ds == churned);
+				if(!(patched == before))
+					col->setConstructorJson(patched);
+			}
+	}
+}
+
+void Workspace::patchConstructorJsonsForDataSetRetitle(DataSet * retitled, const std::string & oldTitle)
+{
+	if(!retitled || oldTitle.empty() || oldTitle == fq(retitled->title()))
+		return;
+
+	const std::string newTitle = fq(retitled->title());
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(ds->isComputed())
+		{
+			const std::string patched = JsonUtilities::replaceDataSetNameInScriptJSONStr(ds->constructorJson(), oldTitle, newTitle);
+			if(patched != ds->constructorJson())
+				ds->setConstructorJson(patched);
+		}
+
+		for(Filter * filter : ds->filters())
+			if(filter)
+			{
+				const std::string patched = JsonUtilities::replaceDataSetNameInScriptJSONStr(filter->constructorJson(), oldTitle, newTitle);
+				if(patched != filter->constructorJson())
+					filter->setConstructorJson(patched);
+			}
+
+		for(Column * col : ds->columns())
+			if(col && col->isComputed())
+			{
+				const Json::Value & before = col->constructorJson();
+				Json::Value patched = before;
+				JsonUtilities::replaceDataSetNameInScriptJSONRef(patched, oldTitle, newTitle);
+				if(!(patched == before))
+					col->setConstructorJson(patched);
+			}
+	}
+}
+
+void Workspace::patchConstructorJsonsForFilterRename(Filter * renamedFilter, const std::string & oldFilterName)
+{
+	//Only NAMED filters are referenced by name in stamped nodes; the default filter's name is a
+	//constant (and nodes referencing it carry an empty filterName instead).
+	if(!renamedFilter || !renamedFilter->data() || oldFilterName.empty() || oldFilterName == renamedFilter->name() || renamedFilter->name() == DEFAULT_FILTER_NAME)
+		return;
+
+	const std::string ownerTitle = fq(renamedFilter->data()->title());
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(ds->isComputed())
+		{
+			const std::string patched = JsonUtilities::replaceFilterNameInScriptJSONStr(ds->constructorJson(), ownerTitle, oldFilterName, renamedFilter->name());
+			if(patched != ds->constructorJson())
+				ds->setConstructorJson(patched);
+		}
+
+		for(Filter * filter : ds->filters())
+			if(filter)
+			{
+				const std::string patched = JsonUtilities::replaceFilterNameInScriptJSONStr(filter->constructorJson(), ownerTitle, oldFilterName, renamedFilter->name());
+				if(patched != filter->constructorJson())
+					filter->setConstructorJson(patched);
+			}
+
+		for(Column * col : ds->columns())
+			if(col && col->isComputed())
+			{
+				const Json::Value & before = col->constructorJson();
+				Json::Value patched = before;
+				JsonUtilities::replaceFilterNameInScriptJSONRef(patched, ownerTitle, oldFilterName, renamedFilter->name());
+				if(!(patched == before))
+					col->setConstructorJson(patched);
+			}
+	}
+}
+
+void Workspace::setDataSetComputed(const QString & name, int dataSetType)
+{
+	setDataSetComputed(name, static_cast<computedDataSetType>(dataSetType));
+}
+
+void Workspace::setDataSetComputed(const QString & name, computedDataSetType dataSetType)
 {
 	DataSet * ds = dataSetByName(fq(name));
-	if(!ds || computed == ds->isComputed())
+	if(!ds || dataSetType == ds->dataSetType())
 		return;
 
 	if(ds != shownDataSet())
 		setShownDataSet(ds);
 
-	if(computed)
+	if(dataSetType != computedDataSetType::notComputed)
 	{
-		ds->setCodeType(computedColumnType::rCode);
+		ds->setDataSetType(dataSetType);
 
 		if(!ds->defaultInputDataSet())
 		{
-			//Pick the first other dataset whose default filter does not close a loop (e.g. another
-			//computed dataset that (in)directly depends on this one must not be chosen, or we would
-			//create A <- B <- A).
-			DataSet * candidate = nullptr;
+			//Prefer an input that does not close a loop (e.g. another computed dataset that
+			//(in)directly depends on this one would create A <- B <- A), but never refuse: when
+			//every candidate would close one, take the first anyway - loops are a warning (same
+			//philosophy as computed columns), surfaced by refreshComputedDataSetLoopWarnings.
+			DataSet	*	loopFree	= nullptr,
+					*	first		= nullptr;
 			for(const auto & idData : _dataSets)
-				if(idData.second != ds && !wouldCreateComputedDataSetLoop(ds, idData.second))
+			{
+				if(idData.second == ds)
+					continue;
+				if(!first)
+					first = idData.second;
+				if(!wouldCreateComputedDataSetLoop(ds, idData.second))
 				{
-					candidate = idData.second;
+					loopFree = idData.second;
 					break;
 				}
+			}
 
+			DataSet * candidate = loopFree ? loopFree : first;
 			if(candidate && candidate->defaultFilter())
 				ds->setDefaultInputFilterId(candidate->defaultFilter()->id());
 		}
-
-		if(ds->defaultInputDataSet() && wouldCreateComputedDataSetLoop(ds, ds->defaultInputDataSet()))
-			ds->setError("The filter chosen as input for this computed dataset would create a loop between the computed datasets.");
 	}
 	else
-		ds->setCodeType(computedColumnType::notComputed);
+		ds->setDataSetType(computedDataSetType::notComputed);
 
 	DataSets sets = dataSets();
 

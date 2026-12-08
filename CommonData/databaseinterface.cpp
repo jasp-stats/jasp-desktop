@@ -26,6 +26,8 @@
 #include <thread>
 #include "utils.h"
 #include <cassert>
+#include <iomanip>
+#include <locale>
 #include <ranges>
 #include "log.h"
 
@@ -33,6 +35,112 @@ DatabaseInterface * DatabaseInterface::_singleton	= nullptr;
 
 thread_local 	int			_transactionWriteDepth	= 0,
 							_transactionReadDepth	= 0;
+
+// ---------------------------------------------------------------------------
+// Storage v2 cell spellings. A stored cell is self-describing so a
+// column-type change is a pure metadata flip and interpretation happens at read:
+//   REAL/INTEGER	plain unmarked double (C locale by construction)
+//   ##N##			days since 1970-01-01 (date)
+//   #N#				datetime seconds, UTC (fractional allowed)
+//   "..."			JASP string, quotes added by the writer at bind time and
+//					stripped on read; embedded quotes are doubled ("")
+//   nan/inf/neg_inf	existing sentinels (missing / +-infinity)
+//   NULL/empty		missing
+// ---------------------------------------------------------------------------
+
+/// Doubles every '"' so the reader can strip exactly the outer pair again.
+static std::string _dbQuoteString(const std::string & str)
+{
+	std::string quoted;
+	quoted.reserve(str.size() + 2);
+	quoted += '"';
+
+	for(char c : str)
+	{
+		quoted += c;
+		if(c == '"')	quoted += '"';
+	}
+
+	quoted += '"';
+	return quoted;
+}
+
+/// The inverse of _dbQuoteString: strips exactly the outer quotes and undoubles the embedded ones.
+/// Returns false when the cell is not a quoted string at all (no/balanced-otherwise quotes).
+static bool _dbUnquoteString(const std::string & cell, std::string & unquoted)
+{
+	if(cell.size() < 2 || cell.front() != '"' || cell.back() != '"')
+		return false;
+
+	unquoted.clear();
+	unquoted.reserve(cell.size() - 2);
+
+	for(size_t i = 1; i + 1 < cell.size(); i++)
+	{
+		unquoted += cell[i];
+		if(cell[i] == '"' && i + 2 < cell.size() && cell[i + 1] == '"')	i++; //a doubled quote: consume both
+	}
+
+	return true;
+}
+
+/// Recognizes the two storage-v2 markers, both delimiters required (`##N##` / `#N#`), so a bare
+/// `#1` or `##1` is not a marker and quoted user strings (which start with `"`) can never collide
+/// with one. The payload is validated by the caller (corrupt -> plain-text fallback).
+static ValueMarker _dbMarkerPayload(const std::string & cell, std::string & payload)
+{
+	if(cell.size() >= 4 && cell.compare(0, 2, "##") == 0 && cell.compare(cell.size() - 2, 2, "##") == 0)
+	{
+		payload = cell.substr(2, cell.size() - 4);
+		return ValueMarker::Days;
+	}
+
+	if(cell.size() >= 3 && cell.front() == '#' && cell.back() == '#')
+	{
+		payload = cell.substr(1, cell.size() - 2);
+		return ValueMarker::Seconds;
+	}
+
+	return ValueMarker::Plain;
+}
+
+/// The DB spelling of a text row. The writer quotes the cell so adversarial user strings
+/// ("#1#", "##x##", '"quoted"') cannot collide with a marker, a sentinel or the quoting itself.
+/// The sentinel spellings and the empty string stay bare: they are the encoding of
+/// missing/infinite rows (which carry their sentinel text in the in-memory _strs), and quoting
+/// them would turn missing values into literal strings.
+static std::string _dbTextCellForDb(const std::string & str)
+{
+	static const std::string _inf		= dbDblToString(dbDbl::inf);
+	static const std::string _neg_inf	= dbDblToString(dbDbl::neg_inf);
+	static const std::string _nan		= dbDblToString(dbDbl::nan);
+
+	if(str.empty() || str == _inf || str == _neg_inf || str == _nan)
+		return str;
+
+	return _dbQuoteString(str);
+}
+
+/// Max-precision C-locale spelling of a finite double, for the marker payloads (the database is
+/// always written in the C locale, whatever interface locale the user runs, and the interface
+/// locale hooks must not touch this - unlike ColumnUtils::doubleToStringMaxPrec, which routes
+/// through them when installed).
+static std::string _dbDoubleToMaxPrecC(double dbl)
+{
+	static const int maxPrecision = std::numeric_limits<long double>::digits10 + 1;
+
+	std::ostringstream conv;
+	conv.imbue(std::locale::classic());
+	conv << std::setprecision(maxPrecision) << dbl;
+	return conv.str();
+}
+
+/// markers is allowed to be shorter than row (all-Plain default), so callers that build their
+/// vectors without markers keep compiling and behaving exactly as before.
+static inline ValueMarker _dbMarkerAt(const std::vector<ValueMarker> & markers, size_t row)
+{
+	return row < markers.size() ? markers[row] : ValueMarker::Plain;
+}
 
 
 //#define SIR_LOG_A_LOT
@@ -66,6 +174,35 @@ void DatabaseInterface::upgradeDBFromVersion(Version originalVersion)
 		_transactionWriteDepth = 0;
 		throw;
 	}
+
+	//Storage v2: a database that predates the self-describing cells must be READ without
+	//marker interpretation - a legacy string "#123#" is a string, not a datetime-seconds marker ("we
+	//did not have this feature then"). The stamp lives in the database itself (PRAGMA user_version)
+	//rather than in the file's version number: release builds and development builds of this branch
+	//both stamp jaspVersion 1.0.0, so the manifest cannot tell a pre-marker database from an
+	//already-re-encoded one - the stamp travels inside the sqlite file and is exact. The reader
+	//honors the flag until the one-time re-encode (Workspace::upgradeLegacyStorageCells) has
+	//re-encoded every loaded column, after which the database is stamped and read normally.
+	_legacyCellReading = _storageVersion() < 2;
+
+	if(_legacyCellReading)
+		Log::log() << "Database predates the self-describing cells: reading its values without marker interpretation until the one-time re-encode." << std::endl;
+}
+
+/// The database's storage stamp (PRAGMA user_version): < 2 means its cells predate the
+/// self-describing spellings (storage v2).
+int DatabaseInterface::_storageVersion()
+{
+	return runStatementsId("PRAGMA user_version;");
+}
+
+/// The one-time re-encode of a legacy database is done (Workspace::upgradeLegacyStorageCells wrote
+/// every loaded column back through the storage-v2 writer): stamp the database as v2 and read
+/// markers normally from now on.
+void DatabaseInterface::storageCellsUpgraded()
+{
+	runStatements("PRAGMA user_version = 2;");
+	_legacyCellReading = false;
 }
 
 //The actual migration statements. Kept separate from upgradeDBFromVersion so that one can wrap them
@@ -183,11 +320,18 @@ void DatabaseInterface::_upgradeDBStatements(Version originalVersion)
 		runStatements("ALTER TABLE DataSets  ADD COLUMN error				TEXT NULL;");
 	if(!tableHasColumn("DataSets", "defaultInputFilter"))
 		runStatements("ALTER TABLE DataSets  ADD COLUMN defaultInputFilter INT NULL;");
+	if(!tableHasColumn("DataSets", "constructorJson"))
+		runStatements("ALTER TABLE DataSets  ADD COLUMN constructorJson	TEXT NULL;");
 	//Not tied to a version: both were added while jaspfiles were already being written with the version number of their release
 	if(!tableHasColumn("DataSets", "csvDelimiter"))
 		runStatements("ALTER TABLE DataSets ADD COLUMN csvDelimiter INT DEFAULT 0;");
 	if(!tableHasColumn("DataSets", "importLocale"))
 		runStatements("ALTER TABLE DataSets ADD COLUMN importLocale TEXT DEFAULT \"\";");
+	//What the csv preview decided per column (currency/date/datetime, see CsvPreviewModel), as a JSON object
+	//{columnName: {type, code}}, so that synchronising re-applies the decisions instead of re-sniffing. Not
+	//version-gated either, same reason as csvDelimiter/importLocale.
+	if(!tableHasColumn("DataSets", "csvColumnTypes"))
+		runStatements("ALTER TABLE DataSets ADD COLUMN csvColumnTypes TEXT NULL;");
 
 	//Per-column display width the user dragged in the data view (presentation state, not data:
 	//so also not tied to a version, just an existence check like the columns above). NULL/-1 = auto width.
@@ -202,6 +346,19 @@ void DatabaseInterface::_upgradeDBStatements(Version originalVersion)
 	if(!tableHasColumn("Filters", "sortDescending"))
 		runStatements("ALTER TABLE Filters ADD COLUMN sortDescending	INT NULL;");
 
+	//Per-column data-fact metadata for the currency/date/datetime column types: the column's
+	//currency ISO code and its IANA timezone. Like the block above these are deliberately NOT
+	//version-gated: the checks are no-ops once the columns exist, so running them on every load
+	//is harmless. Old files simply have NULL for both.
+	if(!tableHasColumn("Columns", "currencyCode"))
+		runStatements("ALTER TABLE Columns ADD COLUMN currencyCode TEXT NULL;");
+	if(!tableHasColumn("Columns", "timezone"))
+		runStatements("ALTER TABLE Columns ADD COLUMN timezone TEXT NULL;");
+
+	//Storage v2: cells become self-describing. A database that predates this (no
+	//user_version stamp) is *read* in legacy mode - markers ignored, a legacy string "#123#" is
+	//the string it always was - and re-encoded once after the full workspace load (see
+	//Workspace::dbLoad); fresh databases are stamped at creation.
 
 }
 
@@ -223,7 +380,7 @@ DatabaseInterface::~DatabaseInterface()
 }
 
 
-int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale)
+int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale, const std::string & csvColumnTypes)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetInsert);
 	
@@ -238,6 +395,7 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 		sqlite3_bind_int(stmt,	6, dataSynch);
 		sqlite3_bind_int(stmt,	7, csvDelimiter);
 		sqlite3_bind_text(stmt, 8, importLocale.c_str(),	importLocale.length(),		SQLITE_TRANSIENT);
+		sqlite3_bind_text(stmt, 9, csvColumnTypes.c_str(),	csvColumnTypes.length(),	SQLITE_TRANSIENT);
 
 	};
 
@@ -245,7 +403,7 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 	int id = -1;
 	try
 	{
-		id = runStatementsId("INSERT INTO DataSets (dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, dataFileSynch, csvDelimiter, importLocale) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;", prepare);
+		id = runStatementsId("INSERT INTO DataSets (dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, dataFileSynch, csvDelimiter, importLocale, csvColumnTypes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;", prepare);
 
 		if(tableExists(dataSetName(id)))
 			throw std::runtime_error("Table '" + dataSetName(id) + "' already exists!");
@@ -269,7 +427,7 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 	return id;
 }
 
-void DatabaseInterface::dataSetUpdate(int dataSetId,	const std::string & title, const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale)
+void DatabaseInterface::dataSetUpdate(int dataSetId,	const std::string & title, const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale, const std::string & csvColumnTypes)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetUpdate);
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
@@ -283,15 +441,16 @@ void DatabaseInterface::dataSetUpdate(int dataSetId,	const std::string & title, 
 		sqlite3_bind_int(stmt,	7, dataSynch);
 		sqlite3_bind_int(stmt,	8, csvDelimiter);
 		sqlite3_bind_text(stmt, 9, importLocale.c_str(),	importLocale.length(),		SQLITE_TRANSIENT);
-		sqlite3_bind_int(stmt, 10, dataSetId);
+		sqlite3_bind_text(stmt, 10, csvColumnTypes.c_str(),	csvColumnTypes.length(),	SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt, 11, dataSetId);
 	};
 
 	//Log::log() << "UPDATE DataSet " << dataSetId << " with Empty Values: " << emptyValuesJson << std::endl;
 
-	runStatements("UPDATE DataSets SET dataFilePath=?, title=?, dataFileTimestamp=?, description=?, databaseJson=?, emptyValuesJson=?, dataFileSynch=?, csvDelimiter=?, importLocale=?, revision=revision+1 WHERE id = ?;", prepare);
+	runStatements("UPDATE DataSets SET dataFilePath=?, title=?, dataFileTimestamp=?, description=?, databaseJson=?, emptyValuesJson=?, dataFileSynch=?, csvDelimiter=?, importLocale=?, csvColumnTypes=?, revision=revision+1 WHERE id = ?;", prepare);
 }
 
-void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::string & dataFilePath, long & dataFileTimestamp, std::string & description, std::string & databaseJson, std::string & emptyValuesJson, int & revision, bool & dataSynch, char & csvDelimiter, std::string & importLocale)
+void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::string & dataFilePath, long & dataFileTimestamp, std::string & description, std::string & databaseJson, std::string & emptyValuesJson, int & revision, bool & dataSynch, char & csvDelimiter, std::string & importLocale, std::string & csvColumnTypes)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetLoad);
 
@@ -304,7 +463,7 @@ void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::str
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 10);
+		assert(colCount == 11);
 
 		dataFilePath		= _wrap_sqlite3_column_text(stmt, 0);
 		title				= _wrap_sqlite3_column_text(stmt, 1);
@@ -316,31 +475,33 @@ void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::str
 		dataSynch			= sqlite3_column_int(	stmt, 7);
 		csvDelimiter		= static_cast<char>(sqlite3_column_int(stmt, 8));
 		importLocale		= _wrap_sqlite3_column_text(stmt, 9);
+		csvColumnTypes		= _wrap_sqlite3_column_text(stmt, 10);
 
 		//Log::log() << "Output loadDataset(dataSetId="<<dataSetId<<") had (dataFilePath='"<<dataFilePath<<"', databaseJson='"<<databaseJson<<"', emptyValuesJson='"<<emptyValuesJson<<"')" << std::endl;
 	};
 
-	runStatements("SELECT dataFilePath, title, dataFileTimestamp, description, databaseJson, emptyValuesJson, revision, dataFileSynch, csvDelimiter, importLocale FROM DataSets WHERE id = ?;", prepare, processRow);
+	runStatements("SELECT dataFilePath, title, dataFileTimestamp, description, databaseJson, emptyValuesJson, revision, dataFileSynch, csvDelimiter, importLocale, csvColumnTypes FROM DataSets WHERE id = ?;", prepare, processRow);
 }
 
-void DatabaseInterface::dataSetSetComputedInfo(int dataSetId, bool invalidated, computedColumnType codeType, const std::string & rCode, const std::string & error, int defaultInputFilter)
+void DatabaseInterface::dataSetSetComputedInfo(int dataSetId, bool invalidated, computedDataSetType dataSetType, const std::string & rCode, const std::string & error, int defaultInputFilter, const std::string & constructorJson)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetSetComputedInfo);
 
-	runStatements("UPDATE DataSets SET invalidated=?, codeType=?, rCode=?, error=?, defaultInputFilter=? WHERE id=?;", [&](sqlite3_stmt * stmt)
+	runStatements("UPDATE DataSets SET invalidated=?, codeType=?, rCode=?, error=?, defaultInputFilter=?, constructorJson=? WHERE id=?;", [&](sqlite3_stmt * stmt)
 	{
-		std::string codeT = computedColumnTypeToString(codeType);
+		std::string codeT = computedDataSetTypeToString(dataSetType);
 
 		sqlite3_bind_int(stmt,  1, int(invalidated));
 		sqlite3_bind_text(stmt, 2, codeT.c_str(),		codeT.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 3, rCode.c_str(),		rCode.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 4, error.c_str(),		error.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_int(stmt,  5, defaultInputFilter);
-		sqlite3_bind_int(stmt,  6, dataSetId);
+		sqlite3_bind_text(stmt, 6, constructorJson.c_str(),	constructorJson.length(),	SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt,  7, dataSetId);
 	});
 }
 
-void DatabaseInterface::dataSetGetComputedInfo(int dataSetId, bool & invalidated, computedColumnType & codeType, std::string & rCode, std::string & error, int & defaultInputFilter)
+void DatabaseInterface::dataSetGetComputedInfo(int dataSetId, bool & invalidated, computedDataSetType & dataSetType, std::string & rCode, std::string & error, int & defaultInputFilter, std::string & constructorJson)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetGetComputedInfo);
 
@@ -353,23 +514,23 @@ void DatabaseInterface::dataSetGetComputedInfo(int dataSetId, bool & invalidated
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 5);
+		assert(colCount == 6);
 
 					invalidated			= sqlite3_column_int(		stmt,	0);
 		std::string codeTypeStr			= _wrap_sqlite3_column_text(stmt,	1);
 					rCode				= _wrap_sqlite3_column_text(stmt,	2);
 					error				= _wrap_sqlite3_column_text(stmt,	3);
 					defaultInputFilter	= sqlite3_column_int(		stmt,	4);
+					constructorJson		= _wrap_sqlite3_column_text(stmt,	5);
 
-		codeType = computedColumnType::notComputed;
+		//The stored strings are the same value names computedColumnType used to persist, so
+		//files written before computedDataSetType existed load unchanged.
+		dataSetType = computedDataSetType::notComputed;
 		if (!codeTypeStr.empty())
-		{
-			try { codeType = computedColumnTypeFromString(codeTypeStr); }
-			catch(...) {}
-		}
+			dataSetType = computedDataSetTypeFromString(codeTypeStr, computedDataSetType::notComputed);
 	};
 
-	runStatements("SELECT invalidated, codeType, rCode, error, defaultInputFilter FROM DataSets WHERE id = ?;", prepare, processRow);
+	runStatements("SELECT invalidated, codeType, rCode, error, defaultInputFilter, constructorJson FROM DataSets WHERE id = ?;", prepare, processRow);
 }
 
 int DatabaseInterface::dataSetColCount(int dataSetId)
@@ -879,10 +1040,15 @@ void DatabaseInterface::dataSetBatchedValuesUpdate(DataSet * data, Columns colum
 			else
 			{
 				const std::string & str = col->strs()[rowOutside];
+				
 				if(str.empty())
-					_doubleTroubleBinder(stmt, i++, col->dbls()[rowOutside]);
+					_doubleTroubleBinder(stmt, i++, col->dbls()[rowOutside], _dbMarkerAt(col->markers(), rowOutside));
 				else
-					sqlite3_bind_text(stmt, i++, str.c_str(), str.length(), SQLITE_TRANSIENT);
+				{
+					//A text row: quoted by the writer (storage v2), see columnSetValues.
+					const std::string cell = _dbTextCellForDb(str);
+					sqlite3_bind_text(stmt, i++, cell.c_str(), cell.length(), SQLITE_TRANSIENT);
+				}
 			}
 
 		sqlite3_bind_int(stmt,	i++, data->defaultFilter()->filtered()[rowOutside]);
@@ -1005,10 +1171,12 @@ void DatabaseInterface::dataSetBatchedValuesLoad(DataSet *data, std::function<vo
 				else
 				{
 					std::string		dbStr;
-					double			dbDbl = _doubleTroubleReader(stmt, colI, &dbStr);
+					ValueMarker		dbMarker	= ValueMarker::Plain;
+					double			dbDbl		= _doubleTroubleReader(stmt, colI, &dbStr, &dbMarker);
 		
-					col->_strs[row] = dbStr;
-					col->_dbls[row] = dbDbl;
+					col->_markers[row]	= dbMarker;
+					col->_strs[row]		= dbStr;
+					col->_dbls[row]		= dbDbl;
 				}
 			}
 	
@@ -1017,6 +1185,11 @@ void DatabaseInterface::dataSetBatchedValuesLoad(DataSet *data, std::function<vo
 		};
 	
 		runStatements(statement.str(), prepare, processRow);
+		
+		//Storage v2: a quoted string in a date/datetime/currency column crystallizes
+		//into its canonical number on load (promotion), so the next write stores the marked form.
+		for(Column * col : group)
+			col->_promoteStoredStringsAfterLoad();
 	};
 	
 	//Ok, split up columns into some groups so we can use multiple threads
@@ -1170,7 +1343,7 @@ void DatabaseInterface::columnSetValues(int columnId, const intvec &ints)
 	transactionWriteEnd();
 }
 
-void DatabaseInterface::columnSetValues(int columnId, const doublevec &dbls, const stringvec &strs)
+void DatabaseInterface::columnSetValues(int columnId, const doublevec &dbls, const stringvec &strs, const std::vector<ValueMarker> &markers)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::columnSetValues ints);
 	transactionWriteBegin();
@@ -1194,9 +1367,14 @@ void DatabaseInterface::columnSetValues(int columnId, const doublevec &dbls, con
 			bindParamStore = [&](sqlite3_stmt * stmt)
 			{
 				if(!std::isnan(dbls[rowOutside]))
-					_doubleTroubleBinder(	stmt,	1, dbls[rowOutside]);
+					_doubleTroubleBinder(	stmt,	1, dbls[rowOutside], _dbMarkerAt(markers, rowOutside));
 				else
-					sqlite3_bind_text(		stmt,	1, strs[rowOutside].c_str(), strs[rowOutside].size(), SQLITE_TRANSIENT);
+				{
+					//A text row: the writer quotes it (storage v2) so it cannot collide
+					//with a marker, a sentinel or the quoting itself.
+					const std::string cell = _dbTextCellForDb(strs[rowOutside]);
+					sqlite3_bind_text(		stmt,	1, cell.c_str(), cell.size(), SQLITE_TRANSIENT);
+				}
 				sqlite3_bind_int(			stmt,	2, rowOutside+1);
 			};
 
@@ -1221,7 +1399,7 @@ void DatabaseInterface::columnSetValue(int columnId, size_t row, int valueInt)
 	});
 }
 
-void DatabaseInterface::columnSetValue(int columnId, size_t row, double valueDbl, const std::string & valueStr)
+void DatabaseInterface::columnSetValue(int columnId, size_t row, double valueDbl, const std::string & valueStr, ValueMarker marker)
 {
 	const int dataSetId = columnGetDataSetId(columnId);
 	
@@ -1230,14 +1408,18 @@ void DatabaseInterface::columnSetValue(int columnId, size_t row, double valueDbl
 	runStatements(updateStatement, [&](sqlite3_stmt * stmt)
 	{
 		if(!std::isnan(valueDbl))
-			_doubleTroubleBinder(	stmt,	1, valueDbl);
+			_doubleTroubleBinder(	stmt,	1, valueDbl, marker);
 		else
-			sqlite3_bind_text(		stmt,	1, valueStr.c_str(), valueStr.size(), SQLITE_TRANSIENT);
+		{
+			//A text row: quoted by the writer (storage v2), see columnSetValues.
+			const std::string cell = _dbTextCellForDb(valueStr);
+			sqlite3_bind_text(		stmt,	1, cell.c_str(), cell.size(), SQLITE_TRANSIENT);
+		}
 		sqlite3_bind_int(			stmt,	2, row+1);
 	});
 }
 
-void DatabaseInterface::_doubleTroubleBinder(sqlite3_stmt * stmt, int param, double dbl)
+void DatabaseInterface::_doubleTroubleBinder(sqlite3_stmt * stmt, int param, double dbl, ValueMarker marker)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::_doubleTroubleBinder);
 	
@@ -1246,18 +1428,39 @@ void DatabaseInterface::_doubleTroubleBinder(sqlite3_stmt * stmt, int param, dou
 		const std::string storeThis = dbDblToString(std::isnan(dbl) ? dbDbl::nan : dbl < 0 ? dbDbl::neg_inf : dbDbl::inf);
 		sqlite3_bind_text(stmt, param, storeThis.c_str(), storeThis.size(), SQLITE_TRANSIENT);
 	}
+	else if(marker == ValueMarker::Days) ///< storage v2: days since 1970-01-01 spelled `##N##`
+	{
+		const std::string storeThis = "##" + _dbDoubleToMaxPrecC(dbl) + "##";
+		sqlite3_bind_text(stmt, param, storeThis.c_str(), storeThis.size(), SQLITE_TRANSIENT);
+	}
+	else if(marker == ValueMarker::Seconds) ///< storage v2: epoch seconds UTC spelled `#N#`
+	{
+		const std::string storeThis = "#" + _dbDoubleToMaxPrecC(dbl) + "#";
+		sqlite3_bind_text(stmt, param, storeThis.c_str(), storeThis.size(), SQLITE_TRANSIENT);
+	}
 	else
 		sqlite3_bind_double(stmt, param, dbl);
 }
 
-double DatabaseInterface::_doubleTroubleReader(sqlite3_stmt * stmt, int colI, std::string * textReturn)
+double DatabaseInterface::_doubleTroubleReader(sqlite3_stmt * stmt, int colI, std::string * textReturn, ValueMarker * markerReturn)
 {	
 	JASPTIMER_SCOPE(DatabaseInterface::_doubleTroubleReader);
 
-	const std::string strVal = _wrap_sqlite3_column_text(stmt, colI);
-
+	if(markerReturn)
+		*markerReturn = ValueMarker::Plain;
+	
 	if(textReturn)
 		*textReturn = "";
+	
+	//Storage v2 fast path: REAL/INTEGER cells are finite plain doubles by construction (the binder
+	//never binds NaN/Inf as doubles, and sqlite stores integral reals of a NUMERIC column as
+	//INTEGER), so skip the stringification entirely.
+	const int cellType = sqlite3_column_type(stmt, colI);
+	
+	if(cellType == SQLITE_FLOAT || cellType == SQLITE_INTEGER)
+		return sqlite3_column_double(stmt, colI);
+	
+	const std::string strVal = _wrap_sqlite3_column_text(stmt, colI);
 	
 	if(!strVal.empty())
 	{
@@ -1272,6 +1475,56 @@ double DatabaseInterface::_doubleTroubleReader(sqlite3_stmt * stmt, int colI, st
 		else if(strVal == _neg_inf)		return -1 * std::numeric_limits<double>::infinity();
 		else if(strVal == _nan)			return EmptyValues::missingValueDouble;
 		
+		//A database that predates the self-describing cells (storage v2) is read exactly the way its
+		//writer spelled it: no marker interpretation and no quote-stripping - a legacy string "#123#"
+		//is the string it always was (storage v2). The one-time re-encode after the full workspace
+		//load re-spells every cell through the storage-v2 writer, after which markers read normally.
+		if(_legacyCellReading)
+		{
+			double dbl = EmptyValues::missingValueDouble;
+			
+			if(ColumnUtils::getDoubleValue(strVal, dbl, false))
+				return dbl;		// we can return the double because the textReturn is already set to empty
+			
+			if(textReturn)
+				*textReturn = strVal;
+			
+			return EmptyValues::missingValueDouble;
+		}
+		
+		//Storage v2: the self-describing markers. The payload must parse in the C
+		//locale, else the whole cell falls back to being plain text (corrupt-marker protection).
+		std::string payload;
+		const ValueMarker marker = _dbMarkerPayload(strVal, payload);
+		
+		if(marker != ValueMarker::Plain)
+		{
+			double marked = EmptyValues::missingValueDouble;
+			
+			if(ColumnUtils::getDoubleValue(payload, marked, false))
+			{
+				if(markerReturn)	*markerReturn = marker;
+				return marked;
+			}
+		}
+		
+		//A quoted string (written by the storage-v2 writer): strip only the outer quotes, then
+		//attempt the double-parse on the content - the locale-change scenario, where a number
+		//written by a locale JASP no longer uses must still read as that number.
+		std::string unquoted;
+		
+		if(_dbUnquoteString(strVal, unquoted))
+		{
+			double fromQuote = EmptyValues::missingValueDouble;
+			
+			if(ColumnUtils::getDoubleValue(unquoted, fromQuote, false) && !std::isnan(fromQuote))
+				return fromQuote;		// we can return the double because the textReturn is already set to empty
+			
+			if(textReturn)
+				*textReturn = unquoted;
+			
+			return EmptyValues::missingValueDouble;
+		}
 	}
 	
 	double dbl = EmptyValues::missingValueDouble;
@@ -1342,6 +1595,12 @@ void DatabaseInterface::columnGetValues(int columnId, intvec & ints,	const std::
 
 void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec &strs,	const std::string & postFix)
 {
+	std::vector<ValueMarker> markersUnused;
+	columnGetValues(columnId, dbls, strs, markersUnused, postFix);
+}
+
+void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec &strs, std::vector<ValueMarker> &markers, const std::string & postFix)
+{
 	JASPTIMER_SCOPE(DatabaseInterface::columnGetValues);
 	transactionReadBegin();
 
@@ -1355,6 +1614,7 @@ void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec
 
 	dbls.resize(rowCount);
 	strs.resize(rowCount);
+	markers.resize(rowCount);
 
 	std::function<void(size_t, sqlite3_stmt *stmt)> processRow = [&](size_t row, sqlite3_stmt *stmt)
 	{
@@ -1362,11 +1622,17 @@ void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec
 
 		assert(colCount == 1);
 		
-		double				dbl = _doubleTroubleReader(		stmt, 0);
-		const std::string & str = _wrap_sqlite3_column_text(stmt, 0);
+		std::string			text;
+		ValueMarker			marker	= ValueMarker::Plain;
+		const double		dbl		= _doubleTroubleReader(stmt, 0, &text, &marker);
+		const std::string	raw		= _wrap_sqlite3_column_text(stmt, 0);
 
-		strs[row] = !std::isnan(dbl) ? "" : str;
-		dbls[row] = dbl;
+		//A text row keeps its text: the reader stripped the writer's quotes, and the sentinel
+		//rows (which carry their sentinel text in strs, e.g. "nan") come back with an empty
+		//`text`, so the raw cell text is used there - exactly the pre-storage-v2 behaviour.
+		strs[row]		= !std::isnan(dbl) ? "" : (text.empty() ? raw : text);
+		dbls[row]		= dbl;
+		markers[row]	= marker;
 	};
 
 	runStatements("SELECT " + columnBaseName(columnId, postFix) + " FROM " + dataSetName(dataSet) + " ORDER BY rowNumber;", prepare, processRow);
@@ -1659,7 +1925,27 @@ void DatabaseInterface::columnSetComputedInfo(int columnId, int analysisId, bool
 	});
 }
 
-void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std::string &title, std::string &description, columnType &colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels, int & displayWidth)
+void DatabaseInterface::columnSetCurrencyCode(int columnId, const std::string & currencyCode)
+{
+	JASPTIMER_SCOPE(DatabaseInterface::columnSetCurrencyCode);
+	runStatements("UPDATE Columns SET currencyCode=? WHERE id=?;", [&](sqlite3_stmt * stmt)
+	{
+		sqlite3_bind_text(stmt,	1, currencyCode.c_str(), currencyCode.length(), SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt,	2, columnId);
+	});
+}
+
+void DatabaseInterface::columnSetTimezone(int columnId, const std::string & timezone)
+{
+	JASPTIMER_SCOPE(DatabaseInterface::columnSetTimezone);
+	runStatements("UPDATE Columns SET timezone=? WHERE id=?;", [&](sqlite3_stmt * stmt)
+	{
+		sqlite3_bind_text(stmt,	1, timezone.c_str(), timezone.length(), SQLITE_TRANSIENT);
+		sqlite3_bind_int(stmt,	2, columnId);
+	});
+}
+
+void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std::string &title, std::string &description, columnType &colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels, int & displayWidth, std::string & currencyCode, std::string & timezone)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::columnGetBasicInfo);
 	
@@ -1674,7 +1960,7 @@ void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std:
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 10);
+		assert(colCount == 12);
 					name			= _wrap_sqlite3_column_text(stmt, 0);
 					title			= _wrap_sqlite3_column_text(stmt, 1);
 					description		= _wrap_sqlite3_column_text(stmt, 2);
@@ -1685,6 +1971,8 @@ void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std:
 					dropLevels		= sqlite3_column_int(		stmt, 7);
 					hasLabels		= sqlite3_column_int(		stmt, 8);
 					displayWidth	= sqlite3_column_int(		stmt, 9); //NULL comes out as 0, which means "auto" just like -1
+					currencyCode	= _wrap_sqlite3_column_text(stmt, 10);
+					timezone		= _wrap_sqlite3_column_text(stmt, 11);
 					
 
 		colType = colTypeStr.empty() ? columnType::unknown : columnTypeFromString(colTypeStr);
@@ -1695,7 +1983,7 @@ void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std:
 		Json::Reader().parse(emptyValuesStr, emptyValuesJson);
 	};
 
-	runStatements("SELECT name, title, description, columnType, revision, emptyValuesJson, autoSortByValue, dropLevels, hasLabels, displayWidth FROM Columns WHERE id = ?;", prepare, processRow);
+	runStatements("SELECT name, title, description, columnType, revision, emptyValuesJson, autoSortByValue, dropLevels, hasLabels, displayWidth, currencyCode, timezone FROM Columns WHERE id = ?;", prepare, processRow);
 }
 
 
@@ -2621,14 +2909,15 @@ void DatabaseInterface::create()
 	else
 		Log::log() << "Opened internal sqlite database for creation at '" << dbFile() << "'.  This is for thread " << std::this_thread::get_id() << std::endl;
 	
-	//runStatements("pragma journal_mode=wal;");
-	//runStatements("pragma synchronous=full;");
-	
 	sqlite3_busy_timeout(_dbCreated, 100);
 
 	// Claim the connection for this thread before running the construction statements, otherwise _db() does
 	// not recognise the creator and opens a second connection through load(), which cannot work for ":memory:".
 	_dbCreator = std::this_thread::get_id();
+
+	//A freshly created database uses the storage-v2 cell spellings from its very first write, so it
+	//must not be flagged for legacy reading (PRAGMA user_version < 2 would do exactly that).
+	runStatements("PRAGMA user_version = 2;");
 
 	bool	constructionWorked	= false;
 	size_t	constructionAttempt = 0; 
@@ -2740,7 +3029,8 @@ void DatabaseInterface::close()
 {
 	JASPTIMER_SCOPE(DatabaseInterface::close);
 	
-	std::set<sqlite3*> waitingFor;
+	std::set<sqlite3*> waitingFor,
+						closed;
 	
 	_dbCheckMutex.lock();
 
@@ -2755,7 +3045,10 @@ void DatabaseInterface::close()
 				int ret = sqlite3_close(idDb.second);
 				
 				if(ret == SQLITE_OK)
+				{
 					waitingFor.erase(idDb.second);
+					closed.insert(idDb.second); //create() registers its own connection for the creator thread, so _dbCreated can already be closed here
+				}
 			}
 		
 		if(waitingFor.size() > 0)
@@ -2767,9 +3060,12 @@ void DatabaseInterface::close()
 
 	_dbCheckMutex.unlock();
 	
-	while(_dbCreated && sqlite3_close(_dbCreated) != SQLITE_OK)
+	if(_dbCreated && closed.count(_dbCreated) == 0)
 	{
-		std::this_thread::sleep_for(std::chrono::nanoseconds(10000000));
+		while(sqlite3_close(_dbCreated) != SQLITE_OK)
+		{
+			std::this_thread::sleep_for(std::chrono::nanoseconds(10000000));
+		}
 	}
 	_dbCreated = nullptr;
 }

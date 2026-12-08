@@ -26,6 +26,26 @@ public:
 	static void						replaceColumnNamesInDragNDropFilterJSONRef(			Json::Value & json,		const strstrmap & changeNameColumns);
 	static Json::Value				replaceColumnNamesInDragNDropFilterJSON(	const	Json::Value & json,		const strstrmap & changeNameColumns);
 
+	// --- script-constructor JSON (constructorJson) patching that respects the outward stamp ---
+	// A Column node only matches when it is BARE (no dataSetName; the editor's own-context
+	// columns) and `bareToo`, or when its dataSetName stamp equals `dataSetName`. RowFunction
+	// droppedItems store each child as a serialized JSON *string* (legacy format): those are
+	// parsed, patched inside, and written back when something changed.
+
+	static std::string				replaceColumnNamesInScriptJSONStr(	const	std::string & jsonStr,	const strstrmap & changeNameColumns,	const std::string & dataSetName, bool bareToo);
+	static void						replaceColumnNamesInScriptJSONRef(			Json::Value & json,		const strstrmap & changeNameColumns,	const std::string & dataSetName, bool bareToo);
+
+	static std::string				removeColumnsFromScriptJSONStr(		const	std::string & jsonStr,	const stringset & columnNames,			const std::string & dataSetName, bool bareToo);
+	static void						removeColumnsFromScriptJSONRef(				Json::Value & json,		const stringset & columnNames,			const std::string & dataSetName, bool bareToo);
+
+	///< stamped constructor nodes carry the dataset's TITLE: rewrite them everywhere.
+	static std::string				replaceDataSetNameInScriptJSONStr(	const	std::string & jsonStr,	const std::string & oldDataSetName,		const std::string & newDataSetName);
+	static void						replaceDataSetNameInScriptJSONRef(			Json::Value & json,		const std::string & oldDataSetName,		const std::string & newDataSetName);
+
+	///< stamped constructor nodes reference named filters BY NAME: rewrite them everywhere.
+	static std::string				replaceFilterNameInScriptJSONStr(	const	std::string & jsonStr,	const std::string & dataSetName,		const std::string & oldFilterName,	const std::string & newFilterName);
+	static void						replaceFilterNameInScriptJSONRef(			Json::Value & json,		const std::string & dataSetName,		const std::string & oldFilterName,	const std::string & newFilterName);
+
 	static stringvec				jsonStringArrayToVec(const Json::Value & jsonStrings);
 	static stringset				jsonStringArrayToSet(const Json::Value & jsonStrings);
 

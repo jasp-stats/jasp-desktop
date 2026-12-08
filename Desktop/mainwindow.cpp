@@ -60,6 +60,7 @@
 #include "qquick/datasetview.h"
 #include "qquick/rcommander.h"
 #include "qquick/scriptconstructorview.h"
+#include "recipeparamsmodel.h"
 
 #include "resultstesting/compareresults.h"
 
@@ -192,6 +193,13 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 	qmlRegisterType<ColumnModel>								("JASP",			1, 0, "ColumnModel"						);
 	qmlRegisterType<ScriptConstructorView>						("JASP",			1, 0, "ScriptConstructor"				);
 	qmlRegisterUncreatableMetaObject(ScriptConstructorEnums::staticMetaObject, "JASP", 1, 0, "ScriptConstructorMode", "enums only");
+	//The recipe params models: created and owned by Workspace, QML only binds to them.
+	qmlRegisterUncreatableType<RecipeColumnEntries>				("JASP",			1, 0, "RecipeColumnEntries",	"Created by Workspace"	);
+	qmlRegisterUncreatableType<LongToWideParams>				("JASP",			1, 0, "LongToWideParams",		"Created by Workspace"	);
+	qmlRegisterUncreatableType<WideToLongParams>				("JASP",			1, 0, "WideToLongParams",		"Created by Workspace"	);
+	qmlRegisterUncreatableType<MeasureGroup>					("JASP",			1, 0, "MeasureGroup",			"Created by WideToLongParams"	);
+	qmlRegisterUncreatableType<MergeParams>						("JASP",			1, 0, "MergeParams",			"Created by Workspace"	);
+	qmlRegisterUncreatableType<MergeInput>						("JASP",			1, 0, "MergeInput",				"Created by MergeParams"	);
 	qmlRegisterUncreatableType<PlotEditor::AxisModel>			("JASP.PlotEditor",	1, 0, "AxisModel",					"Can't make it");
 	qmlRegisterUncreatableType<PlotEditor::PlotEditorModel>		("JASP.PlotEditor",	1, 0, "PlotEditorModel",			"Can't make it");
 
@@ -879,12 +887,22 @@ void MainWindow::loadQML()
 	_qml->rootContext()->setContextProperty("columnTypeNominal",						int(columnType::nominal)						);
 	_qml->rootContext()->setContextProperty("columnTypeUnknown",						int(columnType::unknown)						);
 	_qml->rootContext()->setContextProperty("columnTypeNominalText",					int(columnType::nominalText)					);
+	_qml->rootContext()->setContextProperty("columnTypeCurrency",						int(columnType::currency)						);
+	_qml->rootContext()->setContextProperty("columnTypeDate",							int(columnType::date)							);
+	_qml->rootContext()->setContextProperty("columnTypeDatetime",						int(columnType::datetime)						);
 	
 	_qml->rootContext()->setContextProperty("computedColumnTypeRCode",					int(computedColumnType::rCode)					);
 	_qml->rootContext()->setContextProperty("computedColumnTypeAnalysis",				int(computedColumnType::analysis)				);
 	_qml->rootContext()->setContextProperty("computedColumnTypeNotComputed",			int(computedColumnType::notComputed)			);
 	_qml->rootContext()->setContextProperty("computedColumnTypeConstructorCode",		int(computedColumnType::constructorCode)		);
 	_qml->rootContext()->setContextProperty("computedColumnTypeAnalysisNotComputed",	int(computedColumnType::analysisNotComputed)	);
+
+	_qml->rootContext()->setContextProperty("computedDataSetTypeNotComputed",			int(computedDataSetType::notComputed)			);
+	_qml->rootContext()->setContextProperty("computedDataSetTypeRCode",					int(computedDataSetType::rCode)					);
+	_qml->rootContext()->setContextProperty("computedDataSetTypeConstructorCode",		int(computedDataSetType::constructorCode)		);
+	_qml->rootContext()->setContextProperty("computedDataSetTypeLongToWide",			int(computedDataSetType::longToWide)			);
+	_qml->rootContext()->setContextProperty("computedDataSetTypeWideToLong",			int(computedDataSetType::wideToLong)			);
+	_qml->rootContext()->setContextProperty("computedDataSetTypeMerge",					int(computedDataSetType::merge)					);
 	_qml->rootContext()->setContextProperty("moduleLibrary",							_moduleLibrary									);
 	_qml->rootContext()->setContextProperty("csvPreviewModel",							_csvPreviewModel								);
 
@@ -1776,6 +1794,17 @@ void MainWindow::registerRpcHandlers()
 				Column * column = ds->column(name);
 				if (column)
 					col["distinctCount"] = static_cast<int>(column->labelsNonEmptyCount());
+			}
+			else if (type == columnType::currency || type == columnType::datetime)
+			{
+				Column * column = ds->column(name);
+				if (column)
+				{
+					if (type == columnType::currency && !column->currencyCode().empty())
+						col["currencyCode"] = column->currencyCode();
+					if (type == columnType::datetime && !column->timezone().empty())
+						col["timezone"] = column->timezone();
+				}
 			}
 
 			columns.append(col);
@@ -3164,6 +3193,15 @@ void MainWindow::setDownloadNewJASPUrl(QString downloadNewJASPUrl)
 
 	_downloadNewJASPUrl = downloadNewJASPUrl;
 	emit downloadNewJASPUrlChanged(_downloadNewJASPUrl);
+}
+
+void MainWindow::setDataSetWindowVisible(bool dataSetWindowVisible)
+{
+	if (_dataSetWindowVisible == dataSetWindowVisible)
+		return;
+
+	_dataSetWindowVisible = dataSetWindowVisible;
+	emit dataSetWindowVisibleChanged();
 }
 
 QQmlContext * MainWindow::giveRootQmlContext()

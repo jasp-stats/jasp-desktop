@@ -1,0 +1,382 @@
+import QtQuick
+import QtTest
+import JASP
+// The Widgets components live in the app's qrc (JASPDesktopLib), not in an importable
+// module for this harness - import the qrc directory directly.
+import "qrc:/components/JASP/Widgets"
+
+// Smoke + wiring tests for DataSetWindow (the dataset constructor / R code / recipe
+// window at the top of the data panel). The harness has no MainWindow, but the package
+// stub exposes the real Workspace singleton (see testqml.cpp), so the window binds to
+// actual data and the recipe panes' wiring can be driven: the panes themselves stay
+// invisible (the qmltest harness is window-less and swallows `visible` writes), but the
+// lists' toggle/override functions and the apply/codegen path are pure JS/C++ and run
+// fine - and prove close() routes through MainWindow::dataSetWindowVisible.
+TestCase
+{
+	name:		"TestDataSetWindow"
+	width:		900
+	height:		600
+	when:		windowShown
+
+	DataSetWindow
+	{
+		id:		win
+		width:	900
+		height:	600
+	}
+
+	//Switch the shown dataset to a computed type (and back in the caller's finally):
+	//the type change itself no longer resets the recipe state (pane edits survive type
+	//switches now), so the helper re-syncs explicitly to start from the stored shape.
+	function useType(type)
+	{
+		var shown = dataSetPackage.workspace.shownDataSet
+		verify(shown !== null && shown !== undefined)
+		dataSetPackage.workspace.setDataSetComputed(shown.name, type)
+		compare(win.currentType, type)
+		dataSetPackage.workspace.syncRecipeParams()
+		return shown
+	}
+
+	function resetType(shown)
+	{
+		dataSetPackage.workspace.setDataSetComputed(shown.name, computedDataSetTypeNotComputed)
+		compare(win.currentType, computedDataSetTypeNotComputed)
+	}
+
+	function firstColumnName()
+	{
+		verify(win.inputColumnInfos.length > 0, "The input dataset has no columns")
+		return win.inputColumnInfos[0].name
+	}
+
+	function test_checklist_filter_keeps_hidden_selection()
+	{
+		//The selection is stored by name in the entries array, so filtering the options
+		//must never drop a checked column that the filter currently hides.
+		var shown = useType(computedDataSetTypeLongToWide)
+		try
+		{
+			var col = firstColumnName()
+			verify(win.inputColumnInfos.length > 1, "Need a second column for this test")
+			var other = win.inputColumnInfos[1].name
+
+			win.longToWideIdList.toggleOption(col)
+			win.longToWideIdList.toggleOption(other)
+			compare(win.workspace.longToWideParams.idColumns.entries.length, 2)
+
+			win.longToWideIdList.nameFilter = other	//only `other` matches now: `col` is hidden
+			verify(win.longToWideIdList.filteredOptions.length === 1)
+			verify(win.longToWideIdList.filteredOptions[0].name === other)
+
+			win.longToWideIdList.toggleOption(other)	//toggle the visible one off
+			compare(win.workspace.longToWideParams.idColumns.entries.length, 1)
+			compare(win.workspace.longToWideParams.idColumns.entries[0].columnName, col)	//the hidden one survived
+		}
+		finally
+		{
+			win.longToWideIdList.nameFilter = ""
+			resetType(shown)
+		}
+	}
+
+	function test_checklist_type_override_flows_into_code()
+	{
+		//The type icons cycle a per-entry override (constructor semantics): the generated R
+		//must reference the column at the requested type (transform on demand), while the
+		//entry stays a plain params object - the source dataset is never touched.
+		var shown = useType(computedDataSetTypeLongToWide)
+		try
+		{
+			var col = firstColumnName()
+
+			win.longToWideIdList.toggleOption(col)
+			compare(win.workspace.longToWideParams.idColumns.entries.length, 1)
+			verify(win.workspace.longToWideParams.idColumns.entries[0].columnType === undefined)	//no override yet
+
+			//unset -> scale -> ordinal -> nominal (the constructor's cycle)
+			win.longToWideIdList.toggleTypeOverride(col)
+			compare(win.workspace.longToWideParams.idColumns.entries[0].columnType, columnTypeScale)
+			win.longToWideIdList.toggleTypeOverride(col)
+			compare(win.workspace.longToWideParams.idColumns.entries[0].columnType, columnTypeOrdinal)
+			win.longToWideIdList.toggleTypeOverride(col)
+			compare(win.workspace.longToWideParams.idColumns.entries[0].columnType, columnTypeNominal)
+
+			//with the override at nominal the bare reference gets the constructor's wrap
+			win.longToWideConditionList.toggleOption(col)
+			win.longToWideMeasureList.toggleOption(col)
+			var result = dataSetPackage.workspace.generateRecipeRCode(dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeLongToWide))
+			verify(result.error === undefined, "codegen failed: " + result.error)
+			verify(result.code.indexOf("as.character(" + col + ".nominal)") >= 0, "The nominal override is not in the generated code:\n" + result.code)
+
+			//an ordinal override wraps with as.integer
+			win.longToWideIdList.toggleTypeOverride(col)	//nominal -> scale
+			win.longToWideIdList.toggleTypeOverride(col)	//scale -> ordinal
+			result = dataSetPackage.workspace.generateRecipeRCode(dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeLongToWide))
+			verify(result.code.indexOf("as.integer(" + col + ".ordinal)") >= 0, "The ordinal override is not in the generated code:\n" + result.code)
+		}
+		finally
+		{
+			resetType(shown)
+		}
+	}
+
+	function test_checklist_row_geometry()
+	{
+		//Regression for the row layout: the box, type icon and name must sit side by side in
+		//ROW coordinates - an earlier version drew the content on top of the checkbox (and the
+		//geometry depended on the platform style, since the harness gets the macOS style while
+		//the app uses Basic). The box is now drawn inside the contentItem itself and the
+		//style's indicator is zero-sized, so the layout is entirely ours.
+		var shown = useType(computedDataSetTypeLongToWide)
+		try
+		{
+			verify(win.longToWideIdList.filteredOptions.length > 0)
+			var flow = null
+			for(var i = 0; i < win.longToWideIdList.children.length && !flow; i++)
+				if(win.longToWideIdList.children[i] instanceof Flow)
+					flow = win.longToWideIdList.children[i]
+			verify(flow !== null, "The checklist has no Flow of rows")
+			verify(flow.children.length > 0, "The Flow has no rows")
+
+			var row = flow.children[0]
+			verify(row.contentItem !== null && row.contentItem.children.length >= 3)
+			var checkVisual = row.contentItem.children[0]
+			var typeIcon = row.contentItem.children[1]
+			var nameText = row.contentItem.children[2]
+
+			//Everything mapped into the ROW's coordinate system.
+			var boxInRow	= checkVisual.mapToItem(row, 0, 0)
+			var iconInRow	= typeIcon.mapToItem(row, 0, 0)
+			var nameInRow	= nameText.mapToItem(row, 0, 0)
+
+			verify(row.indicator.width === 0, "The style's indicator must not take space (the box is drawn in the contentItem)")
+			verify(boxInRow.x >= row.leftPadding, "The box must start at the row's left padding")
+			verify(iconInRow.x >= boxInRow.x + checkVisual.width, "The type icon overlaps the checkbox box")
+			verify(nameInRow.x >= iconInRow.x + typeIcon.width, "The name overlaps the type icon")
+		}
+		finally
+		{
+			resetType(shown)
+		}
+	}
+
+	function test_close_toggles_mainWindow_flag()
+	{
+		mainWindow.dataSetWindowVisible = true
+		win.close()
+		compare(mainWindow.dataSetWindowVisible, false)
+	}
+
+	function test_constructor_pane_builds_when_switched_to()
+	{
+		//Crash regression: building the dataset constructor's chrome runs
+		//buildColumnPalette with bareColumnsFromContext (no columns model at all), and a
+		//null-model dereference there crashed the app the moment the type switched to
+		//Constructor. NB: the qmltest harness runs its items window-less and swallows all
+		//`visible` writes, so the pane's visibility binding itself cannot be asserted here;
+		//the chrome build is what crashed and it is driven via requestBuild(), which builds
+		//regardless of visibility (the same path a real visibility flip triggers).
+		var shown = dataSetPackage.workspace.shownDataSet
+		verify(shown !== null && shown !== undefined)
+
+		try
+		{
+			dataSetPackage.workspace.setDataSetComputed(shown.name, computedDataSetTypeConstructorCode)
+			compare(shown.dataSetType, computedDataSetTypeConstructorCode)
+			compare(win.currentType, computedDataSetTypeConstructorCode)	//the window tracks the type
+
+			win.dataSetConstructor.requestBuild()
+			verify(win.dataSetConstructor.children.length > 0)	//chrome built without crashing
+
+			//and the R-code type drives the window's type tracking too
+			dataSetPackage.workspace.setDataSetComputed(shown.name, computedDataSetTypeRCode)
+			compare(win.currentType, computedDataSetTypeRCode)
+		}
+		finally
+		{
+			//Restore the plain-data state for the tests that sort after this one.
+			dataSetPackage.workspace.setDataSetComputed(shown.name, computedDataSetTypeNotComputed)
+			compare(win.currentType, computedDataSetTypeNotComputed)
+		}
+	}
+
+	function test_description_writes_back()
+	{
+		// Without a dataset the description edit is a no-op (guarded), but the field
+		// itself must be editable without throwing.
+		win.descriptionField.text = "some description"
+		compare(win.descriptionField.text, "some description")
+	}
+
+	function test_instantiates_in_data_state()
+	{
+		// The harness's package stub exposes the real workspace, so the window always has
+		// a shown dataset: for a plain (non-computed) dataset the type dropdown shows its
+		// value (values come back as strings, hence parseInt; the constructor test above
+		// restored the plain state). Pane visibility is swallowed by the harness (see the
+		// constructor test), so it is not asserted here.
+		verify(parseInt(win.dataSetTypeDropDown.currentValue) === 0)
+	}
+
+	function test_long_to_wide_list_wiring()
+	{
+		//All three long-to-wide lists route their toggles into the params as entries, and
+		//the built params generate valid reshape code.
+		var shown = useType(computedDataSetTypeLongToWide)
+		try
+		{
+			var col = firstColumnName()
+
+			win.longToWideIdList.toggleOption(col)
+			win.longToWideConditionList.toggleOption(col)
+			win.longToWideMeasureList.toggleOption(col)
+
+			compare(win.workspace.longToWideParams.idColumns.entries.length, 1)
+			compare(win.workspace.longToWideParams.conditionColumns.entries.length, 1)
+			compare(win.workspace.longToWideParams.measureColumns.entries.length, 1)
+			compare(win.workspace.longToWideParams.idColumns.entries[0].columnName, col)
+
+			var request = dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeLongToWide)
+			var result = dataSetPackage.workspace.generateRecipeRCode(request)
+			verify(result.error === undefined, "codegen failed: " + result.error)
+			verify(result.code.indexOf("reshape(") >= 0, "No reshape in the generated code:\n" + result.code)
+		}
+		finally
+		{
+			resetType(shown)
+		}
+	}
+
+	function test_merge_pane_wiring()
+	{
+		//The merge pane's per-input lists feed the stamped params: input 0's entries stay
+		//bare, foreign inputs' entries carry the input's provenance, and the codegen emits
+		//the qualified references for them.
+		var shown = useType(computedDataSetTypeMerge)
+		try
+		{
+			var entries = dataSetPackage.workspace.dataSetFilterDropDownList
+			verify(entries.length >= 2, "The harness fixture needs two datasets")
+			var ownId = shown.defaultInputFilterId
+			var otherId = -1
+			for(var i = 0; i < entries.length; i++)
+				if(parseInt(entries[i].value) !== ownId)
+				{
+					otherId = parseInt(entries[i].value)
+					break
+				}
+			verify(otherId >= 0, "No second filter found")
+
+			win.workspace.mergeParams.addInput()
+			win.workspace.mergeParams.addInput()
+			win.workspace.mergeParams.setInputFilter(0, ownId)
+			win.workspace.mergeParams.setInputFilter(1, otherId)
+			tryVerify(function() { return win.mergeInputsRepeater.count > 0 && win.mergeInputsRepeater.itemAt(0).keysList !== null && win.mergeInputsRepeater.itemAt(1).keysList !== null })
+
+			var ownInfos = dataSetPackage.workspace.dataSetColumnInfoByFilter(ownId)
+			var otherInfos = dataSetPackage.workspace.dataSetColumnInfoByFilter(otherId)
+			verify(ownInfos.length > 0 && otherInfos.length > 0)
+
+			win.mergeInputsRepeater.itemAt(0).keysList.toggleOption(ownInfos[0].name)
+			win.mergeInputsRepeater.itemAt(0).columnsList.toggleOption(ownInfos[0].name)
+			win.mergeInputsRepeater.itemAt(1).keysList.toggleOption(otherInfos[0].name)
+
+			var request = dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeMerge)
+			console.info("PROBE merge request:", JSON.stringify(request))
+			var params = JSON.parse(request).params
+			compare(params.inputs.length, 2)
+			verify(params.inputs[0].keyColumns[0].dataSetTitle === undefined, "Input 0's entries must stay bare")
+			verify(params.inputs[1].keyColumns[0].dataSetTitle !== undefined, "Foreign entries must be stamped")
+			verify(params.inputs[1].keyColumns[0].filterName !== undefined, "Foreign entries must carry the filter name")
+
+			var result = dataSetPackage.workspace.generateRecipeRCode(request)
+			verify(result.error === undefined, "codegen failed: " + result.error)
+			verify(result.code.indexOf("merge(") >= 0, "No merge in the generated code:\n" + result.code)
+		}
+		finally
+		{
+			resetType(shown)
+		}
+	}
+
+	function test_recipe_state_round_trip_after_apply()
+	{
+		//Regression: the pane state IS the stored constructorJson shape, so applying a
+		//recipe and re-syncing must leave the params exactly as they were (the pane state
+		//and the stored shape used to diverge, which silently emptied re-applied params).
+		var shown = useType(computedDataSetTypeLongToWide)
+		try
+		{
+			var col = firstColumnName()
+			win.longToWideIdList.toggleOption(col)
+			win.longToWideConditionList.toggleOption(col)
+			win.longToWideMeasureList.toggleOption(col)
+			var before = dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeLongToWide)
+
+			verify(win.applyDataSet(), "Apply should succeed")
+			verify(shown.constructorJson.length > 0, "constructorJson was not stored")
+
+			win.workspace.syncRecipeParams()
+			compare(dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeLongToWide), before)
+		}
+		finally
+		{
+			shown.constructorJson = ""	//don't leak the stored recipe into other tests
+			shown.rCode = ""
+			resetType(shown)
+		}
+	}
+
+	function test_wide_to_long_single_id_column_regression()
+	{
+		//User-reported crash-adjacent bug: toggling ONE id column in wide-to-long never
+		//reached the params (the old handler assigned the stale `selected` back onto its
+		//own binding), so running always failed with "at least one id column". The wiring
+		//must feed the params, and one id column + a valid group must generate code.
+		var shown = useType(computedDataSetTypeWideToLong)
+		try
+		{
+			var col = firstColumnName()
+
+			win.wideToLongIdList.toggleOption(col)
+			compare(win.workspace.wideToLongParams.idColumns.entries.length, 1)
+			compare(win.workspace.wideToLongParams.idColumns.entries[0].columnName, col)
+
+			//the shared input filter may point at a small dataset: pick any filter whose
+			//dataset has enough columns for the group (the lists only need names for the
+			//params - the codegen reads bare names, whichever dataset they come from)
+			var infos = null
+			var filterEntries = dataSetPackage.workspace.dataSetFilterDropDownList
+			for(var e = 0; e < filterEntries.length && !infos; e++)
+			{
+				var candidate = dataSetPackage.workspace.dataSetColumnInfoByFilter(parseInt(filterEntries[e].value))
+				if(candidate.length >= 3)
+					infos = candidate
+			}
+			verify(infos !== null, "Need a dataset with at least three columns")
+
+			win.workspace.wideToLongParams.addGroup()
+			win.workspace.wideToLongParams.group(0).measureColumns.toggle(infos[1].name)
+			win.workspace.wideToLongParams.group(0).measureColumns.toggle(infos[2].name)
+			tryVerify(function() { return win.wideToLongGroupsRepeater.count > 0 })
+
+			var request = dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeWideToLong)
+			var params = JSON.parse(request).params
+			compare(params.idColumns.length, 1)		//THE regression: exactly one id column survives
+			verify(params.measureGroups[0].valueColumnName.length > 0)
+			verify(params.levels.length === 2)
+
+			verify(win.applyDataSet(), "Apply should succeed with a single id column")
+			verify(win.recipeError === "", "Unexpected error: " + win.recipeError)
+			verify(shown.rCode.indexOf("reshape(") >= 0, "No reshape in the applied code:\n" + shown.rCode)
+		}
+		finally
+		{
+			shown.constructorJson = ""
+			shown.rCode = ""
+			resetType(shown)
+		}
+	}
+}

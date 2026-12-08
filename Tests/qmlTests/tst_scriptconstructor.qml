@@ -124,6 +124,37 @@ TestCase
 		compare(sc.lastCheckPassed, false)
 	}
 
+	function test_data_frame_to_r_has_no_narm_suffix()
+	{
+		// data.frame is the dataset builder: a variadic row function offered only in
+		// ComputedDataSet mode, whose R emission is the plain base-R name (the "NaRm"
+		// suffix is the row* helpers' business).
+		sc.mode = ScriptConstructorMode.ComputedDataSet
+		sc.constructorJson = '{"formulas":[{"nodeType":"RowFunction","functionName":"data.frame","droppedItems":[' +
+							'{"nodeType":"Column","columnName":"TestInts","columnTypeUser":-1,"columnTypeDrop":-1},' +
+							'{"nodeType":"Column","columnName":"TestLetters","columnTypeUser":-1,"columnTypeDrop":-1}' +
+							']}]}'
+
+		// No trailing newline: unlike filter mode, computed-column/dataset modes do not
+		// end the (single) formula line with one.
+		compare(sc.rCode, "data.frame(TestInts.scale, TestLetters.scale)")
+		compare(sc.checkAndApply(), true)
+		compare(sc.lastCheckPassed, true)
+	}
+
+	function test_data_frame_named_arguments()
+	{
+		// droppedItemNames rides parallel to droppedItems: the user-entered argument names,
+		// emitted as `name = expr` (backtick-quoted when not a valid R identifier).
+		sc.mode = ScriptConstructorMode.ComputedDataSet
+		sc.constructorJson = '{"formulas":[{"nodeType":"RowFunction","functionName":"data.frame","droppedItems":[' +
+							'{"nodeType":"Column","columnName":"TestInts","columnTypeUser":-1,"columnTypeDrop":-1},' +
+							'{"nodeType":"Column","columnName":"TestLetters","columnTypeUser":-1,"columnTypeDrop":-1}' +
+							'],"droppedItemNames":["width","odd name"]}]}'
+
+		compare(sc.rCode, "data.frame(width = TestInts.scale, `odd name` = TestLetters.scale)")
+	}
+
 	function test_computed_column_empty_applies()
 	{
 		sc.mode = ScriptConstructorMode.ComputedColumn

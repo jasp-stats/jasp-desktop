@@ -375,19 +375,22 @@ void ColumnEncoder::setCurrentNames(const std::vector<std::string> & names, bool
 	setCurrentNames(map);
 }
 
+const std::vector<columnType> ColumnEncoder::_typedVariants = { columnType::scale, columnType::ordinal, columnType::nominal, columnType::currency, columnType::date, columnType::datetime };
+const std::vector<columnType> ColumnEncoder::LEGACY_TYPED_VARIANTS = { columnType::scale, columnType::ordinal, columnType::nominal };
+
 void ColumnEncoder::setCurrentColumnTypePerName(const colTypeMap &theMap)
 {
 	setCurrentNames(theMap);
 }
 
-std::vector<std::pair<std::string, columnType>> ColumnEncoder::mintReverseOf(const colTypeMap & namesWithTypes)
+std::vector<std::pair<std::string, columnType>> ColumnEncoder::mintReverseOf(const colTypeMap & namesWithTypes, const std::vector<columnType> & variants)
 {
-	// THE deterministic mint: alphabetical map order, `.scale`/`.ordinal`/`.nominal`
-	// triple per typed column (the data type also claims the bare name), unknown types take a
-	// single slot. buildMint(), ScopedDecodeBlock and tokenForNameInNames() all derive from this
+	// THE deterministic mint: alphabetical map order, one token per (name, variant) pair
+	// (the data type also claims the bare name), unknown types take a single slot.
+	// buildMint(), ScopedDecodeBlock and tokenForNameInNames() all derive from this
 	// one function, which is what makes desktop/engine/syntax-bridge blocks identical.
 	std::vector<std::pair<std::string, columnType>> reverse;
-	reverse.reserve(namesWithTypes.size() * 3);
+	reverse.reserve(namesWithTypes.size() * variants.size());
 
 	for(const auto & nameType : namesWithTypes)
 	{
@@ -396,14 +399,14 @@ std::vector<std::pair<std::string, columnType>> ColumnEncoder::mintReverseOf(con
 		if(nameType.second == columnType::unknown)
 			reverse.push_back({nameType.first, columnType::unknown});
 		else
-			for(columnType colType : { columnType::scale, columnType::ordinal, columnType::nominal })
+			for(columnType colType : variants)
 				reverse.push_back({nameType.first, colType});
 	}
 
 	return reverse;
 }
 
-std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const std::string & in, const std::string & prefix, const std::string & postfix)
+std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const std::string & in, const std::string & prefix, const std::string & postfix, const std::vector<columnType> & variants)
 {
 	size_t runningCounter = 0;
 
@@ -417,7 +420,7 @@ std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const s
 		}
 		else
 		{
-			for(columnType colType : { columnType::scale, columnType::ordinal, columnType::nominal })
+			for(columnType colType : variants)
 			{
 				if(nameType.first + "." + columnTypeToString(colType) == in || (colType == nameType.second && nameType.first == in))
 					return prefix + std::to_string(runningCounter) + postfix;
@@ -439,7 +442,11 @@ void ColumnEncoder::decodeJsonLegacyTokens(Json::Value & json, const colTypeMap 
 	if(!(json.isObject() || json.isArray()) || namesWithTypes.empty())
 		return;
 
-	const std::vector<std::pair<std::string, columnType>> reverse = mintReverseOf(namesWithTypes);
+	//Pin the released mint (LEGACY_TYPED_VARIANTS: scale/ordinal/nominal per typed column):
+	//older JASP minted exactly that, so the persisted `JaspColumn_<i>_Encoded` indices only line
+	//up with this variant set - NOT with the current _typedVariants, which mints more tokens per
+	//column and would mis-decode every pre-7.x result token after the first column.
+	const std::vector<std::pair<std::string, columnType>> reverse = mintReverseOf(namesWithTypes, LEGACY_TYPED_VARIANTS);
 
 	colMap map;
 	colVec names;
@@ -472,7 +479,7 @@ void ColumnEncoder::buildMint(const colTypeMap & namesWithTypes)
 			++runningCounter;
 		}
 		else //It is a column from (the) data
-			for(columnType colType : { columnType::scale, columnType::ordinal, columnType::nominal })
+			for(columnType colType : _typedVariants)
 			{
 				std::string qualifiedName	= nameType.first + "." + columnTypeToString(colType);
 				_mintForward[qualifiedName]	= runningCounter;

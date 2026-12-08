@@ -351,13 +351,20 @@ void Filter::setName(const std::string &name)
 	if(name == "---")
 		return;
 
+	const std::string oldName = _name;
 	bool	wasChange	=_name != name;
 			_name		= name;
 
 	dbUpdate();
 
 	if(wasChange)
+	{
 		emit nameChanged();
+
+		//stamped constructor nodes reference named filters BY NAME: rewrite them everywhere.
+		if(_data && _data->workspace() && _name != DEFAULT_FILTER_NAME)
+			_data->workspace()->patchConstructorJsonsForFilterRename(this, oldName);
+	}
 }
 
 void Filter::setRFilter(const std::string &rFilter)
@@ -667,6 +674,9 @@ QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) 
 		case varInfoType::PreviewScale:				return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewScale));
 		case varInfoType::PreviewOrdinal:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewOrdinal));
 		case varInfoType::PreviewNominal:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewNominal));
+		case varInfoType::PreviewCurrency:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewCurrency));
+		case varInfoType::PreviewDate:				return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewDate));
+		case varInfoType::PreviewDatetime:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewDatetime));
 		case varInfoType::ColumnDescription:		return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::description));
 		default:									break;
 		}

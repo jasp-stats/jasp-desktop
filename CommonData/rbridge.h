@@ -63,6 +63,8 @@ extern "C" {
 	const char*					STDCALL rbridge_requestTempRootName();
 	bool						STDCALL rbridge_runCallback(const char* in, int progress, const char** out);
 	int							STDCALL rbridge_getColumnType			(const char * columnName);
+	const char *				STDCALL rbridge_getColumnCurrencyCode	(const char * columnName);
+	const char *				STDCALL rbridge_getColumnTimezone		(const char * columnName);
 	int							STDCALL rbridge_getColumnAnalysisId		(const char * columnName);
 	int							STDCALL rbridge_getColumnOriginalIndex	(const char * columnName);
 	const char *				STDCALL rbridge_createColumn			(const char * columnName, bool computed);

@@ -34,6 +34,37 @@ int handle_variable(int, readstat_variable_t *variable, const char *val_labels, 
 	case READSTAT_MEASURE_SCALE:	colType = columnType::scale;	break;
 	}
 
+	// The print format carries date/datetime/currency semantics the measure cannot express
+	// (an SPSS "DATE11" column measures as scale, a "DOLLAR12.2" one too). When the format
+	// classifies to one of the new types it wins over the measure, and date/datetime values
+	// get rewritten from the source epoch to JASP's canonical one.
+	const char * rawFormat = readstat_variable_get_format(variable);
+	if(rawFormat && *rawFormat)
+	{
+		columnType	fmtType			= columnType::unknown;
+		std::string	currencyCode;
+		bool		convert			= false;
+		double		valueOffset		= 0.0,
+					valueScale		= 1.0;
+
+		ReadStatImportColumn::classifyReadStatFormat(rawFormat, data->formatFamily(), fmtType, currencyCode, convert, valueOffset, valueScale);
+
+		if(	fmtType == columnType::currency || fmtType == columnType::date || fmtType == columnType::datetime)
+			colType = fmtType;
+
+		ReadStatImportColumn * col = new ReadStatImportColumn(variable, data, name, title, labelsID, colType);
+
+		if(convert)
+			col->setNumericConversion(valueOffset, valueScale);
+
+		if(!currencyCode.empty() || fmtType == columnType::currency)
+			col->setCurrencyCode(currencyCode);
+
+		data->addColumn(var_index, col);
+
+		return READSTAT_HANDLER_OK;
+	}
+
 	data->addColumn(var_index, new ReadStatImportColumn(variable, data, name, title, labelsID, colType));
 
 	return READSTAT_HANDLER_OK;
@@ -96,6 +127,12 @@ ImportDataSet* ReadStatImporter::loadFile(const std::string &locator, std::funct
 	ReadStatImportDataSet	*	data	= new ReadStatImportDataSet(this, progressCallback);
 	readstat_error_t			error	= READSTAT_OK;
 	readstat_parser_t		*	parser	= readstat_parser_init();
+
+	//Same format spellings mean different epochs per package, so the classifier needs to know
+	//which family this file belongs to before any handle_variable fires:
+	if		(extFound == "sav" || extFound == "zsav" || extFound == "por")	data->setFormatFamily(readstatFamily::spss);
+	else if	(extFound == "dta")												data->setFormatFamily(readstatFamily::stata);
+	else																	data->setFormatFamily(readstatFamily::sas);
 
 	//typedef int (*readstat_note_handler)(int note_index, const char *note, void *ctx); //Could be nice to have the notes from whatever file in JASP? Although I am not sure where we would show the data.
 	//typedef int (*readstat_value_label_handler)(const char *val_labels, readstat_value_t value, const char *label, void *ctx);

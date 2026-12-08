@@ -532,6 +532,16 @@ void ScriptConstructorModel::setLiteralString(ScriptNodeLiteral * node, const st
 	endEdit(tr("Edit text"));
 }
 
+void ScriptConstructorModel::setRowFunctionChildLabel(ScriptNodeRowFunction * node, int slot, const std::string & label)
+{
+	if(!node || slot < 0 || slot >= node->slotCount())
+		return;
+
+	beginEdit();
+	node->setChildLabel(slot, label);
+	endEdit(tr("Edit argument name"));
+}
+
 void ScriptConstructorModel::clear()
 {
 	beginEdit();

@@ -1,0 +1,244 @@
+{
+	"columns" : 
+	[
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"2024-01-15",
+				"2023-12-31",
+				"2020-02-29"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2020-02-29",
+					"order" : 0,
+					"originalValue" : "2020-02-29"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2023-12-31",
+					"order" : 1,
+					"originalValue" : "2023-12-31"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2024-01-15",
+					"order" : 2,
+					"originalValue" : "2024-01-15"
+				}
+			],
+			"name" : "When",
+			"nonEmptyLabels" : 
+			[
+				"2020-02-29",
+				"2023-12-31",
+				"2024-01-15"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"2024-01-15T10:30:00",
+				"2023-12-31T23:59:59",
+				"2020-02-29T00:00:00"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2020-02-29T00:00:00",
+					"order" : 0,
+					"originalValue" : "2020-02-29T00:00:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2023-12-31T23:59:59",
+					"order" : 1,
+					"originalValue" : "2023-12-31T23:59:59"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2024-01-15T10:30:00",
+					"order" : 2,
+					"originalValue" : "2024-01-15T10:30:00"
+				}
+			],
+			"name" : "Stamp",
+			"nonEmptyLabels" : 
+			[
+				"2020-02-29T00:00:00",
+				"2023-12-31T23:59:59",
+				"2024-01-15T10:30:00"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"\u20ac 1234.56",
+				"\u20ac1,234.56",
+				"\u20ac9.99"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "\u20ac 1234.56",
+					"order" : 0,
+					"originalValue" : "\u20ac 1234.56"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "\u20ac1,234.56",
+					"order" : 1,
+					"originalValue" : "\u20ac1,234.56"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "\u20ac9.99",
+					"order" : 2,
+					"originalValue" : "\u20ac9.99"
+				}
+			],
+			"name" : "Amount",
+			"nonEmptyLabels" : 
+			[
+				"\u20ac 1234.56",
+				"\u20ac1,234.56",
+				"\u20ac9.99"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"42",
+				"3.5",
+				"1000"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "Plain",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "scale"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"hello",
+				"world",
+				"jasp"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "hello",
+					"order" : 0,
+					"originalValue" : "hello"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "jasp",
+					"order" : 1,
+					"originalValue" : "jasp"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "world",
+					"order" : 2,
+					"originalValue" : "world"
+				}
+			],
+			"name" : "Label",
+			"nonEmptyLabels" : 
+			[
+				"hello",
+				"jasp",
+				"world"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		}
+	],
+	"customEmptyValues" : 
+	{
+		"custom" : true,
+		"strings" : 
+		[
+			".",
+			"Missing",
+			"NA",
+			"NaN",
+			"nan"
+		]
+	}
+}

@@ -1,0 +1,1226 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import JASP.Controls	as JaspControls
+import JASP
+
+// Top-of-datapanel window for the shown dataset (replaces the old bottom
+// ComputeDataSetPanel): a description field, the dataset type (Data / R code /
+// Constructor / the recipes Long-to-wide, Wide-to-long, Merge datasets), and the
+// matching editor pane. Opened and closed via the dataset tab button
+// (MainWindow::dataSetWindowVisible).
+
+FocusScope
+{
+	id:						dataSetWindow
+
+	function close()
+	{
+		mainWindow.dataSetWindowVisible = false
+	}
+
+	// Plain close: everything here is apply-driven (rCode only changes on Apply),
+	// so unlike the FilterWindow there is nothing to save/discard on close.
+	function requestClose()
+	{
+		close()
+	}
+
+	readonly property var		workspace:			dataSetPackage && dataSetPackage.workspace ? dataSetPackage.workspace : null
+	readonly property var		shownDataSet:		workspace ? workspace.shownDataSet : null
+	readonly property int		currentType:		shownDataSet ? shownDataSet.dataSetType : -1
+	readonly property bool		isComputed:			shownDataSet && currentType !== computedDataSetTypeNotComputed
+
+	//Collapsed = only the header strip is shown (the tab bar above the window also opens and
+	//closes it, so this is just for peeking at the data without losing the pane).
+	property bool				collapsed:			false
+	property real				expandedHeight:		-1
+
+	function toggleCollapsed()
+	{
+		collapsed = !collapsed
+
+		//The window lives in the DataPanel's SplitView (as dataSetLoader's item): collapse
+		//shrinks the pane to its header strip, expanding restores the previous height.
+		var loader = parent
+		if(loader && loader.SplitView)
+		{
+			if(collapsed)
+			{
+				expandedHeight = loader.SplitView.preferredHeight
+				loader.SplitView.preferredHeight = contentHeader.height + 2 * jaspTheme.generalAnchorMargin
+			}
+			else if(expandedHeight > 0)
+				loader.SplitView.preferredHeight = expandedHeight
+		}
+	}
+
+	//The shared input-filter row serves every single-input type; the merge pane manages
+	//its own inputs instead (its first input becomes the hidden run anchor).
+	readonly property bool		usesSharedInputFilter:	isComputed && currentType !== computedDataSetTypeMerge
+	readonly property int		currentInputFilterId:
+	{
+		var parsed = parseInt(inputDropDown.currentValue)
+		return isNaN(parsed) ? -1 : parsed
+	}
+	//The input dataset's columns with their real stored types: the recipe lists show the
+	//type icon from this and compute a transform-on-demand override's "differs" state.
+	readonly property list<var> inputColumnInfos:	usesSharedInputFilter && currentInputFilterId >= 0
+								? workspace.dataSetColumnInfoByFilter(currentInputFilterId) : []
+
+	//Recipe state, restored from constructorJson (the same shape the builders emit - the
+	//pane state IS the stored shape, so restoring after an apply round-trips exactly).
+	//Column entries are [{columnName, columnType?}]; columnType is the transform-on-demand
+	//override the type icons set (absent = the column's own type).
+	//The recipe params models live on the Workspace (longToWideParams / wideToLongParams /
+	//mergeParams - proper QObjects, see recipeparamsmodel.h); the panes bind to them directly
+	//and applyRecipe serializes them via workspace.recipeRequestJson.
+	property string	recipeError:		""
+
+	// exposed for the QML tests (tst_datasetwindow.qml)
+	property alias dataSetTypeDropDown:	dataSetTypeDropDown
+	property alias descriptionField:	descriptionField
+	property alias dataSetConstructor:	dataSetConstructor
+	property alias codeEditRectangle:	codeEditRectangle
+	property alias codeEdit:			codeEdit
+	property alias longToWideIdList:		longToWideIdList
+	property alias longToWideConditionList:	longToWideConditionList
+	property alias longToWideMeasureList:	longToWideMeasureList
+	property alias wideToLongIdList:		wideToLongIdList
+	property alias wideToLongGroupsRepeater:	wideToLongGroupsRepeater
+	property alias mergeInputsRepeater:			mergeInputsRepeater
+
+// One filter bar per recipe pane (not per list): a name-contains field plus the three type
+// toggles, shared by every ColumnSelectList in the pane - the lists bind their filter state
+// to it, so one filter narrows all of the pane's lists at once.
+component RecipeFilterBar: RowLayout
+{
+	id:				filterBar
+
+	property string	nameFilter:		""
+	property bool	showScale:		true
+	property bool	showOrdinal:	true
+	property bool	showNominal:	true
+
+	readonly property real	rowIconSize:	18 * jaspTheme.uiScale
+
+	TextField
+	{
+	background: Rectangle
+	{
+		//JASP-themed: the style's default background is palette.base, which stays
+		//light in dark mode - every bare TextField in this window draws its own
+		color:			jaspTheme.controlBackgroundColor
+		border.color:	jaspTheme.buttonBorderColor
+		border.width:	1
+		radius:			jaspTheme.borderRadius
+	}
+		Layout.fillWidth:	true
+		placeholderText:	qsTr("Columnfilter")
+		selectByMouse:		true
+		font:				jaspTheme.font
+		color:				jaspTheme.textEnabled
+		placeholderTextColor:	jaspTheme.textDisabled
+		onTextChanged:		filterBar.nameFilter = text
+	}
+
+	Repeater
+	{
+		model:	[columnTypeScale, columnTypeOrdinal, columnTypeNominal]
+
+		JaspControls.MenuButton
+		{
+			required property int modelData
+
+			readonly property bool	shown:	modelData === columnTypeScale	? filterBar.showScale
+											: modelData === columnTypeOrdinal	? filterBar.showOrdinal
+											:	filterBar.showNominal
+
+			readonly property string	typeName:	modelData === columnTypeScale ? qsTr("scale")
+											: modelData === columnTypeOrdinal ? qsTr("ordinal")
+											: qsTr("nominal")
+
+			height:				filterBar.rowIconSize + 8 * jaspTheme.uiScale
+			width:				height
+			iconSource:			columnsModel ? columnsModel.getColumnIcon(modelData) : ""
+			opacity:			shown ? 1 : 0.3
+			toolTip:			shown ? qsTr("Hide %1 columns").arg(typeName) : qsTr("Show %1 columns").arg(typeName)
+			onClicked:
+			{
+				if(modelData === columnTypeScale)			filterBar.showScale = !filterBar.showScale
+				else if(modelData === columnTypeOrdinal)	filterBar.showOrdinal = !filterBar.showOrdinal
+				else										filterBar.showNominal = !filterBar.showNominal
+			}
+		}
+	}
+}
+
+// One reusable column-selection list for the recipe panes. Rows of [type icon, name,
+// checkbox] flow horizontally (the panes are wide); the pane's RecipeFilterBar supplies the
+// filter state (nameFilter + the three type toggles), so one filter narrows all of a pane's
+// lists at once.
+//
+// Clicking a row's type icon cycles scale -> ordinal -> nominal for THAT entry - the
+// constructor's transform-on-demand override: the generated R references the column at
+// the requested type (the engine transforms the incoming data on demand) while the source
+// dataset's stored type is untouched. While an override differs from the column's real
+// type the icon shows the transformed variant. Cycling an unselected column selects it.
+//
+// The selection state lives in a C++ model (`selection`, a RecipeColumnEntries owned by
+// Workspace's recipe params): toggles and type-override clicks go through its mutators,
+// and every row binding reads its `entries` property - so the rows stay in sync by
+// construction, with no array juggling or binding re-arming in QML.
+component ColumnSelectList: ColumnLayout
+{
+	id:				listRoot
+
+	property string				listTitle:	""
+	property list<var>		options:	[]			// [{name, type}] - the columns with their real stored types
+	property RecipeColumnEntries selection:	null		// the model that owns the selection + overrides
+
+	//filter state, supplied by the pane's RecipeFilterBar (one bar per pane, shared by its lists)
+	property string	nameFilter:		""
+	property bool	showScale:		true
+	property bool	showOrdinal:	true
+	property bool	showNominal:	true
+
+	readonly property real	rowIconSize:	18 * jaspTheme.uiScale
+
+	//The test seam (and the checkbox onToggled body): flip one column's membership.
+	function toggleOption(name)	{ if(selection) selection.toggle(name) }
+
+	//Click on a row's type icon: cycle the entry's requested type (constructor semantics:
+	//unset -> scale -> ordinal -> nominal -> scale, like ScriptNodeItem's icon cycle).
+	function toggleTypeOverride(name)
+	{
+		if(!selection)
+			return
+
+		var current = -1
+		var entries = selection.entries
+		for(var i = 0; i < entries.length; i++)
+			if(entries[i].columnName === name)
+			{
+				current = entries[i].columnType !== undefined ? entries[i].columnType : -1
+				break
+			}
+
+		var next = current === columnTypeScale ? columnTypeOrdinal
+					: current === columnTypeOrdinal ? columnTypeNominal
+					: columnTypeScale
+		selection.setOverride(name, next)
+	}
+
+	//The type the row's icon shows: the entry's override when set, else the real stored type.
+	//(All these helpers read `selection.entries`, so the bindings using them re-evaluate
+	//whenever the model changes.)
+	function effectiveTypeOf(option)
+	{
+		var entries = selection ? selection.entries : []
+		for(var i = 0; i < entries.length; i++)
+			if(entries[i].columnName === option.name)
+				return entries[i].columnType > 0 ? entries[i].columnType : option.type
+		return option.type
+	}
+
+	//Whether the entry's requested type differs from the column's real one (the transformed icon).
+	function overrideDiffers(name)
+	{
+		var entries = selection ? selection.entries : []
+		var override = -1
+		for(var i = 0; i < entries.length; i++)
+			if(entries[i].columnName === name)
+			{
+				override = entries[i].columnType !== undefined ? entries[i].columnType : -1
+				break
+			}
+		if(override <= 0)
+			return false
+		for(var j = 0; j < options.length; j++)
+			if(options[j].name === name)
+				return override !== options[j].type
+		return true
+	}
+
+	function isChecked(name)
+	{
+		var entries = selection ? selection.entries : []
+		for(var i = 0; i < entries.length; i++)
+			if(entries[i].columnName === name)
+				return true
+		return false
+	}
+
+	readonly property list<var> filteredOptions: {
+		var needle = nameFilter.toLowerCase()
+		var out = []
+		for(var i = 0; i < options.length; i++)
+		{
+			var option = options[i]
+			if(needle !== "" && option.name.toLowerCase().indexOf(needle) < 0)		continue
+			if(option.type === columnTypeOrdinal && !showOrdinal)					continue
+			if(option.type === columnTypeNominal && !showNominal)					continue
+			if(option.type === columnTypeScale && !showScale)						continue
+			out.push(option)
+		}
+		return out
+	}
+
+	Text
+	{
+		text:			listRoot.listTitle
+		font:			jaspTheme.font
+		color:			jaspTheme.textEnabled
+	}
+
+	Flow
+	{
+		Layout.fillWidth:	true
+		spacing:			6 * jaspTheme.uiScale
+
+		Repeater
+		{
+			model:	listRoot.filteredOptions
+
+			CheckBox
+			{
+				id:					optionCheck
+				required property var modelData
+
+				checked:			listRoot.isChecked(modelData.name)
+				onToggled:			listRoot.toggleOption(modelData.name)
+
+				//No style-drawn indicator: the platform styles place it differently (the macOS
+				//one centers it inside the control, under the content), so the box is drawn
+				//here, JASP-themed, as the first element of the contentItem - the row geometry
+				//is then entirely ours and identical in the app and the test harness. The
+				//checkbox itself keeps its toggle/click/focus behavior.
+				indicator: Item { implicitWidth: 0; implicitHeight: 0 }
+
+				contentItem: Item
+				{
+					implicitWidth:	checkVisual.width + 4 * jaspTheme.uiScale + typeIcon.width + 4 * jaspTheme.uiScale + nameText.width
+					implicitHeight:	Math.max(checkVisual.height, typeIcon.height, nameText.height)
+
+					Rectangle
+					{
+						id:					checkVisual
+						width:				20 * jaspTheme.uiScale
+						height:				width
+						anchors.verticalCenter:	parent.verticalCenter
+						radius:				jaspTheme.borderRadius
+						color:				optionCheck.checked ? jaspTheme.buttonBackgroundColor : jaspTheme.controlBackgroundColor
+						border.color:		optionCheck.enabled ? (optionCheck.checked ? jaspTheme.buttonBackgroundColor : jaspTheme.borderColor) : jaspTheme.controlDisabledBackgroundColor
+						border.width:		1
+
+						Text
+						{
+							anchors.centerIn:	parent
+							visible:			optionCheck.checked
+							color:				jaspTheme.white
+							text:				"\u2713"
+							font:				jaspTheme.font
+						}
+					}
+
+					Item
+					{
+						id:			typeIcon
+						x:			checkVisual.width + 4 * jaspTheme.uiScale
+						width:		listRoot.rowIconSize
+						height:		listRoot.rowIconSize
+						anchors.verticalCenter:	parent.verticalCenter
+
+						Image
+						{
+							anchors.fill:		parent
+							source:				columnsModel ? columnsModel.getColumnIcon(listRoot.effectiveTypeOf(optionCheck.modelData),
+																																		listRoot.overrideDiffers(optionCheck.modelData.name)) : ""
+							sourceSize.width:	listRoot.rowIconSize
+							sourceSize.height:	listRoot.rowIconSize
+							mipmap:				true
+						}
+
+						MouseArea
+						{
+							anchors.fill:	parent
+							onClicked:		listRoot.toggleTypeOverride(optionCheck.modelData.name)
+						}
+					}
+
+					Text
+					{
+						id:					nameText
+						x:					typeIcon.x + typeIcon.width + 4 * jaspTheme.uiScale
+						width:				Math.min(implicitWidth, 220 * jaspTheme.uiScale)
+						anchors.verticalCenter:	parent.verticalCenter
+						text:				optionCheck.modelData.name
+						font:				jaspTheme.font
+						color:				jaspTheme.textEnabled
+						elide:				Text.ElideRight
+					}
+				}
+
+				ToolTip.visible:	hovered
+				ToolTip.text:		modelData.name
+			}
+		}
+	}
+}
+
+	function applyDataSet()
+	{
+		if(!shownDataSet || !isComputed)
+			return false
+
+		switch(shownDataSet.dataSetType)
+		{
+		case computedDataSetTypeRCode:
+			shownDataSet.rCode = codeEdit.text
+			return true
+		case computedDataSetTypeConstructorCode:
+			dataSetConstructor.forceActiveFocus()
+			dataSetConstructor.checkAndApply()	//writes back through onApplyRequested when complete
+			return true
+		case computedDataSetTypeLongToWide:	return applyRecipe()
+		case computedDataSetTypeWideToLong:
+			if(!workspace.wideToLongParams.levelsConsistent)
+			{
+				//the detailed version: names the groups and their derived levels
+				recipeError = workspace.wideToLongParams.levelsWarning
+				return false
+			}
+			return applyRecipe()
+		case computedDataSetTypeMerge:
+			if(workspace.mergeParams.warning !== "")
+			{
+				recipeError = workspace.mergeParams.warning
+				return false
+			}
+			return applyRecipe()
+		}
+
+		return false
+	}
+
+	//The recipe params models serialize themselves: workspace.recipeRequestJson returns the
+	//exact {"recipe": ..., "params": {...}} json that apply stores in constructorJson and feeds
+	//generateRecipeRCode - one serialization owner, in C++.
+	function applyRecipe()
+	{
+		if(!shownDataSet)
+			return false
+
+		var request = workspace.recipeRequestJson(shownDataSet.dataSetType)
+		var result = workspace.generateRecipeRCode(request)
+
+		if(result.error !== undefined)
+		{
+			recipeError = result.error
+			return false
+		}
+
+		recipeError = ""
+		shownDataSet.constructorJson	= request
+		shownDataSet.rCode				= result.code
+		return true
+	}
+
+	function syncFromShown()
+	{
+		descriptionField.text	= shownDataSet ? shownDataSet.description : ""
+		codeEdit.text			= shownDataSet ? shownDataSet.rCode : ""
+		workspace.syncRecipeParams()
+	}
+
+	Connections
+	{
+		target:					workspace
+
+		function onShownDataSetChanged()
+		{
+			dataSetWindow.syncFromShown()
+
+			if(!dataSetWindow.shownDataSet)	//the shown dataset was deleted
+				dataSetWindow.close()
+		}
+	}
+
+	//The run chain can set rCode behind our back (dependent-dataset cascade, constructor
+	//apply): keep the R editor in sync so switching to "R code" shows the current code.
+	Connections
+	{
+		target:					shownDataSet
+
+		function onRCodeChanged()
+		{
+			if(shownDataSet)
+				codeEdit.text = shownDataSet.rCode
+		}
+		//NB: no resync on dataSetTypeChanged - the recipe pane edits survive switching to
+		//another type and back (they are only replaced by the dataset's stored constructorJson
+		//when the SHOWN DATASET changes, via syncFromShown above).
+	}
+
+	Component.onCompleted:	syncFromShown()
+
+	Rectangle
+	{
+		anchors.fill:	parent
+		color:			jaspTheme.uiBackground
+		border.color:	jaspTheme.uiBorder
+		border.width:	1
+		z:				-100
+	}
+
+	ColumnLayout
+	{
+		id:						content
+		anchors.fill:			parent
+		anchors.margins:		jaspTheme.generalAnchorMargin
+		spacing:				6 * jaspTheme.uiScale
+
+		// ---------- header (stays visible when collapsed) ----------
+		RowLayout
+		{
+			id:					contentHeader
+			Layout.fillWidth:	true
+
+			Text
+			{
+				Layout.fillWidth:	true
+				text:				shownDataSet ? qsTr("Dataset: ") + shownDataSet.title : qsTr("Dataset")
+				font:				jaspTheme.fontGroupTitle
+				color:				jaspTheme.textEnabled
+				elide:				Text.ElideRight
+			}
+
+			JaspControls.HelpButton
+			{
+				id:					helpButton
+				height:				30 * preferencesModel.uiScale
+				width:				height
+				buttonPadding:		2 * preferencesModel.uiScale
+				toolTip:			qsTr("Open Documentation")
+				//Context-sensitive: each tab opens its own help page; on the plain Data tab
+				//the helpMD is empty and the button hides itself.
+				helpMD:				dataSetWindow.currentType === computedDataSetTypeRCode				? allHelp.datasetrcode
+									: dataSetWindow.currentType === computedDataSetTypeConstructorCode	? allHelp.datasetconstructor
+									: dataSetWindow.currentType === computedDataSetTypeLongToWide		? allHelp.datasetlongtowide
+									: dataSetWindow.currentType === computedDataSetTypeWideToLong		? allHelp.datasetwidetolong
+									: dataSetWindow.currentType === computedDataSetTypeMerge			? allHelp.datasetmerge
+									:	""
+			}
+
+			JaspControls.MenuButton
+			{
+				id:					collapseButton
+				height:				30 * preferencesModel.uiScale
+				width:				height
+				radius:				height
+				iconSource:			jaspTheme.iconPath + "collapse.png"
+				rotation:			dataSetWindow.collapsed ? 0 : 180
+				onClicked:			dataSetWindow.toggleCollapsed()
+				toolTip:			dataSetWindow.collapsed ? qsTr("Expand dataset window") : qsTr("Collapse dataset window")
+			}
+
+			JaspControls.MenuButton
+			{
+				id:					closeButton
+				height:				30 * preferencesModel.uiScale
+				width:				height
+				radius:				height
+				iconSource:			jaspTheme.iconPath + "collapse.png"
+				onClicked:			dataSetWindow.close()
+				toolTip:			qsTr("Close dataset window")
+			}
+		}
+
+		// ---------- everything below the header collapses ----------
+		ColumnLayout
+		{
+			id:						collapsibleContent
+			Layout.fillWidth:		true
+			Layout.fillHeight:		true
+			visible:				!dataSetWindow.collapsed
+			spacing:				6 * jaspTheme.uiScale
+
+		// ---------- description ----------
+		TextField
+		{
+		background: Rectangle
+		{
+			//JASP-themed: the style's default background is palette.base, which stays
+			//light in dark mode, so every bare TextField in this window draws its own
+			color:			jaspTheme.controlBackgroundColor
+			border.color:	jaspTheme.buttonBorderColor
+			border.width:	1
+			radius:			jaspTheme.borderRadius
+		}
+			id:						descriptionField
+			Layout.fillWidth:		true
+			placeholderText:		qsTr("Description")
+			selectByMouse:			true
+			font:					jaspTheme.font
+			color:					jaspTheme.textEnabled
+			placeholderTextColor:	jaspTheme.textDisabled
+			onEditingFinished:		if(shownDataSet && text !== shownDataSet.description) shownDataSet.description = text
+		}
+
+		// ---------- dataset type ----------
+		JaspControls.DropDown
+		{
+			id:						dataSetTypeDropDown
+			Layout.fillWidth:		true
+			label:					qsTr("Dataset type")
+			values:					workspace ? workspace.dataSetTypeOptions() : []
+			currentValue:			shownDataSet ? shownDataSet.dataSetType : -1
+			onValueChanged:
+			{
+				if(!shownDataSet)
+					return
+
+				//the dropdown hands values back as strings; the enum values are the ints
+				var parsed = parseInt(currentValue)
+				if(!isNaN(parsed) && parsed >= 0)
+					workspace.setDataSetComputed(shownDataSet.name, parsed)
+			}
+		}
+
+		// ---------- input filter (single-input computed types) ----------
+		RowLayout
+		{
+			Layout.fillWidth:	true
+			visible:			dataSetWindow.usesSharedInputFilter
+
+			Text
+			{
+				text:			qsTr("Input filter")
+				font:			jaspTheme.font
+				color:			jaspTheme.textEnabled
+			}
+
+			JaspControls.DropDown
+			{
+				id:				inputDropDown
+				Layout.fillWidth: true
+				values:			workspace.inputFilterDropDownList
+				startValue:		""
+				currentValue:	shownDataSet && shownDataSet.defaultInputFilterId >= 0 ? String(shownDataSet.defaultInputFilterId) : ""
+				onValueChanged:
+				{
+					if(shownDataSet && inputDropDown.currentValue.length > 0)
+					{
+						var filterId = parseInt(inputDropDown.currentValue)
+						if(!isNaN(filterId) && filterId >= 0)
+							shownDataSet.defaultInputFilterId = filterId
+					}
+				}
+			}
+		}
+
+		// ---------- easy constructor (Constructor type) ----------
+		ScriptConstructor
+		{
+			id:						dataSetConstructor
+			Layout.fillWidth:		true
+			Layout.fillHeight:		true
+			visible:				dataSetWindow.currentType === computedDataSetTypeConstructorCode
+			deferUntilVisible:		true
+			clip:					true
+			//without this the constructor runs in Filter mode: its apply then demands a set of
+			//logicals and refuses the data.frame the dataset constructor is supposed to produce
+			mode:					ScriptConstructorMode.ComputedDataSet
+
+			constructorJson:		shownDataSet ? shownDataSet.constructorJson : ""
+			//The constructor runs against the INPUT dataset's slice, so its columns are the
+			//bare names: the palette sources them from the picker catalog's context entries
+			//(the bound columns model would be the shown OUTPUT dataset's - the generated code
+			//cannot reference those at all).
+			bareColumnsFromContext:	true
+			contextFilterId:		shownDataSet && shownDataSet.defaultInputFilterId >= 0 ? shownDataSet.defaultInputFilterId : -1
+
+			onApplyRequested: function(json, rCode)
+			{
+				if(!shownDataSet)
+					return
+
+				shownDataSet.constructorJson	= json
+				shownDataSet.rCode				= rCode
+			}
+		}
+
+		// ---------- R code (R code type) ----------
+		Rectangle
+		{
+			id:						codeEditRectangle
+			Layout.fillWidth:		true
+			Layout.fillHeight:		true
+			visible:				dataSetWindow.currentType === computedDataSetTypeRCode
+			color:					jaspTheme.white
+			border.color:			jaspTheme.grayLighter
+			border.width:			1
+
+			TextArea
+			{
+				id:					codeEdit
+				anchors.fill:		parent
+				anchors.margins:	2
+				placeholderText:	qsTr("data.frame(x = someColumn * 2, y = anotherColumn)")
+				selectByMouse:		true
+				wrapMode:			TextArea.WrapAtWordBoundaryOrAnywhere
+				color:				jaspTheme.textEnabled
+				font:				jaspTheme.fontRCode
+
+				JaspControls.RSyntaxHighlighterQuick
+				{
+					textDocument:	codeEdit.textDocument
+				}
+
+				Keys.onEnterPressed:  (event)=> {
+										if((event.modifiers & Qt.ControlModifier) || (event.modifiers & Qt.MetaModifier))
+										{
+											applyButton.forceActiveFocus();
+											dataSetWindow.applyDataSet();
+										}
+									  }
+			}
+		}
+
+		// ---------- long to wide ----------
+		//The pane IS the Flickable: the scroll content is the ColumnLayout below (its
+		//width is bound explicitly - Flickable content is not laid out). fillWidth keeps
+		//it spanning the window (ColumnLayout children do not stretch by default),
+		//fillHeight gives it the vertical space below the fixed rows.
+		Flickable
+		{
+			id:					longToWidePane
+			visible:			dataSetWindow.currentType === computedDataSetTypeLongToWide
+			Layout.fillWidth:	true
+			Layout.fillHeight:	true
+			contentWidth:		width
+			contentHeight:		longToWideContent.implicitHeight
+			clip:				true
+			flickableDirection:	Flickable.VerticalFlick
+			boundsBehavior:		Flickable.StopAtBounds
+
+			ScrollBar.vertical: ScrollBar { }
+
+			ColumnLayout
+			{
+				id:				longToWideContent
+				width:			longToWidePane.width
+				spacing:		6 * jaspTheme.uiScale
+
+					RecipeFilterBar
+					{
+						id:					longToWideFilter
+						Layout.fillWidth:	true
+					}
+
+					ColumnSelectList
+					{
+						id:			longToWideIdList
+						listTitle:	qsTr("Id columns (one wide row per unique combination)")
+						options:	dataSetWindow.inputColumnInfos
+						selection:	workspace.longToWideParams.idColumns
+						nameFilter:	longToWideFilter.nameFilter
+						showScale:	longToWideFilter.showScale
+						showOrdinal:	longToWideFilter.showOrdinal
+						showNominal:	longToWideFilter.showNominal
+					}
+
+					ColumnSelectList
+					{
+						id:			longToWideConditionList
+						listTitle:	qsTr("Condition columns (the levels become separate wide columns)")
+						options:	dataSetWindow.inputColumnInfos
+						selection:	workspace.longToWideParams.conditionColumns
+						nameFilter:	longToWideFilter.nameFilter
+						showScale:	longToWideFilter.showScale
+						showOrdinal:	longToWideFilter.showOrdinal
+						showNominal:	longToWideFilter.showNominal
+					}
+
+					ColumnSelectList
+					{
+						id:			longToWideMeasureList
+						listTitle:	qsTr("Measure columns (the values spread over the conditions)")
+						options:	dataSetWindow.inputColumnInfos
+						selection:	workspace.longToWideParams.measureColumns
+						nameFilter:	longToWideFilter.nameFilter
+						showScale:	longToWideFilter.showScale
+						showOrdinal:	longToWideFilter.showOrdinal
+						showNominal:	longToWideFilter.showNominal
+					}
+
+					// preview of the generated wide columns; rename by editing the right-hand field
+					Repeater
+					{
+						model:	longToWideContent.previewNames
+
+						RowLayout
+						{
+							required property string modelData
+
+							Text
+							{
+								//fixed width: every rename field starts at the same x (the labels vary in
+								//length, so a variable-width label left the fields ragged)
+								Layout.preferredWidth:	240 * jaspTheme.uiScale
+								text:			modelData
+								font:			jaspTheme.fontCode
+								color:			jaspTheme.textEnabled
+								elide:			Text.ElideRight
+							}
+
+							TextField
+							{
+							background: Rectangle
+							{
+								//JASP-themed: the style's default background is palette.base, which stays
+								//light in dark mode - every bare TextField in this window draws its own
+								color:			jaspTheme.controlBackgroundColor
+								border.color:	jaspTheme.buttonBorderColor
+								border.width:	1
+								radius:			jaspTheme.borderRadius
+							}
+								Layout.fillWidth:	true
+								font:				jaspTheme.font
+								color:				jaspTheme.textEnabled
+								selectByMouse:		true
+								placeholderTextColor:	jaspTheme.textDisabled
+								placeholderText:	qsTr("Custom name")
+								text:				dataSetWindow.workspace.longToWideParams.renames[modelData] !== undefined ? dataSetWindow.workspace.longToWideParams.renames[modelData] : ""
+								onEditingFinished:
+								{
+									//whole-map write on the renames property: QML only tracks property
+									//assignments, not field writes on its value
+									var renames = Object.assign({}, dataSetWindow.workspace.longToWideParams.renames)
+									if(text === "" || text === modelData)	delete renames[modelData]
+									else									renames[modelData] = text
+									dataSetWindow.workspace.longToWideParams.renames = renames
+								}
+							}
+						}
+					}
+
+					Text
+					{
+						Layout.fillWidth:	true
+						visible:			longToWideContent.previewWarning !== ""
+						wrapMode:			Text.Wrap
+						font:				jaspTheme.font
+						color:				jaspTheme.controlWarningTextColor
+						text:				longToWideContent.previewWarning
+					}
+
+					readonly property list<var> previewNames: {
+						var names = []
+						var conditions = dataSetWindow.workspace.longToWideParams.conditionColumns.entries.map(e => e.columnName)
+						var measures = dataSetWindow.workspace.longToWideParams.measureColumns.entries.map(e => e.columnName)
+						if(!conditions.length || !measures.length || dataSetWindow.currentInputFilterId < 0)
+							return names
+
+						//the levels of every condition column; a column without labels (e.g. scale)
+						//cannot be enumerated, so the preview bows out with a warning
+						var levelSets = []
+						for(var c = 0; c < conditions.length; c++)
+						{
+							var labels = dataSetWindow.workspace.columnLabelsByFilter(dataSetWindow.currentInputFilterId, conditions[c])
+							if(!labels.length)
+								return names
+							levelSets.push(labels)
+						}
+
+						//cartesian product of the condition levels, joined with "_"; the preview
+						//order matches reshape's wide output (levels outer, measures inner)
+						var combos = [""]
+						for(var s = 0; s < levelSets.length; s++)
+						{
+							var next = []
+							for(var combo = 0; combo < combos.length; combo++)
+								for(var level = 0; level < levelSets[s].length; level++)
+									next.push(combos[combo].length ? combos[combo] + "_" + levelSets[s][level] : levelSets[s][level])
+							combos = next
+						}
+
+						for(var combo2 = 0; combo2 < combos.length; combo2++)
+							for(var m = 0; m < measures.length; m++)
+								names.push(measures[m] + "." + combos[combo2])
+						return names
+					}
+
+					readonly property string previewWarning: {
+						var conditions = dataSetWindow.workspace.longToWideParams.conditionColumns.entries.map(e => e.columnName)
+						if(!conditions.length || dataSetWindow.currentInputFilterId < 0)
+							return ""
+						for(var c = 0; c < conditions.length; c++)
+							if(!dataSetWindow.workspace.columnLabelsByFilter(dataSetWindow.currentInputFilterId, conditions[c]).length)
+								return qsTr("Condition columns need levels (nominal or ordinal) to preview the wide column names; the conversion itself runs on the data's values.")
+						return ""
+					}
+			}
+		}
+
+		// ---------- wide to long ----------
+		//The pane IS the Flickable: the scroll content is the ColumnLayout below (its
+		//width is bound explicitly - Flickable content is not laid out). fillWidth keeps
+		//it spanning the window (ColumnLayout children do not stretch by default),
+		//fillHeight gives it the vertical space below the fixed rows.
+		Flickable
+		{
+			id:					wideToLongPane
+			visible:			dataSetWindow.currentType === computedDataSetTypeWideToLong
+			Layout.fillWidth:	true
+			Layout.fillHeight:	true
+			contentWidth:		width
+			contentHeight:		wideToLongContent.implicitHeight
+			clip:				true
+			flickableDirection:	Flickable.VerticalFlick
+			boundsBehavior:		Flickable.StopAtBounds
+
+			ScrollBar.vertical: ScrollBar { }
+
+			ColumnLayout
+			{
+				id:				wideToLongContent
+				width:			wideToLongPane.width
+				spacing:		6 * jaspTheme.uiScale
+
+					RecipeFilterBar
+					{
+						id:					wideToLongFilter
+						Layout.fillWidth:	true
+					}
+
+					ColumnSelectList
+					{
+						id:			wideToLongIdList
+						listTitle:	qsTr("Id columns (kept as they are)")
+						options:	dataSetWindow.inputColumnInfos
+						selection:	workspace.wideToLongParams.idColumns
+						nameFilter:	wideToLongFilter.nameFilter
+						showScale:	wideToLongFilter.showScale
+						showOrdinal:	wideToLongFilter.showOrdinal
+						showNominal:	wideToLongFilter.showNominal
+					}
+
+					Repeater
+					{
+						id:		wideToLongGroupsRepeater
+						model:	workspace.wideToLongParams.groupCount
+
+						RowLayout
+						{
+							required property int index
+
+							//the group's list, for the tests (tst_datasetwindow.qml)
+							property alias groupList: wideToLongGroupList
+
+							ColumnLayout
+							{
+								ColumnSelectList
+								{
+									id:			wideToLongGroupList
+									listTitle:	{
+										var meta = workspace.wideToLongParams.deriveGroupMeta(workspace.wideToLongParams.group(index).measureColumns.entries)
+										return meta.valueName.length ? qsTr("Measure columns of '%1' (levels: %2)").arg(meta.valueName).arg(meta.levels.join(", "))
+																		: qsTr("Measure columns (group %1)").arg(index + 1)
+									}
+									options:	dataSetWindow.inputColumnInfos
+									selection:	workspace.wideToLongParams.group(index).measureColumns
+									nameFilter:	wideToLongFilter.nameFilter
+									showScale:	wideToLongFilter.showScale
+									showOrdinal:	wideToLongFilter.showOrdinal
+									showNominal:	wideToLongFilter.showNominal
+								}
+							}
+
+							JaspControls.MenuButton
+							{
+								height:				30 * preferencesModel.uiScale
+								width:				height
+								radius:				height
+								iconSource:			jaspTheme.iconPath + "close-button.png"
+								toolTip:			qsTr("Remove this measure group")
+								onClicked:			workspace.wideToLongParams.removeGroup(index)
+							}
+						}
+					}
+
+					JaspControls.RectangularButton
+					{
+						text:		qsTr("Add measure group")
+						onClicked:	workspace.wideToLongParams.addGroup()
+					}
+
+					RowLayout
+					{
+						Layout.fillWidth:	true
+
+						Text
+						{
+							text:			qsTr("Levels column name")
+							font:			jaspTheme.font
+							color:			jaspTheme.textEnabled
+						}
+
+						TextField
+						{
+						background: Rectangle
+						{
+							//JASP-themed: the style's default background is palette.base, which stays
+							//light in dark mode - every bare TextField in this window draws its own
+							color:			jaspTheme.controlBackgroundColor
+							border.color:	jaspTheme.buttonBorderColor
+							border.width:	1
+							radius:			jaspTheme.borderRadius
+						}
+							Layout.fillWidth:	true
+							font:				jaspTheme.font
+							color:				jaspTheme.textEnabled
+							selectByMouse:		true
+							placeholderTextColor:	jaspTheme.textDisabled
+							text:				workspace.wideToLongParams.keyColumnName
+							onEditingFinished:	workspace.wideToLongParams.keyColumnName = text
+						}
+					}
+
+					Text
+					{
+						Layout.fillWidth:	true
+						visible:			workspace.wideToLongParams.levelsWarning !== ""
+						wrapMode:			Text.Wrap
+						font:				jaspTheme.font
+						color:				jaspTheme.controlWarningTextColor
+						text:				workspace.wideToLongParams.levelsWarning
+					}
+			}
+		}
+
+		// ---------- merge ----------
+		//The pane IS the Flickable: the scroll content is the ColumnLayout below (its
+		//width is bound explicitly - Flickable content is not laid out). fillWidth keeps
+		//it spanning the window (ColumnLayout children do not stretch by default),
+		//fillHeight gives it the vertical space below the fixed rows.
+		Flickable
+		{
+			id:					mergePane
+			visible:			dataSetWindow.currentType === computedDataSetTypeMerge
+			Layout.fillWidth:	true
+			Layout.fillHeight:	true
+			contentWidth:		width
+			contentHeight:		mergeContent.implicitHeight
+			clip:				true
+			flickableDirection:	Flickable.VerticalFlick
+			boundsBehavior:		Flickable.StopAtBounds
+
+			ScrollBar.vertical: ScrollBar { }
+
+			ColumnLayout
+			{
+				id:				mergeContent
+				width:			mergePane.width
+				spacing:		6 * jaspTheme.uiScale
+
+					Text
+					{
+						Layout.fillWidth:	true
+						wrapMode:			Text.Wrap
+						font:				jaspTheme.font
+						color:				jaspTheme.textEnabled
+						text:				qsTr("Combine the loaded datasets column-wise: every input contributes its key columns (matched positionally against the first input's keys) and its own columns.")
+					}
+
+					RecipeFilterBar
+					{
+						id:					mergeFilter
+						Layout.fillWidth:	true
+					}
+
+					Repeater
+					{
+						id:		mergeInputsRepeater
+						model:	workspace.mergeParams.inputCount
+
+						ColumnLayout
+						{
+							required property int index
+
+							//the input's two lists, for the tests (tst_datasetwindow.qml)
+							property alias keysList:	mergeKeysList
+							property alias columnsList:	mergeColumnsList
+
+							RowLayout
+							{
+								Layout.fillWidth:	true
+
+								JaspControls.DropDown
+								{
+									Layout.fillWidth:	true
+									label:				qsTr("Input %1").arg(index + 1)
+									values:				dataSetWindow.workspace.dataSetFilterDropDownList
+									startValue:			""
+									currentValue:		workspace.mergeParams.input(index).filterId >= 0 ? String(workspace.mergeParams.input(index).filterId) : ""
+									//activated (not valueChanged): only a USER selection may change the
+									//input - an init-time value coercion must not clobber it (and would
+									//cycle this repeater's model binding)
+									onActivated: function(index2)
+									{
+										var parsed = parseInt(values[index2].value)
+										if(isNaN(parsed) || parsed < 0 || parsed === workspace.mergeParams.input(index).filterId)
+											return
+
+										workspace.mergeParams.setInputFilter(index, parsed)
+									}
+								}
+
+								JaspControls.DropDown
+								{
+									visible:			index > 0
+									label:				qsTr("Keep")
+									values:				[ { label: qsTr("Only matching rows"),			value: "inner" },
+														  { label: qsTr("All rows of the first dataset"), value: "left" },
+														  { label: qsTr("All rows of this dataset"),	value: "right" },
+														  { label: qsTr("All rows of both"),			value: "full" } ]
+									currentValue:		workspace.mergeParams.input(index).joinType
+									onActivated:		function(index2) { workspace.mergeParams.input(index).joinType = values[index2].value }
+								}
+
+								JaspControls.MenuButton
+								{
+									height:				30 * preferencesModel.uiScale
+									width:				height
+									radius:				height
+									iconSource:			jaspTheme.iconPath + "close-button.png"
+									toolTip:			qsTr("Remove this input")
+									onClicked:			workspace.mergeParams.removeInput(index)
+								}
+							}
+
+							ColumnSelectList
+							{
+								id:			mergeKeysList
+								listTitle:	index === 0 ? qsTr("Key columns (the shared identifiers)") : qsTr("Key columns (matched against input 1's keys)")
+								options:	workspace.mergeParams.input(index).filterId >= 0 ? dataSetWindow.workspace.dataSetColumnInfoByFilter(workspace.mergeParams.input(index).filterId) : []
+								selection:	workspace.mergeParams.input(index).keyColumns
+								nameFilter:	mergeFilter.nameFilter
+								showScale:	mergeFilter.showScale
+								showOrdinal:	mergeFilter.showOrdinal
+								showNominal:	mergeFilter.showNominal
+							}
+
+							ColumnSelectList
+							{
+								id:			mergeColumnsList
+								listTitle:	qsTr("Columns to include")
+								options:	workspace.mergeParams.input(index).filterId >= 0 ? dataSetWindow.workspace.dataSetColumnInfoByFilter(workspace.mergeParams.input(index).filterId) : []
+								selection:	workspace.mergeParams.input(index).columns
+								nameFilter:	mergeFilter.nameFilter
+								showScale:	mergeFilter.showScale
+								showOrdinal:	mergeFilter.showOrdinal
+								showNominal:	mergeFilter.showNominal
+							}
+						}
+					}
+
+					JaspControls.RectangularButton
+					{
+						text:		qsTr("Add input dataset")
+						onClicked:	workspace.mergeParams.addInput()
+					}
+
+					Text
+					{
+						Layout.fillWidth:	true
+						visible:			workspace.mergeParams.warning !== ""
+						wrapMode:			Text.Wrap
+						font:				jaspTheme.font
+						color:				jaspTheme.controlWarningTextColor
+						text:				workspace.mergeParams.warning
+					}
+			}
+		}
+
+		//In plain-data mode every computed pane above is hidden and nothing else fills the
+		//window: this spacer exists only for that mode (invisible items are excluded from the
+		//layout, so the gate is what makes it take the space exactly there).
+		Item
+		{
+			Layout.fillHeight:	true
+			visible:			dataSetWindow.currentType === computedDataSetTypeNotComputed
+		}
+
+		// live validation of the qualified references in the R code as typed
+		// (the scanner's first typed error). Non-blocking: it warns, the run itself still
+		// fails loudly at the engine when a reference cannot resolve there.
+		Text
+		{
+			id:					refWarning
+			Layout.fillWidth:	true
+			visible:			dataSetWindow.currentType === computedDataSetTypeRCode && refValidator.error !== ""
+			wrapMode:			Text.Wrap
+			font:				jaspTheme.fontCode
+			color:				jaspTheme.controlWarningTextColor
+			text:				qsTr("Note: ") + refValidator.error
+		}
+
+		// ---------- apply + error ----------
+		RowLayout
+		{
+			Layout.fillWidth:	true
+			visible:			dataSetWindow.isComputed
+
+			JaspControls.RectangularButton
+			{
+				id:				insertColumnRefButton
+				visible:		dataSetWindow.currentType === computedDataSetTypeRCode
+				text:			qsTr("Insert reference")
+				toolTip:		qsTr("Insert a column reference from another dataset or filter")
+				onClicked:		refPicker.openForInsertion()
+			}
+
+			JaspControls.RectangularButton
+			{
+				id:				applyButton
+				text:			qsTr("Apply dataset")
+				Layout.alignment: Qt.AlignRight
+				onClicked:		dataSetWindow.applyDataSet()
+			}
+
+			Text
+			{
+				Layout.fillWidth: true
+				visible:		dataSetWindow.recipeError !== "" || (shownDataSet && shownDataSet.error.length > 0)
+				text:			dataSetWindow.recipeError !== "" ? dataSetWindow.recipeError : (shownDataSet ? shownDataSet.error : "")
+				color:			jaspTheme.red
+				font:			jaspTheme.fontCode
+				wrapMode:		Text.Wrap
+			}
+			}
+		}
+	}
+
+	// outward-reference support for the dataset R code. The input-filter DropDown above is THE
+	// fallback encoder selection for bare names in this editor (the "input filter" row): the
+	// picker's context is that selected input filter's id - the same filter the run reads the
+	// input slice through (EngineSync::computeDataSet -> engine resolves defaultInputFilterId)
+	// - so its own-dataset columns come out of the picker as the bare names that resolve at
+	// run time. This is a plain dataset rCode context (no compute filter of its own). The
+	// validator is debounced and read-only: it warns, it never triggers a run.
+	JaspControls.QualifiedColumnValidator
+	{
+		id:			refValidator
+		workspace:	workspace
+		target:		codeEdit
+	}
+
+	JaspControls.QualifiedColumnPicker
+	{
+		id:					refPicker
+		target:				codeEdit
+		workspace:			workspace
+		contextFilterId:	shownDataSet && shownDataSet.defaultInputFilterId >= 0 ? shownDataSet.defaultInputFilterId : -1
+	}
+}

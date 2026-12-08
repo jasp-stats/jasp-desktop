@@ -39,6 +39,9 @@ public:
 	int							var_count()							const	{ return _var_count; }
 	void						setVariableCount(int newCount)				{ _var_count = newCount; }
 
+	void						setFormatFamily(readstatFamily family)		{ _family = family; }
+	readstatFamily				formatFamily()						const	{ return _family; }
+
 	void						addLabelKeyValue(	const std::string & labelsID, const readstat_value_t & key, const std::string & label);
 	void						setLabelsToColumns();
 
@@ -57,6 +60,7 @@ public:
 private:
 	labelsMapT								_labelMap;
 	int										_var_count			= 0;
+	readstatFamily							_family				= readstatFamily::spss;
 	std::map<int,ReadStatImportColumn*>		_cols;
 	int										_expectedRows		= 0,
 											_currentRow			= 0;

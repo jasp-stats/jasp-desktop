@@ -51,23 +51,22 @@ void ODSSheetCell::setTypeAndValue(XmlDatatype type, const QString &data)
 	// Dates become strings.
 	case odsType_date:
 	{
-		int years;
-		int months;
-		int days;
-		int hours;
-		int mins;
-		int secs;
-		sscanf(data.toStdString().c_str(), "%d-%d-%dT%d:%d:%d",
-			   &years, &months, &days, &hours, &mins, &secs);
-		QDate date(years, months, days);
-		if ((hours == 0) && (mins == 0) && (secs == 0))
-            setValue(date.toString(Qt::DateFormat::ISODate));
-		else
+		int years = 1970, months = 1, days = 1, hours = 0, mins = 0, secs = 0;
+		if (sscanf(data.toStdString().c_str(), "%d-%d-%dT%d:%d:%d",
+				   &years, &months, &days, &hours, &mins, &secs) >= 3)
 		{
-			QTime time(hours, mins, secs);
-			QDateTime dt(date, time);
-            setValue(dt.toString(Qt::DateFormat::ISODate));
+			QDate date(years, months, days);
+			if ((hours == 0) && (mins == 0) && (secs == 0))
+				setValue(date.toString(Qt::DateFormat::ISODate));
+			else
+			{
+				QTime time(hours, mins, secs);
+				QDateTime dt(date, time);
+				setValue(dt.toString(Qt::DateFormat::ISODate));
+			}
 		}
+		else
+			setValue(data);
 		_xmlType = odsType_string;
 	}
 		break;
@@ -75,10 +74,14 @@ void ODSSheetCell::setTypeAndValue(XmlDatatype type, const QString &data)
 	case odsType_time:
 	{
 		// Time have variable numbers of digits for HMS.
-		int hours; int mins; int secs;
-		sscanf(data.toStdString().c_str(), "PT%dH%dM%dS'", &hours, &mins, &secs);
-		QTime time(hours % 24, mins, secs);
-		setValue(time.toString(Qt::DateFormat::ISODate));
+		int hours = 0, mins = 0, secs = 0;
+		if (sscanf(data.toStdString().c_str(), "PT%dH%dM%dS'", &hours, &mins, &secs) >= 1)
+		{
+			QTime time(hours % 24, mins, secs);
+			setValue(time.toString(Qt::DateFormat::ISODate));
+		}
+		else
+			setValue(data);
 		_xmlType = odsType_string;
 	}
 		break;

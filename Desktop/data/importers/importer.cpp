@@ -61,6 +61,15 @@ public:
 		};
 
         _column->db().preloadInterfaceForThread();
+
+		//Data-fact metadata the import knows but the sniffing cannot derive. It goes in *before* the
+		//values: initFromLookups measures the column widths with the decided type applied (see
+		//Column::setType), and that measurement must render with the final metadata - a currency
+		//column with code SEK shows "kr", not the interface locale's own symbol.
+		if(!_importColumn->currencyCode().empty())
+			_column->setCurrencyCode(_importColumn->currencyCode());
+		if(!_importColumn->timezone().empty())
+			_column->setTimezone(_importColumn->timezone());
 		
 		_column->initFromLookups(
 					_importColumn->name(),
@@ -73,7 +82,13 @@ public:
 					DataSetPackage::thresholdScale(),
 					DataSetPackage::orderByValueByDefault(),
 					_importColumn->valuesUseLocale());
-		
+
+		//The csv preview decides on a sample of the file: make rows that turn out unparseable for
+		//the decided type visible in the log instead of silently missing.
+		if(const int failures = _importColumn->parseFailureCount())
+			Log::log() << "CSV import: " << failures << " value(s) in column '" << _importColumn->name()
+					   << "' could not be parsed as the decided type and were read as missing." << std::endl;
+
 		_importColumn->finish(!_progressCells);
 	}
 		

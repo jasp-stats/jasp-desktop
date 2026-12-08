@@ -585,6 +585,16 @@ void ScriptNodeItem::clearLeaves()
 			comma->deleteLater();
 	_argumentCommas.clear();
 
+	for(QQuickItem * label : _argumentLabels)
+		if(label)
+			label->deleteLater();
+	_argumentLabels.clear();
+
+	//The label editor overlays a label leaf; it dies with the rebuild that clears them.
+	if(_labelInput)	{ _labelInput->deleteLater();	_labelInput = nullptr; }
+	_labelSlot = -1;
+	_cancelLabelEdit = false;
+
 	for(ScriptDropSpot * spot : _dropSpots)
 		if(spot)
 			spot->deleteLater();
@@ -686,6 +696,23 @@ ScriptDropSpot * ScriptNodeItem::makeDropSpot(const DropTarget & target, const Q
 	spot->setDefaultText(placeholder);
 	_dropSpots.append(spot);
 	return spot;
+}
+
+QQuickText * ScriptNodeItem::makeArgLabel(const QString & label)
+{
+	// An editable argument-name leaf for a row-function slot (data.frame's named columns).
+	// An empty label renders as a subdued "name" hint; both are click targets for the inline
+	// editor (ScriptNodeItem::mousePressEvent hit-tests _argumentLabels).
+	QQuickText * item = new QQuickText();
+	item->setParentItem(this);
+	item->setText(label.isEmpty() ? tr("name") : label);
+
+	JaspTheme * theme = JaspTheme::currentTheme();
+	item->setVAlign(QQuickText::AlignVCenter);
+	item->setFont(viewFont(_view));
+	item->setColor(theme ? (label.isEmpty() ? theme->textDisabled() : theme->textEnabled()) : QColor("black"));
+
+	return item;
 }
 
 void ScriptNodeItem::addLeaf(QQuickItem * leaf)
@@ -925,9 +952,17 @@ void ScriptNodeItem::rebuild()
 
 		_showParens = (rowFunc->childCount() > 1) || !hasImage;
 
+		// data.frame (datasetOnly) renders an editable argument-name leaf per slot: the
+		// user's named columns ("" renders as a subdued "name" hint). Clicking it opens the
+		// inline editor (mousePressEvent hit-tests _argumentLabels).
+		const bool withLabels = rowDef && rowDef->datasetOnly;
+
 		for(int i = 0; i < rowFunc->childCount(); i++)
 		{
-			ScriptDropSpot * spot = makeDropSpot(DropTarget{DropTarget::Kind::RowFunctionArg, rowFunc, i, ScriptConstructorRegistry::rowFunctionKeys(), true}, "...");
+			if(withLabels)
+				_argumentLabels.append(makeArgLabel(tq(rowFunc->childLabel(i))));
+
+			ScriptDropSpot * spot = makeDropSpot(DropTarget{DropTarget::Kind::RowFunctionArg, rowFunc, i, rowFunc->slotDropKeys(i, _view->model()->mode()), true}, "...");
 			fillSpot(spot, rowFunc->childAt(i));
 		}
 
@@ -1209,6 +1244,9 @@ void ScriptNodeItem::layout()
 
 		for(int i = 0; i < _dropSpots.size(); i++)
 		{
+			if(i < _argumentLabels.size())
+				placeNext(_argumentLabels[i]);
+
 			ScriptDropSpot * spot = _dropSpots[i];
 			spot->layout();
 			placeNext(spot);
@@ -1271,6 +1309,19 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 		_view->nodeEdited();
 		event->accept();
 		return;
+	}
+
+	//Clicking an argument-name leaf (data.frame's named columns) opens its inline editor
+	//instead of starting a drag.
+	if(event->button() == Qt::LeftButton)
+	{
+		const int labelSlot = labelSlotAt(event->position());
+		if(labelSlot >= 0)
+		{
+			openLabelEditor(labelSlot);
+			event->accept();
+			return;
+		}
 	}
 
 	if(!shouldDrag(event->position().x()))
@@ -1385,6 +1436,119 @@ void ScriptNodeItem::onLiteralEditFinished()
 			_view->model()->setLiteralString(static_cast<ScriptNodeLiteral*>(_node.data()), fq(text));
 	}
 
+	_view->nodeEdited();
+}
+
+int ScriptNodeItem::labelSlotAt(const QPointF & localPos) const
+{
+	for(int i = 0; i < _argumentLabels.size() && i < _dropSpots.size(); i++)
+	{
+		QQuickItem * label = _argumentLabels[i];
+		if(!label) continue;
+
+		const qreal w = std::max(label->width(), label->property("implicitWidth").toReal());
+		const qreal h = std::max(label->height(), label->property("implicitHeight").toReal());
+		if(QRectF(label->x() - 2, label->y() - 2, w + 4, h + 4).contains(localPos))
+			return i;
+	}
+
+	return -1;
+}
+
+QQuickTextInput * ScriptNodeItem::ensureLabelInput()
+{
+	if(_labelInput)
+		return _labelInput;
+
+	QQuickTextInput * input = new QQuickTextInput();
+	input->setParentItem(this);
+	input->setSelectByMouse(true);
+	JaspTheme * theme = JaspTheme::currentTheme();
+	input->setFont(viewFont(_view));
+	input->setColor(theme ? theme->textEnabled() : QColor("black"));
+	input->setVisible(false);
+	input->setZ(20); //above the label leaf and any filled child
+	input->installEventFilter(this); // Escape must cancel, not commit, the edit
+	connect(input, SIGNAL(editingFinished()), this, SLOT(onLabelEditFinished()));
+
+	_labelInput = input;
+	return _labelInput;
+}
+
+void ScriptNodeItem::openLabelEditor(int slot)
+{
+	if(!_node || _node->type() != ScriptNode::Type::RowFunction)
+		return;
+
+	auto * rowFunc = static_cast<ScriptNodeRowFunction*>(_node.data());
+	if(slot < 0 || slot >= rowFunc->slotCount())
+		return;
+
+	_labelSlot = slot;
+
+	QQuickTextInput * input = ensureLabelInput();
+	input->setProperty("text", tq(rowFunc->childLabel(slot)));
+
+	//Overlay the slot's label leaf (positioned by layout()); grow a little beyond the
+	//current text so a longer name can be typed without the field clipping it.
+	if(slot < _argumentLabels.size() && _argumentLabels[slot])
+	{
+		QQuickItem * label = _argumentLabels[slot];
+		input->setX(label->x());
+		input->setY(label->y());
+		input->setWidth(std::max(qreal(60), label->property("implicitWidth").toReal() + 16));
+		input->setHeight(std::max(label->property("implicitHeight").toReal(), _view->blockDim()));
+	}
+
+	_cancelLabelEdit = false;
+	input->setVisible(true);
+	input->forceActiveFocus();
+}
+
+bool ScriptNodeItem::eventFilter(QObject * obj, QEvent * event)
+{
+	// Escape cancels the label edit (focus loss commits it, like the literal editors).
+	if(event->type() == QEvent::KeyPress && obj == _labelInput)
+	{
+		if(static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
+		{
+			_cancelLabelEdit = true;
+			if(_labelInput)
+			{
+				_labelInput->setVisible(false);
+				_labelInput->setFocus(false);
+			}
+			return true;
+		}
+	}
+
+	return QQuickItem::eventFilter(obj, event);
+}
+
+void ScriptNodeItem::onLabelEditFinished()
+{
+	QQuickTextInput * input = qobject_cast<QQuickTextInput*>(sender());
+	if(!input || !_node || _node->type() != ScriptNode::Type::RowFunction)
+		return;
+
+	const bool cancelled = _cancelLabelEdit;
+	_cancelLabelEdit = false;
+
+	QString text = input->property("text").toString().trimmed();
+
+	input->setVisible(false);
+	input->setFocus(false);
+
+	if(cancelled)
+		return;
+
+	auto * rowFunc = static_cast<ScriptNodeRowFunction*>(_node.data());
+
+	if(_labelSlot < 0 || _labelSlot >= rowFunc->slotCount())
+		return;
+
+	_view->model()->setRowFunctionChildLabel(rowFunc, _labelSlot, fq(text));
+	_view->refresh();	//re-lays the label leaf (its text/width changed) from the model
 	_view->nodeEdited();
 }
 

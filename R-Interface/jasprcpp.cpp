@@ -44,6 +44,8 @@ DataSetRowCount					dataSetRowCount;
 CreateColumn					dataSetCreateColumn;
 DeleteColumn					dataSetDeleteColumn;
 GetColumnType					dataSetGetColumnType;
+GetColumnFormat					dataSetGetColumnCurrencyCode,
+								dataSetGetColumnTimezone;
 SetColumnDataAndType			dataSetColumnDataAndType;
 SetDataSet						dataSetSetDataSet;
 GetColumnAnalysisId				dataSetGetColumnAnalysisId,
@@ -168,6 +170,8 @@ void STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCa
 	requestTempFileNameCB						= callbacks->requestTempFileNameCB;
 	readDataColumnNamesCB						= callbacks->readDataColumnNamesCB;
 	dataSetGetColumnType						= callbacks->dataSetGetColumnType;
+	dataSetGetColumnCurrencyCode				= callbacks->dataSetGetColumnCurrencyCode;
+	dataSetGetColumnTimezone					= callbacks->dataSetGetColumnTimezone;
 	readCompColDataSetCB						= callbacks->readCompColDataSetCB;
 	readFilterDataSetCB							= callbacks->readFilterDataSetCB;
 	dataSetCreateColumn							= callbacks->dataSetCreateColumn;
@@ -194,6 +198,8 @@ void STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCa
 	rEnvironment[".runSeparateR"]					= Rcpp::InternalFunction(&jaspRCPP_RunSeparateR);
 	rEnvironment[".returnString"]					= Rcpp::InternalFunction(&jaspRCPP_returnString);
 	rEnvironment[".columnIsScale"]					= Rcpp::InternalFunction(&jaspRCPP_columnIsScale);
+	rEnvironment[".getColumnCurrencyCode"]			= Rcpp::InternalFunction(&jaspRCPP_getColumnCurrencyCode);
+	rEnvironment[".getColumnTimezone"]				= Rcpp::InternalFunction(&jaspRCPP_getColumnTimezone);
 	rEnvironment[".callbackNative"]					= Rcpp::InternalFunction(&jaspRCPP_callbackSEXP);
 	rEnvironment[".decodeColTypes"]					= Rcpp::InternalFunction(&jaspRCPP_decodeColumnTypeRcpp);
 	rEnvironment[".dataSetRowCount"]				= Rcpp::InternalFunction(&jaspRCPP_dataSetRowCount);
@@ -877,6 +883,17 @@ columnType jaspRCPP_getColumnType(std::string columnName)
 	return columnType(dataSetGetColumnType(columnName.c_str())); // columnName decoded in rbridge
 }
 
+///The two halves behind jaspGetColumnFormat(): empty string when the property does not apply.
+std::string jaspRCPP_getColumnCurrencyCode(std::string columnName)
+{
+	return dataSetGetColumnCurrencyCode ? dataSetGetColumnCurrencyCode(columnName.c_str()) : ""; // columnName decoded in rbridge
+}
+
+std::string jaspRCPP_getColumnTimezone(std::string columnName)
+{
+	return dataSetGetColumnTimezone ? dataSetGetColumnTimezone(columnName.c_str()) : ""; // columnName decoded in rbridge
+}
+
 int jaspRCPP_getColumnAnalysisId(std::string columnName)
 {
 	return dataSetGetColumnAnalysisId(columnName.c_str()); // columnName decoded in rbridge
@@ -1005,6 +1022,7 @@ bool jaspRCPP_setDataSet(const std::string & datasetName, Rcpp::RObject dfObj)
 		columnType colType;
 		if(Rf_isFactor(colObj))						colType = Rcpp::as<bool>(isOrdered(colObj)) ? columnType::ordinal	: columnType::nominal;
 		else if(Rf_isLogical(colObj))				colType = columnType::nominal;
+		else if(Rf_isString(colObj))				colType = columnType::nominal;	//a character result is a set of labels (e.g. reshape's timevar): storing it as scale would parse the text to NaN and the gui would show an empty column
 		else										colType = columnType::scale;
 
 		Rcpp::Vector<STRSXP>	strData = Rcpp::CharacterVector(asCharacter(Rcpp::_["x"] = colObj));
@@ -1012,11 +1030,16 @@ bool jaspRCPP_setDataSet(const std::string & datasetName, Rcpp::RObject dfObj)
 
 		std::vector<std::string> colData(strData.begin(), strData.end());
 		//as.character and as.numeric may not agree on length for unusual R objects, so only read
-		//dblData within its own bounds.
-		size_t common = std::min(colData.size(), size_t(dblData.size()));
-		for(size_t r=0; r<common; r++)
-			if(std::isnan(dblData[r]))
-				colData[r] = "";
+		//dblData within its own bounds. The NaN blanking is for NUMERIC columns (a NA double has
+		//no string); it must not touch nominal columns - there the string IS the data (e.g.
+		//reshape's timevar), and asNumeric of a label is NaN for every row.
+		if(colType == columnType::scale)
+		{
+			size_t common = std::min(colData.size(), size_t(dblData.size()));
+			for(size_t r=0; r<common; r++)
+				if(std::isnan(dblData[r]))
+					colData[r] = "";
+		}
 
 		names	.push_back(colName);
 		types	.push_back(int(colType));
@@ -1315,7 +1338,25 @@ Rcpp::DataFrame jaspRCPP_convertRBridgeColumns_to_DataFrame(const RBridgeColumn*
 
 			columnNames[i] = colResult.name;
 
-			if (colResult.isScale)			list[i] =						Rcpp::NumericVector(colResult.doubles,	colResult.doubles	+ colResult.nbRows);
+			//Native delivery: date/datetime columns requested as themselves arrive as real R
+			//Date/POSIXct vectors - the doubles already hold days-since-1970 / epoch-seconds-UTC,
+			//so only the class (and for POSIXct the column's timezone, "" meaning UTC) is stamped
+			//on. Currency and scale requests keep the plain NumericVector they always were.
+			if (colResult.isDate || colResult.isDatetime)
+			{
+				Rcpp::NumericVector values(colResult.doubles, colResult.doubles + colResult.nbRows);
+
+				if (colResult.isDatetime)
+				{
+					values.attr("class") = Rcpp::CharacterVector::create("POSIXct", "POSIXt");
+					values.attr("tzone") = (colResult.timezone && colResult.timezone[0]) ? colResult.timezone : "UTC";
+				}
+				else
+					values.attr("class") = Rcpp::CharacterVector::create("Date");
+
+				list[i] = values;
+			}
+			else if (colResult.isScale)		list[i] =						Rcpp::NumericVector(colResult.doubles,	colResult.doubles	+ colResult.nbRows);
 			else							list[i] = jaspRCPP_makeFactor(	Rcpp::IntegerVector(colResult.ints,		colResult.ints		+ colResult.nbRows), colResult.labels, colResult.nbLabels, colResult.isOrdinal);
 
 		}
@@ -1349,7 +1390,23 @@ Rcpp::DataFrame jaspRCPP_readDataSetHeaderSEXP(SEXP columns, SEXP columnsAsNumer
 
 			columnNames[i] = colDescription.name;
 
-			if (colDescription.isScale)				list(i) = Rcpp::NumericVector(0);
+			//Same native classes as jaspRCPP_convertRBridgeColumns_to_DataFrame, just empty: a
+			//header read must hand back vectors of the type the data read would deliver.
+			if (colDescription.isDate || colDescription.isDatetime)
+			{
+				Rcpp::NumericVector values(0);
+
+				if (colDescription.isDatetime)
+				{
+					values.attr("class") = Rcpp::CharacterVector::create("POSIXct", "POSIXt");
+					values.attr("tzone") = (colDescription.timezone && colDescription.timezone[0]) ? colDescription.timezone : "UTC";
+				}
+				else
+					values.attr("class") = Rcpp::CharacterVector::create("Date");
+
+				list(i) = values;
+			}
+			else if (colDescription.isScale)		list(i) = Rcpp::NumericVector(0);
 			else									list(i) = jaspRCPP_makeFactor(Rcpp::IntegerVector(0), colDescription.labels, colDescription.nbLabels, colDescription.isOrdinal);
 		}
 

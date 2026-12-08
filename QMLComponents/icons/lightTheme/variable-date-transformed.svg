@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   version="1.1"
+   id="Layer_1"
+   x="0px"
+   y="0px"
+   width="40px"
+   height="40px"
+   viewBox="0 0 40 40"
+   enable-background="new 0 0 40 40"
+   xml:space="preserve"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <!-- hanger tabs -->
+  <rect x="12.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#6B767E" />
+  <rect x="24.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#6B767E" />
+  <!-- calendar body -->
+  <rect x="7.6" y="11.8" width="24.8" height="21.4" rx="2.2" fill="#FB8C00" />
+  <!-- header strip -->
+  <rect x="7.6" y="11.8" width="24.8" height="6.2" rx="2.2" fill="#FB7A00" />
+  <!-- day dots -->
+  <circle cx="13.2" cy="23.2" r="1.45" fill="#000000" />
+  <circle cx="18.1" cy="23.2" r="1.45" fill="#000000" />
+  <circle cx="23.0" cy="23.2" r="1.45" fill="#000000" />
+  <circle cx="27.9" cy="23.2" r="1.45" fill="#000000" />
+  <circle cx="13.2" cy="28.0" r="1.45" fill="#000000" />
+  <circle cx="18.1" cy="28.0" r="1.45" fill="#000000" />
+  <circle cx="23.0" cy="28.0" r="1.45" fill="#000000" />
+</svg>

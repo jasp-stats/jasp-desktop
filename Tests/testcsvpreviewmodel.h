@@ -41,6 +41,13 @@ private slots:
 	void testParseExampleIsWrittenLikeTheInterface();
 	void testNumbersInEveryLanguage_data();
 	void testNumbersInEveryLanguage();
+	void testColumnTypesAreDetected();
+	void testColumnTypeClickCyclesThroughTheTypes();
+
+	//Repro tests for the reported "CsvPreview cells render empty" regression:
+	void testDisplayRoleAndTypeRolesStillServeTheDelegate();	//the model side: expected to pass
+	void testQmlDelegateCellTextViaModelData();					//the QML side: EXPECTED TO FAIL (see its comment)
+	void testQmlDelegateTypeChipRolesResolve();					//the type chip roles resolve in a delegate
 
 private:
 	LanguageModel * _languageModel = nullptr;	///< CsvPreviewModel gets its languages and territories from here

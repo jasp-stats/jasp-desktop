@@ -1,0 +1,535 @@
+//
+// Copyright (C) 2013-2026 University of Amsterdam
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program.  If not, see
+// <http://www.gnu.org/licenses/>.
+//
+#include "recipeparamsmodel.h"
+
+#include "workspace.h"
+
+#include <QRegularExpression>
+#include <algorithm>
+
+namespace
+{
+
+QVariantMap entryToVariant(const DataSetRecipes::ColumnRef & ref)
+{
+	QVariantMap out;
+	out["columnName"] = tq(ref.columnName);
+	if(ref.columnType > 0)			out["columnType"]	= ref.columnType;
+	if(!ref.dataSetTitle.empty())	out["dataSetTitle"]	= tq(ref.dataSetTitle);
+	if(!ref.filterName.empty())		out["filterName"]	= tq(ref.filterName);
+	return out;
+}
+
+DataSetRecipes::ColumnRef variantToEntry(const QVariantMap & entry)
+{
+	DataSetRecipes::ColumnRef ref;
+	ref.columnName		= fq(entry.value("columnName").toString());
+	ref.dataSetTitle	= fq(entry.value("dataSetTitle").toString());
+	ref.filterName		= fq(entry.value("filterName").toString());
+	ref.columnType		= entry.value("columnType", -1).toInt();
+
+	return ref;
+}
+
+} // namespace
+
+// ------------- RecipeColumnEntries -------------
+
+QVariantList RecipeColumnEntries::entries() const
+{
+	QVariantList out;
+	for(const DataSetRecipes::ColumnRef & ref : _entries)
+		out.append(entryToVariant(ref));
+	return out;
+}
+
+QStringList RecipeColumnEntries::names() const
+{
+	QStringList out;
+	for(const DataSetRecipes::ColumnRef & ref : _entries)
+		out << tq(ref.columnName);
+	return out;
+}
+
+void RecipeColumnEntries::setEntries(std::vector<DataSetRecipes::ColumnRef> refs)
+{
+	if(refs.size() == _entries.size() && std::equal(refs.begin(), refs.end(), _entries.begin()))
+		return;
+
+	_entries = std::move(refs);
+	emit entriesChanged();
+}
+
+void RecipeColumnEntries::toggle(const QString & columnName)
+{
+	const std::string name = fq(columnName);
+
+	std::vector<DataSetRecipes::ColumnRef> next;
+	next.reserve(_entries.size());
+	bool found = false;
+	for(const DataSetRecipes::ColumnRef & ref : _entries)
+	{
+		if(ref.columnName == name)
+		{
+			found = true;	//drop it
+			continue;
+		}
+		next.push_back(ref);
+	}
+
+	if(!found)
+		next.push_back(DataSetRecipes::ColumnRef{ name, "", "", -1 });
+
+	setEntries(std::move(next));
+}
+
+void RecipeColumnEntries::setOverride(const QString & columnName, int requestedType)
+{
+	const std::string name = fq(columnName);
+
+	std::vector<DataSetRecipes::ColumnRef> next = _entries;
+	bool found = false;
+	for(DataSetRecipes::ColumnRef & ref : next)
+		if(ref.columnName == name)
+		{
+			ref.columnType = requestedType;
+			found = true;
+		}
+
+	if(!found)	//cycling an unselected column selects it (with the requested type)
+		next.push_back(DataSetRecipes::ColumnRef{ name, "", "", requestedType });
+
+	setEntries(std::move(next));
+}
+
+void RecipeColumnEntries::fromJson(const Json::Value & array)
+{
+	setEntries(DataSetRecipes::columnRefArrayFromJson(array));
+}
+
+Json::Value RecipeColumnEntries::toJson() const
+{
+	return DataSetRecipes::columnRefArrayToJson(_entries);
+}
+
+// ------------- MeasureGroup -------------
+
+MeasureGroup::MeasureGroup(QObject * parent)
+: QObject(parent)
+, _measureColumns(new RecipeColumnEntries(this))
+{
+}
+
+// ------------- WideToLongParams -------------
+
+WideToLongParams::WideToLongParams(QObject * parent)
+: QObject(parent)
+, _idColumns(new RecipeColumnEntries(this))
+{
+}
+
+void WideToLongParams::setKeyColumnName(const QString & keyColumnName)
+{
+	if(keyColumnName == _keyColumnName)
+		return;
+
+	_keyColumnName = keyColumnName;
+	emit keyColumnNameChanged();
+}
+
+QVariantMap WideToLongParams::deriveGroupMeta(const QVariantList & entries) const
+{
+	//Port of the pane's derivation: the longest common prefix (minus a trailing separator) is
+	//the value column's name, the remainders are the levels ("RT_pre","RT_post" -> value "RT",
+	//levels "pre","post"). Takes the ENTRIES list (so QML bindings through the entries property
+	//stay tracked) and reads the plain names from it.
+	QStringList columnNames;
+	for(const QVariant & entry : entries)
+		columnNames << entry.toMap().value("columnName").toString();
+
+	QString valueName;
+	QVariantList levels;
+
+	if(columnNames.size())
+	{
+		QString prefix = columnNames[0];
+		for(int i = 1; i < columnNames.size(); i++)
+		{
+			const QString column = columnNames[i];
+			int j = 0;
+			while(j < prefix.length() && j < column.length() && prefix.at(j) == column.at(j)) j++;
+			prefix = prefix.left(j);
+		}
+
+		if(prefix.length() && QString("_.-").contains(prefix.at(prefix.length() - 1)))
+			prefix.chop(1);
+
+		valueName = prefix.length() ? prefix : columnNames[0];
+
+		for(const QString & column : columnNames)
+			levels.append(column.length() > valueName.length() && column.startsWith(valueName)
+						? column.mid(valueName.length()).remove(QRegularExpression("^[_.-]"))
+						: column);
+	}
+
+	return { { "valueName", valueName }, { "levels", levels } };
+}
+
+namespace
+{
+
+QString levelsKeyOf(const MeasureGroup * group, WideToLongParams * params)
+{
+	//The derived levels joined into one comparison key (empty when the group has no columns).
+	const QVariantMap meta = params->deriveGroupMeta(group->measureColumns()->entries());
+	return meta.value("levels").toStringList().join("\u0001");
+}
+
+} // namespace
+
+bool WideToLongParams::levelsConsistent() const
+{
+	QString reference;
+	for(const MeasureGroup * group : _groups)
+	{
+		if(group->measureColumns()->entries().isEmpty())
+			continue;
+
+		const QString levels = levelsKeyOf(group, const_cast<WideToLongParams *>(this));
+
+		if(reference.isEmpty())
+			reference = levels;
+		else if(levels != reference)
+			return false;
+	}
+	return true;
+}
+
+QString WideToLongParams::levelsWarning() const
+{
+	//The derived (valueName, levels) of every group that has columns - the mismatch message
+	//names them, so the user can see WHICH group breaks the shared-occasions rule and why.
+	struct GroupLevels
+	{
+		QString	valueName;
+		QString	levels;
+	};
+	QList<GroupLevels> derived;
+
+	for(const MeasureGroup * group : _groups)
+	{
+		if(group->measureColumns()->entries().isEmpty())
+			continue;
+
+		const QVariantMap meta = deriveGroupMeta(group->measureColumns()->entries());
+		derived.append({ meta.value("valueName").toString(), meta.value("levels").toStringList().join(", ") });
+	}
+
+	if(derived.isEmpty())
+		return tr("Pick the measure columns of at least one group.");
+
+	for(int i = 1; i < derived.size(); i++)
+		if(derived[i].levels != derived[0].levels)
+			return tr("The measure groups do not share the same levels: the group for '%1' gives (%2), the group for '%3' gives (%4). Every group needs one column per measurement occasion, derived from a shared name prefix.")
+					.arg(derived[0].valueName, derived[0].levels, derived[i].valueName, derived[i].levels);
+
+	return QString();
+}
+
+void WideToLongParams::addGroup()
+{
+	MeasureGroup * group = new MeasureGroup(this);
+	connect(group->measureColumns(), &RecipeColumnEntries::entriesChanged, this, &WideToLongParams::levelsChanged);
+	_groups.push_back(group);
+	emit groupsChanged();
+}
+
+void WideToLongParams::removeGroup(int index)
+{
+	if(index < 0 || index >= int(_groups.size()))
+		return;
+
+	_groups.erase(_groups.begin() + index);
+	emit groupsChanged();
+}
+
+void WideToLongParams::fromJson(const Json::Value & params)
+{
+	_idColumns->fromJson(params.get("idColumns", Json::nullValue));
+
+	for(MeasureGroup * group : _groups)
+		group->deleteLater();
+	_groups.clear();
+
+	if(params.isMember("measureGroups"))
+		for(const Json::Value & groupJson : params["measureGroups"])
+		{
+			MeasureGroup * group = new MeasureGroup(this);
+			group->measureColumns()->fromJson(groupJson.get("measureColumns", Json::nullValue));
+			connect(group->measureColumns(), &RecipeColumnEntries::entriesChanged, this, &WideToLongParams::levelsChanged);
+			_groups.push_back(group);
+		}
+
+	setKeyColumnName(tq(params.get("keyColumnName", "condition").asString()));
+
+	emit groupsChanged();
+	emit levelsChanged();
+}
+
+Json::Value WideToLongParams::toJson() const
+{
+	Json::Value params(Json::objectValue);
+	params["idColumns"] = _idColumns->toJson();
+
+	Json::Value groups(Json::arrayValue);
+	QVariantList referenceLevels;
+	for(const MeasureGroup * group : _groups)
+	{
+		const QVariantMap meta = deriveGroupMeta(group->measureColumns()->entries());
+		Json::Value groupJson(Json::objectValue);
+		groupJson["measureColumns"]	= group->measureColumns()->toJson();
+		groupJson["valueColumnName"]= meta.value("valueName").toString().toStdString();
+		groups.append(groupJson);
+
+		//the shared levels (the measurement occasions): the first non-empty group's derivation
+		//is the reference - the apply path refuses inconsistent groups before this is called
+		if(referenceLevels.empty() && !group->measureColumns()->entries().isEmpty())
+			referenceLevels = meta.value("levels").toList();
+	}
+
+	Json::Value levels(Json::arrayValue);
+	for(const QVariant & level : referenceLevels)
+		levels.append(level.toString().toStdString());
+
+	params["measureGroups"]	= groups;
+	params["levels"]		= levels;
+	params["keyColumnName"]	= _keyColumnName.toStdString();
+
+	return params;
+}
+
+// ------------- LongToWideParams -------------
+
+LongToWideParams::LongToWideParams(QObject * parent)
+: QObject(parent)
+, _idColumns(new RecipeColumnEntries(this))
+, _conditionColumns(new RecipeColumnEntries(this))
+, _measureColumns(new RecipeColumnEntries(this))
+{
+}
+
+void LongToWideParams::setRenames(const QVariantMap & renames)
+{
+	if(renames == _renames)
+		return;
+
+	_renames = renames;
+	emit renamesChanged();
+}
+
+void LongToWideParams::fromJson(const Json::Value & params)
+{
+	_idColumns->fromJson(params.get("idColumns", Json::nullValue));
+	_conditionColumns->fromJson(params.get("conditionColumns", Json::nullValue));
+	_measureColumns->fromJson(params.get("measureColumns", Json::nullValue));
+
+	QVariantMap renames;
+	if(params.isMember("renames") && params["renames"].isObject())
+		for(const std::string & generated : params["renames"].getMemberNames())
+			renames[tq(generated)] = tq(params["renames"].get(generated, "").asString());
+	setRenames(renames);
+}
+
+Json::Value LongToWideParams::toJson() const
+{
+	Json::Value params(Json::objectValue);
+	params["idColumns"]			= _idColumns->toJson();
+	params["conditionColumns"]	= _conditionColumns->toJson();
+	params["measureColumns"]	= _measureColumns->toJson();
+
+	Json::Value renames(Json::objectValue);
+	for(auto it = _renames.constBegin(); it != _renames.constEnd(); ++it)
+	{
+		const std::string custom = fq(it.value().toString());
+		if(!custom.empty() && custom != fq(it.key()))
+			renames[fq(it.key())] = custom;
+	}
+	params["renames"] = renames;
+
+	return params;
+}
+
+// ------------- MergeInput -------------
+
+MergeInput::MergeInput(QObject * parent)
+: QObject(parent)
+, _keyColumns(new RecipeColumnEntries(this))
+, _columns(new RecipeColumnEntries(this))
+{
+}
+
+void MergeInput::setFilterId(int filterId)
+{
+	if(filterId == _filterId)
+		return;
+
+	_filterId = filterId;
+	emit filterIdChanged();
+}
+
+void MergeInput::setJoinType(const QString & joinType)
+{
+	if(joinType == _joinType)
+		return;
+
+	_joinType = joinType;
+	emit joinTypeChanged();
+}
+
+// ------------- MergeParams -------------
+
+MergeParams::MergeParams(QObject * parent)
+: QObject(parent)
+{
+}
+
+void MergeParams::connectInput(MergeInput * input)
+{
+	connect(input, &MergeInput::filterIdChanged,	this, &MergeParams::inputsChanged);
+	connect(input, &MergeInput::joinTypeChanged,	this, &MergeParams::inputsChanged);
+	connect(input->keyColumns(),	&RecipeColumnEntries::entriesChanged, this, &MergeParams::inputsChanged);
+	connect(input->columns(),		&RecipeColumnEntries::entriesChanged, this, &MergeParams::inputsChanged);
+}
+
+void MergeParams::addInput()
+{
+	MergeInput * input = new MergeInput(this);
+	connectInput(input);
+	_inputs.push_back(input);
+	emit inputsChanged();
+}
+
+void MergeParams::removeInput(int index)
+{
+	if(index < 0 || index >= int(_inputs.size()))
+		return;
+
+	_inputs[index]->deleteLater();
+	_inputs.erase(_inputs.begin() + index);
+	emit inputsChanged();
+}
+
+void MergeParams::setInputFilter(int index, int filterId)
+{
+	if(index < 0 || index >= int(_inputs.size()))
+		return;
+
+	_inputs[size_t(index)]->setFilterId(filterId);
+}
+
+QString MergeParams::warning() const
+{
+	if(_inputs.size() < 2)
+		return tr("Add at least two input datasets.");
+
+	int keyCount = -1;
+	for(const MergeInput * input : _inputs)
+	{
+		if(input->filterId() < 0)			return tr("Pick a dataset for every input.");
+		if(input->keyColumns()->names().isEmpty())	return tr("Pick the key columns of every input.");
+
+		if(keyCount < 0)					keyCount = int(input->keyColumns()->names().size());
+		else if(int(input->keyColumns()->names().size()) != keyCount)
+			return tr("Every input needs the same number of key columns (matched positionally against the first input's).");
+	}
+
+	return QString();
+}
+
+void MergeParams::fromJson(const Json::Value & params)
+{
+	for(MergeInput * input : _inputs)
+		input->deleteLater();
+	_inputs.clear();
+
+	if(params.isMember("inputs"))
+		for(const Json::Value & inputJson : params["inputs"])
+		{
+			//the stored shape carries the input's filterId (the generator ignores it) so a
+			//restore can re-populate the input dropdowns
+			MergeInput * input = new MergeInput(this);
+			input->setFilterId(inputJson.get("filterId", -1).asInt());
+			input->keyColumns()->fromJson(inputJson.get("keyColumns", Json::nullValue));
+			input->columns()->fromJson(inputJson.get("columns", Json::nullValue));
+			connectInput(input);
+			_inputs.push_back(input);
+		}
+
+	emit inputsChanged();
+}
+
+Json::Value MergeParams::toJson() const
+{
+	Json::Value params(Json::objectValue);
+	params["inputs"] = Json::Value(Json::arrayValue);
+	params["joins"] = Json::Value(Json::arrayValue);
+
+	for(size_t i = 0; i < _inputs.size(); i++)
+	{
+		const MergeInput * input = _inputs[i];
+
+		//Input 0 is the run's primary input (bare refs); every further input is a foreign
+		//slice: its entries are stamped with the input's provenance here - the state itself
+		//stays stamp-free.
+		QVariantMap stamp;
+		if(i > 0 && input->filterId() >= 0)
+			stamp = Workspace::singleton()->filterInfo(input->filterId());
+
+		Json::Value inputJson(Json::objectValue);
+		inputJson["filterId"] = input->filterId();
+
+		Json::Value keyColumns = input->keyColumns()->toJson();
+		if(!stamp.isEmpty())
+			for(Json::ArrayIndex k = 0; k < keyColumns.size(); k++)
+			{
+				keyColumns[k]["dataSetTitle"]	= fq(stamp.value("dataSetTitle").toString());
+				keyColumns[k]["filterName"]		= fq(stamp.value("filterName").toString());
+			}
+		inputJson["keyColumns"] = keyColumns;
+
+		Json::Value columns = input->columns()->toJson();
+		if(!stamp.isEmpty())
+			for(Json::ArrayIndex c = 0; c < columns.size(); c++)
+			{
+				columns[c]["dataSetTitle"]	= fq(stamp.value("dataSetTitle").toString());
+				columns[c]["filterName"]	= fq(stamp.value("filterName").toString());
+			}
+		inputJson["columns"] = columns;
+
+		params["inputs"].append(inputJson);
+
+		if(i > 0)
+		{
+			Json::Value join(Json::objectValue);
+			join["type"] = fq(input->joinType());
+			params["joins"].append(join);
+		}
+	}
+
+	return params;
+}

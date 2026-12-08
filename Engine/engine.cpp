@@ -713,7 +713,13 @@ void Engine::runComputeColumn(int dataSetId, const std::string & computeColumnNa
 		{columnType::scale,			".setColumnDataAsScale"			},
 		{columnType::ordinal,		".setColumnDataAsOrdinal"		},
 		{columnType::nominal,		".setColumnDataAsNominal"		},
-		{columnType::nominalText,	".setColumnDataAsNominalText"	}};
+		{columnType::nominalText,	".setColumnDataAsNominalText"	},
+		//currency/date/datetime store their values as doubles too (amounts, days-since-1970,
+		//epoch-seconds-UTC), so the scale setter is the right sink for them as well: the column's
+		//type is (re)applied desktop-side by Column::overwriteDataAndType after the values land.
+		{columnType::currency,		".setColumnDataAsScale"			},
+		{columnType::date,			".setColumnDataAsScale"			},
+		{columnType::datetime,		".setColumnDataAsScale"			}};
 
 	Json::Value computeColumnResponse		= Json::objectValue;
 	computeColumnResponse["typeRequest"]	= engineStateToString(engineState::computeColumn);

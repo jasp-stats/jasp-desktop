@@ -613,6 +613,9 @@ QString LanguageModel::exampleFormatting() const
 	examples.push_back(QColumnUtils::doubleToString(12345.67890));
 	examples.push_back(QColumnUtils::doubleToString(1234567890));
 	examples.push_back(QColumnUtils::currencyString(10000000.10, currencySymbol()));
+	//Dates and datetimes render through the interface locale, exactly the way the data editor shows them:
+	examples.push_back(tq(ColumnUtils::dateToString(19737,		false,	"",	true)));	//a date: 2024-01-15
+	examples.push_back(tq(ColumnUtils::dateToString(1705314600,	true,	"",	true)));	//a datetime: 2024-01-15 10:30 (UTC)
 	
 	return examples.join("\n");
 	

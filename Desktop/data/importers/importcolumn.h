@@ -29,6 +29,9 @@ public:
 	virtual			std::string			valueLookupAsShown(size_t row)			const	{ return valueLookup(row); } ///< valueLookup(row) with numbers written the way the data shows them, for a sync to compare with Column::getValue (see Column::isColumnDifferentFromStringLookUps)
 	virtual const	stringset		&	allEmptyValuesAsStrings()				const	{ static stringset a; return a; }
 	virtual			columnType			getColumnType()							const	{ return columnType::unknown; }
+	virtual			std::string			currencyCode()							const	{ return ""; } ///< ISO 4217 code when this import column is known to be currency
+	virtual			std::string			timezone()								const	{ return ""; } ///< IANA timezone id when this import column is a datetime in a known zone
+	virtual			int					parseFailureCount()						const	{ return 0; } ///< rows that could not be parsed as the decided type (see CSVImportColumn)
 			const	std::string		&	title()									const;
 			const	std::string		&	name()									const;
 			void						setName(const std::string & name);

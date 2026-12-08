@@ -3,6 +3,7 @@
 
 #include <set>
 #include "dataset.h"
+#include "recipeparamsmodel.h"
 #include "datasetbasenode.h"
 #include "databaseinterface.h"
 
@@ -106,6 +107,9 @@ class Workspace : public DataSetBaseNode
 	Q_PROPERTY(bool				dataMode			READ dataMode			WRITE setDataMode			NOTIFY dataModeChanged		)
 	Q_PROPERTY(bool				showRSyntax			READ showRSyntax		WRITE setShowRSyntax		NOTIFY showRSyntaxChanged	)
 	Q_PROPERTY(DataSet		*	shownDataSet		READ shownDataSet									NOTIFY shownDataSetChanged	)
+	Q_PROPERTY(LongToWideParams *	longToWideParams	READ longToWideParams	CONSTANT) ///< editor state of the long-to-wide recipe pane
+	Q_PROPERTY(WideToLongParams *	wideToLongParams	READ wideToLongParams	CONSTANT) ///< editor state of the wide-to-long recipe pane
+	Q_PROPERTY(MergeParams	*	mergeParams			READ mergeParams		CONSTANT) ///< editor state of the merge recipe pane
 	Q_PROPERTY(Column		*	shownColumn			READ shownColumn		WRITE setShownColumn		NOTIFY shownColumnChanged	)
 	Q_PROPERTY(Filter		*	shownFilter			READ shownFilter		WRITE setShownFilter		NOTIFY shownFilterChanged	)
 	Q_PROPERTY(VariableInfo *	varInfo				READ varInfo										CONSTANT					)
@@ -144,6 +148,9 @@ public:
 			
 				
 			DataSet				*	shownDataSet()	const;
+			LongToWideParams	*	longToWideParams()	const { return _longToWideParams; }
+			WideToLongParams	*	wideToLongParams()	const { return _wideToLongParams; }
+			MergeParams			*	mergeParams()		const { return _mergeParams; }
 			DataSets				dataSets()		const;
 			DataSet				*	dataSetById(int id) const;
 			DataSet				*	dataSetByName(const std::string & name) const;
@@ -162,11 +169,31 @@ public:
 			void					setShownFilter(Filter * newShownFilter);
 			void					initializeComputedColumns();
 	///True if making 'me' depend on 'target' (as defaultInputFilterId) would create a cycle among
-	///the computed datasets. Used by DataSet::setDefaultInputFilterId to refuse loops.
-	bool							wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target) const;
-	///True if any cycle exists among computed datasets; fills errorMessage. Used as an anti-livelock
-	///sweep before running the recompute cascade.
-	bool							computedDataSetsHaveLoop(std::string & errorMessage) const;
+	///the computed datasets. Used to PREFER loop-free candidates when picking an input (loops are
+	///never refused anymore - same philosophy as computed columns).
+	bool							wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target);
+	///True if any cycle exists among computed datasets; fills errorMessage. Used by
+	///refreshComputedDataSetLoopWarnings.
+	bool							computedDataSetsHaveLoop(std::string & errorMessage);
+	///< All datasets whose data feeds `ds` (when computed): the persisted default input
+	///< (defaultInputFilterId) plus every dataset referenced through qualified references in its
+	///< rCode (the live list - the code is the only place those inputs are stored). Non-const on
+	///< purpose (see qualifiedColumnCandidates): filterById may materialize named filters.
+	std::vector<DataSet *>			computedDataSetInputDataSets(DataSet * ds);
+	///< Keep the diagnostic loop message in sync with reality: set it on the invalidated
+	///< participants while a cycle exists among the computed datasets, clear it again (and only
+	///  it) once the circle is broken. Loops are a warning, never a refusal (same philosophy as
+	///  computed columns).
+	void							refreshComputedDataSetLoopWarnings();
+	///< Keep every constructor tree in sync with a column churn in `churned`: computed
+	///< datasets' constructorJson (bare nodes only when `churned` is their input - bare names
+	///< are the input dataset's columns), plus every filter's and computed column's
+	///  constructorJson (bare = own dataset's columns); stamped nodes when they point at `churned`.
+	void							patchConstructorJsonsForColumnChurn(DataSet * churned, const strstrmap & renamed, const stringvec & removed);
+	///< Stamped constructor nodes carry the dataset's TITLE: rewrite them everywhere after a retitle.
+	void							patchConstructorJsonsForDataSetRetitle(DataSet * retitled, const std::string & oldTitle);
+	///< Stamped constructor nodes reference named filters BY NAME: rewrite them everywhere after a rename.
+	void							patchConstructorJsonsForFilterRename(Filter * renamedFilter, const std::string & oldFilterName);
 	static	Workspace			*	singleton() { return _singleton; }
 	
 	
@@ -174,10 +201,38 @@ public slots:
 			void					refresh();
 			DataSet				*	createDataSet();
 			Column				*	createComputedColumn(const std::string & name, int dataSetId, int analysisId = -1, columnType type = columnType::unknown, computedColumnType desiredType = computedColumnType::analysis);
-			DataSet				*	createComputedDataSet(const std::string & name, int defaultInputFilterId, computedColumnType desiredType = computedColumnType::rCode);
+			DataSet				*	createComputedDataSet(const std::string & name, int defaultInputFilterId, computedDataSetType desiredType = computedDataSetType::rCode);
 			Q_INVOKABLE int						shownDataSetId() const	{ return shownDataSet() ? shownDataSet()->id() : -1; }
 			Q_INVOKABLE int						dataSetIdByName(const QString & name) const		{ DataSet * ds = dataSetByName(fq(name)); return ds ? ds->id() : -1; }
 			Q_INVOKABLE QString					dataSetNameById(int id) const				{ DataSet * ds = dataSetById(id); return ds ? ds->name() : QString(); }
+			///< The live DataSet object by name - how the dataset tab buttons bind their
+			///< computed/computing state (spinner) to their own dataset, not just the shown one.
+			Q_INVOKABLE DataSet	*				dataSetByNameQ(const QString & name) const	{ return dataSetByName(fq(name)); }
+			///< The dataset-type dropdown's entries: {label, value} per computedDataSetType, in
+			///  enum order - the recipes join this list without per-entry QML.
+			Q_INVOKABLE QVariantList				dataSetTypeOptions() const;
+			///< Column names of the dataset a filter belongs to (the recipe panes' column lists).
+			Q_INVOKABLE QStringList					dataSetColumnNamesByFilter(int filterId);
+			///< The same columns with their real stored types: [{name, type}] per column - the
+			///  recipe panes' column lists show the type icon and compute override state from it.
+			Q_INVOKABLE QVariantList				dataSetColumnInfoByFilter(int filterId);
+			///< Re-read the shown dataset's constructorJson into the recipe param models (the
+			///  panes call this on shownDataSetChanged and on type changes, where the old QML
+			///  syncRecipeState ran).
+			Q_INVOKABLE void						syncRecipeParams();
+			///< The {"recipe": ..., "params": {...}} request composed from the recipe param
+			///  models for the given computedDataSetType - the exact json apply stores in
+			///  constructorJson and feeds generateRecipeRCode. Empty for non-recipe types.
+			Q_INVOKABLE QString						recipeRequestJson(int dataSetType) const;
+			///< Provenance of a filter: {dataSetId, dataSetTitle, filterName} - how the merge pane
+			///  stamps foreign columns into its params without parsing dropdown labels.
+			Q_INVOKABLE QVariantMap					filterInfo(int filterId);
+			///< The labels (levels) of a column, in label order - the recipe panes' preview of
+			///  the reshaped column names. Empty for columns without labels (e.g. scale).
+			Q_INVOKABLE QStringList					columnLabelsByFilter(int filterId, const QString & columnName);
+			///< Generate the R code of a dataset recipe from its {"recipe": ..., "params": {...}}
+			///  json. Returns {code: ...} or {error: ...} (no throwing into QML).
+			Q_INVOKABLE QVariantMap					generateRecipeRCode(const QString & recipeJson) const;
 			Q_INVOKABLE QStringList				dataSetNames() const;
 			QVariantList						inputFilterDropDownList() const;
 			QVariantList						dataSetFilterDropDownList() const;
@@ -295,7 +350,10 @@ public slots:
 			///< filter (Column::computeFilter's empty-name spelling). -1 when unknown.
 			Q_INVOKABLE int						filterIdByName(int dataSetId, const QString & filterName);
 
-			Q_INVOKABLE void					setDataSetComputed(const QString & name, bool computed);
+			///< QML entry: `dataSetType` is a computedDataSetType value (as int - the
+			///  enum's context properties). Generalizes the old bool checkbox.
+			Q_INVOKABLE void					setDataSetComputed(const QString & name, int dataSetType);
+			void								setDataSetComputed(const QString & name, computedDataSetType dataSetType);
 			void					setShownDataSet(QString	  name);
 			void					setShownDataSet(DataSet * dataSet);
 			void					setShownDataSet(int		  dataSetId);
@@ -364,6 +422,9 @@ private:
 	std::map<int,DataSet*>			_dataSets;
 	DataSet						*	_shownDataSet			= nullptr;
 	VariableInfo				*	_varInfo				= nullptr;
+	LongToWideParams			*	_longToWideParams		= nullptr;
+	WideToLongParams			*	_wideToLongParams		= nullptr;
+	MergeParams					*	_mergeParams			= nullptr;
 	///Shared builder for inputFilterDropDownList()/dataSetFilterDropDownList(); the filter of the dataset
 	///with excludeDataSetId (-1 for none) is left out.
 	QVariantList					_filterDropDownList(int excludeDataSetId) const;

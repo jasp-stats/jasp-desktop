@@ -23,8 +23,15 @@
 #include "utilities/settings.h"
 #include "qutils.h"
 #include "columnutils.h"
+#include "columntype.h"
 #include <QLocale>
 #include <QScopeGuard>
+#include <QRegularExpression>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <memory>
 
 void TestCsvPreviewModel::initTestCase()
 {
@@ -463,6 +470,287 @@ void TestCsvPreviewModel::testNumbersInEveryLanguage()
 	}
 
 	QVERIFY2(misread.isEmpty(), qPrintable("\n" + misread.join("\n")));
+}
+
+///The preview detects what every column is, with the same functions the import will read it with (ColumnUtils::getDateValue /
+///getCurrencyValue, numbers in the locale picked for the file): every value an ISO date makes the column a date, a time part in
+///any of them a datetime, every value an amount with a currency sign makes it currency with the code of the most common sign.
+///Anything else stays unknown, for the import to sniff like it always did.
+void TestCsvPreviewModel::testColumnTypesAreDetected()
+{
+	CsvPreviewModel model;
+
+	model.preparePreview(	"When;Stamp;Amount;Plain;Text\n"
+							"2024-01-15;2024-01-15T10:30:00;€ 1234.56;42;hello\n"
+							"2023-12-31;2023-12-31T23:59:59;€1,234.56;3.5;world\n"
+							"2020-02-29;2020-02-29T00:00:00;€9.99;1000;jasp\n", ';');
+
+	//The amounts are written the English way, so detection has to read them in the locale picked for the file
+	model.setLanguage(LanguageModel::lang()->entryNameForLocale(QLocale(QLocale::English)));
+
+	QCOMPARE(model.columnCount(), 5);
+
+	QCOMPARE(model.data(model.index(0, 0), CsvPreviewModel::ColumnTypeRole).toInt(),	int(columnType::date));
+	QCOMPARE(model.data(model.index(0, 1), CsvPreviewModel::ColumnTypeRole).toInt(),	int(columnType::datetime));
+	QCOMPARE(model.data(model.index(0, 2), CsvPreviewModel::ColumnTypeRole).toInt(),	int(columnType::currency));
+	QCOMPARE(model.data(model.index(0, 2), CsvPreviewModel::ColumnTypeFriendlyRole).toString(),	QString("Currency"));
+	QVERIFY(model.data(model.index(0, 2), CsvPreviewModel::ColumnTypeIconRole).toString().endsWith("variable-currency.svg"));
+	QVERIFY(!model.data(model.index(0, 2), CsvPreviewModel::ColumnTypeOverriddenRole).toBool());
+
+	//Plain numbers and text are sniffed by the import, nothing is decided for them
+	QCOMPARE(model.data(model.index(0, 3), CsvPreviewModel::ColumnTypeRole).toInt(),	int(columnType::unknown));
+	QCOMPARE(model.data(model.index(0, 4), CsvPreviewModel::ColumnTypeRole).toInt(),	int(columnType::unknown));
+	QCOMPARE(model.data(model.index(0, 3), CsvPreviewModel::ColumnTypeFriendlyRole).toString(),	QString());
+
+	//A data cell has no type of its own
+	QCOMPARE(model.data(model.index(1, 0), CsvPreviewModel::ColumnTypeRole), QVariant());
+
+	//A value that is no date and no amount keeps the column undecided: mixed columns are sniffed
+	CsvPreviewModel mixed;
+	mixed.preparePreview("Maybe\n2024-01-15\n€5\n", ';');
+	QCOMPARE(mixed.data(mixed.index(0, 0), CsvPreviewModel::ColumnTypeRole).toInt(),	int(columnType::unknown));
+
+	//Closing the dialog hands the decisions to the importer, indexed by column position
+	model.setVisible(false);
+
+	const QVariantList handedOver = DesktopCommunicator::singleton()->knownCsvColumnTypes().toList();
+	QCOMPARE(handedOver.size(), 5);
+	QCOMPARE(handedOver[0].toMap()["type"].toInt(),		int(columnType::date));
+	QCOMPARE(handedOver[1].toMap()["type"].toInt(),		int(columnType::datetime));
+	QCOMPARE(handedOver[2].toMap()["type"].toInt(),		int(columnType::currency));
+	QCOMPARE(handedOver[2].toMap()["code"].toString(),	QString("EUR"));
+	QVERIFY (handedOver[3].toMap().isEmpty());
+	QVERIFY (handedOver[4].toMap().isEmpty());
+
+	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariant());
+}
+
+///Clicking the type of a column cycles through currency, date, datetime, scale, nominal and back to automatic (what the
+///data looks like), the pick survives a re-parse of the file (another locale does not change the columns) and a new file
+///drops it again.
+void TestCsvPreviewModel::testColumnTypeClickCyclesThroughTheTypes()
+{
+	CsvPreviewModel model;
+
+	model.preparePreview("Money;Day\n€5;2024-01-15\n€6;2024-01-16\n", ';');
+	model.setLanguage(LanguageModel::lang()->entryNameForLocale(QLocale(QLocale::English)));
+
+	//Fresh index every time: the model resets underneath (preparePreview, setLanguage) and would leave one stale
+	auto moneyType = [&model]{ return model.data(model.index(0, 0), CsvPreviewModel::ColumnTypeRole).toInt(); };
+	auto moneyIsOverridden = [&model]{ return model.data(model.index(0, 0), CsvPreviewModel::ColumnTypeOverriddenRole).toBool(); };
+
+	//Detected from the data first, so not overridden
+	QCOMPARE(moneyType(), int(columnType::currency));
+	QVERIFY(!moneyIsOverridden());
+
+	//Clicking cycles: currency -> date -> datetime -> scale -> nominal -> automatic (= the detected currency again)
+	model.cycleColumnType(0);
+	QCOMPARE(moneyType(), int(columnType::date));
+	QVERIFY(moneyIsOverridden());
+
+	model.cycleColumnType(0);
+	QCOMPARE(moneyType(), int(columnType::datetime));
+
+	model.cycleColumnType(0);
+	QCOMPARE(moneyType(), int(columnType::scale));
+
+	model.cycleColumnType(0);
+	QCOMPARE(moneyType(), int(columnType::nominal));
+
+	model.cycleColumnType(0);
+	QCOMPARE(moneyType(), int(columnType::currency));	//automatic: what the data looks like
+	QVERIFY(!moneyIsOverridden());
+
+	//A pick survives the locale changing (which re-reads and re-detects the file), a new file starts without it
+	model.cycleColumnType(0);	//date
+	model.setLanguage(LanguageModel::lang()->entryNameForLocale(QLocale(QLocale::German)));
+	QCOMPARE(moneyType(), int(columnType::date));
+
+	model.preparePreview("A;B\n1;2\n", ',');
+	QCOMPARE(moneyType(), int(columnType::unknown));
+}
+
+///The model side of the reported "cells render empty" regression: data() must serve the cell text
+///through Qt::DisplayRole for every cell exactly like before the type-detection rework, and the
+///per-column type roles for the header row. This pins the model contract the QML delegate binds to.
+void TestCsvPreviewModel::testDisplayRoleAndTypeRolesStillServeTheDelegate()
+{
+	CsvPreviewModel model;
+
+	model.preparePreview("When;Amount\n2024-01-15;€5\n", ';');
+	model.setLanguage(LanguageModel::lang()->entryNameForLocale(QLocale(QLocale::English)));
+
+	QCOMPARE(model.rowCount(), 2);
+	QCOMPARE(model.columnCount(), 2);
+
+	//Every cell, through the role the delegates' text binding uses indirectly (modelData used to
+	//be an alias for it while the model had one role)
+	QCOMPARE(model.data(model.index(0, 0), Qt::DisplayRole).toString(), QString("When"));
+	QCOMPARE(model.data(model.index(0, 1), Qt::DisplayRole).toString(), QString("Amount"));
+	QCOMPARE(model.data(model.index(1, 0), Qt::DisplayRole).toString(), QString("\"2024-01-15\""));	//not a number: shown between quotes
+	QCOMPARE(model.data(model.index(1, 1), Qt::DisplayRole).toString(), QString("\"€5\""));
+
+	//The roleNames the delegate context needs, including the four new per-column ones
+	const QHash<int, QByteArray> roles = model.roleNames();
+	QCOMPARE(roles[Qt::DisplayRole],								QByteArray("display"));
+	QCOMPARE(roles[CsvPreviewModel::ColumnTypeRole],				QByteArray("columnType"));
+	QCOMPARE(roles[CsvPreviewModel::ColumnTypeFriendlyRole],		QByteArray("columnTypeName"));
+	QCOMPARE(roles[CsvPreviewModel::ColumnTypeIconRole],			QByteArray("columnTypeIcon"));
+	QCOMPARE(roles[CsvPreviewModel::ColumnTypeOverriddenRole],		QByteArray("columnTypeOverridden"));
+
+	//And the type roles for the header cells (row 0), as the type chip reads them
+	QCOMPARE(model.data(model.index(0, 0), CsvPreviewModel::ColumnTypeRole).toInt(),			int(columnType::date));
+	QCOMPARE(model.data(model.index(0, 0), CsvPreviewModel::ColumnTypeFriendlyRole).toString(),	QString("Date"));
+	QVERIFY(model.data(model.index(0, 0), CsvPreviewModel::ColumnTypeIconRole).toString().endsWith("variable-date.svg"));
+	QCOMPARE(model.data(model.index(0, 0), CsvPreviewModel::ColumnTypeOverriddenRole).toBool(), false);
+	QCOMPARE(model.data(model.index(0, 1), CsvPreviewModel::ColumnTypeFriendlyRole).toString(),	QString("Currency"));
+
+	//Data cells have no type of their own, but the ones the chip reads stay defined (empty string)
+	QCOMPARE(model.data(model.index(1, 0), CsvPreviewModel::ColumnTypeFriendlyRole).toString(),	QString());
+	QCOMPARE(model.data(model.index(1, 0), CsvPreviewModel::ColumnTypeOverriddenRole),			QVariant());
+}
+
+///Loads a tiny QML tree whose delegates are created through the same QQmlDelegateModel machinery
+///a TableView delegate of CsvPreview.qml goes through, without needing a window: the delegates
+///exist immediately, so their text property can be read straight away.
+struct QmlCellTree
+{
+	std::unique_ptr<QQmlEngine> engine;	//declared first: the tree's contexts must not outlive it
+	std::unique_ptr<QObject>	root;
+};
+
+static QmlCellTree loadQmlCellDelegates(const CsvPreviewModel & model, const QString & qml, QString & errors)
+{
+	QmlCellTree tree;
+	tree.engine = std::make_unique<QQmlEngine>();
+	tree.engine->rootContext()->setContextProperty("csvPreviewModel", const_cast<CsvPreviewModel *>(&model));
+
+	QQmlComponent component(tree.engine.get());
+	component.setData(qml.toUtf8(), QUrl("qrc:/tst_csvpreviewdelegate.qml"));
+
+	tree.root.reset(component.create());
+
+	if(!tree.root)
+	{
+		for(const QQmlError & error : component.errors())
+			errors += error.toString() + "\n";
+		if(errors.isEmpty())
+			errors = QString("status %1, isNull %2, isLoading %3, isReady %4, isError %5, no errors reported but create() returned null")
+					.arg(int(component.status())).arg(component.isNull()).arg(component.isLoading()).arg(component.isReady()).arg(component.isError());
+	}
+
+	return tree;
+}
+
+///REGRESSION (fixed here): CsvPreview.qml bound the cell text with `text: modelData`, which held
+///the cell's text while CsvPreviewModel exposed exactly one role ("display"). The type-detection
+///rework added four roles, and Qt 6 then no longer aliases modelData to the display value
+///(QQmlDMAbstractItemModelData::modelData(): with several roles it returns the item itself when
+///structured model data is used - which old-style delegates explicitly disable - and undefined
+///otherwise, warning "Unable to assign [undefined] to QString"). Every cell therefore rendered
+///empty. The fix binds the display role (`model.display`) in CsvPreview.qml; this test pins that
+///delegates bound exactly like the fixed delegate get the cell text through the same
+///QQmlDelegateModel machinery, and the second Instantiator is the bare-role (`display`) witness
+///that the model data itself is fine (see testDisplayRoleAndTypeRolesStillServeTheDelegate).
+///Note: the repro originally bound `text: modelData` here too, which pins the trap instead of the
+///fix - with several roles that binding cannot serve the text in any Qt 6 version.
+void TestCsvPreviewModel::testQmlDelegateCellTextViaModelData()
+{
+	CsvPreviewModel model;
+
+	model.preparePreview("Col1,Col2\n1,2\n3,4\n", ',');
+
+	QString errors;
+	QmlCellTree tree = loadQmlCellDelegates(model,
+		"import QtQuick\n"
+		"import QtQml.Models\n"
+		"Column {\n"
+		"	width: 400; height: 300\n"
+		"	Instantiator {\n"
+		"		model: csvPreviewModel\n"
+		"		delegate: Text { objectName: \"cell\" + index; text: model.display }\n"
+		"	}\n"
+		"	Instantiator {\n"
+		"		model: csvPreviewModel\n"
+		"		delegate: Text { objectName: \"roleText\" + index; text: display }\n"
+		"	}\n"
+		"}\n", errors);
+	QVERIFY2(tree.root, qPrintable("QML did not load: " + errors));
+
+	//The Instantiator walks the model row by row (column 0): one delegate per row.
+	QStringList expected = { "Col1", "1", "3" };
+
+	const QList<QQuickItem *> modelDataCells = tree.root->findChildren<QQuickItem *>(QRegularExpression("^cell\\d+$"));
+
+	if(modelDataCells.size() != expected.size())
+	{
+		QStringList found;
+		for(QObject * item : tree.root->findChildren<QObject *>())
+			found.push_back(item->objectName() + " (" + item->metaObject()->className() + ", text=" + item->property("text").toString() + ")");
+		qWarning() << "delegates found:" << found;
+	}
+
+	QCOMPARE(modelDataCells.size(), expected.size());
+
+	QStringList misbound;
+
+	for(int i = 0; i < modelDataCells.size(); i++)
+	{
+		const QString shown = modelDataCells[i]->property("text").toString();
+
+		if(shown != expected[i])
+			misbound.push_back(QString("delegate %1 (objectName \"%2\") shows \"%3\" instead of \"%4\"")
+										.arg(i).arg(modelDataCells[i]->objectName(), shown, expected[i]));
+	}
+
+	//The very same cell text through the display role, as a witness that the model data is fine
+	const QList<QQuickItem *> roleTextCells = tree.root->findChildren<QQuickItem *>(QRegularExpression("^roleText\\d+$"));
+	QCOMPARE(roleTextCells.size(), expected.size());
+
+	for(int i = 0; i < roleTextCells.size(); i++)
+		QCOMPARE(roleTextCells[i]->property("text").toString(), expected[i]);
+
+	QVERIFY2(misbound.isEmpty(), qPrintable("the model.display binding (as CsvPreview.qml now binds it) serves the wrong text:\n" + misbound.join("\n")));
+}
+
+///The type chip under a header cell reads model.columnTypeName / columnTypeIcon /
+///columnTypeOverridden: those roles must resolve in a delegate context (they do, per the model
+///tests above - this pins it through the same machinery the real delegate uses).
+void TestCsvPreviewModel::testQmlDelegateTypeChipRolesResolve()
+{
+	CsvPreviewModel model;
+
+	model.preparePreview("When;Amount\n2024-01-15;€5\n", ';');
+	model.setLanguage(LanguageModel::lang()->entryNameForLocale(QLocale(QLocale::English)));
+
+	QString errors;
+	QmlCellTree tree = loadQmlCellDelegates(model,
+		"import QtQuick\n"
+		"import QtQml.Models\n"
+		"Column {\n"
+		"	width: 400; height: 300\n"
+		"	Instantiator {\n"
+		"		model: csvPreviewModel\n"
+		"		delegate: Text {\n"
+		"			objectName: \"chip\" + index\n"
+		"			property string friendly:		model.columnTypeName\n"
+		"			property string icon:			model.columnTypeIcon\n"
+		"			property var overriddenRaw:	model.columnTypeOverridden\n"
+		"		}\n"
+		"	}\n"
+		"}\n", errors);
+	QVERIFY2(tree.root, qPrintable("QML did not load: " + errors));
+
+	const QList<QQuickItem *> chips = tree.root->findChildren<QQuickItem *>(QRegularExpression("^chip\\d+$"));
+	QCOMPARE(chips.size(), 2); //one per row: the header cell and one data cell
+
+	//The header cell carries the detected type; the data cell gets "" for the string-reading roles
+	//so the chip's `!== ""` check does not turn undefined
+	QCOMPARE(chips[0]->property("friendly").toString(),	QString("Date"));
+	QVERIFY (chips[0]->property("icon").toString().endsWith("variable-date.svg"));
+	QCOMPARE(chips[0]->property("overriddenRaw"),		QVariant(false));
+
+	QCOMPARE(chips[1]->property("friendly").toString(),	QString());
 }
 
 QTEST_MAIN(TestCsvPreviewModel)

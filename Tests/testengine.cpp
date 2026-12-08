@@ -13,12 +13,14 @@
 #include "engine/enginerepresentation.h"
 #include "columnencoder.h"
 #include "utilities/settings.h"
+#include "utilities/desktopcommunicator.h"
 #include "filter.h"
 #include "databaseinterface.h"
 #include "variableinfo.h"
 #include "scriptconstructormodel.h"
 #include "scriptnode.h"
 #include "scriptconstructorregistry.h"
+#include "datasetrecipes.h"
 
 #include <json/json.h>
 #include <random>
@@ -386,6 +388,238 @@ void TestEngine::testComputedDataSet()
 		QCoreApplication::processEvents();
 
 	QCOMPARE(spy.count(), 0);
+
+	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
+}
+
+void TestEngine::testComputedDataSetRecipes()
+{
+	//The recipe generators' R, run through the REAL engine chain: long-to-wide, a merge whose
+	//foreign input rides the qualified-reference sidecar machinery, and wide-to-long back.
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+	connect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet, Qt::QueuedConnection);
+
+	QSignalSpy spy(_engineRep, SIGNAL(computeDataSetSucceeded(int, const QString &, bool)));
+	QVERIFY2(spy.isValid(), "Spy is broken!");
+
+	auto waitComputed = [&](DataSet * dataSet) -> bool
+	{
+		bool gotIt = false;
+		while(!gotIt && spy.wait(120000))
+		{
+			while(spy.count() > 0)
+			{
+				QVariantList response = spy.takeFirst();
+				if(response[0].toInt() == dataSet->id())
+					gotIt = true;
+			}
+		}
+		if(!gotIt)
+			return false;
+
+		dataSet->checkForUpdates();
+
+		QElapsedTimer waitTimer;
+		waitTimer.start();
+		while(dataSet->invalidated() && waitTimer.elapsed() < 5000)
+			QCoreApplication::processEvents();
+
+		return !dataSet->invalidated();
+	};
+
+	auto columnRefJson = [](const std::string & name, const std::string & dataSetTitle = "", const std::string & filterName = "", int columnType = -1)
+	{
+		Json::Value ref;
+		ref["columnName"] = name;
+		if(!dataSetTitle.empty())	ref["dataSetTitle"]	= dataSetTitle;
+		if(!filterName.empty())		ref["filterName"]	= filterName;
+		if(columnType > 0)			ref["columnType"]	= columnType;
+		return ref;
+	};
+
+	// --- long to wide: V1 identifies the rows, facGender's levels (f/m) become columns ---
+	DataSet * wide = Workspace::singleton()->createComputedDataSet("recipeWide", _data->defaultFilter()->id());
+	QVERIFY2(wide, "Could not create the wide dataset!");
+
+	Json::Value longParams;
+	longParams["idColumns"] = Json::Value(Json::arrayValue);
+	longParams["idColumns"].append(columnRefJson("V1"));
+	longParams["conditionColumns"] = Json::Value(Json::arrayValue);
+	longParams["conditionColumns"].append(columnRefJson("facGender"));
+	longParams["measureColumns"] = Json::Value(Json::arrayValue);
+	longParams["measureColumns"].append(columnRefJson("contNormal"));
+
+	wide->setRCode(DataSetRecipes::longToWideRCode(longParams));
+	QVERIFY2(waitComputed(wide), "The long-to-wide recipe never computed");
+	QVERIFY2(wide->column("V1"),				"The wide dataset lost the id column");
+	QVERIFY2(wide->column("contNormal.f"),		"The wide dataset should have contNormal.f");
+	QVERIFY2(wide->column("contNormal.m"),		"The wide dataset should have contNormal.m");
+
+	// --- merge: the wide dataset (primary, bare) with the raw data (foreign, qualified refs) ---
+	DataSet * merged = Workspace::singleton()->createComputedDataSet("recipeMerged", wide->defaultFilter()->id());
+	QVERIFY2(merged, "Could not create the merged dataset!");
+
+	Json::Value mergeParams;
+	mergeParams["inputs"] = Json::Value(Json::arrayValue);
+	Json::Value input1;
+	input1["keyColumns"] = Json::Value(Json::arrayValue);
+	input1["keyColumns"].append(columnRefJson("V1"));
+	input1["columns"] = Json::Value(Json::arrayValue);
+	input1["columns"].append(columnRefJson("contNormal.f"));
+	mergeParams["inputs"].append(input1);
+	Json::Value input2;
+	input2["keyColumns"] = Json::Value(Json::arrayValue);
+	input2["keyColumns"].append(columnRefJson("V1", fq(_data->title())));
+	input2["columns"] = Json::Value(Json::arrayValue);
+	input2["columns"].append(columnRefJson("contExpon", fq(_data->title())));
+	mergeParams["inputs"].append(input2);
+	mergeParams["joins"] = Json::Value(Json::arrayValue);
+	Json::Value join;
+	join["type"] = "inner";
+	mergeParams["joins"].append(join);
+
+	merged->setRCode(DataSetRecipes::mergeRCode(mergeParams));
+	QVERIFY2(waitComputed(merged), "The merge recipe never computed");
+	QVERIFY2(merged->column("V1"),				"The merged dataset lost the key column");
+	QVERIFY2(merged->column("contNormal.f"),	"The merged dataset should carry the first input's column");
+	QVERIFY2(merged->column("contExpon"),		"The merged dataset should carry the foreign input's column");
+	QVERIFY2(merged->rowCount() == _data->rowCount(), "An inner merge on the unique key keeps every row");
+
+	// --- wide to long: back from the wide shape, both gender levels stacked ---
+	DataSet * longAgain = Workspace::singleton()->createComputedDataSet("recipeLong", wide->defaultFilter()->id());
+	QVERIFY2(longAgain, "Could not create the long dataset!");
+
+	Json::Value wideParams;
+	wideParams["idColumns"] = Json::Value(Json::arrayValue);
+	wideParams["idColumns"].append(columnRefJson("V1"));
+	wideParams["measureGroups"] = Json::Value(Json::arrayValue);
+	Json::Value group;
+	group["valueColumnName"] = "contNormal";
+	group["measureColumns"] = Json::Value(Json::arrayValue);
+	group["measureColumns"].append(columnRefJson("contNormal.f"));
+	group["measureColumns"].append(columnRefJson("contNormal.m"));
+	wideParams["measureGroups"].append(group);
+	wideParams["levels"] = Json::Value(Json::arrayValue);
+	wideParams["levels"].append("f");
+	wideParams["levels"].append("m");
+	wideParams["keyColumnName"] = "gender";
+
+	longAgain->setRCode(DataSetRecipes::wideToLongRCode(wideParams));
+	QVERIFY2(waitComputed(longAgain), "The wide-to-long recipe never computed");
+	QVERIFY2(longAgain->column("V1"),			"The long dataset lost the id column");
+	QVERIFY2(longAgain->column("gender"),		"The long dataset should have the levels column");
+	QVERIFY2(longAgain->column("contNormal"),	"The long dataset should have the value column");
+	QVERIFY2(longAgain->rowCount() == 2 * wide->rowCount(), "Stacking two levels doubles the rows");
+
+	//The reshape must map each group to its value column (a FLAT `varying` is read column-major
+	//by reshape and silently shuffles the groups into each other's columns), and the levels
+	//column must be a labeled nominal: a character timevar used to be stored as scale - values
+	//without labels, which shows up as an empty column in the gui.
+	Column * genderCol	= longAgain->column("gender");
+	Column * valueCol	= longAgain->column("contNormal");
+	Column * fCol		= wide->column("contNormal.f");
+	Column * mCol		= wide->column("contNormal.m");
+	QVERIFY2(genderCol && valueCol && fCol && mCol, "The long dataset is missing reshaped columns");
+
+	QVERIFY2(genderCol->type() != columnType::scale, "The levels column was stored as scale: values without labels (empty cells in the gui)");
+
+	const stringvec genderValues	= genderCol->valuesAsStrings();
+	const stringvec valueValues		= valueCol->valuesAsStrings();
+	const stringvec fValues			= fCol->valuesAsStrings();
+	const stringvec mValues			= mCol->valuesAsStrings();
+	QVERIFY2(genderValues.size() == 2 * fValues.size(), "The levels column does not have one row per level per subject");
+
+	//reshape's long output is TIME-major: all subjects of the first level, then the second.
+	const size_t subjects = fValues.size();
+	for(size_t r = 0; r < subjects; r++)
+	{
+		//valuesAsStrings on a labeled column returns the label texts: an unlabeled column
+		//(the old empty-cells bug) would read as empty strings here
+		QVERIFY2(genderValues[r] == "f", "The first block of rows is not the f level");
+		QVERIFY2(genderValues[subjects + r] == "m", "The second block of rows is not the m level");
+
+		//a subject of the other level is NA in this level's wide column: only compare rows
+		//where the level actually has a value
+		if(!fValues[r].empty())
+			QVERIFY2(std::abs(std::stod(valueValues[r]) - std::stod(fValues[r])) < 1e-9, "The f level does not carry the f group's values");
+		if(!mValues[r].empty())
+			QVERIFY2(std::abs(std::stod(valueValues[subjects + r]) - std::stod(mValues[r])) < 1e-9, "The m level does not carry the m group's values");
+	}
+
+	// --- a three-input merge: two chained joins, mixed primary/foreign inputs ---
+	DataSet * merged3 = Workspace::singleton()->createComputedDataSet("recipeMerged3", wide->defaultFilter()->id());
+	QVERIFY2(merged3, "Could not create the 3-input merged dataset!");
+
+	Json::Value merge3Params;
+	merge3Params["inputs"] = Json::Value(Json::arrayValue);
+	Json::Value m3in1;	//input 1: the merged dataset (primary, bare refs)
+	m3in1["keyColumns"] = Json::Value(Json::arrayValue);
+	m3in1["keyColumns"].append(columnRefJson("V1"));
+	m3in1["columns"] = Json::Value(Json::arrayValue);
+	m3in1["columns"].append(columnRefJson("contNormal.f"));
+	merge3Params["inputs"].append(m3in1);
+	Json::Value m3in2;	//input 2: the raw data (foreign)
+	m3in2["keyColumns"] = Json::Value(Json::arrayValue);
+	m3in2["keyColumns"].append(columnRefJson("V1", fq(_data->title())));
+	m3in2["columns"] = Json::Value(Json::arrayValue);
+	m3in2["columns"].append(columnRefJson("contExpon", fq(_data->title())));
+	merge3Params["inputs"].append(m3in2);
+	Json::Value m3in3;	//input 3: the reshaped-long dataset (foreign)
+	m3in3["keyColumns"] = Json::Value(Json::arrayValue);
+	m3in3["keyColumns"].append(columnRefJson("V1", fq(longAgain->title())));
+	m3in3["columns"] = Json::Value(Json::arrayValue);
+	m3in3["columns"].append(columnRefJson("gender", fq(longAgain->title())));
+	merge3Params["inputs"].append(m3in3);
+	merge3Params["joins"] = Json::Value(Json::arrayValue);
+	Json::Value m3join1;	m3join1["type"] = "inner";
+	Json::Value m3join2;	m3join2["type"] = "inner";
+	merge3Params["joins"].append(m3join1);
+	merge3Params["joins"].append(m3join2);
+
+	merged3->setRCode(DataSetRecipes::mergeRCode(merge3Params));
+	QVERIFY2(waitComputed(merged3), "The 3-input merge never computed");
+	QVERIFY2(merged3->column("V1"),				"The 3-input merge lost the key column");
+	QVERIFY2(merged3->column("contNormal.f"),	"The 3-input merge should carry input 1's column");
+	QVERIFY2(merged3->column("contExpon"),		"The 3-input merge should carry input 2's column");
+	QVERIFY2(merged3->column("gender"),			"The 3-input merge should carry input 3's column");
+	//longAgain (the reshape-long output) has one row per key PER LEVEL, so the inner join on
+	//its V1 legitimately duplicates every primary row once per level.
+	QVERIFY2(merged3->rowCount() == 2 * _data->rowCount(), "The inner join with the long dataset duplicates every row per level");
+
+	// --- wide to long with a transform-on-demand type override on the id column ---
+	//The pane stamps the requested type into the params; the bare reference must come out
+	//in the constructor's transform-on-demand form (`Name.Type` + wrap) and the run must
+	//transform the incoming data to it - the source column's own stored type is untouched.
+	DataSet * longTyped = Workspace::singleton()->createComputedDataSet("recipeLongTyped", wide->defaultFilter()->id());
+	QVERIFY2(longTyped, "Could not create the typed long dataset!");
+
+	Json::Value typedParams;
+	typedParams["idColumns"] = Json::Value(Json::arrayValue);
+	typedParams["idColumns"].append(columnRefJson("V1", "", "", int(columnType::nominal)));
+	typedParams["measureGroups"] = Json::Value(Json::arrayValue);
+	Json::Value typedGroup;
+	typedGroup["valueColumnName"] = "contNormal";
+	typedGroup["measureColumns"] = Json::Value(Json::arrayValue);
+	typedGroup["measureColumns"].append(columnRefJson("contNormal.f"));
+	typedGroup["measureColumns"].append(columnRefJson("contNormal.m"));
+	typedParams["measureGroups"].append(typedGroup);
+	typedParams["levels"] = Json::Value(Json::arrayValue);
+	typedParams["levels"].append("f");
+	typedParams["levels"].append("m");
+	typedParams["keyColumnName"] = "gender";
+
+	const std::string typedCode = DataSetRecipes::wideToLongRCode(typedParams);
+	QVERIFY2(typedCode.find("as.character(V1.nominal)") != std::string::npos,
+			("The type override did not reach the generated code:\n" + typedCode).c_str());
+
+	longTyped->setRCode(typedCode);
+	QVERIFY2(waitComputed(longTyped), "The typed wide-to-long recipe never computed");
+	QVERIFY2(longTyped->column("V1"),			"The typed long dataset lost the id column");
+	QVERIFY2(longTyped->rowCount() == 2 * wide->rowCount(), "The typed reshape stacks the same two levels");
 
 	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
 }
@@ -1354,6 +1588,129 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 	QTRY_VERIFY2(tq(ctorRef->errorMsg()).contains("KeepPos"), qPrintable("The filter error surface should carry the typed invalidation error, got: " + QString::fromStdString(ctorRef->errorMsg())));
 
 	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
+
+///The R bridge delivers date/datetime columns as native R vectors: a date column
+///requested as itself arrives as `Date`, a datetime column as `POSIXct` with the column's
+///timezone as `tzone`, and a currency column as a plain numeric whose code comes from
+///`jaspGetColumnFormat`. Requests that would need a real conversion (date asked as scale/nominal)
+///keep the old behaviour, and the header read delivers empty vectors with the same classes.
+void TestEngine::testDateDatetimeNativeDelivery()
+{
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	//Import the typed fixture the way the csv preview hands it over (decisions per column), so
+	//the dataset really has a date, a datetime and a currency column for the engine to read.
+	DataSet * typed = _pkg->createDataSet();
+	QVERIFY2(typed, "Could not create the typed dataset!");
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(';');
+	DesktopCommunicator::singleton()->setKnownImportLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariantList{
+		QVariantMap{{ "type", int(columnType::date) }},
+		QVariantMap{{ "type", int(columnType::datetime) }},
+		QVariantMap{{ "type", int(columnType::currency) }, { "code", "EUR" }},
+		QVariantMap{},
+		QVariantMap{}
+	});
+
+	CSVImporter importer(false);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv")), typed, [](int){});
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
+	DesktopCommunicator::singleton()->setKnownImportLocale(std::nullopt);
+	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariant());
+
+	QVERIFY2(typed->columnCount() == 5, "the import should give the five columns of CurrencyDateTime.csv");
+	QCOMPARE(typed->column("When")->type(),		columnType::date);
+	QCOMPARE(typed->column("Stamp")->type(),	columnType::datetime);
+	QCOMPARE(typed->column("Amount")->type(),	columnType::currency);
+
+	//The csv importer leaves the datetime column zone-less ("" -> delivered as UTC); give it a
+	//real timezone so the POSIXct tzone delivery is observable.
+	typed->column("Stamp")->setTimezone("Europe/Amsterdam");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	try
+	{
+		int requestId = 0;
+		auto evalR = [&](const std::string & code, bool allowError = false) -> QString
+		{
+			QSignalSpy spy(_engineRep, &EngineRepresentation::rCodeReturned);
+			if(!spy.isValid())
+				throw std::runtime_error("rCodeReturned spy is broken!");
+
+			const int target = requestId++;
+			_engines->sendRCode(typed->id(), tq(code), target, false, "");
+
+			bool	gotIt		= false;
+			bool	hasError	= false;
+			QString result;
+
+			while(!gotIt && spy.wait(120000))
+				while(spy.count() > 0)
+				{
+					const QVariantList response = spy.takeFirst();
+					if(response[1].toInt() == target)
+					{
+						gotIt		= true;
+						result		= response[0].toString();
+						hasError	= response[2].toBool();
+					}
+				}
+
+			if(!gotIt)
+				throw std::runtime_error("No R reply for request " + std::to_string(target) + ": " + code);
+			if(hasError && !allowError)
+				throw std::runtime_error("R error for '" + code + "': " + fq(result));
+			return result;
+		};
+
+		//In a real analysis the module imports jaspBase; the raw rCode evals here need it attached
+		//explicitly (the engine only loads jaspBase's namespace lazily for jaspBase::: calls).
+		const QString attached = evalR("suppressPackageStartupMessages(library(jaspBase)); 'attached'", true);
+		if(!attached.contains("attached"))
+			QSKIP("jaspBase is not available to the engine. Install Engine/jaspBase into the engine's "
+				  "R library path (build/Modules/Tools/R_cpp_includes_library) to run this test.");
+
+		//A date column requested as itself arrives as a real Date vector, and its values are the
+		//days since 1970-01-01 they are stored as - no conversion, no origin fiddling. Like any
+		//all.columns read, the frame's columns carry the encoded names, so index via encodeColNames.
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(class(df[[encodeColNames('When')]]), collapse=',')"),	QString("Date"));
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); as.character(df[[encodeColNames('When')]][1])"),				QString("2024-01-15"));
+
+		//A datetime column arrives as POSIXct with the column's timezone, and its values are the
+		//epoch-seconds-UTC they are stored as.
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(class(df[[encodeColNames('Stamp')]]), collapse=',')"),	QString("POSIXct,POSIXt"));
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); attr(df[[encodeColNames('Stamp')]], 'tzone')"),				QString("Europe/Amsterdam"));
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(as.numeric(df[[encodeColNames('Stamp')]][1]))"),		QString("1705314600"));
+
+		//The header read delivers empty vectors with the same classes (and tzone).
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); paste(class(df[[encodeColNames('When')]]), collapse=',')"),	QString("Date"));
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); paste(class(df[[encodeColNames('Stamp')]]), collapse=',')"),	QString("POSIXct,POSIXt"));
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); attr(df[[encodeColNames('Stamp')]], 'tzone')"),				QString("Europe/Amsterdam"));
+
+		//A currency column is a plain numeric (no attributes) - its identity comes from the format.
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(class(df[[encodeColNames('Amount')]]), collapse=',')"),	QString("numeric"));
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); paste(class(df[[encodeColNames('Amount')]]), collapse=',')"),	QString("numeric"));
+		QCOMPARE(evalR("jaspGetColumnFormat('Amount')$currencyCode"),								QString("EUR"));
+		QCOMPARE(evalR("jaspGetColumnFormat('Amount')$timezone"),									QString(""));
+
+		//jaspGetColumnFormat reports the timezone of the datetime column and nothing elsewhere.
+		QCOMPARE(evalR("jaspGetColumnFormat('Stamp')$timezone"),									QString("Europe/Amsterdam"));
+		QCOMPARE(evalR("jaspGetColumnFormat('When')$currencyCode"),									QString(""));
+
+		//Requests that keep the old behaviour: a date asked as scale stays raw numbers, asked as
+		//nominal stays a factor, and unknown columns format to empty strings. Explicit-name reads
+		//keep the plain name in the frame.
+		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.numeric='When')$When), collapse=',')"),	QString("numeric"));
+		QCOMPARE(evalR("paste(as.numeric(.readDataSetToEnd(columns.as.numeric='When')$When[1]))"),			QString("19737"));
+		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.factor='When')$When), collapse=',')"),		QString("factor"));
+		QCOMPARE(evalR("jaspGetColumnFormat('NoSuchColumn')$currencyCode"),									QString(""));
+	}
+	catch(const std::exception & e) { QFAIL(e.what()); }
 }
 
 

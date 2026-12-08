@@ -24,7 +24,10 @@
 
 #include "odstypes.h"
 #include "odsimportdataset.h"
+#include "qutils.h"
 
+#include <QDate>
+#include <QDateTime>
 #include <set>
 #include "log.h"
 
@@ -75,7 +78,55 @@ const stringvec  ODSImportColumn::allLabelsAsStrings() const
 
 string ODSImportColumn::valueLookup(size_t row) const
 {
-	return _rows.size() <= row ? "" : _rows[row].valueAsString();
+	if(_rows.size() <= row)
+		return "";
+
+	const std::string raw = _rows[row].valueAsString();
+
+	if(raw.empty())
+		return "";
+
+	const columnType decided = getColumnType();
+
+	//Date/time columns hand their values on in JASP's canonical numeric form (days-since-1970 /
+	//epoch-seconds-UTC) so they match the declared type; everything else stays as-is.
+	if(decided == columnType::date || decided == columnType::datetime)
+		return _canonicalDateValue(raw, decided == columnType::datetime);
+
+	return raw;
+}
+
+/// office:date-value is ISO ("2020-02-02" or "2020-02-02T12:34:00"): parse it to the canonical
+/// number. Failures hand the raw string on (the column then simply is not a date column).
+/// Zone-less values are read as UTC so the wall-clock written in the cell round-trips through
+/// display; values carrying an explicit offset keep it.
+string ODSImportColumn::_canonicalDateValue(const string & raw, bool withTime) const
+{
+	QDateTime dt = QDateTime::fromString(tq(raw), Qt::ISODate);
+
+	if(dt.isValid() && dt.timeSpec() == Qt::LocalTime)
+		dt = QDateTime(dt.date(), dt.time(), Qt::UTC);
+
+	if(withTime)
+		return dt.isValid() ? std::to_string(dt.toSecsSinceEpoch()) : raw;
+
+	const QDate date = dt.isValid() ? dt.date() : QDate::fromString(tq(raw), Qt::ISODate);
+	return date.isValid() ? std::to_string(date.toJulianDay() - 2440588) : raw;	//2440588 = Julian day of 1970-01-01
+}
+
+columnType ODSImportColumn::getColumnType() const
+{
+	if(!_typeDecided)
+	{
+		_typeDecided = true;
+
+		if(_nonEmptyCount > 0 && _dateCount == _nonEmptyCount)
+			_columnType = _dateWithTimeCount > 0 ? columnType::datetime : columnType::date;
+		else if(_nonEmptyCount > 0 && _currencyCount == _nonEmptyCount)
+			_columnType = columnType::currency;
+	}
+
+	return _columnType;
 }
 
 string ODSImportColumn::labelLookup(size_t row) const
@@ -91,12 +142,30 @@ void ODSImportColumn::createSpace(size_t row)
 		_rows.resize(row+1);
 }
 
-void ODSImportColumn::setValue(int row, const string &data)
+void ODSImportColumn::setValue(int row, const string &data, XmlDatatype type)
 {
 	createSpace(row);
 
 	ODSSheetCell & cell = _rows.at(row);
-	cell.setValue(data);	
+	cell.setValue(data);
+
+	if(!data.empty())
+	{
+		_nonEmptyCount++;
+
+		switch(type)
+		{
+		case odsType_currency:	_currencyCount++;			break;
+		case odsType_date:
+		{
+			_dateCount++;
+			if(QDateTime::fromString(tq(data), Qt::ISODate).isValid() && tq(data).contains('T'))
+				_dateWithTimeCount++;
+			break;
+		}
+		default:											break;
+		}
+	}
 }
 
 void ODSImportColumn::setComment(int row, const string &data)

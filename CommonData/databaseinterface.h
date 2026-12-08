@@ -24,6 +24,7 @@
 #include <json/json.h>
 #include "version.h"
 #include <functional>
+#include <atomic>
 #include <mutex>
 #include <thread>
 
@@ -96,6 +97,9 @@ public:
 	bool		hasConnection() { return _db(); }
 	void		upgradeDBFromVersion(Version originalVersion);							///< Ensures that the database has all the fields configured as required for the current JASP version, useful when loading older sqlite-containing jasp-files
 
+	bool		cellsAreLegacy()						const	{ return _legacyCellReading; }			///< This database predates the self-describing cells (storage v2): its text cells are plain strings, so value reads ignore markers until the one-time re-encode has run.
+	void		storageCellsUpgraded();																	///< The one-time re-encode of a legacy database is done: stamp the database as storage-v2 (PRAGMA user_version) and read markers normally from now on.
+
 	void		runQuery(			const std::string & query,		std::function<void(sqlite3_stmt *stmt)>		bindParameters,				std::function<void(size_t row, sqlite3_stmt *stmt)>		processRow);	///< Runs a single query and then goes through the resultrows while calling processRow for each.
 	void		runStatements(		const std::string & statements, bool ignoreFails=false);																																				///< Runs several sql statements without looking at the results.
 	int			runStatementsId(	const std::string & statements, bool ignoreFails=false);																																				///< Runs several sql statements only looking for a single returned value from the results.
@@ -114,11 +118,11 @@ public:
 	intset		dataSetIds();
 	bool		dataSetExists(			int dataSetId);
 	void		dataSetDelete(			int dataSetId);
-	int			dataSetInsert(							const std::string & dataFilePath = "", long dataFileTimestamp = 0, const std::string & description = "", const std::string & databaseJson = "", const std::string & emptyValuesJson = "", bool dataSynch = false, char csvDelimiter = '\0', const std::string & importLocale = "");		///< Inserts a new DataSet row into DataSets and creates an empty DataSet_#id. returns id
-	void		dataSetUpdate(			int dataSetId,	const std::string & title = "", const std::string & dataFilePath = "", long dataFileTimestamp = 0, const std::string & description = "", const std::string & databaseJson = "", const std::string & emptyValuesJson = "", bool dataSynch = false, char csvDelimiter = '\0', const std::string & importLocale = "");		///< Updates an existing DataSet row in DataSets
-	void		dataSetLoad(			int dataSetId,		  std::string & title,		  std::string & dataFilePath,		long & dataFileTimestamp,		 std::string & description,			   std::string & databaseJson,			   std::string & emptyValuesJson, int & revision, bool & dataSynch, char & csvDelimiter, std::string & importLocale);	///< Loads an existing DataSet row into arguments
-	void		dataSetSetComputedInfo(	int dataSetId, bool invalidated, computedColumnType codeType, const std::string & rCode, const std::string & error, int defaultInputFilter);
-	void		dataSetGetComputedInfo(	int dataSetId, bool & invalidated, computedColumnType & codeType, std::string & rCode, std::string & error, int & defaultInputFilter);
+	int			dataSetInsert(							const std::string & dataFilePath = "", long dataFileTimestamp = 0, const std::string & description = "", const std::string & databaseJson = "", const std::string & emptyValuesJson = "", bool dataSynch = false, char csvDelimiter = '\0', const std::string & importLocale = "", const std::string & csvColumnTypes = "");		///< Inserts a new DataSet row into DataSets and creates an empty DataSet_#id. returns id
+	void		dataSetUpdate(			int dataSetId,	const std::string & title = "", const std::string & dataFilePath = "", long dataFileTimestamp = 0, const std::string & description = "", const std::string & databaseJson = "", const std::string & emptyValuesJson = "", bool dataSynch = false, char csvDelimiter = '\0', const std::string & importLocale = "", const std::string & csvColumnTypes = "");		///< Updates an existing DataSet row in DataSets
+	void		dataSetLoad(			int dataSetId,		  std::string & title,		  std::string & dataFilePath,		long & dataFileTimestamp,		 std::string & description,			   std::string & databaseJson,			   std::string & emptyValuesJson, int & revision, bool & dataSynch, char & csvDelimiter, std::string & importLocale, std::string & csvColumnTypes);	///< Loads an existing DataSet row into arguments
+	void		dataSetSetComputedInfo(	int dataSetId, bool invalidated, computedDataSetType dataSetType, const std::string & rCode, const std::string & error, int defaultInputFilter, const std::string & constructorJson);
+	void		dataSetGetComputedInfo(	int dataSetId, bool & invalidated, computedDataSetType & dataSetType, std::string & rCode, std::string & error, int & defaultInputFilter, std::string & constructorJson);
 	static int	dataSetColCount(		int dataSetId);
 	static int	dataSetRowCount(		int dataSetId);
 	void		dataSetSetRowCount(		int dataSetId, size_t rowCount);
@@ -180,16 +184,19 @@ public:
 	void		columnSetDescription(		int columnId, const std::string &	description);
 	void		columnSetDisplayWidth(		int columnId, int					displayWidth);
 	void		columnSetComputeFilter(		int columnId, const std::string &	computeFilter);
-	void		columnGetBasicInfo(			int columnId,		std::string &	name, std::string & title, std::string & description, columnType & colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels, int & displayWidth);
+	void		columnSetCurrencyCode(		int columnId, const std::string &	currencyCode);		///< ISO 4217 code for currency columns, "" to clear
+	void		columnSetTimezone(			int columnId, const std::string &	timezone);			///< IANA timezone id for datetime columns, "" to clear
+	void		columnGetBasicInfo(			int columnId,		std::string &	name, std::string & title, std::string & description, columnType & colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels, int & displayWidth, std::string & currencyCode, std::string & timezone);
 	void		columnSetComputedInfo(		int columnId, int analysisId,  bool   invalidated, computedColumnType   codeType, const	std::string & rCode, const	std::string & error, const	std::string & constructorJson, const std::string & computeFilter);
 	void		columnGetComputedInfo(		int columnId, int &analysisId, bool & invalidated, computedColumnType & codeType,		std::string & rCode,		std::string & error,		Json::Value & constructorJson, std::string & computeFilter);
 	void		columnSetValues(			int columnId, const intvec	  & ints);
-	void		columnSetValues(			int columnId, const doublevec & dbls, const stringvec & strs);
+	void		columnSetValues(			int columnId, const doublevec & dbls, const stringvec & strs, const std::vector<ValueMarker> & markers = {});
 	void		columnSetValue(				int columnId, size_t row, int valueInt);
-	void		columnSetValue(				int columnId, size_t row, double dbl, const std::string & str);
+	void		columnSetValue(				int columnId, size_t row, double dbl, const std::string & str, ValueMarker marker = ValueMarker::Plain);
 	size_t		columnGetLabelCount(		int columnId);
 	void		columnGetValues(			int columnId,	intvec		& ints,						const std::string & postFix = "");
 	void		columnGetValues(			int columnId,	doublevec	& dbls, stringvec & strs,	const std::string & postFix = "");
+	void		columnGetValues(			int columnId,	doublevec	& dbls, stringvec & strs, std::vector<ValueMarker> & markers, const std::string & postFix = "");
 	std::string columnBaseName(				int columnId,	const std::string & postFix = "") const;
 	
 	void		dataSetBatchedValuesLoad(	DataSet * data, std::function<void(float)> progressCallback = [](float){});
@@ -232,8 +239,9 @@ public:
 private:
 	sqlite3	*	_db();
 	void		_upgradeDBStatements(Version originalVersion);							///< The bare migration ALTER statements; upgradeDBFromVersion() wraps these in a transaction with rollback-on-failure.
-	void		_doubleTroubleBinder(sqlite3_stmt *stmt, int param, double dbl);	///< Needed to work around the lack of support for NAN, INF and NEG_INF in sqlite, converts those to string to make use of sqlite flexibility
-	double		_doubleTroubleReader(sqlite3_stmt *stmt, int colI, std::string * textReturn = nullptr);					///< The reading counterpart to _doubleTroubleBinder to convert string representations of NAN, INF and NEG_INF back to double
+	int			_storageVersion();										///< The database's storage stamp (PRAGMA user_version): < 2 means the cells predate the self-describing spellings (storage v2).
+	void		_doubleTroubleBinder(sqlite3_stmt *stmt, int param, double dbl, ValueMarker marker = ValueMarker::Plain);	///< Needed to work around the lack of support for NAN, INF and NEG_INF in sqlite, converts those to string to make use of sqlite flexibility. Storage v2: `marker` days/seconds spells the cell as `##N##`/`#N#`.
+	double		_doubleTroubleReader(sqlite3_stmt *stmt, int colI, std::string * textReturn = nullptr, ValueMarker * markerReturn = nullptr);					///< The reading counterpart to _doubleTroubleBinder to convert string representations of NAN, INF and NEG_INF back to double. Storage v2: also parses the `##N##`/`#N#` markers into `*markerReturn` and strips the writer's quotes from string cells - unless the database is legacy (see cellsAreLegacy), then text cells are read as the plain strings they always were.
 	void		_runStatements(				const std::string & statements,						std::function<void(sqlite3_stmt *stmt)> *	bindParameters = nullptr,	std::function<void(size_t row, sqlite3_stmt *stmt)> *	processRow = nullptr, bool ignoreFails = false);	///< Runs several sql statements without looking at the results. Unless processRow is not NULL, then this is called for each row.
 	void		_runStatementsRepeatedly(	const std::string & statements, std::function<bool(	std::function<void(sqlite3_stmt *stmt)> **	bindParameters, size_t row)> bindParameterFactory, std::function<void(size_t row, size_t repetition, sqlite3_stmt *stmt)> * processRow = nullptr, bool ignoreFails = false);
 
@@ -245,6 +253,7 @@ private:
 	bool									_inMemory;
 	std::mutex                              _loadMutex,
 											_dbCheckMutex;
+	std::atomic<bool>						_legacyCellReading{false};	///< Set while a database that predates the self-describing cells (storage v2) is being loaded: value reads ignore markers and quotes. Read by the batched-load threads, hence atomic; set before they spawn, cleared after the one-time re-encode.
 
 	static			std::string _wrap_sqlite3_column_text(sqlite3_stmt * stmt, int iCol);
 	static const	std::string _dbConstructionSql;

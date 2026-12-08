@@ -95,8 +95,12 @@ int RDataImportDataSet::columnHandler(const std::string & name, rdata_type_t typ
 		break;
 		
 	case RDATA_TYPE_REAL:
-	case RDATA_TYPE_TIMESTAMP:
 		colType = columnType::scale;
+		break;
+
+	case RDATA_TYPE_TIMESTAMP:
+		//POSIXct: seconds since 1970-01-01 UTC - exactly JASP's canonical datetime storage.
+		colType = columnType::datetime;
 		break;
 	}
 	
@@ -124,15 +128,9 @@ int RDataImportDataSet::columnHandler(const std::string & name, rdata_type_t typ
 			_curCol->addValue(std::isnan(values[i]) ? "" : ColumnUtils::doubleToStringMaxPrec(values[i]));
 		break;
 	}
-	//Maybe works, maybe doesnt:
-	//case RDATA_TYPE_DATE:
-	//{
-	//	tm *values = static_cast<tm *>(data);
-	//	for (size_t i = 0; i < count; i++)
-	//		_curCol->addValue(std::asctime(values[i]));
-	//
-	//	break;
-	//}
+	//RDATA_TYPE_DATE would deliver R Date values (days since 1970, i.e. already JASP-canonical)
+	//and could map straight to columnType::date, but the payload shape of that rdata_type_t is
+	//not verified (the old tm* assumption here was wrong), so it stays scale for now.
 	default:
 		Log::log() << "Unsupported data type for column: " << name << std::endl;
 		break;

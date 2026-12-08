@@ -376,8 +376,8 @@ std::string Label::getValue(bool fancyEmptyValue, bool ignoreEmptyValue, bool se
 	if(asType == columnType::unknown)
 		asType = _column->type();
 	
-	if (asType == columnType::scale)
-		return _column->doubleToDisplayString(originalValueAsDouble(), fancyEmptyValue, ignoreEmptyValue, sepas);
+	if (columnTypeIsNumeric(asType))
+		return _column->doubleToDisplayString(originalValueAsDouble(), fancyEmptyValue, ignoreEmptyValue, sepas, asType);
 
 	return originalValueAsString(fancyEmptyValue, ignoreEmptyValue);	
 }
@@ -389,14 +389,14 @@ std::string Label::getLabel(bool ignoreEmptyValue) const
 
 std::string Label::getDisplay(bool fancyEmptyValue, bool sepas) const
 {
-	return _column->type() == columnType::scale	
+	return columnTypeIsNumeric(_column->type())
 		?	getValue(fancyEmptyValue, false, sepas)
 		:	getLabel(false);
 }
 
 std::string Label::getShadow(bool fancyEmptyValue, bool sepas) const
 {
-	return _column->type() != columnType::scale	
+	return !columnTypeIsNumeric(_column->type())
 		?	getValue(fancyEmptyValue, true, sepas)
 		:	getLabel(fancyEmptyValue);
 }

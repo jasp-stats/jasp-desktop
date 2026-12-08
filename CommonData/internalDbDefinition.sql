@@ -17,11 +17,13 @@ CREATE TABLE DataSets (
 	dataFileSynch		INT,
 	csvDelimiter		INT DEFAULT 0,
 	importLocale		TEXT DEFAULT "",
+	csvColumnTypes		TEXT NULL,
 	codeType			TEXT NULL, 
 	rCode				TEXT NULL, 
 	invalidated			INT NULL,
 	error				TEXT NULL, 
-	defaultInputFilter	INT NULL
+	defaultInputFilter	INT NULL,
+	constructorJson		TEXT NULL
 );
 
 CREATE TABLE Filters ( 
@@ -62,6 +64,8 @@ CREATE TABLE Columns
 	analysisID			INT		NULL, 
 	emptyValuesJson		TEXT	NULL,
 	displayWidth		INT		NULL,
+	currencyCode		TEXT	NULL,
+	timezone			TEXT	NULL,
 	revision			INT		DEFAULT 0, 
 	
 	FOREIGN KEY(dataSet) REFERENCES DataSets(id)

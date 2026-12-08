@@ -165,7 +165,9 @@ void rbridge_init(DataBridge * dataBridge, sendFuncDef sendToDesktopFunction, po
 		rbridge_allColumnNames,
 		rbridge_computedColumnFilterIs,
 		rbridge_setDataSetData,
-		rbridge_suggestColumnNames
+		rbridge_suggestColumnNames,
+		rbridge_getColumnCurrencyCode,
+		rbridge_getColumnTimezone
 	};
 
 	JASPTIMER_START(jaspRCPP_init);
@@ -423,13 +425,31 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForComputedColumns(size_t *
 	//So yeah, to select a different filter the obeyFilter should be replaced with a filter name, and then that applied.
 	//But given that the dropdown only shows using a filter or not and I dont want to make this PR bigger than it already is we take a shortcut here:
 	//We just obeyFilter if there is a filter selected. And then later on we can rewrite some more stuff here
-	return rbridge_readDataSetForFilteringCompCol(colMax, computedColumnFilter != "");	
+	return rbridge_readDataSetForFilteringCompCol(colMax, computedColumnFilter != "");
 }
 
 extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForFiltering(size_t * colMax)
 {
 	return rbridge_readDataSetForFilteringCompCol(colMax, false);
 }
+
+///Whether rbridge_readDataSet may stamp the native R classes on date/datetime columns. True for
+///the analysis dataset reads, switched off for the filter/computed-column frames (see
+///NativeDeliveryOff) so their generated code keeps seeing raw doubles.
+static bool	rbridge_nativeDelivery = true;
+
+///Native date/datetime delivery (the R `Date`/`POSIXct` classes) is for the dataset reads an
+///analysis does (the preload/aware requested reads, `.readDataSetToEnd`, `.readFullDataset`).
+///Filter and computed-column frames keep the raw doubles: their generated code does arithmetic
+///on the values and must not see its own data change class mid-run. RAII so a throwing read
+///cannot leave native delivery off for the next analysis.
+struct NativeDeliveryOff
+{
+	NativeDeliveryOff()		: _was(rbridge_nativeDelivery) { rbridge_nativeDelivery = false; }
+	~NativeDeliveryOff()	{ rbridge_nativeDelivery = _was; }
+
+	bool _was;
+};
 
 extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForFilteringCompCol(size_t * colMax, bool obeyFilter)
 {
@@ -438,6 +458,8 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForFilteringCompCol(size_t 
 	//The filter and computed-column code mentions the columns it uses through encodeRScript; only
 	//those are loaded, resolved to the columns and types they ask for.
 	datasetWanted = ColumnEncoder::columnEncoder()->colsPlusTypesFor(filterColumnsUsed);
+
+	NativeDeliveryOff noNative;
 
 	return rbridge_readDataSetRequestedImpl(colMax, obeyFilter, false);
 }
@@ -561,12 +583,34 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 		if(obeyFilter)
 			filterToUse = rbridge_dataSet->shownFilter()->filtered();
 
-		if (requestedType == columnType::scale)
+		resultCol.isDate		= false;
+		resultCol.isDatetime	= false;
+		resultCol.timezone		= nullptr;
+
+		//The doubles path serves the numeric-like requests whose values the stored doubles already
+		//represent: scale (as always), currency (plain amounts - money identity does not ride the
+		//values), and date/datetime requested as themselves (explicitly, or implicitly through the
+		//`unknown` fallback resolving to the column's own type). The last two additionally get the
+		//native R classes stamped on in jasprcpp. Any other request - a date asked of a datetime
+		//column or vice versa, or of strings - would need a real conversion (the remaining cells
+		//of the read-variant matrix (column type x requested variant)) and keeps the old levels path: no silent reinterpretation
+		//at read time.
+		const bool	doublesRequest	=	requestedType == columnType::scale
+										||	(requestedType == columnType::currency && columnTypeIsNumeric(colType))
+										||	(requestedType == columnType::date     && colType == columnType::date)
+										||	(requestedType == columnType::datetime && colType == columnType::datetime);
+
+		if (doublesRequest)
 		{
 			int rowNo = 0;
-					
+
 			resultCol.isScale	= true;
 			resultCol.doubles	= (double*)calloc(filteredRowCount, sizeof(double));
+			resultCol.isDate	= rbridge_nativeDelivery && requestedType == columnType::date;
+			resultCol.isDatetime= rbridge_nativeDelivery && requestedType == columnType::datetime;
+			//Only the datetime delivery consumes the timezone ("" means UTC on the R side), so
+			//the plain numeric cases do not pay for the copy.
+			resultCol.timezone	= resultCol.isDatetime ? strdup(column->timezone().c_str()) : nullptr;
 
 			doublevec values = column->dataAsRDoubles(filterToUse);
 
@@ -766,9 +810,20 @@ extern "C" RBridgeColumnDescription* STDCALL rbridge_readDataSetDescription(RBri
 		if (requestedType == columnType::unknown)
 			requestedType = colType;
 
+		//Same resolution as rbridge_readDataSet: the empty header vector is numeric for scale and
+		//currency requests, carries the native R classes for date/datetime requests of columns of
+		//that type (checked before isScale in jasprcpp), and stays a labels-factor for everything
+		//else (see the delivery path for the exact rule).
+		const bool	doublesRequest	=	requestedType == columnType::scale
+										||	(requestedType == columnType::currency && columnTypeIsNumeric(colType))
+										||	(requestedType == columnType::date     && colType == columnType::date)
+										||	(requestedType == columnType::datetime && colType == columnType::datetime);
 
-		resultCol.isScale	= requestedType == columnType::scale;
-		resultCol.isOrdinal = requestedType == columnType::ordinal; 
+		resultCol.isScale	= doublesRequest;
+		resultCol.isOrdinal = requestedType == columnType::ordinal;
+		resultCol.isDate	= doublesRequest && requestedType == columnType::date;
+		resultCol.isDatetime= doublesRequest && requestedType == columnType::datetime;
+		resultCol.timezone	= resultCol.isDatetime ? strdup(column->timezone().c_str()) : nullptr;
 		resultCol.labels 	= rbridge_getLabels(column->labels(), resultCol.nbLabels);
 	}
 
@@ -785,6 +840,40 @@ extern "C" int STDCALL rbridge_getColumnType(const char * columnName)
 
 	JASP_COLUMN_DECODE_HERE_STORED_colName;
 	return data_bridge->getColumnType(colName);
+}
+
+///The two format accessors behind jaspGetColumnFormat(): the per-column metadata JASP keeps for
+///currency (ISO 4217 code) and datetime (IANA timezone id) columns. Empty string when the column
+///does not exist or the property does not apply to its type, exactly like the delivery side in
+///rbridge_readDataSet keeps them unset there.
+extern "C" const char * STDCALL rbridge_getColumnCurrencyCode(const char * columnName)
+{
+	static std::string lastCurrencyCode;
+
+	if(!ColumnEncoder::shouldDecode(columnName))
+	{
+		lastCurrencyCode = data_bridge->getColumnCurrencyCode(columnName);
+		return lastCurrencyCode.c_str();
+	}
+
+	JASP_COLUMN_DECODE_HERE_STORED_colName;
+	lastCurrencyCode = data_bridge->getColumnCurrencyCode(colName);
+	return lastCurrencyCode.c_str();
+}
+
+extern "C" const char * STDCALL rbridge_getColumnTimezone(const char * columnName)
+{
+	static std::string lastTimezone;
+
+	if(!ColumnEncoder::shouldDecode(columnName))
+	{
+		lastTimezone = data_bridge->getColumnTimezone(columnName);
+		return lastTimezone.c_str();
+	}
+
+	JASP_COLUMN_DECODE_HERE_STORED_colName;
+	lastTimezone = data_bridge->getColumnTimezone(colName);
+	return lastTimezone.c_str();
 }
 
 extern "C" int STDCALL rbridge_getColumnAnalysisId(const char * columnName)
@@ -880,6 +969,7 @@ void freeRBridgeColumns()
 	{
 		RBridgeColumn& column = datasetStatic[i];
 		free(column.name);
+		free(column.timezone);
 		if (column.isScale)	free(column.doubles);
 		else				free(column.ints);
 
@@ -899,8 +989,11 @@ void freeRBridgeColumnDescription(RBridgeColumnDescription* columns, size_t colM
 	{
 		RBridgeColumnDescription& column = columns[i];
 		free(column.name);
-		if (!column.isScale)
-			freeLabels(column.labels, column.nbLabels);
+		free(column.timezone);
+		//rbridge_readDataSetDescription always fills labels through rbridge_getLabels, isScale or
+		//not, so free them unconditionally (this also fixes the leak the old isScale-only free
+		//had for scale requests).
+		freeLabels(column.labels, column.nbLabels);
 	}
 	free(columns);
 }

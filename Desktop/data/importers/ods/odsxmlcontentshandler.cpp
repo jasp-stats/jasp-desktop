@@ -189,7 +189,7 @@ void ODSXmlContentsHandler::processEndElement(const QXmlStreamReader &reader)
 								if((!_currentCell.isEmpty() || !_currentComment.isEmpty()) && _column + _colRepeat != _excelMaxCols) {
 									for (int i = 0; i < _colRepeat; i++) {
 											auto & col = _dataSet->getOrCreate(_column + i);
-											col.setValue(_row - 1, fq(_currentCell));
+											col.setValue(_row - 1, fq(_currentCell), _lastType);
 											if(!_currentComment.isEmpty())
 												col.setComment(_row - 1, fq(_currentComment));
 									}

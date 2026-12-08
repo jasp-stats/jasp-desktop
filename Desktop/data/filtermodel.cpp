@@ -99,7 +99,11 @@ QVariantList FilterModel::filterDropDownList() const
 		
 		for(DataSet * dataSet : DataSetPackage::pkg()->workspace()->dataSets())
 		{
-			out.append(localMap{std::make_pair("value", tq(dataSet == DataSetPackage::pkg()->dataSet() ? "*" : "-")), std::make_pair("label", dataSet->title() + ":")});
+			//The dataset-header tab ("*" for the shown dataset, "-" otherwise): it carries the
+			//dataset's NAME so the tab bar can switch datasets / open the DataSetWindow for it.
+			out.append(localMap{	std::make_pair("value", tq(dataSet == DataSetPackage::pkg()->dataSet() ? "*" : "-")),
+									std::make_pair("label", dataSet->title() + ":"),
+									std::make_pair("dataSetName", dataSet->name())});
 			
 			if(dataSet->defaultFilter())
 				out.append(localMap{std::make_pair("value", tq(std::to_string(dataSet->defaultFilter()->id()))), std::make_pair("label", dataSet->defaultFilter()->title())});

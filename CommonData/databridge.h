@@ -74,6 +74,8 @@ public:
 	int						getColumnType(				const std::string & columnName);
 	int						getColumnAnalysisId(		const std::string & columnName);
 	int						getColumnOriginalIndex(		const std::string & columnName);
+	std::string				getColumnCurrencyCode(		const std::string & columnName); ///< ISO 4217 code of a currency column, "" when not applicable
+	std::string				getColumnTimezone(			const std::string & columnName); ///< IANA id of a datetime column's timezone, "" when not applicable
 	DataSet				*	provideAndUpdateDataSet(	int dataSetId = -1, std::function<void(float)> progressCallback = [](float){});
 	void					provideJaspResultsFileName(										std::string & root,	std::string & relativePath);
 	void					provideStateFileName(											std::string & root,	std::string & relativePath);

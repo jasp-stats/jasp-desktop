@@ -1,0 +1,257 @@
+{
+	"columns" : 
+	[
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"2024-01-15",
+				"2023-12-31",
+				"1970-01-01",
+				"1969-12-31"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "1969-12-31",
+					"order" : 0,
+					"originalValue" : "-1"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "1970-01-01",
+					"order" : 1,
+					"originalValue" : "0"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2023-12-31",
+					"order" : 2,
+					"originalValue" : "19722"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2024-01-15",
+					"order" : 3,
+					"originalValue" : "19737"
+				}
+			],
+			"name" : "DateCol",
+			"nonEmptyLabels" : 
+			[
+				"1969-12-31",
+				"1970-01-01",
+				"2023-12-31",
+				"2024-01-15"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "date"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				{
+					"l" : "2024-01-15T10:30:00",
+					"v" : "2024-01-15 10:30:00"
+				},
+				{
+					"l" : "2023-12-31T23:59:59",
+					"v" : "2023-12-31 23:59:59"
+				},
+				{
+					"l" : "1970-01-01T00:00:01",
+					"v" : "1970-01-01 00:00:01"
+				},
+				{
+					"l" : "1969-12-31T12:00:00",
+					"v" : "1969-12-31 12:00:00"
+				}
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "1969-12-31T12:00:00",
+					"order" : 0,
+					"originalValue" : "-43200"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "1970-01-01T00:00:01",
+					"order" : 1,
+					"originalValue" : "1"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2023-12-31T23:59:59",
+					"order" : 2,
+					"originalValue" : "1704067199"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "2024-01-15T10:30:00",
+					"order" : 3,
+					"originalValue" : "1705314600"
+				}
+			],
+			"name" : "DateTimeCol",
+			"nonEmptyLabels" : 
+			[
+				"1969-12-31T12:00:00",
+				"1970-01-01T00:00:01",
+				"2023-12-31T23:59:59",
+				"2024-01-15T10:30:00"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "datetime"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"1234.56",
+				"0.99",
+				"1000000",
+				"-42.42"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "CurrencyCol",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "currency"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"1.5",
+				"2.5",
+				"3.5",
+				"4.5"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "Amount",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "scale"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"a",
+				"b",
+				"c",
+				"d"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "a",
+					"order" : 0,
+					"originalValue" : "a"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "b",
+					"order" : 1,
+					"originalValue" : "b"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "c",
+					"order" : 2,
+					"originalValue" : "c"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "d",
+					"order" : 3,
+					"originalValue" : "d"
+				}
+			],
+			"name" : "Label",
+			"nonEmptyLabels" : 
+			[
+				"a",
+				"b",
+				"c",
+				"d"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		}
+	],
+	"customEmptyValues" : 
+	{
+		"custom" : true,
+		"strings" : 
+		[
+			".",
+			"Missing",
+			"NA",
+			"NaN",
+			"nan"
+		]
+	}
+}

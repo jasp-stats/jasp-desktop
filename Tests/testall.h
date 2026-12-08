@@ -86,6 +86,8 @@ private slots:
 	void	testCsvSyncNumbers_data();
 	void	testCsvSyncNumbers();
 	void	testCsvSyncTextAndNumbersStayApart();
+	void	testCsvImportTypedColumns();
+	void	testCsvSyncTypedColumns();
 	void	testFailedLoadOrSyncForgetsCsvChoices();
 	void	testOdsImportLocale();
 	void	testMinitabImportLocale();
@@ -154,6 +156,8 @@ private slots:
 	// (transitively) depends on it, or the recompute cascade would livelock.
 	void	testComputedDataSetCycleDetection();
 
+	void	testConstructorJsonCrossDatasetPatching();
+
 	// Undo regression: the drop-levels command stores its old value as the enum name so undo/redo
 	// (which restore via dropLevelsTypeFromQString) do not throw missingEnumVal.
 	void	testUndoColumnDropLevels();
@@ -167,6 +171,35 @@ private slots:
 	// filter create, filter destroy, dataset unload} the ONE decode table maps exactly the current
 	// names of the live namespaces; stale/foreign tokens decode raw.
 	void	testEncoderMutationFunnel();
+	void	testCurrencyDateTimeColumnMetadata();
+	void	testCurrencyDateTimeValueParsing();
+	void	testLocaleDateParsingRoundTrip();
+	void	testColumnConversionMatrix();
+	void	testColumnConversionUndo();
+	void	testPreviewTransformForNewTypes();
+	void	testLazyInterpretationAfterTypeFlip();
+	void	testComputedDateColumnStoresDoubles();
+	void	testReadStatFormatClassification();
+
+	// Storage v2: cells are self-describing, interpretation at read.
+	void	testStorageRoundTripMarkedValues();				// marked writes round-trip through the DB with doubles + markers intact
+	void	testStorageAdversarialStringsRoundTrip();		// user strings that look like markers/sentinels/quotes survive quoted
+	void	testStoragePromotionCrystallizesStrings();		// quoted strings in date/datetime/currency columns promote on load
+	void	testStorageQuotedNumberStringReadsAsDouble();	// the locale-change scenario: a quoted "1.5" loads as the double 1.5
+	void	testStorageMarkersFollowRowOps();				// insert/delete/setRowCount keep the parallel marker vector aligned
+
+	// Repro tests for the user-reported currency/date/datetime regressions (expected failures
+	// are marked in the comments on their implementations):
+	void	testHeaderDataReturnsCurrencySymbol();			// Issue 2: EXPECTED TO FAIL
+	void	testCurrencyCellShowsSymbolNotCode();			// Issue 3
+	void	testColumnTypeSwitchRecomputesColumnWidth();	// Issue 4: EXPECTED TO FAIL
+	void	testCsvImportTypedColumnsWidthFitsDisplay();	// Issue 5: EXPECTED TO FAIL
+
+	// Issue 8 (stale cells): after Column::setCurrencyCode/setTimezone the data editor kept
+	// rendering the old values until the user scrolled. The test pins the signal the view needs:
+	// a dataChanged covering the column's cells must reach the model surface the dataviewer
+	// reads (the DataSet, through the DataSetTableModel proxy).
+	void	testMetadataChangeRepaintsCells();
 
 	// Decode-superset semantics: every results-decode site is the static
 	// entry now, so ONE sweep resolves tokens from ANY live namespace - other datasets, other
@@ -635,6 +668,10 @@ private slots:
 	void	testScriptConstructorDefaultFilterJson();
 	void	testScriptConstructorAllowedColumnTypes();
 	void	testScriptConstructorRowFunctionFreeSlot();
+
+	void	testScriptConstructorDataFrameToR();
+
+	void	testDatasetRecipeRCode();
 
 	// Malformed constructorJson (corrupt .jasp files) must never throw or crash: garbage is
 	// rejected, mistyped/corrupt formulas are skipped.

@@ -64,7 +64,7 @@ PrefsGroupRect
 		label:						qsTr("Use an alternative language and territory dependent display for numbers")
 		checked:					languageModel.useAlternativeLocale
 		onCheckedChanged:			languageModel.useAlternativeLocale = checked
-		toolTip:					qsTr("Use the locale specified below for display of numbers and currency.") //dates and times will have to be added later
+		toolTip:					qsTr("Use the locale specified below for display of numbers, currency, dates and times.")
 
 		KeyNavigation.tab:			alternativeLocaleTerritory
 	}

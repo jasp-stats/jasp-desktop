@@ -23,6 +23,7 @@
 #include <mutex>
 #include <QString>
 #include <QLocale>
+#include <QVariant>
 #include <optional>
 
 ///This class only exists to allow signal-slot connections to be made between certain classes in Desktop and in QMLComponents.
@@ -45,6 +46,13 @@ public:
 	///The locale the numbers of the file being imported are written in, as picked in the csv preview (see CsvPreviewModel); nothing when none was picked
 	const std::optional<QLocale> &	knownImportLocale() const							{ return _knownImportLocale;	}
 	void							setKnownImportLocale(std::optional<QLocale> locale)	{ _knownImportLocale = locale;	}
+
+	///Per-column type decisions of the csv preview (see CsvPreviewModel): a QVariantList indexed by column
+	///position while the preview hands them over, and a QVariantMap keyed by column name after the importer
+	///named the columns (which is also what synchronising gets, read back from the dataset). Invalid when
+	///there are no decisions at all.
+	const QVariant &				knownCsvColumnTypes() const							{ return _knownCsvColumnTypes;	}
+	void							setKnownCsvColumnTypes(const QVariant & columnTypes){ _knownCsvColumnTypes = columnTypes; }
 	
 signals:
 	void queryEncryptionSettingsSignal(bool readingMode);
@@ -68,6 +76,7 @@ private:
 	char _csvSubmitted = '\0';
 	char _knownCsvDelimiter = '\0';
 	std::optional<QLocale> _knownImportLocale;
+	QVariant _knownCsvColumnTypes;
 
 	std::mutex _queryLock;
 	std::mutex _csvLock;

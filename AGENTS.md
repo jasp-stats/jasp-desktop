@@ -20,6 +20,10 @@ Add `-DINSTALL_R_MODULES=OFF` to skip building R modules (much faster build, but
 
 Most test targets depend on `JASPDesktopLib` (cannot build independently); `JASPTestColumnEncoderContext` depends only on `Common`.
 
+After any QML or UI-adjacent change, run `Tests/jaspSmoke.sh` (launches the app offscreen, waits for the main window's QML, fails on any load error). The QML test suite never instantiates `DataPanel.qml`, so a broken tab bar passes every QML test while the application cannot even start — that exact failure has happened.
+
+The QML suite has load-sensitive async waits (the WebEngine tests' 1s JS callback, the validator debounce). On a loaded machine (check `uptime` — this is a shared 12-user host) those time out and 2–3 tests fail with wait/verify errors while the suite runs several times slower; bump the waits temporarily to confirm before suspecting the code.
+
 ```bash
 cmake --build build --target JASPTest
 xvfb-run build/Tests/JASPTest                           # run all (needs xvfb)
@@ -116,6 +120,7 @@ Common → CommonData → QMLComponents → JASPEngine / JASPDesktopLib → JASP
 - `#ifdef NOT_IGNORING_SYNCHING` — never defined anywhere, dead code.
 - `FileEvent::FileSyncData` — was dead/never existed, now added to enum.
 - `DataSet::setDataFileAndTimeStamp` (overload) exists alongside `setDataFile` (single string).
+- In a QML delegate, `modelData` only aliases a role value while the model exposes exactly ONE role (Qt 6): once a model grows several roles, bind the role explicitly (`model.display`) — with multiple roles `modelData` is the item (or undefined) and strings render empty. Repro tests must bind roles the same way.
 
 ## Gate test / fuzzer (`Tests/gatetest/`)
 

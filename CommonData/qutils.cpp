@@ -22,6 +22,7 @@
 #include <QStringList>
 #include <QDirIterator>
 #include <QDateTime>
+#include <QTimeZone>
 #include "log.h"
 #include "appinfo.h"
 #include "simplecrypt.h"
@@ -582,12 +583,112 @@ void QColumnUtils::setCallbacksAndDefaultLocale(const QLocale & locale, bool use
 		if(!sepas || !useThousandSeps)
 			QColumnUtils::setOmitGroupSeparatorOnQLocale(loc);
 		
-		//A symbol handed in wins; without one the currency chosen in the preferences is used, and if that is empty as well the locale's own symbol (toCurrencyString does that for an empty symbol)
-		return fq(loc.toCurrencyString(dbl, symbol.empty() ? defaultCurrencySymbol : tq(symbol)));
+		//A symbol handed in wins; without one the currency chosen in the preferences is used. An
+		//explicitly empty symbol makes Qt render the interface locale's ISO CODE ("1.234,56 EUR" for
+		//de_DE, "EUR 1.234,56" for nl_NL), not a symbol - so when the preference is empty as well,
+		//call toCurrencyString without a symbol argument and Qt uses the locale's own currency
+		//symbol instead ("1.234,56 €"), the documented fallback for such columns.
+		return fq(symbol.empty()
+				? (defaultCurrencySymbol.isEmpty() ? loc.toCurrencyString(dbl) : loc.toCurrencyString(dbl, defaultCurrencySymbol))
+				: loc.toCurrencyString(dbl, tq(symbol)));
+	};
+
+	static ColumnUtils::dateF		altFuncDateToString;
+
+	altFuncDateToString = [locale](double value, bool isDatetime, const std::string & timezoneId, bool sepas) -> std::string
+	{
+		QLocale loc(locale);
+
+		if(!sepas)
+			QColumnUtils::setOmitGroupSeparatorOnQLocale(loc);
+
+		//The short format often renders a two-digit year ("15.01.24"), which Qt's own locale parser
+		//then reads back in the wrong century - unambiguity beats shortness: widen yy to yyyy on
+		//display so display -> parse (CSV export -> import) round-trips exactly.
+		const QString	dateFmt		= loc.dateFormat(QLocale::ShortFormat);
+		const QString	wideDateFmt	= dateFmt.contains("yyyy") ? dateFmt : QString(dateFmt).replace("yy", "yyyy");
+		const QString	dateTimeFmt	= loc.dateTimeFormat(QLocale::ShortFormat);
+		const QString	wideDateTimeFmt = dateTimeFmt.contains("yyyy") ? dateTimeFmt : QString(dateTimeFmt).replace("yy", "yyyy");
+
+		if(isDatetime)
+		{
+			QTimeZone tz(QByteArray(timezoneId.c_str(), int(timezoneId.length())));
+			if(timezoneId.empty() || !tz.isValid())
+				tz = QTimeZone::utc();
+
+			const QDateTime dt = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(value), tz);
+			return dt.isValid() ? fq(loc.toString(dt, wideDateTimeFmt)) : "";
+		}
+
+		const QDate d = QDate(1970, 1, 1).addDays(static_cast<int>(std::llround(value)));
+		return d.isValid() ? fq(loc.toString(d, wideDateFmt)) : "";
+	};
+
+	static ColumnUtils::toDateF		altFuncStrToDate;
+
+	altFuncStrToDate = [locale](const std::string & value, double & out, bool isDatetime, const std::string & timezoneId) -> bool
+	{
+		const QString qs = tq(value);
+
+		//ISO 8601 through QTimeZone, so named zones and their DST rules resolve properly:
+		QDateTime dt = QDateTime::fromString(qs, Qt::ISODate);
+
+		//Then the interface locale's short format - the same format display uses, so locale-formatted
+		//values (including our own CSV export of date columns) round-trip. The short format often
+		//uses a two-digit year, so the four-digit spelling of the same format is tried too (what
+		//users type, and what spreadsheets export). A bare date is midnight; the zone handling
+		//below interprets it in the column's zone.
+		if(!dt.isValid())
+		{
+			const QLocale loc(locale);
+			const QString	dateFmt		= loc.dateFormat(QLocale::ShortFormat);
+			const QString	dateFmt4	= dateFmt.contains("yyyy") ? dateFmt : QString(dateFmt).replace("yy", "yyyy");
+			const QString	dateTimeFmt	= loc.dateTimeFormat(QLocale::ShortFormat);
+			const QString	dateTimeFmt4 = dateTimeFmt.contains("yyyy") ? dateTimeFmt : QString(dateTimeFmt).replace("yy", "yyyy");
+
+			QDate	parsedDate;
+			QTime	parsedTime(0, 0);
+			bool	haveDate = false;
+
+			auto tryDate = [&](const QString & fmt)
+			{
+				if(haveDate)	return;
+				const QDate d = loc.toDate(qs, fmt);
+				if(d.isValid())	{ parsedDate = d; haveDate = true; }
+			};
+			auto tryDateTime = [&](const QString & fmt)
+			{
+				if(haveDate)	return;
+				const QDateTime parsed = loc.toDateTime(qs, fmt);
+				if(parsed.isValid())	{ parsedDate = parsed.date(); parsedTime = parsed.time(); haveDate = true; }
+			};
+
+			if(isDatetime)	{ tryDateTime(dateTimeFmt); tryDateTime(dateTimeFmt4); }
+			tryDate(dateFmt);
+			tryDate(dateFmt4);
+			tryDateTime(dateTimeFmt);		//a datetime string into a date column keeps its date part
+			tryDateTime(dateTimeFmt4);
+
+			if(!haveDate)
+				return false;
+
+			dt = QDateTime(parsedDate, parsedTime);
+		}
+
+		if(dt.timeSpec() == Qt::LocalTime)	//zone-less: interpret in the column's zone, or UTC
+		{
+			QTimeZone zone(QByteArray(timezoneId.c_str(), int(timezoneId.length())));
+			dt = (!timezoneId.empty() && zone.isValid()) ? QDateTime(dt.date(), dt.time(), zone) : QDateTime(dt.date(), dt.time(), Qt::UTC);
+		}
+
+		out = isDatetime ? double(dt.toSecsSinceEpoch()) : double(dt.date().toJulianDay() - 2440588);
+		return true;
 	};
 
 	// ColumnUtils is in CommonData library and doesn't access Qt (for instance for QLocale), so instead we use a callback.
 	ColumnUtils::setAlternativeDoubleToString(	altFuncToString, altFuncCurToString	);
+	ColumnUtils::setAlternativeDateToString(	altFuncDateToString					);
+	ColumnUtils::setExtraStringToDate(			altFuncStrToDate					);
 	ColumnUtils::setExtraStringToNumber(		stringToDoubleFor(locale), stringToIntFor(locale)	);
 }
 
@@ -598,6 +699,9 @@ QString QColumnUtils::getTypeFriendly(columnType colType)
 	case columnType::scale:			return tr("Scale");
 	case columnType::ordinal:		return tr("Ordinal");
 	case columnType::nominal:		return tr("Nominal");
+	case columnType::currency:		return tr("Currency");
+	case columnType::date:			return tr("Date");
+	case columnType::datetime:		return tr("Date & time");
 	default:						break;
 	}
 	
@@ -620,10 +724,16 @@ QVariant getColumnTypesWithIcons()
 
 	if(ColumnTypeAndIcons.size() == 0)
 	{
-		ColumnTypeAndIcons.push_back("");
-		ColumnTypeAndIcons.push_back("variable-scale.svg");
-		ColumnTypeAndIcons.push_back("variable-ordinal.svg");
-		ColumnTypeAndIcons.push_back("variable-nominal.svg");
+		//Positionally indexed by columnType (see columntype.h): unknown->"" and one entry per
+		//type INCLUDING nominalText, so the indices line up with the enum values.
+		ColumnTypeAndIcons.push_back("");							//unknown
+		ColumnTypeAndIcons.push_back("variable-scale.svg");			//scale
+		ColumnTypeAndIcons.push_back("variable-ordinal.svg");		//ordinal
+		ColumnTypeAndIcons.push_back("variable-nominal.svg");		//nominal
+		ColumnTypeAndIcons.push_back("variable-nominal-text.svg");	//nominalText
+		ColumnTypeAndIcons.push_back("variable-currency.svg");		//currency
+		ColumnTypeAndIcons.push_back("variable-date.svg");			//date
+		ColumnTypeAndIcons.push_back("variable-datetime.svg");		//datetime
 	}
 
 	return QVariant(ColumnTypeAndIcons);

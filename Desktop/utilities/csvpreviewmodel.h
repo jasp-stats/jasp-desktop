@@ -21,12 +21,19 @@
 #include <QAbstractTableModel>
 #include <QStringList>
 #include <QChar>
+#include <QVariant>
 #include "data/importers/csv/csvparser.h"
+#include "columntype.h"
 #include <QLocale>
+#include <map>
+#include <vector>
 
 ///Backs the Data Preview window: it shows how a csv file will be split into columns and how its numbers will be read.
 ///The locale used for reading is owned here, it starts out as the locale of the interface but the user can pick another one
 ///for this import only, without touching their preferences. See setLanguage/setTerritory and importLocale.
+///For every column it also detects what the data is: currency, date or datetime (when all its values parse as such, with the
+///same functions the import will use). The user can override that by clicking the type under the column name, and on close
+///the decisions are handed to the importer (see DesktopCommunicator::knownCsvColumnTypes).
 class CsvPreviewModel : public QAbstractTableModel
 {
 	Q_OBJECT
@@ -43,6 +50,15 @@ class CsvPreviewModel : public QAbstractTableModel
 public:
 	explicit CsvPreviewModel(QObject *parent = nullptr);
 	~CsvPreviewModel();
+
+	///Extra roles of the header cells (row 0), which show the type detected (or picked) for their column
+	enum ColumnTypeRoles
+	{
+		ColumnTypeRole			= Qt::UserRole + 1,	///< int columnType the column will be imported as (unknown = automatic)
+		ColumnTypeFriendlyRole,						///< that type as the interface names it
+		ColumnTypeIconRole,							///< path of the type's icon
+		ColumnTypeOverriddenRole						///< the user picked this type instead of the detected one
+	};
 
 	int						rowCount(	const QModelIndex &parent = QModelIndex())				const override;
 	int						columnCount(const QModelIndex &parent = QModelIndex())				const override;
@@ -76,6 +92,7 @@ public:
 public slots:
 	void					updateLocale();
 	void					resetLocaleToInterface();	///< Back to reading numbers the way the rest of JASP does, which is where every import starts
+	void					cycleColumnType(int column);///< The user clicked the type of a column: automatic -> currency -> date -> datetime -> scale -> nominal -> automatic
 
 signals:
 	void					rawDataChanged();
@@ -88,10 +105,14 @@ signals:
 	void					languageChanged();
 	void					territoryChanged();
 	void					parseExampleChanged();
-	
+	void					columnTypesChanged();		///< What the columns will be imported as changed (detection ran again, or an override was picked)
+
 private:
 	void					updateInternalStructure();
-	
+	void					_detectColumnTypes();		///< Per column: currency/date/datetime when all its values parse as such (or unknown, which the import then sniffs as before)
+	QVariantMap				_columnDecision(int column)	const;	///< What to hand to the importer for this column: {type, code}, empty when automatic-with-nothing-detected
+	QVariantList			_columnDecisions()			const;	///< _columnDecision for every column, indexed by column position
+
 	QString					_rawData;
 	QChar					_delimiter = ','; // Default comma
 	CSVParser*				_parser;  // The parser for CSV parsing
@@ -101,6 +122,10 @@ private:
 	void					_refreshPreview();				///< Shows the table and the example again the way _importLocale reads them
 	QLocale					_interfaceLocale()					const;	///< The locale the rest of JASP reads numbers with
 	bool					_readNumber(const QString & text, double & number) const;	///< Reads a number of the preview the way the import will, see CSVImportColumn::valueLookup
+
+	std::vector<columnType>		_detectedTypes;		///< Per column what the data looks like (unknown included), recomputed on every re-parse
+	std::vector<QString>		_detectedCodes;		///< Per column the currency code of the most common symbol seen (currency columns only)
+	std::map<int, columnType>	_typeOverrides;		///< Per column the type the user picked instead, which survives re-parses (a new file or delimiter drops them)
 
 	bool					_visible		= false,
 							_moreLanguages	= false,	///< Off means only the languages JASP itself speaks are offered, on means every language Qt knows plus a territory

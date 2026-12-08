@@ -5,6 +5,7 @@
 #include "filter.h"
 #include "log.h"
 #include "timers.h"
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -187,6 +188,13 @@ ScriptNode * ScriptNode::fromJson(const Json::Value & json, ScriptNode * parent)
 
 		if(rowFunc->childCount() == 0)
 			rowFunc->addChild(nullptr);
+
+		//User-entered argument names (parallel to droppedItems; absent = all positional).
+		const Json::Value & droppedItemNames = json.get("droppedItemNames", Json::nullValue);
+		if(droppedItemNames.isArray())
+			for(Json::ArrayIndex i = 0; i < droppedItemNames.size(); i++)
+				if(droppedItemNames[i].isString())
+					rowFunc->setChildLabel(static_cast<int>(i), droppedItemNames[i].asString());
 
 		result = rowFunc;
 		break;
@@ -445,6 +453,7 @@ void ScriptNodeRowFunction::addChild(ScriptNode * node)
 {
 	if(node) node->setParent(this);
 	_children.push_back(node);
+	_childLabels.push_back("");	//new slots start positional
 }
 
 void ScriptNodeRowFunction::ensureTrailingEmptySlot()
@@ -453,7 +462,53 @@ void ScriptNodeRowFunction::ensureTrailingEmptySlot()
 	for(ScriptNode * child : _children)
 		if(!child)
 			return;
-	_children.push_back(nullptr);
+	addChild(nullptr);
+}
+
+void ScriptNodeRowFunction::setChildLabel(int slot, const std::string & label)
+{
+	if(slot < 0 || slot >= static_cast<int>(_childLabels.size()))
+		return;
+
+	_childLabels[slot] = label;
+}
+
+std::string ScriptNodeRowFunction::rNamedArgPrefix(const std::string & label)
+{
+	if(label.empty())
+		return "";
+
+	//A valid (unreserved) R identifier is emitted bare; anything else is backtick-quoted, with
+	//backticks and backslashes escaped so the emitted code stays syntactic.
+	static const stringvec reserved = { "if", "else", "repeat", "while", "function", "for", "in", "next", "break",
+										"TRUE", "FALSE", "NULL", "Inf", "NaN", "NA", "NA_integer_", "NA_real_",
+										"NA_character_", "NA_complex_", "..." };
+
+	auto isIdentChar = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_'; };
+
+	bool bare = !label.empty() && (std::isalpha(static_cast<unsigned char>(label[0])) || (label[0] == '.' && label.size() > 1 && !std::isdigit(static_cast<unsigned char>(label[1]))));
+	for(size_t i = 1; bare && i < label.size(); i++)
+		bare = isIdentChar(label[i]);
+	if(bare)
+		for(const std::string & word : reserved)
+			if(label == word)
+			{
+				bare = false;
+				break;
+			}
+
+	if(bare)
+		return label + " = ";
+
+	std::string quoted = "`";
+	for(char c : label)
+	{
+		if(c == '`' || c == '\\')
+			quoted += '\\';
+		quoted += c;
+	}
+	quoted += "` = ";
+	return quoted;
 }
 
 Json::Value ScriptNodeRowFunction::toJson() const
@@ -476,6 +531,23 @@ Json::Value ScriptNodeRowFunction::toJson() const
 			json["droppedItems"].append("null");
 	}
 
+	//Argument names only when the user entered any: stored constructorJsons without labels keep
+	//their exact old shape, and fromJson treats a missing array as all-positional.
+	bool anyLabel = false;
+	for(const std::string & label : _childLabels)
+		if(!label.empty())
+		{
+			anyLabel = true;
+			break;
+		}
+
+	if(anyLabel)
+	{
+		json["droppedItemNames"] = Json::arrayValue;
+		for(const std::string & label : _childLabels)
+			json["droppedItemNames"].append(label);
+	}
+
 	if(!_toolTip.empty())
 		json["toolTipText"] = _toolTip;
 
@@ -484,14 +556,19 @@ Json::Value ScriptNodeRowFunction::toJson() const
 
 std::string ScriptNodeRowFunction::toR(const ScriptColumnTypeProvider * typeProvider) const
 {
-	std::string out = _functionName + "NaRm(";
+	// All current row functions emit their jaspR "NaRm" helper; data.frame (the dataset
+	// builder) must emit its plain base-R name.
+	const ScriptFunctionDef * def = ScriptConstructorRegistry::instance().rowFunctionDef(_functionName);
+	std::string out = _functionName + (!def || def->naRmSuffixInR ? "NaRm" : "") + "(";
 
 	bool first = true;
-	for(ScriptNode * child : _children)
+	for(int i = 0; i < static_cast<int>(_children.size()); i++)
 	{
-		if(!child) continue;
+		ScriptNode * child = _children[i];
+		if(!child) continue;	//a label without an expression is skipped with its slot
 
 		if(!first) out += ", ";
+		out += rNamedArgPrefix(childLabel(i));
 		out += child->toR(typeProvider);
 		first = false;
 	}
@@ -503,6 +580,16 @@ std::string ScriptNodeRowFunction::toR(const ScriptColumnTypeProvider * typeProv
 stringvec ScriptNodeRowFunction::dragKeys(ScriptConstructorMode) const
 {
 	return ScriptConstructorRegistry::rowFunctionKeys();
+}
+
+stringvec ScriptNodeRowFunction::slotDropKeys(int, ScriptConstructorMode) const
+{
+	// data.frame (the dataset builder) accepts any column expression in its slots; the
+	// row* functions combine numeric columns only.
+	static const stringvec anyColumnKeys = {"string", "boolean", "number"};
+
+	const ScriptFunctionDef * def = ScriptConstructorRegistry::instance().rowFunctionDef(_functionName);
+	return def && def->datasetOnly ? anyColumnKeys : ScriptConstructorRegistry::rowFunctionKeys();
 }
 
 bool ScriptNodeRowFunction::isComplete() const

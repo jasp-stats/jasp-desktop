@@ -64,7 +64,7 @@ protected:
 class SetColumnPropertyCommand: public UndoModelCommandSingleColumn
 {
 public:
-	enum class ColumnProperty { Name, Title, Description, ComputedColumnType, ComputeFilter, DropLevels, HasLabels };
+	enum class ColumnProperty { Name, Title, Description, ComputedColumnType, ComputeFilter, DropLevels, HasLabels, CurrencyCode, Timezone };
 
 	SetColumnPropertyCommand(Column * column, QVariant newValue, ColumnProperty prop);
 

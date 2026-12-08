@@ -94,6 +94,7 @@ class MainWindow : public QObject
 	Q_PROPERTY(bool			communityVisible	READ communityVisible		WRITE setCommunityVisible		NOTIFY communityVisibleChanged	)
     Q_PROPERTY(bool			aiChatVisible	READ aiChatVisible              WRITE setAiChatVisible                NOTIFY aiChatVisibleChanged	)
 	Q_PROPERTY(bool			chatWindowActive READ chatWindowActive											NOTIFY chatWindowActiveChanged	)
+	Q_PROPERTY(bool			dataSetWindowVisible READ dataSetWindowVisible	WRITE setDataSetWindowVisible	NOTIFY dataSetWindowVisibleChanged	)
 	Q_PROPERTY(QString		commUrl				READ commUrl												CONSTANT							)
 	Q_PROPERTY(QString		commGold			READ commGold												CONSTANT							)
 	Q_PROPERTY(QString		commSilver			READ commSilver												CONSTANT							)
@@ -141,6 +142,10 @@ public:
 	bool				communityVisible()		const;
     bool				aiChatVisible()     const   {return _aiChatVisible; }
 	bool				chatWindowActive()	const	{ return _chatWindowActive; }
+	///< Session UI state: whether the DataSetWindow (dataset constructor / R code editor)
+	///  is shown above the data table. Not persisted; toggled by the dataset tab button.
+	bool				dataSetWindowVisible()	const	{ return _dataSetWindowVisible; }
+	void				setDataSetWindowVisible(bool visible);
 	QString				downloadNewJASPUrl()	const	{ return _downloadNewJASPUrl;	}
 	const QStringList & commThankYou()			const;
 	const QString &		commGold()				const;
@@ -315,6 +320,8 @@ signals:
 	void qmlLoadedChanged();
     void aiChatVisibleChanged();
 	void chatWindowActiveChanged();
+
+	void dataSetWindowVisibleChanged();
 	void resetVariableTypes();
 	void hadFatalErrorChanged();
 	
@@ -424,6 +431,7 @@ private:
                                     _hadFatalError			= false,
 									 _aiChatVisible			= false,
 									_chatWindowActive		= false,
+									_dataSetWindowVisible	= false,
 									_startedForBatch		= false;
 	QFont							_defaultFont;
 	QPointer<QWindow>				_chatWindow				= nullptr;

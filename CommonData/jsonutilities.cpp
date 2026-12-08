@@ -1,4 +1,5 @@
 #include "jsonutilities.h"
+#include <functional>
 
 std::set<std::string> JsonUtilities::convertDragNDropFilterJSONToSet(std::string jsonStr)
 {
@@ -112,6 +113,181 @@ Json::Value JsonUtilities::replaceColumnNamesInDragNDropFilterJSON(const Json::V
 	Json::Value changeThisThen = json;
 	replaceColumnNamesInDragNDropFilterJSONRef(changeThisThen, changeNameColumns);
 	return changeThisThen;
+}
+
+// =====================================================================================
+// Script-constructor JSON (constructorJson) patching, stamp-aware
+// =====================================================================================
+
+namespace
+{
+
+/// Walks a constructor tree and applies `patchNode` to every object; a node that was patched
+/// is not descended into (Column nodes carry only leaf properties). String members are treated
+/// as serialized child nodes (RowFunction's droppedItems legacy format): parsed, patched
+/// inside, and written back when something changed.
+void walkScriptConstructorJSON(Json::Value & json, const std::function<bool(Json::Value &)> & patchNode)
+{
+	if(json.isArray())
+	{
+		for(int i = 0; i < json.size(); i++)
+			walkScriptConstructorJSON(json[i], patchNode);
+	}
+	else if(json.isObject())
+	{
+		if(patchNode(json))
+			return;
+
+		for(auto & key : json.getMemberNames())
+			walkScriptConstructorJSON(json[key], patchNode);
+	}
+	else if(json.isString())
+	{
+		Json::Value inner;
+		if(Json::Reader().parse(json.asString(), inner) && (inner.isObject() || inner.isArray()))
+		{
+			const Json::Value before = inner;
+			walkScriptConstructorJSON(inner, patchNode);
+
+			if(!(inner == before))
+			{
+				Json::StreamWriterBuilder builder;
+				builder["indentation"] = "";
+				json = Json::writeString(builder, inner);
+			}
+		}
+	}
+}
+
+/// Whether a Column node participates in a churn of `dataSetName`'s columns: bare nodes (the
+/// editor's own-context columns) only when `bareToo`, stamped nodes when they point at it.
+bool scriptColumnNodeMatchesStamp(const Json::Value & node, const std::string & dataSetName, bool bareToo)
+{
+	if(node.get("nodeType", "").asString() != "Column")
+		return false;
+
+	const std::string stamped = node.get("dataSetName", "").asString();
+
+	if(stamped.empty())
+		return bareToo;
+
+	return stamped == dataSetName;
+}
+
+/// parse -> patch -> serialize-if-changed; returns the input string when nothing matched.
+std::string patchScriptConstructorJSONStr(const std::string & jsonStr, const std::function<void(Json::Value &)> & applier)
+{
+	if(jsonStr.empty())
+		return jsonStr;
+
+	Json::Value json;
+	if(!Json::Reader().parse(jsonStr, json))
+		return jsonStr;
+
+	Json::Value patched = json;
+	applier(patched);
+
+	if(patched == json)
+		return jsonStr;
+
+	Json::StreamWriterBuilder builder;
+	builder["indentation"] = "";
+	return Json::writeString(builder, patched);
+}
+
+} // namespace
+
+std::string JsonUtilities::replaceColumnNamesInScriptJSONStr(const std::string & jsonStr, const strstrmap & changeNameColumns, const std::string & dataSetName, bool bareToo)
+{
+	return patchScriptConstructorJSONStr(jsonStr, [&](Json::Value & json)
+	{
+		replaceColumnNamesInScriptJSONRef(json, changeNameColumns, dataSetName, bareToo);
+	});
+}
+
+void JsonUtilities::replaceColumnNamesInScriptJSONRef(Json::Value & json, const strstrmap & changeNameColumns, const std::string & dataSetName, bool bareToo)
+{
+	walkScriptConstructorJSON(json, [&](Json::Value & node) -> bool
+	{
+		if(!scriptColumnNodeMatchesStamp(node, dataSetName, bareToo))
+			return false;
+
+		const std::string name = node["columnName"].asString();
+		if(changeNameColumns.count(name) == 0)
+			return false;
+
+		node["columnName"] = changeNameColumns.at(name);
+		return true;
+	});
+}
+
+std::string JsonUtilities::removeColumnsFromScriptJSONStr(const std::string & jsonStr, const stringset & columnNames, const std::string & dataSetName, bool bareToo)
+{
+	return patchScriptConstructorJSONStr(jsonStr, [&](Json::Value & json)
+	{
+		removeColumnsFromScriptJSONRef(json, columnNames, dataSetName, bareToo);
+	});
+}
+
+void JsonUtilities::removeColumnsFromScriptJSONRef(Json::Value & json, const stringset & columnNames, const std::string & dataSetName, bool bareToo)
+{
+	walkScriptConstructorJSON(json, [&](Json::Value & node) -> bool
+	{
+		if(!scriptColumnNodeMatchesStamp(node, dataSetName, bareToo))
+			return false;
+
+		if(columnNames.count(node["columnName"].asString()) == 0)
+			return false;
+
+		node = Json::nullValue;	//nulled like the old filter patching: an empty slot, loud at apply
+		return true;
+	});
+}
+
+std::string JsonUtilities::replaceDataSetNameInScriptJSONStr(const std::string & jsonStr, const std::string & oldDataSetName, const std::string & newDataSetName)
+{
+	return patchScriptConstructorJSONStr(jsonStr, [&](Json::Value & json)
+	{
+		replaceDataSetNameInScriptJSONRef(json, oldDataSetName, newDataSetName);
+	});
+}
+
+void JsonUtilities::replaceDataSetNameInScriptJSONRef(Json::Value & json, const std::string & oldDataSetName, const std::string & newDataSetName)
+{
+	walkScriptConstructorJSON(json, [&](Json::Value & node) -> bool
+	{
+		if(node.get("dataSetName", "").asString() != oldDataSetName)
+			return false;
+
+		node["dataSetName"] = newDataSetName;
+		return true;
+	});
+}
+
+std::string JsonUtilities::replaceFilterNameInScriptJSONStr(const std::string & jsonStr, const std::string & dataSetName, const std::string & oldFilterName, const std::string & newFilterName)
+{
+	return patchScriptConstructorJSONStr(jsonStr, [&](Json::Value & json)
+	{
+		replaceFilterNameInScriptJSONRef(json, dataSetName, oldFilterName, newFilterName);
+	});
+}
+
+void JsonUtilities::replaceFilterNameInScriptJSONRef(Json::Value & json, const std::string & dataSetName, const std::string & oldFilterName, const std::string & newFilterName)
+{
+	walkScriptConstructorJSON(json, [&](Json::Value & node) -> bool
+	{
+		if(node.get("nodeType", "").asString() != "Column")
+			return false;
+
+		if(node.get("dataSetName", "").asString() != dataSetName)
+			return false;
+
+		if(node.get("filterName", "").asString() != oldFilterName)
+			return false;
+
+		node["filterName"] = newFilterName;
+		return true;
+	});
 }
 
 stringvec JsonUtilities::jsonStringArrayToVec(const Json::Value & jsonStrings)

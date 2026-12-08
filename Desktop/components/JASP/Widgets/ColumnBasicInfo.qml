@@ -64,7 +64,9 @@ Item
 			margins:	jaspTheme.generalAnchorMargin
 		}
 
-		property int labelWidth:	Math.max(columnTypeVariableWindow.controlLabel.implicitWidth, computedTypeVariableWindow.controlLabel.implicitWidth, columnNameVariablesWindow.controlLabel.implicitWidth)
+		property int labelWidth:	Math.max(columnTypeVariableWindow.controlLabel.implicitWidth, computedTypeVariableWindow.controlLabel.implicitWidth, columnNameVariablesWindow.controlLabel.implicitWidth,
+												currencyCodeVariablesWindow.visible ? currencyCodeVariablesWindow.controlLabel.implicitWidth : 0,
+												timezoneVariablesWindow.visible ? timezoneVariablesWindow.controlLabel.implicitWidth : 0)
 
 		RowLayout
 		{
@@ -113,6 +115,44 @@ Item
 
 			controlLabel.width:	leftColumn.labelWidth
 			enabled:			!columnModel.isVirtual && columnModel.computedTypeEditable
+		}
+
+		RowLayout
+		{
+			spacing:	jaspTheme.rowGroupSpacing
+			visible:	columnModel.currentColumnType === "currency"
+
+			TextField
+			{
+				id:					currencyCodeVariablesWindow
+				label:				qsTr("Currency: ")
+				placeholderText:	qsTr("<ISO 4217 code, e.g. EUR>")
+				fieldWidth:			120 * jaspTheme.uiScale
+				value:				columnModel.currencyCode
+				onEditingFinished:	if(columnModel.currencyCode !== displayValue.trim().toUpperCase()) columnModel.setCurrencyCodeQ(displayValue.trim().toUpperCase())
+				controlLabel.width:	leftColumn.labelWidth
+				enabled:			!columnModel.isVirtual
+			}
+
+			Text
+			{
+				text:				columnModel.currencySymbol !== "" ? qsTr("Shown as: %1").arg(columnModel.currencySymbol) : qsTr("<Unknown symbol for this code>")
+				color:				jaspTheme.textEnabled
+				visible:			columnModel.currencyCode !== ""
+			}
+		}
+
+		TextField
+		{
+			id:					timezoneVariablesWindow
+			label:				qsTr("Timezone: ")
+			placeholderText:	qsTr("<IANA id, e.g. Europe/Amsterdam; empty means UTC>")
+			fieldWidth:			200 * jaspTheme.uiScale
+			value:				columnModel.timezone
+			onEditingFinished:	if(columnModel.timezone !== displayValue) columnModel.setTimezoneQ(displayValue)
+			controlLabel.width:	leftColumn.labelWidth
+			visible:			columnModel.currentColumnType === "datetime"
+			enabled:			!columnModel.isVirtual
 		}
 
 		Item

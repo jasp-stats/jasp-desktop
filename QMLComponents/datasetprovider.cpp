@@ -251,6 +251,9 @@ QVariant DataSetProvider::provideInfo(varInfoType info, const QString& colName, 
 		case varInfoType::PreviewScale:				return	"";
 		case varInfoType::PreviewOrdinal:				return	"";
 		case varInfoType::PreviewNominal:				return	"";
+		case varInfoType::PreviewCurrency:				return	"";
+		case varInfoType::PreviewDate:					return	"";
+		case varInfoType::PreviewDatetime:				return	"";
 		case varInfoType::DataSetPointer:				return	QVariant::fromValue<void*>(dataSet());
 
 
