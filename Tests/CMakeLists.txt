@@ -27,6 +27,14 @@ qt_add_executable(
 )
 
 qt_add_executable(
+  JASPTestEditing
+  ${SYSTEM_TYPE}
+  $<$<PLATFORM_ID:Darwin>:${_R_Framework}>
+  $<$<PLATFORM_ID:Windows>:${CMAKE_SOURCE_DIR}/Desktop/JASP.exe.manifest>
+  testediting.h testediting.cpp
+)
+
+qt_add_executable(
   JASPTestEngine
   ${SYSTEM_TYPE}
   $<$<PLATFORM_ID:Darwin>:${_R_Framework}>
@@ -100,6 +108,7 @@ qt_add_executable(
 
 add_dependencies(JASPTest           JASPDesktopLib)
 add_dependencies(JASPTestDebugData  JASPDesktopLib)
+add_dependencies(JASPTestEditing    JASPDesktopLib)
 add_dependencies(JASPTestEngine     JASPDesktopLib)
 add_dependencies(JASPTestEngineImages JASPDesktopLib)
 add_dependencies(JASPQuickTest      JASPDesktopLib)
@@ -122,6 +131,12 @@ target_include_directories(
 
   PRIVATE
   Qt6::Core
+)
+
+target_include_directories(
+  JASPTestEditing
+  PUBLIC
+  JASPDesktopLib
 )
 
 target_include_directories(
@@ -184,6 +199,13 @@ target_link_libraries(
 
   PRIVATE
   Qt6::Core
+)
+
+target_link_libraries(
+  JASPTestEditing
+  PUBLIC
+  JASPDesktopLib
+  Qt::Test
 )
 
 target_link_libraries(
@@ -265,6 +287,11 @@ target_compile_definitions(
 )
 
 target_compile_definitions(
+  JASPTestEditing
+  PUBLIC TESTLIBRARY_DIR=${CMAKE_SOURCE_DIR}/Tests/TestLibrary
+)
+
+target_compile_definitions(
   JASPTestEngine
   PUBLIC TESTLIBRARY_DIR=${CMAKE_SOURCE_DIR}/Tests/TestLibrary
 )
@@ -303,6 +330,7 @@ add_test(NAME testParsedArgs               COMMAND JASPTestParsedArgs)
 add_test(NAME testCsvPreview               COMMAND JASPTestCsvPrev)
 add_test(NAME testDbMigration              COMMAND JASPTestDbMigration)
 add_test(NAME testDebugData                COMMAND JASPTestDebugData)
+add_test(NAME testEditing                  COMMAND JASPTestEditing)
 add_test(NAME testEngine                   COMMAND JASPTestEngine)
 add_test(NAME testEngineImages             COMMAND JASPTestEngineImages)
 add_test(NAME testQuick                    COMMAND JASPQuickTest)

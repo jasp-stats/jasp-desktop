@@ -1218,3 +1218,17 @@ void TestColumnEncoderContext::extrasStyleInstanceFeedsTheGlobalTable()
 	QVERIFY2(!ColumnEncoder::shouldDecode(tokenA), "a destroyed extras encoder must leave nothing decodable");
 	QVERIFY2(!ColumnEncoder::shouldDecode(tokenB), "a destroyed extras encoder must leave nothing decodable");
 }
+
+void TestColumnEncoderContext::emptyColumnNameIsNeverRemovedFromRScript()
+{
+	//A nameless column (columns are inserted before they are named, so a concurrent reader can
+	//observe one) must never be "removed" from an R script: std::string::find("") matches at
+	//every position, so this used to rewrite the entire script with stop('column  was removed
+	//...') calls - the filter-mangling bug.
+	QCOMPARE(ColumnEncoder::removeColumnNamesFromRScript("contBinom == \"0\"", {""}),
+			 std::string("contBinom == \"0\""));
+
+	//Removing a really existing column still produces the designed stop-call breaker.
+	QCOMPARE(ColumnEncoder::removeColumnNamesFromRScript("contBinom == \"0\" && V1 > 2", {"V1"}),
+			 std::string("contBinom == \"0\" && stop('column V1 was removed from this RScript') > 2"));
+}

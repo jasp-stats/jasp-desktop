@@ -55,13 +55,6 @@ FocusScope
 
     signal doubleClicked()
 	
-	Keys.onUpPressed:		(event) => { budgeUp();		event.accepted = true; }
-	Keys.onLeftPressed:		(event) => { budgeLeft();	event.accepted = true; }
-	Keys.onDownPressed: 	(event) => { budgeDown();	event.accepted = true; }
-	Keys.onRightPressed:	(event) => { budgeRight();	event.accepted = true; }
-	
-	
-	
 	function budgeUp()		{ if(myFlickable.contentY0 > 0)							myFlickable.contentY = Math.max(0,												myFlickable.contentY - contentFlickSize) }
 	function budgeDown()	{ if(myFlickable.contentY1 < myFlickable.contentHeight)	myFlickable.contentY = Math.min(myFlickable.contentHeight - myFlickable.height,	myFlickable.contentY + contentFlickSize) }
 	function budgeLeft()	{ if(myFlickable.contentX0 > 0)							myFlickable.contentX = Math.max(0,												myFlickable.contentX - contentFlickSize) }
@@ -71,50 +64,21 @@ FocusScope
 	function budgePageUp()		{ if(myFlickable.contentY0 > 0)							myFlickable.contentY = Math.max(0,												myFlickable.contentY0 - myFlickable.height) }
 	function budgePageDown()	{ if(myFlickable.contentY1 < myFlickable.contentHeight)	myFlickable.contentY = Math.min(myFlickable.contentHeight - myFlickable.height,	myFlickable.contentY0 + myFlickable.height) }
 
-	function moveItemIntoView(item)
+	//Scrolls so that the rect (in content coordinates) is fully visible, keeping the row/column headers clear.
+	//The DataSetView emits this after keyboard navigation and when the in-cell editor opens.
+	function ensureRectVisible(x, y, w, h)
 	{
-		var x0 = item.x - itemHorizontalPadding;
-		var x1 = item.x + itemHorizontalPadding + item.width;
-		var y0 = item.y - itemHorizontalPadding;
-		var y1 = item.y + itemHorizontalPadding + item.height;
+		var x0 = x,
+			x1 = x + w,
+			y0 = y,
+			y1 = y + h;
 
-		if		( x1 > contentX1 )					myFlickable.contentX = Math.max(rowNumberWidth, x1 - myFlickable.width)	;
-		else if	( x0 < contentX0 + rowNumberWidth)	myFlickable.contentX =							x0 - rowNumberWidth		;
+		if		( x1 > contentX1 )					myFlickable.contentX = Math.max(rowNumberWidth, x1 - myFlickable.width);
+		else if	( x0 < contentX0 + rowNumberWidth)	myFlickable.contentX = Math.max(0,				x0 - rowNumberWidth);
 		if		( y1 > contentY1)					myFlickable.contentY = Math.max(headerHeight,	y1 - myFlickable.height);
-		else if	( y0 < contentY0 + headerHeight)	myFlickable.contentY =							y0 - headerHeight		;
+		else if	( y0 < contentY0 + headerHeight)	myFlickable.contentY = Math.max(0,				y0 - headerHeight);
 	}
 	
-	
-	Keys.onPressed: (event)=>
-	{
-		var controlPressed	= Boolean(event.modifiers & Qt.ControlModifier);
-		messages.log("JASPDataView KEYS: key=" + event.key + " text='" + event.text + "'")
-
-		if(controlPressed)
-			switch(event.key)
-			{
-			case Qt.Key_C:
-				theView.copy();
-				event.accepted = true;
-				break;
-
-			case Qt.Key_X:
-				theView.cut();
-				event.accepted = true;
-				break;
-
-			case Qt.Key_V:
-				theView.paste();
-				event.accepted = true;
-				break;
-
-			case Qt.Key_A:
-				theView.selectAll();
-				event.accepted = true;
-				break;
-			}
-	}
-
 	Flickable
 	{
 		id:					myFlickable
@@ -129,8 +93,8 @@ FocusScope
 		contentHeight:		theView.height
 		contentWidth:		theView.width
 		
-		onFlickStarted:		if(!__JASPDataViewRoot.activeFocus) 
-								__JASPDataViewRoot.forceActiveFocus()
+		onFlickStarted:		if(!theView.activeFocus)
+								theView.forceActiveFocus()
 
 
 		DataSetView
@@ -138,6 +102,7 @@ FocusScope
 			z:			-10
 			id:			theView
 			model:		null
+			focus:		true //the view owns the keyboard: all navigation/editing keys are handled in C++ (DataSetViewBase)
 
 			/* voor Item
 			x:			-myFlickable.contentX
@@ -157,6 +122,7 @@ FocusScope
 			onSelectionBudgesDown:	__JASPDataViewRoot.budgeDown()
 			onSelectionBudgesLeft:	__JASPDataViewRoot.budgeLeft()
 			onSelectionBudgesRight:	__JASPDataViewRoot.budgeRight()
+			onEnsureRectVisible:	(x, y, w, h) => __JASPDataViewRoot.ensureRectVisible(x, y, w, h)
 		}
 	}
 
@@ -169,9 +135,7 @@ FocusScope
         z:					-1000
         onDoubleClicked:    __JASPDataViewRoot.doubleClicked()
 		onPressed:			(event) => {
-			if(!__JASPDataViewRoot.activeFocus) 
-				__JASPDataViewRoot.forceActiveFocus()
-			
+			theView.forceActiveFocus()
 			event.accepted = false;
 		} 
 	}

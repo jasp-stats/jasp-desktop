@@ -194,9 +194,15 @@ bool Filter::dbLoad()
 	auto	oldRFilter			= _rFilter,
 			oldGeneratedFilter	= _generatedFilter,
 			oldConstructorJson	= _constructorJson,
-			oldConstructorR		= _constructorR;
+			oldConstructorR		= _constructorR,
+			oldSortColumn		= _sortColumn;
+	bool	oldSortAscending	= _sortAscending;
 
-	db().filterLoad(_id, _rFilter, _generatedFilter, _constructorJson, _constructorR, _revision, _name, _invalidated);
+	//the db stores the descending flag (like QSortFilterProxyModel does), we keep ascending
+	bool	sortDescending		= false;
+
+	db().filterLoad(_id, _rFilter, _generatedFilter, _constructorJson, _constructorR, _revision, _name, _invalidated, _sortColumn, sortDescending);
+	_sortAscending = !sortDescending;
 
 	rescanForColumns();
 
@@ -206,6 +212,7 @@ bool Filter::dbLoad()
 	if(oldGeneratedFilter	!= _generatedFilter){ emit generatedFilterChanged();	changed = true; }
 	if(oldConstructorJson	!= _constructorJson){ emit constructorJsonChanged();	changed = true; }
 	if(oldConstructorR		!= _constructorR)	{ emit constructorRChanged();		changed = true; }
+	if(oldSortColumn		!= _sortColumn || oldSortAscending != _sortAscending)	emit sortChanged(); //not folded into "changed": that is about filter results, a reloaded sort only moves rows
 	
 	//If the results (or their error) also changed, the filter genuinely changed.
 	//Syncing our own cache with a recompute we just triggered ourselves is NOT a
@@ -433,6 +440,42 @@ void Filter::setConstructorR(const std::string &constructorR)
 	
 }
 
+//The row sort is part of the "a filter is a dataset view" state: it decides in which order the
+//rows this filter selects are shown in the data view AND delivered to R. So besides writing the
+//db the setter must invalidate the filter (analyses reading through it have to re-run to see the
+//new order) and tell the view to re-apply (sortChanged).
+void Filter::setSort(const std::string & sortColumn, bool sortAscending)
+{
+	bool	wasChange		= _sortColumn != sortColumn || _sortAscending != sortAscending;
+
+	if(!wasChange)
+		return;
+
+			_sortColumn		= sortColumn;
+			_sortAscending	= sortAscending;
+
+	if(!_data->writeBatchedToDB())
+	{
+		db().transactionWriteBegin();
+		db().filterSetSort(_id, _sortColumn, !_sortAscending); //the db stores the descending flag, like the QSortFilterProxyModel does
+		incRevision();
+		db().transactionWriteEnd();
+	}
+
+	setInvalidated(true);
+	emit sortChanged();
+
+	//A sort-only change leaves the filter results identical, so the re-run triggered by the
+	//invalidation would not refresh the analyses by itself (DataSet::filterByNameDone only refreshes
+	//when the values changed): announce the reorder directly.
+	emit refreshAllAnalyses(this);
+}
+
+void Filter::setSortQ(const QString & sortColumn, bool sortAscending)
+{
+	setSort(fq(sortColumn), sortAscending);
+}
+
 void Filter::setInvalidated(bool invalidated)
 {
 	bool	wasChange		=_invalidated != invalidated;
@@ -569,6 +612,10 @@ QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) 
 	{
 		switch(info)
 		{
+		//SourceItem::_resetModel asks exactly this on every model reset; every provider must ANSWER
+		//it (DataSetProvider answers false, ColumnsModel its synching flag). This used to throw,
+		//which escapes the endResetModel that triggered it uncaught and aborts the app.
+		case varInfoType::SignalsBlocked:			return	false;
 		case varInfoType::VariableNames:			return	tq(data()->getColumnNames());
 		case varInfoType::DataSetRowCount:			return  rowFilteredData()->rowCount();
 		case varInfoType::DataAvailable:			return	bool(data());
@@ -604,7 +651,6 @@ QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) 
 		case varInfoType::PreviewOrdinal:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewOrdinal));
 		case varInfoType::PreviewNominal:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewNominal));
 		case varInfoType::ColumnDescription:		return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::description));
-		case varInfoType::SignalsBlocked:			throw std::runtime_error("????");
 		default:									break;
 		}
 	}
@@ -653,6 +699,16 @@ void Filter::rescanForColumns()
 
 void Filter::datasetChanged(int, QStringList changedColumns, QStringList missingColumns, QMap<QString, QString> changeNameColumns, bool rowCountChanged, bool hasNewColumns)
 {
+	//A nameless column row is a transient state (columns are inserted before they are named, by
+	//the importer and by manual column insertion): it is never a real change, removal or rename.
+	//Letting an empty name reach the rewriters below would corrupt the filter code (the rewrites
+	//go through ColumnEncoder, which cannot sensibly replace an empty name).
+	changedColumns.removeAll("");
+	missingColumns.removeAll("");
+	for(auto it = changeNameColumns.begin(); it != changeNameColumns.end();)
+		if(it.key().isEmpty() || it.value().isEmpty())	it = changeNameColumns.erase(it);
+		else											++it;
+
 	bool invalidateMe = rowCountChanged;
 
 	if(!invalidateMe)
@@ -800,6 +856,11 @@ QString Filter::generatedFilterQ() const
 QString Filter::constructorJsonQ() const
 {
 	return tq(constructorJson());
+}
+
+QString Filter::sortColumnNameQ() const
+{
+	return tq(sortColumn());
 }
 
 bool Filter::columnUsed(const QString &name) const

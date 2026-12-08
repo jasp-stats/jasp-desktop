@@ -13,6 +13,8 @@
 #include "dataenums.h"
 #include <QFile>
 #include <QStandardPaths>
+#include "column.h"
+#include <algorithm>
 
 DataSetView * DataSetView::_mainDataSetView = nullptr;
 
@@ -25,6 +27,14 @@ DataSetView::DataSetView(QQuickItem *parent)
 	connect(_expandedModel,				&ExpandDataProxyModel::undoChanged,				this, &DataSetView::undoChanged);
 	connect(_selectionModel,			&QItemSelectionModel::currentColumnChanged,		this, &DataSetView::currentSelectedColumnHandler);
 	connect(DataSetPackage::pkg(),		&DataSetPackage::workspaceChanged,				this, &DataSetViewBase::resetItems);
+
+	//Keep the blank (virtual) area around whatever the user looks at or navigates to, so the grid
+	//behaves endless-ish. Queued so a scroll storm coalesces into at most one growth per loop pass.
+	connect(this,						&DataSetViewBase::currentCellChanged,			this, &DataSetView::ensureVirtualAreaForCurrentCell);
+	connect(this,						&DataSetViewBase::viewportXChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
+	connect(this,						&DataSetViewBase::viewportYChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
+	connect(this,						&DataSetViewBase::viewportWChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
+	connect(this,						&DataSetViewBase::viewportHChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
 }
 
 void DataSetView::setModel(QAbstractItemModel * model)
@@ -508,10 +518,145 @@ void DataSetView::setColumnType(int columnIndex, int newColumnType)
 	columnIndexSelectedApply(columnIndex, [&](intset col) { _expandedModel->setColumnType(col, newColumnType);  });
 }
 
+void DataSetView::fillDown()
+{
+	if(!DataSetPackage::pkg()->dataMode())
+		return;
+
+	QPoint	selMin(selectionMin()),
+			selMax(selectionMax());
+
+	if(selMin.x() < 0 || selMin.y() < 0)
+		return;
+
+	//Clip to the real (non-virtual) data so filling never silently grows the dataset
+	const int lastRow = _expandedModel->sourceModel()->rowCount()	- 1,
+			  lastCol = _expandedModel->sourceModel()->columnCount()	- 1;
+
+	int row0 = selMin.y(),
+		row1 = std::min(selMax.y(), lastRow),
+		col0 = selMin.x(),
+		col1 = std::min(selMax.x(), lastCol);
+
+	if(row1 <= row0 || col1 < col0 || row0 > lastRow)
+		return;
+
+	int valueRole = getRole("value"),
+		labelRole = getRole("label");
+
+	std::vector<std::vector<QString>>	values,		//[col][row]
+										labels;
+	std::vector<boolvec>				selected;
+
+	for(int c = col0; c <= col1; c++)
+	{
+		QString	topValue = _expandedModel->data(_expandedModel->index(row0, c), valueRole).toString(),
+				topLabel = _expandedModel->data(_expandedModel->index(row0, c), labelRole).toString();
+
+		std::vector<QString> vals, labs;
+		boolvec sels;
+
+		for(int r = row0; r <= row1; r++)
+		{
+			vals.push_back(topValue);
+			labs.push_back(topLabel);
+			sels.push_back(true);
+		}
+
+		values.	push_back(vals);
+		labels.	push_back(labs);
+		selected.push_back(sels);
+	}
+
+	_expandedModel->pasteSpreadsheet(row0, col0, values, labels, {}, selected);
+}
+
+void DataSetView::fillRight()
+{
+	if(!DataSetPackage::pkg()->dataMode())
+		return;
+
+	QPoint	selMin(selectionMin()),
+			selMax(selectionMax());
+
+	if(selMin.x() < 0 || selMin.y() < 0)
+		return;
+
+	//Clip to the real (non-virtual) data so filling never silently grows the dataset
+	const int lastRow = _expandedModel->sourceModel()->rowCount()	- 1,
+			  lastCol = _expandedModel->sourceModel()->columnCount()	- 1;
+
+	int row0 = selMin.y(),
+		row1 = std::min(selMax.y(), lastRow),
+		col0 = selMin.x(),
+		col1 = std::min(selMax.x(), lastCol);
+
+	if(col1 <= col0 || row1 < row0 || col0 > lastCol)
+		return;
+
+	int valueRole = getRole("value"),
+		labelRole = getRole("label");
+
+	std::vector<std::vector<QString>>	values,		//[col][row]
+										labels;
+	std::vector<boolvec>				selected;
+
+	for(int r = row0; r <= row1; r++)
+	{
+		QString	leftValue = _expandedModel->data(_expandedModel->index(r, col0), valueRole).toString(),
+				leftLabel = _expandedModel->data(_expandedModel->index(r, col0), labelRole).toString();
+
+		for(int c = col0; c <= col1; c++)
+		{
+			if(int(values.size()) <= c - col0)
+			{
+				values.	 resize(c - col0 + 1);
+				labels.	 resize(c - col0 + 1);
+				selected.resize(c - col0 + 1);
+			}
+
+			values	[c - col0].push_back(leftValue);
+			labels	[c - col0].push_back(leftLabel);
+			selected[c - col0].push_back(true);
+		}
+	}
+
+	_expandedModel->pasteSpreadsheet(row0, col0, values, labels, {}, selected);
+}
+
 void DataSetView::resizeData(int rows, int columns)
 {
 	// Argument row and column of the resize method are indices
 	_expandedModel->resize(rows - 1, columns - 1, false, tr("Resize data to %1 rows and %2 columns").arg(rows).arg(columns));
 }
 
+void DataSetView::persistColumnWidth(int column, int width)
+{
+	Column * col = _expandedModel->columnShownAt(column);
+	if(col)
+		col->setDisplayWidth(width);
+}
+
+void DataSetView::ensureVirtualAreaForCurrentCell()
+{
+	_expandedModel->ensureVirtualAreaAround(currentRow(), currentCol());
+}
+
+void DataSetView::ensureVirtualAreaForViewport()
+{
+	if(!expandDataSet() || _dataRowsMaxHeight <= 0 || _dataColsMaxWidth.empty() || _colXPositions.empty())
+		return;
+
+	//The last row/column the viewport reaches: growing the blank area here is what makes
+	//scrolling past the end of the data feel endless.
+	const int lastRow = int((_viewportY + _viewportH) / _dataRowsMaxHeight) - 1;
+
+	int lastCol = 0;
+	const double viewportRight = _viewportX + _viewportW;
+	for(size_t col = 0; col < _dataColsMaxWidth.size(); col++)
+		if(_colXPositions[col] <= viewportRight)
+			lastCol = int(col);
+
+	_expandedModel->ensureVirtualAreaAround(std::max(0, lastRow), lastCol);
+}
 

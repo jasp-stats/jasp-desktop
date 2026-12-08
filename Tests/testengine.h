@@ -19,6 +19,8 @@ private slots:
     void    init();
 	void	cleanup();
     void    testFilters();
+    void    testFilterThroughUIChain();
+    void    testReloadNeverReportsEmptyColumnNames();
     void    initTestCase();
     void    testComputedColumns();
 	void    testComputedColumnCascade();

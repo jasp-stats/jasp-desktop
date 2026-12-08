@@ -290,6 +290,101 @@ private slots:
 	// precedence (bare titles win).
 	void	testDataSetSelectionSurfaceMap();
 
+	// Excel-style keyboard navigation in DataSetViewBase: the current cell, the selection
+	// anchor, Tab/Backtab wrap and Ctrl+arrow edge jumps are the state machine the whole
+	// data editor leans on - the QML delegates only render what this computes.
+	void	testDataSetViewKeyboardNavigation();
+
+	// Find & replace in the VISIBLE dataset: the shown cells walked in view order (row-major),
+	// wrapping at the ends, matching the display text case-insensitively unless matchCase. The
+	// columnfilter hides columns (their matches are not found), a row filter hides rows likewise,
+	// and the counter reports total matches plus the current cell's 1-based position among them.
+	void	testDataSetViewFindWrapsAndRespectsFilters();
+
+	// Replace writes through the model's setData path (the in-cell editor's), never into computed
+	// columns or virtual cells, and replaceAll applies every match in the shown region as ONE
+	// undo step that restores everything.
+	void	testDataSetViewReplaceCurrentAndAll();
+
+	// Go to row/column: a bare integer (or #N) jumps to that 1-based row number (as shown in the
+	// row header) keeping the column, any other text resolves the column case-insensitively by
+	// name first and by title second, keeping the row. Unknown input changes nothing.
+	void	testDataSetViewGoToRowAndColumn();
+
+	// Live row sorting in DataSetTableModel (the same live-view-state family as the column
+	// name/type filters): scale numerically, ordinal by label-index, nominal by alphanumeric
+	// label string, empties last in BOTH directions, re-sort on committed edits, dormant while
+	// the sort column is hidden by the columnfilter and back once it is visible again.
+	void	testDataSetTableModelRowSort();
+
+	// The user-dragged column width is presentation state: persisted in the Columns table (with
+	// a migration for older files) and round-tripped through dbLoad, <= 0 meaning auto width.
+	void	testColumnDisplayWidthPersistence();
+
+	// The shown->raw index mapping of ExpandDataProxyModel is load-bearing for every edit: with
+	// sorting and columnfiltering active, setData/removeRows/insertRows/pasteSpreadsheet through
+	// the expanded model must land on exactly the right raw DataSet cells, and pasting into the
+	// virtual area must append rows. Also covers the endless-ish blank-area growth.
+	void	testExpandProxyMappingWithFilterAndSort();
+
+	// The row sort lives on the Filter ("a filter is a dataset view"): two filters of one dataset
+	// can carry different sorts, the shown filter's sort drives the data view and switching shown
+	// filters swaps it, the spec survives a db round-trip, and undoing a sort change restores the
+	// previous order (also in between two sorts, not just back to "no sort").
+	void	testFilterSortPerFilterAndView();
+	void	testFilterSortPersistsThroughDbRoundTrip();
+	void	testFilterSortUndo();
+
+	// Sorted delivery to R: the raw row order DataSetTableModel::sortedDeliveryRows computes for a
+	// filter (sort applied, mask obeyed) must be exactly the order the data view shows for that
+	// filter when it is made shown - per row AND per column value, empties last included. A filter
+	// without a sort keeps delivering the mask path order.
+	void	testSortedDeliveryOrderMatchesView();
+
+	// The same invariant through the full engine read entry (rbridge_readDataSet): the R row
+	// numbers and each column's values come out in the shown filter's sorted order (empties last),
+	// while a filter without a sort keeps the raw mask order byte-for-byte.
+	void	testSortedDeliveryThroughRBridgeRead();
+
+	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
+	// ranges, skipping virtual cells, empty for a single cell.
+	void	testSelectionStats();
+
+	// Reproduction of the macOS crash on sorting: any selection (the view always has one after a
+	// click) made the first-ever layout change on the stack (the row sort) crash inside
+	// QSortFilterProxyModel::sort, because the expanded proxy's virtual area breaks Qt's
+	// persistent-index handling. Guards both the fix (no crash, layout changes still forwarded)
+	// and the selection semantics (position-based across a sort, like a spreadsheet's).
+	void	testSortWithSelectionSurvives();
+
+	// Mouse press/drag semantics: pressCell/dragCell/releaseCell carry them all in C++ now.
+	// Guards the shift+press bug (pressCell used to re-anchor, so shift+click just MOVED the
+	// selection instead of extending it), shift+drag extend/shrink from one anchor, ctrl-toggle
+	// never dragging, and plain presses re-anchoring.
+	void	testDataSetViewMouseSelection();
+
+	// dataChanged handling in the cached (data) view: text-ish role changes update the view in
+	// place (no full rebuild) as long as the column size is unchanged, while a size change or a
+	// role the renderer cannot reflect in place (grid lines, unknown roles) still recalculates
+	// everything. Counted via headerData calls: a full calculateCellSizes queries it for every
+	// column plus the row header, the in-place path only for the single width pre-check.
+	void	testDataSetViewDataChangedUpdatesInPlace();
+
+	// Scoped delivery of edits (slice b): a plain value edit announces exactly the edited cell
+	// through dataChanged (no model reset, selection survives), while a structural edit (first
+	// value into an empty column flips its type and creates a label) keeps the full reset.
+	void	testDataSetPlainEditEmitsScopedDataChanged();
+
+	// undo -> model: the editing commands the UI pushes land in the DataSet and undoing restores
+	// it exactly (values, row/column counts). Small and quicktest-like: no QML, no view.
+	void	testUndoCommandsLandInDataSet();
+
+	// model -> view contract: every editing path announces itself with the right model signals -
+	// a scoped dataChanged exactly covering the affected cells for non-structural edits, a reset
+	// only for structural ones (growth, type flips, label-filter columns). Pins "apply it
+	// everywhere" mechanically.
+	void	testEditsAnnounceCorrectSignals();
+
 	// the user-qualified column-reference grammar - pure
 	// parse/render: the three grammar levels + the bare production, roundtrip
 	// parse(render(x)) == x for names with dots/quotes/backslashes/unicode, exactly two

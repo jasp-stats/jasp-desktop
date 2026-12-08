@@ -147,6 +147,22 @@ private:
 							_newRFilter;
 };
 
+class SetFilterSortCommand: public UndoModelCommand
+{
+public:
+	SetFilterSortCommand(Filter * filter, const QString & newSortColumn, bool newAscending);
+
+	void undo()					override;
+	void redo()					override;
+
+private:
+	QPointer<Filter>			_filter;
+	QString						_oldSortColumn,
+								_newSortColumn;
+	bool						_oldAscending	= true,
+								_newAscending	= true;
+};
+
 class CreateComputedColumnCommand: public UndoModelCommand
 {
 public:
@@ -281,7 +297,9 @@ private:
 	QStringList								_newColNames,
 											_oldColNames;
 	int										_row = -1,
-											_col = -1;
+											_col = -1,
+											_oldRowCount	= -1,
+											_oldColCount	= -1;
 };
 
 class SetColumnTypeCommand : public UndoModelCommandMultipleColumns

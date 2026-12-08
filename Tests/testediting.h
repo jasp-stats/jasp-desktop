@@ -1,0 +1,120 @@
+#ifndef TESTEDITING_H
+#define TESTEDITING_H
+
+#include <QObject>
+#include <QtTest>
+
+class MainWindow;
+class DataSetView;
+class DataSet;
+
+/// undo -> view: the editing regression suite the user asked for. It hosts ONE real MainWindow with
+/// the full QML user interface loaded (but no R engines: data editing does not need them), loads
+/// debug.csv the production way, and then performs data-editing actions through the exact commands
+/// the UI pushes (the undo stack). After every action the *real* DataSetView of that MainWindow must
+/// SHOW the new values - queried through DataSetViewBase::shownText, which reads a live item's actual
+/// context when one is on screen and otherwise what a recreation would show - and after undoing, the
+/// old values must be visible again. This is the end-to-end invariant: if undo -> view works here,
+/// then undo -> model and model -> view work too; finer-grained signal-contract tests can drill into
+/// those two separately later.
+class TestEditing : public QObject
+{
+	Q_OBJECT
+
+private slots:
+	void initTestCase();
+	void cleanupTestCase();
+
+	//A single-cell edit (SetDataCommand, the in-cell editor's commit path) becomes visible, and
+	//undoing it restores the old value in the view as well.
+	void testCellEditBecomesVisible();
+
+	//THE reported bug: a paste whose rectangle fits entirely inside the existing data used to emit
+	//no model signal at all, so the view kept showing the old values until some unrelated reset.
+	void testSameSizePasteBecomesVisible();
+
+	//Paste carries labels as well as values: with a label that differs from the value, every cell
+	//sharing that value changes display (labels are keyed by value).
+	void testPasteWithLabelsBecomesVisible();
+
+	//A paste taller than the dataset grows it (into the virtual area) and the pasted cells that are
+	//on screen show the pasted values.
+	void testPasteGrowingRowsIntoVirtualAreaBecomesVisible();
+
+	//A paste beyond the last column creates new (named) columns in the virtual area.
+	void testPasteNewColumnsIntoVirtualAreaBecomesVisible();
+
+	//The other editing actions that funnel through pasteSpreadsheet: cellsClear (Delete) and the
+	//fill down / fill right menu actions.
+	void testCellsClearAndFillsBecomeVisible();
+
+	//Removing rows and undoing that removal (which is itself a pasteSpreadsheet of the old values).
+	void testRemoveRowsAndUndoBecomeVisible();
+
+	//Typing a string into a scale column turns the cell into a missing value: the view must show the
+	//missing-value symbol, not the string.
+	void testStringIntoScaleColumnShowsMissingSymbol();
+
+	//Ctrl+click a few disconnected cells, copy, paste elsewhere: only the ctrl-selected cells carry
+	//values, the gaps keep whatever was there; undo restores.
+	void testDisjunctPasteBecomesVisible();
+
+	//Cut = copy + clear: the source cells show the missing-value symbol, pasting elsewhere brings the
+	//values back, and undo restores everything.
+	void testCutBecomesVisible();
+
+	//Editing a cell in the virtual area (navigated to the way users do, via go-to row) grows the
+	//dataset through the undo stack and the value shows up on screen.
+	void testEditIntoVirtualRowsBecomesVisible();
+
+	//Editing while a row sort is active: the queued re-sort moves rows and the view must show the
+	//sorted order with the edited value at its new position.
+	void testEditWhileSortedBecomesVisible();
+
+	//Editing/pasting with the column filter active (not all columns visible): shown coordinates must
+	//land in the right raw columns.
+	void testEditWithColumnFilterBecomesVisible();
+
+	//Editing/pasting with rows filtered out (not all rows visible): shown coordinates must land in
+	//the right raw rows.
+	void testEditWithRowFilterBecomesVisible();
+
+	//Pasting external clipboard content (not copied from JASP): the parsing path, including strings
+	//landing in numeric columns (missing-value symbols).
+	void testExternalClipboardPasteBecomesVisible();
+
+	//removeColumns + undo, resizeData + undo, and columnReverseValues (a mass value change) must all
+	//become visible.
+	void testColumnOperationsBecomeVisible();
+
+	//A sequence of edits with undo/redo interleaved: the view must match the data at every step.
+	void testUndoRedoSequenceStaysConsistent();
+
+	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
+	//asks on every model reset - a mode switch with a filter window open aborted the app.
+	void testFilterProvideInfoAnswersSignalsBlocked();
+
+	//Regression: a right-click on a data cell never showed the data menu (the handler tested
+	//mouse.buttons, already Qt.NoButton in onClicked). The menu must open and, like Excel,
+	//the right-click must select an unselected cell.
+	void testRightClickCellSelectsAndShowsMenu();
+
+	//Regression: in analysis mode a right-click on a cell did nothing; like the column header it
+	//must switch to the data (editing) mode and show the menu there.
+	void testRightClickCellInAnalysisModeSwitchesToDataMode();
+
+	//Regression: dragging a column header's resize handle grew the column only by the very first
+	//move event (the mid-drag rebuild canceled the mouse grab) and the release never persisted the
+	//width. Every move step must grow the width and the release must persist it on the Column.
+	void testColumnResizeDragFollowsEveryMoveAndPersists();
+
+private:
+	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
+	void	_loadDebugCsv();
+
+	MainWindow	*	_mainWindow	= nullptr;
+	DataSetView	*	_view		= nullptr;
+	DataSet		*	_dataSet	= nullptr;
+};
+
+#endif // TESTEDITING_H

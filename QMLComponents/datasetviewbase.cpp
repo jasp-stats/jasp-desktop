@@ -14,6 +14,13 @@
 #include "utils.h"
 #include "emptyvalues.h"
 #include <QAccessible>
+#include "undostack.h"
+#include "dataenums.h"
+#include <QKeyEvent>
+#include <QTimer>
+#include <QLocale>
+#include <algorithm>
+#include <utility>
 
 
 DataSetViewBase::DataSetViewBase(QQuickItem *parent)
@@ -22,6 +29,8 @@ DataSetViewBase::DataSetViewBase(QQuickItem *parent)
 {
 	setFlag(QQuickItem::ItemHasContents);
 	//setFlag(QQuickItem::ItemIsFocusScope);
+	//Focus: the data view QML gives this item `focus: true` (JASPDataView.qml) so it owns the keyboard
+	//and all navigation/editing keys are handled here in C++. Other DataSetViewBase users (plot editor) stay unfocused.
 
 	_material.setColor(Qt::gray);
 	
@@ -62,7 +71,11 @@ DataSetViewBase::DataSetViewBase(QQuickItem *parent)
 	connect(PreferencesModelBase::preferences(), &PreferencesModelBase::uiScaleChanged,		this, &DataSetViewBase::resetItems,				Qt::QueuedConnection);
 	connect(PreferencesModelBase::preferences(), &PreferencesModelBase::interfaceFontChanged,this, &DataSetViewBase::resetItems,			Qt::QueuedConnection);
 
-	connect(_selectionModel,			&QItemSelectionModel::selectionChanged,				this, &DataSetViewBase::selectionChanged);
+	connect(_selectionModel,			&QItemSelectionModel::selectionChanged,				this, [this]()
+	{
+		updateSelectionCache();
+		emit selectionChanged();
+	});
 	
 	connect(this,						&QQuickItem::visibleChanged,						this, [this](){ if(isVisible()) modelWasReset(); }, Qt::QueuedConnection);
 
@@ -81,6 +94,15 @@ void DataSetViewBase::setModel(QAbstractItemModel * model)
 		connect(model,				&QAbstractItemModel::dataChanged,				this, &DataSetViewBase::modelDataChanged			);
 		connect(model,				&QAbstractItemModel::headerDataChanged,			this, &DataSetViewBase::modelHeaderDataChanged		);
 		connect(model,				&QAbstractItemModel::modelAboutToBeReset,		this, &DataSetViewBase::modelAboutToBeReset			);
+		//A layout change (e.g. QSortFilterProxyModel::sort reordering the rows) shifts every cell, so the
+		//cached items/lines are all stale: treat it like a reset and rebuild the viewport.
+		connect(model,				&QAbstractItemModel::layoutAboutToBeChanged,	this, &DataSetViewBase::modelAboutToBeReset			);
+		connect(model,				&QAbstractItemModel::layoutChanged,				this, [this](){ _resetLessTimer->start(); }			, Qt::QueuedConnection);
+
+		//A direct modelReset means the source dataset itself changed (or was reloaded): column indexes
+		//no longer refer to the columns the in-session width overrides were dragged on. Row/col inserts
+		//go through the resetLessTimer instead and must keep them.
+		connect(model,				&QAbstractItemModel::modelReset,				this, [this](){ _colWidthOverrides.clear(); }		);
 
 		connect(model,				&QAbstractItemModel::columnsAboutToBeInserted,	this, &DataSetViewBase::columnsAboutToBeInserted	);
 		connect(model,				&QAbstractItemModel::columnsAboutToBeRemoved,	this, &DataSetViewBase::columnsAboutToBeRemoved		);
@@ -129,25 +151,45 @@ QSizeF DataSetViewBase::getColumnSize(int col)
 {
 	JASPTIMER_SCOPE(DataSetViewBase::getColumnSize);
 	
-	QVariant maxColStringVar = _model->headerData(col, Qt::Orientation::Horizontal, getRole("maxColString"));
+	//A user-dragged width wins, either the in-session one or the one persisted on the column.
+	//Explicit overrides ignore the global maxColWidth cap on purpose.
+	double	totalWidth = -1;
+	auto	localOverride = _colWidthOverrides.find(col);
+	
+	if(localOverride != _colWidthOverrides.end())
+		totalWidth = localOverride->second;
+	else
+	{
+		QVariant overrideVar = _model->headerData(col, Qt::Orientation::Horizontal, getRole("columnWidthOverride"));
+		
+		if(!overrideVar.isNull() && overrideVar.toInt() > 0)
+			totalWidth = overrideVar.toInt();
+	}
 	
 	QSizeF colSize;
 	
-	if(!maxColStringVar.isNull())
-		colSize = getTextSize(maxColStringVar.toString());
+	if(totalWidth > 0)
+		colSize = QSizeF(totalWidth - _itemHorizontalPadding * 2, getTextSize("??????").height());
 	else
 	{
-		JASPTIMER_SCOPE(DataSetViewBase::getColumnSize fallback);
+		QVariant maxColStringVar = _model->headerData(col, Qt::Orientation::Horizontal, getRole("maxColString"));
 		
-		QVariant columnWidthFallbackVar = _model->headerData(col, Qt::Orientation::Horizontal, getRole("columnWidthFallback"));
+		if(!maxColStringVar.isNull())
+			colSize = getTextSize(maxColStringVar.toString());
+		else
+		{
+			JASPTIMER_SCOPE(DataSetViewBase::getColumnSize fallback);
+			
+			QVariant columnWidthFallbackVar = _model->headerData(col, Qt::Orientation::Horizontal, getRole("columnWidthFallback"));
 
-		colSize = getTextSize("??????");
+			colSize = getTextSize("??????");
 
-		if(!columnWidthFallbackVar.isNull())
-			colSize.setWidth(columnWidthFallbackVar.toFloat() - itemHorizontalPadding() * 2);
+			if(!columnWidthFallbackVar.isNull())
+				colSize.setWidth(columnWidthFallbackVar.toFloat() - itemHorizontalPadding() * 2);
+		}
 	}
 	
-	return  QSizeF(_maxColWidth <= 0 ? colSize.width() : std::min(colSize.width(), double(_maxColWidth)), colSize.height());
+	return  QSizeF(_maxColWidth <= 0 || totalWidth > 0 ? colSize.width() : std::min(colSize.width(), double(_maxColWidth)), colSize.height());
 }
 
 QSizeF DataSetViewBase::getRowHeaderSize()
@@ -183,60 +225,73 @@ void DataSetViewBase::modelDataChanged(const QModelIndex &topLeft, const QModelI
 		return;
 	
 	const int	colMin = std::max(0,						topLeft.column()),
-				colMax = std::min(_model->columnCount(),	bottomRight.column()),
 				rowMin = std::max(0,						topLeft.row()),
 				rowMax = std::min(_model->rowCount(),		bottomRight.row());
 
+	int		colMax = std::min(_model->columnCount(),	bottomRight.column());
+
+	//A dataChanged can arrive for columns the view does not know yet: the model grew columns, but
+	//the queued columnsInserted handling has not rebuilt the cell sizes yet (a new column's
+	//setType -> columnRefreshed fires synchronously during the very operation that inserts it).
+	//Cells in such columns are recreated with fresh data by that pending rebuild, so there is
+	//nothing to update in place here - clamp to what the view has laid out so far.
+	colMax = std::min(colMax, int(_cellSizes.size()) - 1);
+
+	if(colMin > colMax)
+		return;
+
+	//A change that also changes the column's (auto-)size needs a full recalculation, and so does a
+	//change in roles a cell cannot reflect in place (the per-cell grid lines, the column type, ...).
+	//The text-ish roles the cell renderer consumes are updated in place: live items get exactly the
+	//styling a recreated item would get, and the per-cell caches are dropped for the changed cells so
+	//pooled items recreate from the model instead of from stale copies. This used to be an
+	//unconditional full rebuild for the cached (data) view, which made every edit needlessly
+	//expensive; with the proxy-stack fixed (it now forwards layout changes safely) incremental
+	//updates are trustworthy again.
 	QSizeF calcSize = getColumnSize(colMin);
 
-	if (_cacheItems || int(_cellSizes[size_t(colMin)].width() * 10) != int(calcSize.width() * 10)) //If we cache items we are not expecting the user to make regular manual changes to the data, so if something changes we can do a reset. Otherwise we are in TableView and we do it only when the column size changes.
-		calculateCellSizes();
-	else if (roles.contains(getRole("selected")) || roles.contains(Qt::DisplayRole))
-	{
-		// This is a special case for the VariablesWindows & TableView: caching mixed up the items, so it can't be used
-		// but the selected context property must be updated for VariablesWindows
-		// and the itemText must be updated for Grid TableView (used in Plot Editor).
-		for (int col = colMin; col <= colMax; col++)
-			for (int row = rowMin; row <= rowMax; row++)
-			{
-				ItemContextualized* itemCon = _cellTextItems[col][row];
-				QModelIndex modelIndex = _model->index(row, col);
+	const bool	widthChanged	= int(_cellSizes[size_t(colMin)].width() * 10) != int(calcSize.width() * 10);
+	const bool	updatesInPlace	= roles.empty() //an empty roles vector means all roles changed (Qt convention)
+								|| roles.contains(Qt::DisplayRole)
+								|| roles.contains(getRole("value"))
+								|| roles.contains(getRole("label"))
+								|| roles.contains(getRole("shadowDisplay"))
+								|| roles.contains(getRole("noSepaDisplay"))
+								|| roles.contains(getRole("selected"));
 
-				if (itemCon)
-				{
-					QQmlContext* context = itemCon->context;
-					if (roles.contains(getRole("selected")))
-						context->setContextProperty("itemSelected",	_model->data(modelIndex, getRole("selected")));
-					
-					context->setContextProperty("itemFiltered",		_model->data(modelIndex, getRole("filter")));
-					
-					if (roles.contains(Qt::DisplayRole) || roles.contains(getRole("value")) || roles.contains(getRole("label")) || roles.contains(getRole("shadowDisplay"))|| roles.contains(getRole("noSepaDisplay")))
-					{
-						//Changes here should be considered also for DataSetViewBase::setStyleDataItem:
-						context->setContextProperty("itemText",			_model->data(modelIndex));
-						context->setContextProperty("itemEnabled",		bool(_model->flags(modelIndex) & Qt::ItemIsEnabled));
-						context->setContextProperty("itemTextEdit",		_model->data(modelIndex, getRole("noSepaDisplay")));
-						context->setContextProperty("itemShadowText",	_model->data(modelIndex, getRole("shadowDisplay")));
-						context->setContextProperty("itemLabel",		_model->data(modelIndex, getRole("label")));
-						context->setContextProperty("itemValue",		_model->data(modelIndex, getRole("value")));
-					}
-				}
-			}
+	if (widthChanged || !updatesInPlace)
+		calculateCellSizes();
+	else
+	{
+		//Both the per-cell caches and the live items only ever cover the viewport, so iterate over
+		//those instead of over the (possibly huge) changed range.
+		for(auto & [row, lineFlagsPerCol] : _storedLineFlags)
+			if(row >= size_t(rowMin) && row <= size_t(rowMax))
+				lineFlagsPerCol.erase(lineFlagsPerCol.lower_bound(colMin), lineFlagsPerCol.upper_bound(colMax));
+
+		for(auto & [row, displayTextPerCol] : _storedDisplayText)
+			if(row >= size_t(rowMin) && row <= size_t(rowMax))
+				displayTextPerCol.erase(displayTextPerCol.lower_bound(colMin), displayTextPerCol.upper_bound(colMax));
+
+		for(auto & [col, textItemsPerRow] : _cellTextItems)
+		{
+			if(col < colMin || col > colMax)
+				continue;
+
+			for(auto & [row, itemCon] : textItemsPerRow)
+				if(row >= rowMin && row <= rowMax && itemCon)
+					//Restyle with the same function a pooled recreation goes through, so an in-place
+					//update is indistinguishable from a recreate.
+					setStyleDataItem(itemCon->context, isFiltered(row, col), size_t(col), size_t(row));
+		}
 	}
 
-	if (editing() && (topLeft == bottomRight)) // In case of Undo/Redo set the focus on the correspondig cell
+	//Undo/redo of the cell being edited delivers its new value through dataChanged while the editor is
+	//still up: restyle the editor from the model so it shows the undone/redone value. The tail reacts
+	//only to the edited cell itself - a dataChanged elsewhere (even another cell's undo) must never yank
+	//the editor to a different cell.
+	if (editing() && topLeft == bottomRight && topLeft.row() == _prevEditRow && topLeft.column() == _prevEditCol)
 		positionEditItem(topLeft.row(), topLeft.column());
-
-
-	//The following else would be good but it doesnt seem to work on mac for some reason. It does work on linux though
-	/*else
-		for(size_t row=topLeft.row(); row<=bottomRight.row(); row++)
-			for(size_t col=topLeft.column(); col<=bottomRight.column(); col++)
-			{
-				storeTextItem(row, col);
-				createTextItem(row, col);
-			}*/
-
 }
 
 void DataSetViewBase::modelHeaderDataChanged(Qt::Orientation, int, int)
@@ -257,6 +312,19 @@ void DataSetViewBase::modelWasReset()
 	if(isVisible())
 		calculateCellSizes();
 
+	//Keep the current cell inside the (possibly shrunk) model
+	if(_model && _currentRow >= 0 && _currentCol >= 0 && _model->rowCount() > 0 && _model->columnCount() > 0)
+	{
+		int newRow = std::min(std::max(_currentRow, 0), _model->rowCount()	- 1),
+			newCol = std::min(std::max(_currentCol, 0), _model->columnCount()	- 1);
+
+		if(newRow != _currentRow || newCol != _currentCol)
+		{
+			_currentRow	= newRow;
+			_currentCol	= newCol;
+			emit currentCellChanged();
+		}
+	}
 	
 	/*QModelIndex startIndex	= _model->index(_selectionStart.y(),	_selectionStart.x()),
 				endIndex	= _model->index(_selectionEnd.y(),		_selectionEnd.x());
@@ -1103,6 +1171,8 @@ void DataSetViewBase::positionEditItem(int row, int col)
 
 	if(!_editItemContextual)
 	{
+		_cancellingEdit = false; //a new editor accepts commits again
+
 		_editItemContextual = new ItemContextualized(setStyleDataItem(nullptr, active, col, row, false));
 		//Log::log() << "Edit item has          _storedDisplayText[" << row << "][" << col << "]: '" << _storedDisplayText[row][col] << "'" << std::endl;
 
@@ -1123,6 +1193,8 @@ void DataSetViewBase::positionEditItem(int row, int col)
 
 		_editItemContextual->item = qobject_cast<QQuickItem*>(localIncubator.object());
 		iAmParent(_editItemContextual->item);
+
+		QMetaObject::invokeMethod(_editItemContextual->item, "focusEditor"); //no-op for delegates that do their own focus handling
 	}
 	else
 	{
@@ -1136,6 +1208,9 @@ void DataSetViewBase::positionEditItem(int row, int col)
 	QAccessibleEvent event(_editItemContextual->item, QAccessible::ObjectCreated);
 	QAccessible::updateAccessibility(&event);
 	//_editItemContextual->item->setFocus(true);
+
+	if(col >= 0 && col < int(_dataColsMaxWidth.size()) && _dataRowsMaxHeight > 0)
+		emit ensureRectVisible(_colXPositions[col], (row + 1) * _dataRowsMaxHeight, _dataColsMaxWidth[col], _dataRowsMaxHeight);
 }
 
 void DataSetViewBase::setExtraColumnX()
@@ -1217,7 +1292,918 @@ void DataSetViewBase::selectAll()
 {
 	JASPTIMER_SCOPE(DataSetViewBase::selectAll);
 	clearEdit();
+	_selectionAnchorRow	= 0;
+	_selectionAnchorCol	= 0;
 	_selectionModel->select(QItemSelection(_model->index(0, 0), _model->index(_model->rowCount()-1, _model->columnCount()-1)), QItemSelectionModel::Current | QItemSelectionModel::ClearAndSelect);
+}
+
+void DataSetViewBase::setCurrentCell(int row, int col, bool extend)
+{
+	if(!_model || _model->rowCount() == 0 || _model->columnCount() == 0)
+		return;
+
+	row = std::clamp(row, 0, _model->rowCount()		- 1);
+	col = std::clamp(col, 0, _model->columnCount()	- 1);
+
+	bool moved = row != _currentRow || col != _currentCol;
+	_currentRow	= row;
+	_currentCol	= col;
+
+	if(!extend || _selectionAnchorRow < 0 || _selectionAnchorCol < 0)
+	{
+		_selectionAnchorRow	= row;
+		_selectionAnchorCol	= col;
+		extend				= false;
+	}
+
+	QItemSelection selection;
+	if(extend)
+		selection = QItemSelection(	_model->index(std::min(_selectionAnchorRow, row), std::min(_selectionAnchorCol, col)),
+									_model->index(std::max(_selectionAnchorRow, row), std::max(_selectionAnchorCol, col)));
+	else
+		selection = QItemSelection(_model->index(row, col), _model->index(row, col));
+
+	_selectionModel->select(selection, QItemSelectionModel::ClearAndSelect);
+	_selectionModel->setCurrentIndex(_model->index(row, col), QItemSelectionModel::Current);
+
+	if(moved)
+		emit currentCellChanged();
+
+	ensureCurrentCellVisible();
+}
+
+void DataSetViewBase::moveCurrentCell(int dRow, int dCol, bool extend)
+{
+	if(!_model || _model->rowCount() == 0 || _model->columnCount() == 0)
+		return;
+
+	if(_currentRow < 0 || _currentCol < 0)
+	{
+		setCurrentCell(0, 0, false);
+		return;
+	}
+
+	setCurrentCell(_currentRow + dRow, _currentCol + dCol, extend);
+}
+
+void DataSetViewBase::moveCurrentCellWrap(int direction)
+{
+	if(!_model || _model->rowCount() == 0 || _model->columnCount() == 0)
+		return;
+
+	if(_currentRow < 0 || _currentCol < 0)
+	{
+		setCurrentCell(0, 0, false);
+		return;
+	}
+
+	int row	= _currentRow,
+		col	= _currentCol + direction;
+
+	if(col >= _model->columnCount())	{ col = 0;						row++;	}
+	else if(col < 0)					{ col = _model->columnCount()-1; row--;	}
+
+	row = std::clamp(row, 0, _model->rowCount() - 1);
+
+	setCurrentCell(row, col, false);
+}
+
+void DataSetViewBase::jumpEdge(int dRow, int dCol, bool extend)
+{
+	if(!_model || _model->rowCount() == 0 || _model->columnCount() == 0)
+		return;
+
+	if(_currentRow < 0 || _currentCol < 0)
+	{
+		setCurrentCell(0, 0, false);
+		return;
+	}
+
+	const int	maxR	= _model->rowCount()	- 1,
+				maxC	= _model->columnCount()	- 1;
+
+	int displayRole = getRole("noSepaDisplay");
+	if(displayRole == -1)
+		displayRole = Qt::DisplayRole;
+
+	auto isEmpty = [&](int row, int col)
+	{
+		if(row < 0 || col < 0 || row > maxR || col > maxC)
+			return true;
+
+		QString cell = _model->data(_model->index(row, col), displayRole).toString();
+		return cell.isEmpty() || cell == tq(EmptyValues::displayString());
+	};
+
+	int	nr	= _currentRow + dRow,
+		nc	= _currentCol + dCol;
+
+	if(!isEmpty(nr, nc)) //walk to the far end of the contiguous non-empty region
+	{
+		while(nr + dRow >= 0 && nr + dRow <= maxR && nc + dCol >= 0 && nc + dCol <= maxC && !isEmpty(nr + dRow, nc + dCol))
+		{
+			nr	+= dRow;
+			nc	+= dCol;
+		}
+	}
+	else //adjacent cell is empty: jump over the blank run to the next non-empty cell, if any
+	{
+		while(nr >= 0 && nr <= maxR && nc >= 0 && nc <= maxC && isEmpty(nr, nc))
+		{
+			nr	+= dRow;
+			nc	+= dCol;
+		}
+
+		if(nr < 0 || nr > maxR || nc < 0 || nc > maxC || isEmpty(nr, nc))
+			return; //nothing but blanks ahead, stay put
+	}
+
+	setCurrentCell(nr, nc, extend);
+}
+
+void DataSetViewBase::pageMoveCurrentCell(int direction, bool extend)
+{
+	if(_dataRowsMaxHeight <= 0)
+		return;
+
+	int rowsPerPage = std::max(1, int(_viewportH / _dataRowsMaxHeight) - 1);
+
+	moveCurrentCell(direction * rowsPerPage, 0, extend);
+}
+
+void DataSetViewBase::startEditingCurrent()
+{
+	if(_currentRow < 0 || _currentCol < 0)
+		return;
+
+	edit(_currentRow, _currentCol);
+}
+
+void DataSetViewBase::typeIntoCurrentCell(const QString & text)
+{
+	if(_currentRow < 0 || _currentCol < 0 || !_model)
+		return;
+
+	//Fast typing: a second key can arrive before focus has moved to the editor, so append to it instead
+	if(_editing && _editItemContextual && _editItemContextual->item)
+	{
+		QString currentText = _editItemContextual->item->property("text").toString();
+		_editItemContextual->item->setProperty("text", currentText + text);
+		return;
+	}
+
+	edit(_currentRow, _currentCol);
+
+	if(_editItemContextual && _editItemContextual->item)
+	{
+		_editItemContextual->item->setProperty("keyPressed",	true);
+		_editItemContextual->item->setProperty("isEditing",		true);
+		_editItemContextual->item->setProperty("text",			text);
+	}
+}
+
+void DataSetViewBase::handleEditKey(int key, int modifiers)
+{
+	if(!_editing || !_editItemContextual || !_editItemContextual->item)
+		return;
+
+	QQuickItem	*	editItem	= _editItemContextual->item;
+	const bool		shift		= modifiers & Qt::ShiftModifier;
+
+	auto commitAndMove = [&](int dRow, int dCol)
+	{
+		commitFromEditor();
+		finishEdit(true);
+		forceActiveFocus();
+		moveCurrentCell(dRow, dCol, false);
+	};
+
+	auto commitAndWrap = [&](int direction)
+	{
+		commitFromEditor();
+		finishEdit(true);
+		forceActiveFocus();
+		moveCurrentCellWrap(direction);
+	};
+
+	switch(key)
+	{
+	case Qt::Key_Escape:
+		cancelEdit();
+		break;
+
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+		commitAndMove(shift ? -1 : 1, 0);
+		break;
+
+	case Qt::Key_Tab:
+		commitAndWrap(1);
+		break;
+
+	case Qt::Key_Backtab:
+		commitAndWrap(-1);
+		break;
+
+	case Qt::Key_Up:
+		commitAndMove(-1, 0);
+		break;
+
+	case Qt::Key_Down:
+		commitAndMove(1, 0);
+		break;
+
+	case Qt::Key_Left:
+	{
+		int cursorPosition = editItem->property("cursorPosition").toInt();
+		if(cursorPosition <= 0)	commitAndMove(0, -1);
+		else					editItem->setProperty("cursorPosition", cursorPosition - 1);
+		break;
+	}
+
+	case Qt::Key_Right:
+	{
+		int	cursorPosition	= editItem->property("cursorPosition").toInt(),
+			textLength		= editItem->property("text").toString().length();
+		if(cursorPosition >= textLength)	commitAndMove(0, 1);
+		else								editItem->setProperty("cursorPosition", cursorPosition + 1);
+		break;
+	}
+
+	case Qt::Key_PageUp:
+		commitFromEditor();
+		finishEdit(true);
+		forceActiveFocus();
+		pageMoveCurrentCell(-1, false);
+		break;
+
+	case Qt::Key_PageDown:
+		commitFromEditor();
+		finishEdit(true);
+		forceActiveFocus();
+		pageMoveCurrentCell(1, false);
+		break;
+
+	default:
+		break;
+	}
+}
+
+void DataSetViewBase::cancelEdit()
+{
+	if(!_editing)
+		return;
+
+	_cancellingEdit = true; //the dying editor must not commit its text through editingFinished
+
+	destroyEditItem(true);
+	setEditing(false);
+
+	//Excel: escape also collapses a multi-cell selection to the current cell
+	if(_currentRow >= 0 && _currentCol >= 0 && selectionMin() != selectionMax())
+		setCurrentCell(_currentRow, _currentCol, false);
+
+	forceActiveFocus();
+}
+
+void DataSetViewBase::commitFromEditor()
+{
+	if(_editItemContextual && _editItemContextual->item)
+		commitEdit(_prevEditRow, _prevEditCol, _editItemContextual->item->property("text"));
+}
+
+//From this many shown cells on, matchInfo stops counting and reports total = -1 (the find bar then
+//degrades to found/not-found instead of stalling the UI on huge datasets).
+static constexpr int64_t matchCountCellsTooMany = 5000000;
+
+bool DataSetViewBase::findNext(const QString & searchText, bool matchCase)
+{
+	bool found = _findInShownCells(searchText, matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive, true);
+	emit findStateChanged();
+	return found;
+}
+
+bool DataSetViewBase::findPrev(const QString & searchText, bool matchCase)
+{
+	bool found = _findInShownCells(searchText, matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive, false);
+	emit findStateChanged();
+	return found;
+}
+
+bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward)
+{
+	if(!_model || searchText.isEmpty())
+		return false;
+
+	const int	rows	= _model->rowCount(),
+				cols	= _model->columnCount();
+
+	if(rows <= 0 || cols <= 0)
+		return false;
+
+	//Walk the shown cells in view order (row-major), starting after (or before) the current cell and
+	//wrapping around at the ends. With no current cell yet, start at the very beginning (or end).
+	const int64_t	total	= int64_t(rows) * cols;
+	int64_t			current	= _currentRow >= 0 && _currentCol >= 0 ? int64_t(_currentRow) * cols + _currentCol : (forward ? -1 : total);
+
+	for(int64_t step = 1; step <= total; step++)
+	{
+		int64_t linear = current + (forward ? step : -step);
+		linear = ((linear % total) + total) % total;
+
+		const int	row	= int(linear / cols),
+					col	= int(linear % cols);
+
+		if(isRowVirtual(row) || isColumnVirtual(col))
+			continue;
+
+		if(!_cellContains(row, col, searchText, caseSensitivity))
+			continue;
+
+		setCurrentCell(row, col); //selects the match and scrolls it into view
+		return true;
+	}
+
+	return false;
+}
+
+bool DataSetViewBase::_cellContains(int row, int col, const QString & searchText, Qt::CaseSensitivity caseSensitivity) const
+{
+	return _model->data(_model->index(row, col), Qt::DisplayRole).toString().contains(searchText, caseSensitivity);
+}
+
+bool DataSetViewBase::replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase)
+{
+	if(!_model || searchText.isEmpty() || _currentRow < 0 || _currentCol < 0)
+		return false;
+
+	if(isRowVirtual(_currentRow) || isColumnVirtual(_currentCol))
+		return false;
+
+	QModelIndex currentIndex = _model->index(_currentRow, _currentCol);
+
+	//Computed columns (and a read-only view) are shown but must never be written
+	if(!(_model->flags(currentIndex) & Qt::ItemIsEditable))
+		return false;
+
+	const Qt::CaseSensitivity	caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
+	QString						cell			= _model->data(currentIndex, Qt::DisplayRole).toString();
+
+	if(!cell.contains(searchText, caseSensitivity))
+		return false;
+
+	//The exact write path the in-cell editor uses (setData with role 0), so undo/redo and the
+	//manual-edit tracking all apply. A string into a scale column flips it, like any manual edit.
+	_model->setData(currentIndex, cell.replace(searchText, replaceText, caseSensitivity), 0);
+
+	findNext(searchText, matchCase);
+	return true;
+}
+
+int DataSetViewBase::replaceAll(const QString & searchText, const QString & replaceText, bool matchCase)
+{
+	if(!_model || searchText.isEmpty())
+		return 0;
+
+	const int	rows	= _model->rowCount(),
+				cols	= _model->columnCount();
+
+	if(rows <= 0 || cols <= 0)
+		return 0;
+
+	const Qt::CaseSensitivity			caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
+	std::vector<std::pair<int, int>>	matches;
+
+	//Collect first: no writes while scanning (a committed edit re-sorts the rows, queued).
+	for(int row = 0; row < rows; row++)
+	{
+		if(isRowVirtual(row))
+			continue;
+
+		for(int col = 0; col < cols; col++)
+		{
+			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity))
+				continue;
+
+			matches.push_back({row, col});
+		}
+	}
+
+	if(matches.empty())
+		return 0;
+
+	//Every write goes through the model's setData, which pushes one command per cell. A macro
+	//started with UndoStack::startMacro() would be closed again by the very first setData
+	//(UndoStack::endMacro always ends the macro), so a native QUndoStack macro is used instead:
+	//it folds all pushed commands into ONE undoable step and survives the per-edit endMacro().
+	UndoStack * stack = UndoStack::singleton();
+
+	if(stack)
+		stack->beginMacro(tr("Replace all '%1'").arg(searchText));
+
+	int replaced = 0;
+
+	for(const auto & match : matches)
+	{
+		QModelIndex modelIndex = _model->index(match.first, match.second);
+
+		//Computed columns (and a read-only view) are searchable but not writable
+		if(!(_model->flags(modelIndex) & Qt::ItemIsEditable))
+			continue;
+
+		QString	cell		= _model->data(modelIndex, Qt::DisplayRole).toString();
+		QString	replacement	= cell;
+
+		replacement.replace(searchText, replaceText, caseSensitivity);
+
+		if(replacement == cell)
+			continue;
+
+		_model->setData(modelIndex, replacement, 0); //the in-cell editor's write path
+		replaced++;
+	}
+
+	if(stack)
+		stack->QUndoStack::endMacro();
+
+	emit findStateChanged();
+	return replaced;
+}
+
+QVariantMap DataSetViewBase::matchInfo(const QString & searchText, bool matchCase)
+{
+	QVariantMap info;
+	info.insert("total",	0);
+	info.insert("current",	0);
+
+	if(!_model || searchText.isEmpty())
+		return info;
+
+	const int	rows	= _model->rowCount(),
+				cols	= _model->columnCount();
+
+	if(rows <= 0 || cols <= 0)
+		return info;
+
+	if(int64_t(rows) * cols > matchCountCellsTooMany)
+	{
+		info.insert("total", -1); //the find bar degrades to found/not-found
+		return info;
+	}
+
+	const Qt::CaseSensitivity	caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
+	int							total			= 0,
+								current			= 0;
+
+	for(int row = 0; row < rows; row++)
+	{
+		if(isRowVirtual(row))
+			continue;
+
+		for(int col = 0; col < cols; col++)
+		{
+			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity))
+				continue;
+
+			total++;
+			if(row == _currentRow && col == _currentCol)
+				current = total;
+		}
+	}
+
+	info.insert("total",	total);
+	info.insert("current",	current);
+	return info;
+}
+
+void DataSetViewBase::rememberSearch(const QString & searchText, bool matchCase)
+{
+	_findText		= searchText;
+	_findMatchCase	= matchCase;
+}
+
+bool DataSetViewBase::goTo(const QString & ref)
+{
+	//A bare integer (or "#<integer>") is a 1-based row number, anything else a column name/title
+	const QString trimmed = ref.trimmed();
+
+	if(trimmed.isEmpty())
+		return false;
+
+	QString rowText = trimmed.startsWith('#') ? trimmed.mid(1) : trimmed;
+
+	bool allDigits = !rowText.isEmpty();
+	for(const QChar & ch : rowText)
+		if(!ch.isDigit())
+		{
+			allDigits = false;
+			break;
+		}
+
+	if(allDigits)
+		return goToRow(rowText.toInt());
+
+	return goToColumnNamed(trimmed) >= 0;
+}
+
+bool DataSetViewBase::goToRow(int rowNumber)
+{
+	//Row numbers are 1-based, as shown in the row header
+	if(!_model || rowNumber < 1 || rowNumber > _model->rowCount())
+		return false;
+
+	setCurrentCell(rowNumber - 1, _currentCol < 0 ? 0 : _currentCol, false);
+	return true;
+}
+
+int DataSetViewBase::goToColumnNamed(const QString & ref)
+{
+	if(!_model || ref.isEmpty())
+		return -1;
+
+	int	nameRole	= getRole("name"),
+		titleRole	= getRole("title");
+
+	if(nameRole		== -1)	nameRole	= int(dataPkgRoles::name);
+	if(titleRole	== -1)	titleRole	= int(dataPkgRoles::title);
+
+	//Only shown columns can be jumped to, and names win over titles
+	for(int pass = 0; pass < 2; pass++)
+	{
+		const int role = pass == 0 ? nameRole : titleRole;
+
+		for(int col = 0; col < _model->columnCount(); col++)
+		{
+			if(_model->headerData(col, Qt::Horizontal, role).toString().compare(ref, Qt::CaseInsensitive) != 0)
+				continue;
+
+			//Keep the current row (row 0 when there is none yet)
+			setCurrentCell(_currentRow < 0 ? 0 : _currentRow, col, false);
+			return col;
+		}
+	}
+
+	return -1;
+}
+
+void DataSetViewBase::beginDragSelect(int row, int col, bool ctrlCmdPressed)
+{
+	_dragSelecting = !ctrlCmdPressed; //ctrl-click toggles a cell, it does not start a drag range
+
+	select(row, col, false, ctrlCmdPressed);
+}
+
+void DataSetViewBase::dragSelect(int row, int col)
+{
+	if(!_dragSelecting)
+		return;
+
+	select(row, col, true, false); //extend from the anchor, never re-anchor mid-drag
+	pollSelectScroll(row, col);
+}
+
+void DataSetViewBase::endDragSelect()
+{
+	_dragSelecting = false;
+}
+
+void DataSetViewBase::pressCell(int row, int col, int modifiers)
+{
+	const bool ctrl		= modifiers & Qt::ControlModifier;
+	const bool shift	= modifiers & Qt::ShiftModifier;
+
+	forceActiveFocus();
+
+	if(ctrl)
+	{
+		_dragSelecting = false;
+		select(row, col, false, true);	//toggle the cell, never a drag
+	}
+	else if(shift)
+	{
+		_dragSelecting = true;			//shift+drag keeps extending from the anchor, like a spreadsheet
+		select(row, col, true, false);	//extend from the anchor; select() does not re-anchor on shift
+	}
+	else
+		beginDragSelect(row, col, false);
+}
+
+void DataSetViewBase::dragCell(int row, int col, int modifiers)
+{
+	if(!_dragSelecting || (modifiers & Qt::ControlModifier))
+		return;
+
+	dragSelect(row, col);
+}
+
+void DataSetViewBase::releaseCell()
+{
+	endDragSelect();
+}
+
+void DataSetViewBase::beginColumnResize(int column, double globalX)
+{
+	if(column < 0 || column >= int(_dataColsMaxWidth.size()))
+		return;
+
+	_resizingColumn		= column;
+	_resizeStartGlobalX	= globalX;
+	_resizeStartWidth	= _dataColsMaxWidth[size_t(column)];
+}
+
+void DataSetViewBase::updateColumnResize(double globalX)
+{
+	if(_resizingColumn < 0)
+		return;
+
+	const double minWidth = 32; //enough to still read a value and grab the handle again
+
+	double newWidth = std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX));
+
+	if(_colWidthOverrides.count(_resizingColumn) && int(_colWidthOverrides[_resizingColumn]) == int(newWidth))
+		return;
+
+	_colWidthOverrides[_resizingColumn] = newWidth;
+
+	//This must NOT run the full calculateCellSizesAndClear: that stores (hides + unparents) every
+	//pooled item, and hiding the header whose resize handle holds the mouse grab cancels that grab.
+	//The drag then dies after the very first move event (and onReleased never fires, so the width
+	//is never persisted either). The in-place update keeps every item alive, grab included.
+	resizeColumnLive(_resizingColumn);
+}
+
+void DataSetViewBase::resizeColumnLive(int column)
+{
+	if(_model == nullptr || column < 0 || column >= int(_dataColsMaxWidth.size()))
+		return;
+
+	//Only the dragged column's size actually changes; columns to its right just shift.
+	_cellSizes[size_t(column)]		= getColumnSize(column);
+	_dataColsMaxWidth[size_t(column)] = _cellSizes[size_t(column)].width() + _itemHorizontalPadding * 2;
+
+	double x = column == 0 ? _rowNumberMaxWidth : _colXPositions[size_t(column) - 1] + _dataColsMaxWidth[size_t(column) - 1];
+
+	for(int col = column; col < int(_colXPositions.size()); col++)
+	{
+		_colXPositions[size_t(col)] = x;
+		x							+= _dataColsMaxWidth[size_t(col)];
+	}
+
+	//Live cells right of (and including) the dragged column: exactly the geometry a recreated item
+	//would get, applied in place. Items left of it do not move.
+	for(auto & [col, textItemsPerRow] : _cellTextItems)
+	{
+		if(col < column)
+			continue;
+
+		for(auto & [row, itemCon] : textItemsPerRow)
+			if(itemCon)
+				setTextItemInfo(row, col, itemCon->item);
+	}
+
+	//Live headers likewise.
+	for(auto & [col, itemCon] : _columnHeaderItems)
+		if(itemCon)
+		{
+			itemCon->item->setWidth(_dataColsMaxWidth[col]);
+			itemCon->item->setX   (_colXPositions[col]);
+		}
+
+	if(editing())
+		positionEditItem(_prevEditRow, _prevEditCol);
+
+	_dataWidth = _rowNumberMaxWidth;
+	for(int col = 0; col < int(_dataColsMaxWidth.size()); col++)
+		_dataWidth += _dataColsMaxWidth[col];
+
+	setWidth((_extraColumnItem != nullptr && !expandDataSet() ? _dataRowsMaxHeight + 1 : 0) + _dataWidth);
+
+	if(_extraColumnItem)
+		_extraColumnItem->setX(_dataWidth);
+}
+
+void DataSetViewBase::endColumnResize()
+{
+	if(_resizingColumn < 0)
+		return;
+
+	int column = _resizingColumn;
+	_resizingColumn = -1;
+
+	auto overrideWidth = _colWidthOverrides.find(column);
+	if(overrideWidth != _colWidthOverrides.end())
+	{
+		persistColumnWidth(column, int(overrideWidth->second));
+
+		//Reconcile the viewport after the drag: a fast drag can have moved the right edge past the
+		//laid-out items and the in-drag updates deliberately do not maintain viewport membership.
+		//(When the width did change, persisting already triggered a full recalculation through
+		//headerDataChanged; this is the idempotent fallback for the "dragged back to the same width"
+		//case, where Column::setDisplayWidth early-returns and emits nothing.)
+		viewportChanged();
+	}
+}
+
+void DataSetViewBase::autoFitColumn(int column)
+{
+	if(column < 0 || !_colWidthOverrides.count(column))
+		return;
+
+	_colWidthOverrides.erase(column);
+	calculateCellSizes();
+	persistColumnWidth(column, -1);
+}
+
+void DataSetViewBase::finishEdit(bool restoreItem)
+{
+	destroyEditItem(restoreItem);
+	setEditing(false);
+}
+
+void DataSetViewBase::ensureCurrentCellVisible()
+{
+	if(_currentRow < 0 || _currentCol < 0 || _dataRowsMaxHeight <= 0)
+		return;
+
+	if(_currentCol >= int(_colXPositions.size()) || _currentCol >= int(_dataColsMaxWidth.size()))
+		return;
+
+	emit ensureRectVisible(_colXPositions[_currentCol], (_currentRow + 1) * _dataRowsMaxHeight, _dataColsMaxWidth[_currentCol], _dataRowsMaxHeight);
+}
+
+int DataSetViewBase::lastDataRow()
+{
+	if(!_model)
+		return -1;
+
+	for(int row = _model->rowCount() - 1; row >= 0; row--)
+		if(!isRowVirtual(row))
+			return row;
+
+	return 0;
+}
+
+int DataSetViewBase::lastDataColumn()
+{
+	if(!_model)
+		return -1;
+
+	for(int col = _model->columnCount() - 1; col >= 0; col--)
+		if(!isColumnVirtual(col))
+			return col;
+
+	return 0;
+}
+
+void DataSetViewBase::keyPressEvent(QKeyEvent * event)
+{
+	if(_editing) //Focus is with the in-cell editor, which forwards through handleEditKey
+	{
+		event->accept();
+		return;
+	}
+
+	const int						key		= event->key();
+	const Qt::KeyboardModifiers		mods	= event->modifiers();
+	const bool						ctrl	= mods & Qt::ControlModifier;
+	const bool						shift	= mods & Qt::ShiftModifier;
+
+	switch(key)
+	{
+	case Qt::Key_Up:
+		if(ctrl)	jumpEdge(-1, 0, shift);
+		else		moveCurrentCell(-1, 0, shift);
+		break;
+
+	case Qt::Key_Down:
+		if(ctrl)	jumpEdge(1, 0, shift);
+		else		moveCurrentCell(1, 0, shift);
+		break;
+
+	case Qt::Key_Left:
+		if(ctrl)	jumpEdge(0, -1, shift);
+		else		moveCurrentCell(0, -1, shift);
+		break;
+
+	case Qt::Key_Right:
+		if(ctrl)	jumpEdge(0, 1, shift);
+		else		moveCurrentCell(0, 1, shift);
+		break;
+
+	case Qt::Key_Home:
+		if(ctrl)	setCurrentCell(0, 0, shift);
+		else		setCurrentCell(_currentRow < 0 ? 0 : _currentRow, 0, shift);
+		break;
+
+	case Qt::Key_End:
+		if(ctrl)	setCurrentCell(lastDataRow(), lastDataColumn(), shift);
+		else		jumpEdge(0, 1, shift);
+		break;
+
+	case Qt::Key_PageUp:		pageMoveCurrentCell(-1, shift);	break;
+	case Qt::Key_PageDown:		pageMoveCurrentCell( 1, shift);	break;
+
+	case Qt::Key_Tab:			moveCurrentCellWrap( 1);		break;
+	case Qt::Key_Backtab:		moveCurrentCellWrap(-1);		break;
+
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+		moveCurrentCell(shift ? -1 : 1, 0, false);
+		break;
+
+	case Qt::Key_F2:
+		startEditingCurrent();
+		break;
+
+	case Qt::Key_F3:
+		//Repeat the find bar's last search (empty = nothing to repeat)
+		if(shift)	findPrev(_findText, _findMatchCase);
+		else		findNext(_findText, _findMatchCase);
+		break;
+
+	case Qt::Key_Escape:
+		if(selectionMin().x() != -1 && selectionMin() != selectionMax())
+			setCurrentCell(_currentRow, _currentCol, false);
+		break;
+
+	case Qt::Key_Delete:
+	case Qt::Key_Backspace:
+		clearSelectedCells();
+		break;
+
+	case Qt::Key_A:	if(ctrl)	selectAll();	break;
+	case Qt::Key_C:	if(ctrl)	doCopy();		break;
+	case Qt::Key_X:	if(ctrl)	doCut();		break;
+	case Qt::Key_V:	if(ctrl)	doPaste();		break;
+	case Qt::Key_Z:	if(ctrl)	(shift ? doRedo() : doUndo());	break;
+	case Qt::Key_Y:	if(ctrl)	doRedo();		break;
+	case Qt::Key_D:	if(ctrl)	fillDown();		break;
+
+	default:
+		if(!ctrl && !(mods & Qt::AltModifier) && !(mods & Qt::MetaModifier) && !event->text().isEmpty() && event->text().at(0).isPrint())
+			typeIntoCurrentCell(event->text());
+		else
+			return; //Not ours, let it propagate
+	}
+
+	event->accept();
+}
+
+bool DataSetViewBase::event(QEvent * e)
+{
+	//Suppress application-wide shortcuts (Home -> file menu, Ctrl+Z, ...) for keys the data view handles itself,
+	//so we get proper Excel-style behaviour while the grid has focus.
+	if(e->type() == QEvent::ShortcutOverride)
+	{
+		QKeyEvent * keyEvent = static_cast<QKeyEvent *>(e);
+
+		if(acceptsKey(keyEvent->key(), int(keyEvent->modifiers()), keyEvent->text()))
+		{
+			keyEvent->accept();
+			return true;
+		}
+	}
+
+	return QQuickItem::event(e);
+}
+
+bool DataSetViewBase::acceptsKey(int key, int modifiers, const QString & text) const
+{
+	const bool ctrl = modifiers & Qt::ControlModifier;
+
+	switch(key)
+	{
+	case Qt::Key_Up:
+	case Qt::Key_Down:
+	case Qt::Key_Left:
+	case Qt::Key_Right:
+	case Qt::Key_Home:
+	case Qt::Key_End:
+	case Qt::Key_PageUp:
+	case Qt::Key_PageDown:
+	case Qt::Key_Tab:
+	case Qt::Key_Backtab:
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+	case Qt::Key_F2:
+	case Qt::Key_F3:
+	case Qt::Key_Escape:
+	case Qt::Key_Delete:
+	case Qt::Key_Backspace:
+		return true;
+
+	case Qt::Key_A:
+	case Qt::Key_C:
+	case Qt::Key_X:
+	case Qt::Key_V:
+	case Qt::Key_Z:
+	case Qt::Key_Y:
+	case Qt::Key_D:
+		return ctrl;
+
+	default:
+		return false; //Printables have no app shortcuts, no suppression needed
+	}
 }
 
 void DataSetViewBase::select(int row, int col, bool shiftPressed, bool ctrlCmdPressed)
@@ -1235,6 +2221,17 @@ void DataSetViewBase::select(int row, int col, bool shiftPressed, bool ctrlCmdPr
 	
 					row = std::max(0, row);
 					col = std::max(0, col);
+
+	//Keep the editor alive when plain-clicking the very cell that is being edited, otherwise commit & close it
+	if(shiftPressed || ctrlCmdPressed || row != _prevEditRow || col != _prevEditCol)
+		clearEdit();
+
+	//A plain (or ctrl) click re-anchors the selection; shift extends from the existing anchor
+	if(!shiftPressed)
+	{
+		_selectionAnchorRow	= row;
+		_selectionAnchorCol	= col;
+	}
 
 	QModelIndex		tl	= _model->index(row,					col),
 					br	= _model->index(row,					col);
@@ -1263,24 +2260,20 @@ void DataSetViewBase::select(int row, int col, bool shiftPressed, bool ctrlCmdPr
 			
 		selection = old;
 	}
-	else if(shiftPressed)
+	else if(shiftPressed && _selectionAnchorRow >= 0 && _selectionAnchorCol >= 0)
 	{
-		QPoint	minNewSelection = minQModelIndex(selection),
-				maxNewSelection = maxQModelIndex(selection),
-				minOldSelection = selectionMin(),
-				maxOldSelection = selectionMax();
-		
-		if(minOldSelection != QPoint{-1, -1} && minNewSelection != QPoint{-1, -1})
-			selection = QItemSelection(	_model->index(std::min(minNewSelection.y(), minOldSelection.y()), std::min(minNewSelection.x(), minOldSelection.x())), 
-										_model->index(std::max(maxNewSelection.y(), maxOldSelection.y()), std::max(maxNewSelection.x(), maxOldSelection.x())));
+		int	r0	= std::min(_selectionAnchorRow, row),
+			r1	= std::max(_selectionAnchorRow, row),
+			c0	= std::min(_selectionAnchorCol, col),
+			c1	= std::max(_selectionAnchorCol, col);
+
+		if(wholeRow)	{ c0 = 0; c1 = _model->columnCount()	- 1; }
+		if(wholeCol)	{ r0 = 0; r1 = _model->rowCount()		- 1; }
+
+		selection = QItemSelection(_model->index(r0, c0), _model->index(r1, c1));
 	}
 	
-	//Reset edit if we are selecting things with shift or ctrl/cmd, or when the last clicked place is not the same as the editthing
-	if(shiftPressed || ctrlCmdPressed || row != _prevEditRow || col != _prevEditCol)
-		clearEdit();
-	
-	if(!wholeCol && !shiftPressed && !ctrlCmdPressed && ( row != _prevEditRow || col != _prevEditCol) )
-		edit(row, col);
+	//Reset edit is done at the top of this function; plain clicks now only select (no auto-edit)
 
 	
 /* //Even if you reenable this we prob dont want this in release par accident
@@ -1299,6 +2292,16 @@ void DataSetViewBase::select(int row, int col, bool shiftPressed, bool ctrlCmdPr
 #endif*/
 	
 	_selectionModel->select(selection, flags);
+	_selectionModel->setCurrentIndex(_model->index(row, col), QItemSelectionModel::Current);
+
+	if(_currentRow != row || _currentCol != col)
+	{
+		_currentRow	= row;
+		_currentCol	= col;
+		emit currentCellChanged();
+	}
+
+	ensureCurrentCellVisible();
 }
 
 void DataSetViewBase::selectionClear()
@@ -1313,16 +2316,102 @@ void DataSetViewBase::selectHover(int row, int col)
 	pollSelectScroll(row, col);
 }
 
+void DataSetViewBase::updateSelectionCache()
+{
+	_selectionMinCache = minQModelIndex(_selectionModel->selection());
+	_selectionMaxCache = maxQModelIndex(_selectionModel->selection());
+
+	//Queued so a drag that crosses many cells coalesces into one recomputation per event-loop pass
+	if(!_selectionStatsQueued)
+	{
+		_selectionStatsQueued = true;
+		QTimer::singleShot(0, this, [this]()
+		{
+			_selectionStatsQueued = false;
+			computeSelectionStats();
+		});
+	}
+}
+
+void DataSetViewBase::computeSelectionStats()
+{
+	_selectionStats = "";
+
+	const QItemSelection & selection = _selectionModel->selection();
+
+	int64_t totalCells = 0;
+	for(const QItemSelectionRange & range : selection)
+		totalCells += int64_t(range.width()) * int64_t(range.height());
+
+	//A single cell needs no statistics, and beyond this many cells the data reads would dominate
+	//the interaction: report the count only.
+	if(totalCells <= 1 || totalCells > 100000)
+	{
+		if(totalCells > 1)
+			_selectionStats = tr("%1 cells selected").arg(totalCells);
+
+		emit selectionStatsChanged();
+		return;
+	}
+
+	int64_t	nonEmpty = 0, missing = 0, numeric = 0;
+	double	sum = 0;
+
+	int valueRole = getRole("value");
+
+	for(const QItemSelectionRange & range : selection)
+		for(int row = range.top(); row <= range.bottom(); row++)
+		{
+			if(isRowVirtual(row))
+				continue;
+
+			for(int col = range.left(); col <= range.right(); col++)
+			{
+				if(isColumnVirtual(col))
+					continue;
+
+				QString value = _model->data(_model->index(row, col), valueRole).toString();
+
+				if(value.isEmpty())
+					missing++;
+				else
+				{
+					nonEmpty++;
+
+					bool ok = false;
+					double dbl = value.toDouble(&ok);
+
+					if(ok)
+					{
+						numeric++;
+						sum += dbl;
+					}
+				}
+			}
+		}
+
+	QStringList parts;
+	parts << tr("N: %1").arg(nonEmpty);
+	if(missing)	parts << tr("Missing: %1").arg(missing);
+	if(numeric)
+	{
+		parts << tr("Sum: %1").arg(QLocale::system().toString(sum, 'g', 9));
+		parts << tr("Mean: %1").arg(QLocale::system().toString(sum / numeric, 'g', 9));
+	}
+
+	_selectionStats = parts.join("   ");
+
+	emit selectionStatsChanged();
+}
+
 QPoint DataSetViewBase::selectionMin() const
-{ 
-	JASPTIMER_SCOPE(DataSetViewBase::selectionMin);
-	return minQModelIndex(_selectionModel->selection());	
+{
+	return _selectionMinCache;
 }
 
 QPoint DataSetViewBase::selectionMax() const
-{ 
-	JASPTIMER_SCOPE(DataSetViewBase::selectionMax);
-	return maxQModelIndex(_selectionModel->selection());
+{
+	return _selectionMaxCache;
 }
 
 void DataSetViewBase::columnIndexSelectedApply(int columnIndex, std::function<void(intset columnIndexes)> applyThis)
@@ -1431,10 +2520,20 @@ void DataSetViewBase::clearEdit()
 
 void DataSetViewBase::edit(int row, int col)
 {
-	if (row == -1 || col == -1)
+	if (row == -1 || col == -1 || !_model)
+		return;
+
+	if(!(_model->flags(_model->index(row, col)) & Qt::ItemIsEditable))
 		return;
 
 	_selectionModel->setCurrentIndex(_model->index(row, col), QItemSelectionModel::Current);
+
+	if(_currentRow != row || _currentCol != col)
+	{
+		_currentRow	= row;
+		_currentCol	= col;
+		emit currentCellChanged();
+	}
 
 	clearEdit();
 	
@@ -1444,6 +2543,9 @@ void DataSetViewBase::edit(int row, int col)
 
 void DataSetViewBase::commitEdit(int row, int col, QVariant editedValue)
 {
+	if(_cancellingEdit) //The editor is being reverted by Escape, its dying editingFinished must not write anything
+		return;
+
 	if(!editing())
 	{
 		Log::log() << "commitEdit called while not editing..." << std::endl;
@@ -1476,6 +2578,45 @@ void DataSetViewBase::commitLastEdit()
 		commitEdit(_prevEditRow, _prevEditCol, _editItemContextual->item->property("text"));
 }
 
+QString DataSetViewBase::shownText(int row, int col) const
+{
+	if(!_model || row < 0 || col < 0 || row >= _model->rowCount() || col >= _model->columnCount())
+		return QString();
+
+	//An open editor on this cell shows the user's in-progress text, not (yet) the model's
+	if(_editItemContextual && _editItemContextual->item && _prevEditRow == row && _prevEditCol == col)
+	{
+		const QVariant editorText = _editItemContextual->item->property("text");
+		if(editorText.isValid())
+			return editorText.toString();
+	}
+
+	//A live pooled item is what is actually on screen: read the text back from its context, so a
+	//stale view (an edit that failed to announce itself) shows up here as the stale text.
+	auto colIt = _cellTextItems.find(col);
+	if(colIt != _cellTextItems.end())
+	{
+		auto rowIt = colIt->second.find(row);
+		if(rowIt != colIt->second.end() && rowIt->second && rowIt->second->context)
+		{
+			const QVariant itemText = rowIt->second->context->contextProperty("itemText");
+			if(itemText.isValid())
+				return itemText.toString();
+		}
+	}
+
+	//Outside the viewport (or pooled away): exactly what styling a recreation would set, i.e. the
+	//same text setStyleDataItem would put in the item's context.
+	const QModelIndex modelIndex = _model->index(row, col);
+	const bool isEditable = _model->flags(modelIndex) & Qt::ItemIsEditable;
+
+	auto storedIt = _storedDisplayText.find(size_t(row));
+	if(isEditable || storedIt == _storedDisplayText.end() || storedIt->second.find(size_t(col)) == storedIt->second.end())
+		return _model->data(modelIndex, Qt::DisplayRole).toString();
+
+	return storedIt->second.at(size_t(col));
+}
+
 QQmlContext * DataSetViewBase::setStyleDataItem(QQmlContext * previousContext, bool active, size_t col, size_t row, bool emptyValLabel)
 {
 	JASPTIMER_SCOPE(DataSetViewBase::setStyleDataItem);
@@ -1506,8 +2647,9 @@ QQmlContext * DataSetViewBase::setStyleDataItem(QQmlContext * previousContext, b
 		previousContext = new QQmlContext(qmlContext(this), this);
 	
 
-	//The first four also get updated in DataSetViewBase::modelDataChanged!
-	//If adding or changes behaviour also do that there
+	//The in-place update path (DataSetViewBase::modelDataChanged) restyles live items by calling this
+	//very function, so whatever is added or changed here automatically applies to updates in place
+	//as well: an in-place update stays indistinguishable from a pooled recreation.
 	previousContext->setContextProperty("itemText",			text);
 	previousContext->setContextProperty("itemData",			_model->data(modelIndex));
 	previousContext->setContextProperty("itemEnabled",		isEnabled);

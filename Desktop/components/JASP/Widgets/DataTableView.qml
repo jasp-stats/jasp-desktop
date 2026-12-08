@@ -31,6 +31,39 @@ FocusScope
 	property alias isMainDataViewer:		dataTableView.isMainDataViewer
 	property real calculatedMinimumHeight:	200 * jaspTheme.uiScale + (!computeDataSetPanel.visible ? 0 : computeDataSetPanel.height + jaspTheme.generalAnchorMargin)
 
+	//Find bar: opened with Ctrl+F, searched through the view's find machinery so it walks exactly
+	//the shown cells the user sees. F3/Shift+F3 repeat the last search; while the grid itself has
+	//focus those keys are handled by DataSetViewBase (its ShortcutOverride suppresses these).
+	Shortcut
+	{
+		sequences:		["Ctrl+F"]
+		onActivated:	dataFindBar.openFind()
+	}
+	
+	Shortcut
+	{
+		sequence:		"F3"
+		onActivated:	if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+	}
+	
+	Shortcut
+	{
+		sequence:		"Shift+F3"
+		onActivated:	if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
+	}
+	
+	//Go to row/column: the small input in the status bar. A bare integer (or #N) jumps to that row
+	//number in the current column, any other text to the column by name/title.
+	Shortcut
+	{
+		sequences:		["Ctrl+G"]
+		onActivated:
+		{
+			goToInput.forceActiveFocus()
+			goToInput.selectAll()
+		}
+	}
+
 	Rectangle
 	{
 		color:			jaspTheme.white
@@ -120,6 +153,8 @@ FocusScope
 					{ text: qsTr("Cut"),			shortcut: qsTr("%1+X").arg(ctrlCmd),										func: function() { dataTableView.view.cut(point) },				icon: "menu-data-cut",		enabled: !isVirtual				},
 					{ text: qsTr("Copy"),			shortcut: qsTr("%1+C").arg(ctrlCmd),										func: function() { dataTableView.view.copy(point) },			icon: "menu-data-copy",		enabled: !isVirtual				},
 					{ text: qsTr("Paste"),			shortcut: qsTr("%1+V").arg(ctrlCmd),										func: function() { dataTableView.view.paste(point)},			icon: "menu-data-paste"										},
+					{ text: qsTr("Fill down"),		shortcut: qsTr("%1+D").arg(ctrlCmd),										func: function() { dataTableView.view.fillDown(); },										enabled: !isVirtual				},
+					{ text: qsTr("Fill right"),																					func: function() { dataTableView.view.fillRight(); },										enabled: !isVirtual				},
 					{ text: qsTr("Clear cells"),	shortcut: qsTr("Del"),														func: function() { dataTableView.view.cellsClear(); },			icon: "menu-cells-clear",	enabled: !isVirtual				},
 					{ text: qsTr("Undo: %1").arg(dataTableView.view.undoText()),	shortcut: qsTr("%1+Z").arg(ctrlCmd),		func: function() { dataTableView.view.undo() },					icon: "menu-undo",			enabled: dataTableView.view.undoText() !== ""	},
 					{ text: qsTr("Redo: %1").arg(dataTableView.view.redoText()),	shortcut: qsTr("%1+Shift+Z").arg(ctrlCmd),	func: function() { dataTableView.view.redo() },					icon: "menu-redo",			enabled: dataTableView.view.redoText() !== ""	},
@@ -130,7 +165,7 @@ FocusScope
 				{
 					menuModel.push({ text: "---" })
 					if (isCell)
-						menuModel.push({ text: qsTr("Select row"),									func: function() { dataTableView.view.rowSelect(			rowIndex) },					icon: "menu-row-select"				})
+						menuModel.push({ text: qsTr("Select row"),									func: function() { dataTableView.view.select(				rowIndex, -1) },				icon: "menu-row-select"				})
 					menuModel.push(
 						{ text: qsTr("Insert row above"),											func: function() { dataTableView.view.rowInsertBefore(		rowIndex) },					icon: "menu-row-insert-before"		},
 						{ text: qsTr("Insert row below"),											func: function() { dataTableView.view.rowInsertAfter(		rowIndex) },					icon: "menu-row-insert-after"		},
@@ -141,7 +176,7 @@ FocusScope
 				{
 					menuModel.push({ text: "---" });
 					if (isCell)
-						menuModel.push({ text: qsTr("Select column"),								func: function() { dataTableView.view.columnSelect(			columnIndex) },					icon: "menu-column-select"			})
+						menuModel.push({ text: qsTr("Select column"),								func: function() { dataTableView.view.select(				-1, columnIndex) },				icon: "menu-column-select"			})
 					menuModel.push(
 						{ text: qsTr("Delete column"),												func: function() { dataTableView.view.columnsDelete(		columnIndex) },					icon: "menu-column-remove"			},
 						{ text: qsTr("Insert column before"),										func: function() { dataTableView.view.columnInsertBefore(	columnIndex)				},	icon: "menu-column-insert-before"	},
@@ -151,6 +186,10 @@ FocusScope
 						{ text: qsTr("Insert constructor column after"),							func: function() { dataTableView.view.columnInsertAfter(	columnIndex, true, false)	},	icon: "menu-column-insert-after"	},
 						{ text: qsTr("Insert R column before"),										func: function() { dataTableView.view.columnInsertBefore(	columnIndex, true, true)	},	icon: "menu-column-insert-before"	},
 						{ text: qsTr("Insert R column after"),										func: function() { dataTableView.view.columnInsertAfter(	columnIndex, true, true)	},	icon: "menu-column-insert-after"	},
+						{ text:	"---" },
+						{ text: qsTr("None"),														func: function() { dataSetModel.clearRowSort() },											iconSource: dataSetModel.rowSortStateForColumn(columnIndex) === 0 ? jaspTheme.currentIconPath() + "check-mark.png" : ""	},
+						{ text: qsTr("Sort by name A-Z"),											func: function() { dataSetModel.sortColumn(					columnIndex, true) },			iconSource: dataSetModel.rowSortStateForColumn(columnIndex) === 1 ? jaspTheme.currentIconPath() + "check-mark.png" : ""	},
+						{ text: qsTr("Sort by name Z-A"),											func: function() { dataSetModel.sortColumn(					columnIndex, false) },			iconSource: dataSetModel.rowSortStateForColumn(columnIndex) === 2 ? jaspTheme.currentIconPath() + "check-mark.png" : ""	},
 						{ text:	"---" },
 						{ text: qsTr("Reverse values"),												func: function() { dataTableView.view.columnReverseValues(	columnIndex)				},	icon: "menu-column-reverse-values"	},
 						{ text: qsTr("Order labels by values"),										func: function() { dataTableView.view.columnautoSortByValues(	columnIndex)				},	icon: "menu-column-order-by-values"	}
@@ -170,7 +209,9 @@ FocusScope
 					
 					menuText		.push(!menu.hasOwnProperty("text")		? "???"			: menu["text"]								)
 					menuFunctions	.push(!menu.hasOwnProperty("func")		? function() {} : menu["func"]								)
-					menuIcons		.push(!menu.hasOwnProperty("icon")		? ""			: jaspTheme.iconPath + menu["icon"] + ".svg")
+					//iconSource carries a complete path (e.g. a png like the check-mark); icon is a name inside the theme icon dir (svg)
+					menuIcons		.push( menu.hasOwnProperty("iconSource")? menu["iconSource"]
+											: !menu.hasOwnProperty("icon")	? ""			: jaspTheme.iconPath + menu["icon"] + ".svg")
 					menuShortcuts	.push(!menu.hasOwnProperty("shortcut")	? ""			: menu["shortcut"]							)
 					menuEnabled		.push(!menu.hasOwnProperty("enabled")	? true			: menu["enabled"]							)
 				}
@@ -194,94 +235,50 @@ FocusScope
 				customMenu.show(fromItem, props, fromItemPos.x, fromItemPos.y);
 			}
 
-			Keys.onPressed: (event) =>
+			//The sort popup: the same three options and check-mark presentation the variables list's
+			//sort menu (SortMenuModel/SortMenuButton) uses, driven from the filter's sort spec.
+			function showSortMenu(fromItem, globalPos, columnIndex)
 			{
-				var controlPressed	= Boolean(event.modifiers & Qt.ControlModifier);
-				var shiftPressed	= Boolean(event.modifiers & Qt.ShiftModifier  );
+				var state	= dataSetModel.rowSortStateForColumn(columnIndex)
+				var check	= jaspTheme.currentIconPath() + "check-mark.png"
 
-				switch(event.key)
+				var menuModel =
+				[
+					{ text: qsTr("None"),				func: function() { dataSetModel.clearRowSort() },						iconSource: state === 0 ? check : ""	},
+					{ text: qsTr("Sort by name A-Z"),	func: function() { dataSetModel.sortColumn(columnIndex, true) },		iconSource: state === 1 ? check : ""	},
+					{ text: qsTr("Sort by name Z-A"),	func: function() { dataSetModel.sortColumn(columnIndex, false) },		iconSource: state === 2 ? check : ""	},
+				]
+
+				var menuText = [], menuIcons = [], menuFunctions = [], menuShortcuts = [], menuEnabled = []
+				for (var i = 0; i < menuModel.length; i++)
 				{
-				case Qt.Key_Delete:
-					event.accepted = true;
-					dataTableView.view.cellsClear();
-					break;
-
-				case Qt.Key_A:
-					if(controlPressed)
-					{
-						event.accepted = true;
-						dataTableView.view.selectAll();
-					}
-					break;
-									
-				case Qt.Key_C:
-					if(controlPressed && dataTableView.view.selectionMin.x >= 0 && dataTableView.view.selectionMin.y >= 0)
-					{
-						dataTableView.view.copy();
-						event.accepted = true;
-					}
-					break;
-		
-				case Qt.Key_X:
-					if(controlPressed && dataTableView.view.selectionMin.x >= 0 && dataTableView.view.selectionMin.y >= 0)
-					{
-						dataTableView.view.cut();
-						event.accepted = true;
-					}
-					break;
-		
-				case Qt.Key_V:
-					if(controlPressed && dataTableView.view.selectionMin.x >= 0 && dataTableView.view.selectionMin.y >= 0)
-					{
-						dataTableView.view.paste();
-						event.accepted = true;
-					}
-					break;
-
-				case Qt.Key_Home:
-						event.accepted = true;
-						mainWindowRoot.changeFocusToFileMenu();
-						break;
-									
-				
-				case Qt.Key_PageUp:
-					event.accepted = true;
-					if(shiftPressed)	contentX = Math.max(0, contentX - width)
-					else				contentY = Math.max(0, contentY - height)
-					break;
-								
-				case Qt.Key_PageDown:
-					event.accepted = true; 
-					if(shiftPressed)	contentX = Math.min(contentWidth  - width,  contentX + width)
-					else				contentY = Math.min(contentHeight - height, contentY + height)
-					break;
-				
-				case Qt.Key_Down:
-					event.accepted = true;
-					budgeDown();
-					break;
-				
-				case Qt.Key_Up:
-					event.accepted = true;
-					budgeUp();
-					break;
-				
-				case Qt.Key_Left:
-					event.accepted = true;
-					budgeLeft();
-					break;
-				
-				case Qt.Key_Right:
-					event.accepted = true;
-					budgeRight();
-					break;
-									
-				default:
-					event.accepted = false;
-					break;
+					menuText		.push(menuModel[i]["text"])
+					menuFunctions	.push(menuModel[i]["func"])
+					menuIcons		.push(menuModel[i]["iconSource"])
+					menuShortcuts	.push("")
+					menuEnabled		.push(true)
 				}
+
+				var props = {
+					"hasIcons":		true,
+					"model":		menuText,
+					"icons":		menuIcons,
+					"shortcut":		menuShortcuts,
+					"enabled":		menuEnabled,
+					"functionCall": function (index)
+					{
+						menuFunctions[index]();
+						customMenu.hideMenus()
+					}
+				};
+
+				var fromItemPos = fromItem.mapFromGlobal(globalPos.x, globalPos.y)
+
+				customMenu.show(fromItem, props, fromItemPos.x, fromItemPos.y);
 			}
 
+			//Keyboard handling (navigation, editing, clipboard, undo/redo) lives in DataSetViewBase (C++).
+			//The in-cell editor forwards its keys through DataSetViewBase::handleEditKey.
 
 			editDelegate:			DataTableViewEdit {}
 			itemDelegate:			DataTableViewItem {}
@@ -406,6 +403,66 @@ FocusScope
 						}
 					}
 					
+					//Go to row/column (Ctrl+G): a bare integer (or #N) jumps to that 1-based row number
+					//in the current column, any other text to the column by name/title. Unknown input
+					//briefly marks the field and reverts it.
+					TextField
+					{
+						id:						goToInput
+						placeholderText:		qsTr("Go to")
+						font:					jaspTheme.font
+						color:					jaspTheme.textEnabled
+						height:					rowLayoutStatusBar.height
+						padding:				0
+						
+						property bool notFound: false
+						
+						background:				Rectangle
+						{
+							color:				jaspTheme.controlBackgroundColor
+							border.color:		goToInput.notFound ? jaspTheme.red : jaspTheme.buttonBorderColor
+							border.width:		1
+							radius:				jaspTheme.borderRadius
+							implicitWidth:		100 * jaspTheme.uiScale
+							implicitHeight:		rowLayoutStatusBar.height
+						}
+						
+						onAccepted:
+						{
+							if(text.trim() === "")
+								return
+							
+							if(dataTableView.view.goTo(text))
+							{
+								text		= ""
+								notFound	= false
+								dataTableView.view.forceActiveFocus()
+							}
+							else
+							{
+								text		= ""
+								notFound	= true
+								goToFeedbackTimer.restart()
+							}
+						}
+						
+						Timer
+						{
+							id:				goToFeedbackTimer
+							interval:		1500
+							onTriggered:	goToInput.notFound = false
+						}
+					}
+					
+					Text
+					{
+						id:						selectionStatsText
+						text:					dataTableView.view.selectionStats
+						visible:				text !== ""
+						font:					jaspTheme.font
+						color:					jaspTheme.textEnabled
+					}
+					
 	
 					//Text
 					//{
@@ -415,6 +472,236 @@ FocusScope
 					//	color:					jaspTheme.textEnabled
 					//}
 					
+				}
+			}
+		}
+		
+		//The find bar: an overlay over the top of the grid. Typing here never reaches the grid's
+		//typing-to-edit (that only fires when the grid itself has the focus) and Escape from any of
+		//its children closes it and hands the focus back to the grid.
+		Rectangle
+		{
+			id:				dataFindBar
+			visible:		false
+			z:				100
+			color:			jaspTheme.grayMuchLighter
+			border.color:	jaspTheme.grayLighter
+			border.width:	1
+			
+			anchors
+			{
+				top:			dataStatusBar.bottom
+				right:			parent.right
+				topMargin:		jaspTheme.generalAnchorMargin
+				rightMargin:	jaspTheme.generalAnchorMargin
+			}
+			
+			width:		dataFindRows.implicitWidth	+ 2 * jaspTheme.generalAnchorMargin
+			height:		dataFindRows.implicitHeight	+ 2 * jaspTheme.generalAnchorMargin
+			
+			property bool showReplace: false
+			
+			function openFind()
+			{
+				visible = true
+				dataFindInput.forceActiveFocus()
+				dataFindInput.selectAll()
+				updateMatchCount() //a text that was already there gets its counter back
+			}
+			
+			function closeFind()
+			{
+				visible = false
+				dataTableView.view.forceActiveFocus()
+			}
+			
+			//Debounced on typing: remember the search (for F3/Shift+F3 in the grid) and jump to the
+			//first match from the current cell. The counter refreshes through findStateChanged.
+			function applySearch()
+			{
+				dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked)
+				
+				if(dataFindInput.text !== "")
+					dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+				else
+					updateMatchCount()
+			}
+			
+			function updateMatchCount()
+			{
+				if(!visible)
+					return
+				
+				var info = dataTableView.view.matchInfo(dataFindInput.text, dataFindCase.checked)
+				
+				if(dataFindInput.text === "")	matchCountText.text = ""
+				else if(info.total === 0)		matchCountText.text = qsTr("Not found")
+				else if(info.total < 0)			matchCountText.text = qsTr("Too many to count")
+				else if(info.current > 0)		matchCountText.text = qsTr("%1 of %2").arg(info.current).arg(info.total)
+				else							matchCountText.text = qsTr("%1 matches").arg(info.total)
+				
+				matchCountText.notFound = info.total === 0
+			}
+			
+			Keys.onEscapePressed: (event) => { closeFind(); event.accepted = true }
+			
+			Timer
+			{
+				id:				dataFindDebounce
+				interval:		300
+				onTriggered:	dataFindBar.applySearch()
+			}
+			
+			Connections
+			{
+				target: dataTableView.view
+				
+				function onFindStateChanged() { dataFindBar.updateMatchCount() }
+			}
+			
+			ColumnLayout
+			{
+				id:					dataFindRows
+				anchors.centerIn:	parent
+				spacing:			jaspTheme.generalAnchorMargin
+				
+				RowLayout
+				{
+					spacing:	jaspTheme.itemPadding
+					
+					TextField
+					{
+						id:					dataFindInput
+						placeholderText:	qsTr("Find")
+						font:				jaspTheme.font
+						color:				jaspTheme.textEnabled
+						padding:			0
+						
+						background: Rectangle
+						{
+							color:				jaspTheme.controlBackgroundColor
+							border.color:		jaspTheme.buttonBorderColor
+							border.width:		1
+							radius:				jaspTheme.borderRadius
+							implicitWidth:		180 * jaspTheme.uiScale
+							implicitHeight:		24 * jaspTheme.uiScale
+						}
+						
+						onTextChanged:
+						{
+							replaceReportText.text = ""
+							dataFindDebounce.restart()
+						}
+						
+						Keys.onReturnPressed:	(event) => { if(text !== "") dataTableView.view.findNext(text, dataFindCase.checked); event.accepted = true }
+						Keys.onEnterPressed:	(event) => { if(text !== "") dataTableView.view.findNext(text, dataFindCase.checked); event.accepted = true }
+					}
+					
+					Text
+					{
+						id:					matchCountText
+						property bool notFound: false
+						
+						text:		""
+						font:		jaspTheme.font
+						color:		notFound ? jaspTheme.red : jaspTheme.textEnabled
+						visible:	text !== ""
+					}
+					
+					JaspControls.RectangularButton
+					{
+						iconSource:	jaspTheme.currentIconPath() + "arrow-up.png"
+						toolTip:	qsTr("Find previous (Shift+F3)")
+						onClicked:	dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
+					}
+					
+					JaspControls.RectangularButton
+					{
+						iconSource:	jaspTheme.currentIconPath() + "arrow-down.png"
+						toolTip:	qsTr("Find next (F3)")
+						onClicked:	dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+					}
+					
+					JaspControls.CheckBox
+					{
+						id:					dataFindCase
+						text:				qsTr("Match case")
+						
+						onCheckedChanged:
+						{
+							replaceReportText.text = ""
+							dataFindDebounce.restart()
+						}
+					}
+					
+					JaspControls.RectangularButton
+					{
+						iconSource:	jaspTheme.currentIconPath() + (dataFindBar.showReplace ? "expander-arrow-up.png" : "expander-arrow-down.png")
+						toolTip:	dataFindBar.showReplace ? qsTr("Hide replace") : qsTr("Show replace")
+						onClicked:	dataFindBar.showReplace = !dataFindBar.showReplace
+					}
+					
+					JaspControls.RectangularButton
+					{
+						iconSource:	jaspTheme.currentIconPath() + "close-button.png"
+						toolTip:	qsTr("Close (Escape)")
+						onClicked:	dataFindBar.closeFind()
+					}
+				}
+				
+				RowLayout
+				{
+					visible:	dataFindBar.showReplace
+					spacing:	jaspTheme.itemPadding
+					
+					TextField
+					{
+						id:					dataReplaceInput
+						placeholderText:	qsTr("Replace with")
+						font:				jaspTheme.font
+						color:				jaspTheme.textEnabled
+						padding:			0
+						
+						background: Rectangle
+						{
+							color:				jaspTheme.controlBackgroundColor
+							border.color:		jaspTheme.buttonBorderColor
+							border.width:		1
+							radius:				jaspTheme.borderRadius
+							implicitWidth:		180 * jaspTheme.uiScale
+							implicitHeight:		24 * jaspTheme.uiScale
+						}
+						
+						Keys.onReturnPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
+						Keys.onEnterPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
+					}
+					
+					JaspControls.RectangularButton
+					{
+						text:		qsTr("Replace")
+						toolTip:	qsTr("Replace in the current cell and find the next match")
+						onClicked:	dataTableView.view.replaceCurrent(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
+					}
+					
+					JaspControls.RectangularButton
+					{
+						text:		qsTr("Replace All")
+						toolTip:	qsTr("Replace every match in the shown data as one undoable step")
+						onClicked:
+						{
+							var replaced = dataTableView.view.replaceAll(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
+							replaceReportText.text = replaced > 0 ? qsTr("Replaced %1").arg(replaced) : qsTr("Nothing replaced")
+						}
+					}
+					
+					Text
+					{
+						id:			replaceReportText
+						text:		""
+						font:		jaspTheme.font
+						color:		jaspTheme.textEnabled
+						visible:	text !== ""
+					}
 				}
 			}
 		}

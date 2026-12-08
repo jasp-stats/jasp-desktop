@@ -56,6 +56,13 @@ public slots:
 	void		rowsDeleteSelected();
 	void		cellsClear();
 
+	void		fillDown()				override;
+	void		fillRight()				override;
+
+	void		persistColumnWidth(int column, int width)			override;
+	void		ensureVirtualAreaForCurrentCell();
+	void		ensureVirtualAreaForViewport();
+
 	void		undo()									{ _expandedModel->undo();				}
 	void		redo()									{ _expandedModel->redo();				}
 	QString		undoText()								{ return _expandedModel->undoText();	}
@@ -73,6 +80,14 @@ public slots:
 protected:
 	void		_copy(QPoint where, bool clear);
 	void		setRolenames()								override;
+
+	//Keyboard-triggered actions (see DataSetViewBase::keyPressEvent)
+	void		doCopy()				override	{ copy();		}
+	void		doCut()					override	{ cut();		}
+	void		doPaste()				override	{ paste();		}
+	void		doUndo()				override	{ undo();		}
+	void		doRedo()				override	{ redo();		}
+	void		clearSelectedCells()	override	{ cellsClear();	}
 
 
 	ExpandDataProxyModel								*	_expandedModel			 = nullptr;

@@ -27,6 +27,9 @@ Rectangle
 		anchors.fill:		parent
 		//enabled:			ribbonModel.dataMode
 		hoverEnabled:		true
+		//The row header owns its press in data mode: dragging over headers must extend the
+		//selection, not flick the view.
+		preventStealing:	ribbonModel.dataMode
 		ToolTip.visible:	containsMouse
 		ToolTip.text:		qsTr("Click here to select the row, hold shift for selecting multiple.")
 		ToolTip.timeout:	3000
@@ -34,19 +37,26 @@ Rectangle
 		ToolTip.toolTip.background:		Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 		cursorShape:		Qt.PointingHandCursor
 		acceptedButtons:	Qt.LeftButton | Qt.RightButton
-		onClicked: 			(mouseEvent)=>
+		onPressed: 			(mouseEvent)=>
 							{
 								if(mouseEvent.button === Qt.LeftButton)
+								{
+									dataTableView.view.forceActiveFocus()
 									dataTableView.view.select(rowIndex, -1, mouseEvent.modifiers & Qt.ShiftModifier, mouseEvent.modifiers & Qt.ControlModifier);
-								
+								}
+							}
+
+		onPositionChanged:	(mouseEvent) =>
+							{
+								//Dragging over row headers extends the selection across rows
+								if((mouseEvent.buttons & Qt.LeftButton) && !(mouseEvent.modifiers & Qt.ControlModifier))
+									dataTableView.view.select(rowIndex, -1, true, false)
+							}
+
+		onClicked: 			(mouseEvent)=>
+							{
 								if(mouseEvent.button === Qt.RightButton)
 									dataTableView.showPopupMenu(parent, mapToGlobal(mouseEvent.x, mouseEvent.y), rowIndex, -1);
 							}
-		
-		onPositionChanged:	(mouseEvent) =>
-		{
-			if(ribbonModel.dataMode && Boolean(mouseEvent.modifiers & Qt.ShiftModifier))
-				dataTableView.view.selectHover(rowIndex, -1)
-		}
 	}
 }

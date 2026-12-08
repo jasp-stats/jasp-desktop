@@ -18,6 +18,8 @@
 #include "rbridge.h"
 #include <json/json.h>
 #include "dataset.h"
+#include "datasettablemodel.h"
+#include "filter.h"
 #include "appinfo.h"
 #include "tempfiles.h"
 #include "log.h"
@@ -45,6 +47,13 @@ std::string						computedColumnFilter	= "";
 
 char** rbridge_getLabels(const Labels &levels, size_t &nbLevels);
 char** rbridge_getLabels(const std::vector<std::string> &levels, size_t &nbLevels);
+
+//The row-sorted variants of the read entries: the analysis reads deliver the rows in the order the
+//filter's sort defines (what the data view shows is what R gets delivered), while the computed-column
+//environment reads stay in raw row order - their R result is written back positionally per filter
+//mask (Column::overwriteDataAndType), a sorted delivery there would scramble the values over the rows.
+static RBridgeColumn * rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery);
+static RBridgeColumn * rbridge_readDataSetRequestedImpl(size_t * colMax, bool obeyFilter, bool sortedDelivery);
 
 size_t _logWriteFunction(const void * buf, size_t len)
 {
@@ -397,7 +406,7 @@ extern "C" RBridgeColumn* STDCALL rbridge_readFullDataSetHelper(size_t * colMax,
 		colHeaders[i].type = (int)columns[i]->type();
 	}
 
-	RBridgeColumn * returnThis = rbridge_readDataSet(colHeaders, (*colMax), obeyFilter);
+	RBridgeColumn * returnThis = rbridge_readDataSetImpl(colHeaders, (*colMax), obeyFilter, true);
 
 	for(int i=0; i<(*colMax); i++)
 		free(colHeaders[i].name);
@@ -428,13 +437,18 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForFilteringCompCol(size_t 
 	//those are loaded, resolved to the columns and types they ask for.
 	datasetWanted = ColumnEncoder::columnEncoder()->colsPlusTypesFor(filterColumnsUsed);
 
-	return rbridge_readDataSetRequested(colMax, obeyFilter);
+	return rbridge_readDataSetRequestedImpl(colMax, obeyFilter, false);
 }
 
 static RBridgeColumn*	datasetStatic = nullptr;
 static int				datasetColMax = 0;
 
 extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter)
+{
+	return rbridge_readDataSetImpl(colHeaders, colMax, obeyFilter, true);
+}
+
+static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery)
 {
 	if (colHeaders == nullptr)
 		return nullptr;
@@ -452,6 +466,14 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 	if (obeyFilter && rbridge_dataSet->rowCount() > 0 && rbridge_dataSet->shownFilter()->filtered().empty())
 		obeyFilter = false;
 
+	//Sorted delivery: when the filter of this read carries a row sort, the rows must reach R in
+	//exactly the order the data view shows them for that filter ("a filter is a dataset view") -
+	//same proxy, same comparator (RowSorter). Without a sort nothing changes: the mask path below
+	//runs exactly as it always did.
+	intvec sortedDeliveryOrder;
+	if(obeyFilter && sortedDelivery && rbridge_dataSet->shownFilter())
+		sortedDeliveryOrder = DataSetTableModel::sortedDeliveryRows(rbridge_dataSet, rbridge_dataSet->shownFilter());
+
 	const Columns & columns = rbridge_dataSet->columns();
 
 	if (datasetStatic != nullptr)
@@ -462,18 +484,39 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 
 	size_t filteredRowCount = obeyFilter ? rbridge_dataSet->shownFilter()->filteredRowCount() : rbridge_dataSet->rowCount();
 
+	//The mask path gathers the values per accepted row in raw row order, while the sorted delivery
+	//is a permutation of exactly those accepted rows: to reorder the gathered values we need each
+	//raw row's position among the accepted rows.
+	intvec acceptedRank;
+	if(!sortedDeliveryOrder.empty())
+	{
+		const boolvec & mask = rbridge_dataSet->shownFilter()->filtered();
+		acceptedRank.resize(rbridge_dataSet->rowCount(), -1);
+
+		for(size_t row = 0, accepted = 0; row < acceptedRank.size(); row++)
+			if(mask.size() <= row || mask[row])
+				acceptedRank[row] = int(accepted++);
+	}
+
 	// lets make some rownumbers/names for R that takes into account being filtered or not!
 	datasetStatic[colMax].ints		= filteredRowCount == 0 ? nullptr : static_cast<int*>(calloc(filteredRowCount, sizeof(int)));
 	datasetStatic[colMax].nbRows	= filteredRowCount;
-	int filteredRow					= 0;
 
-	//If you change anything here, make sure that "label outliers" in Descriptives still works properly (including with filters)
-	for(size_t i=0; i<rbridge_dataSet->rowCount() && filteredRow < datasetStatic[colMax].nbRows; i++)
-		if(
-			!obeyFilter ||
-					(rbridge_dataSet->shownFilter()->filtered().size() > i && rbridge_dataSet->shownFilter()->filtered()[i])
-		)
-			datasetStatic[colMax].ints[filteredRow++] = int(i + 1); //R needs 1-based index
+	if(!sortedDeliveryOrder.empty())
+		for(size_t rowNo = 0; rowNo < sortedDeliveryOrder.size(); rowNo++)
+			datasetStatic[colMax].ints[rowNo] = sortedDeliveryOrder[rowNo] + 1; //R needs 1-based index
+	else
+	{
+		int filteredRow = 0;
+
+		//If you change anything here, make sure that "label outliers" in Descriptives still works properly (including with filters)
+		for(size_t i=0; i<rbridge_dataSet->rowCount() && filteredRow < datasetStatic[colMax].nbRows; i++)
+			if(
+				!obeyFilter ||
+						(rbridge_dataSet->shownFilter()->filtered().size() > i && rbridge_dataSet->shownFilter()->filtered()[i])
+			)
+				datasetStatic[colMax].ints[filteredRow++] = int(i + 1); //R needs 1-based index
+	}
 
 	//std::cout << "reading " << colMax << " columns!\nRowCount: " << filteredRowCount << "" << std::endl;
 
@@ -496,20 +539,28 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 
 		resultCol.nbRows		= filteredRowCount;
 		resultCol.dropLevels	= column->shouldDropLevels();
-		
+
+		//The values are gathered with the very same filter mask as the unsorted path (so the level
+		//list matches byte-for-byte) and only then scattered into the delivery order.
+		boolvec filterToUse;
+		if(obeyFilter)
+			filterToUse = rbridge_dataSet->shownFilter()->filtered();
+
 		if (requestedType == columnType::scale)
 		{
 			int rowNo = 0;
 					
 			resultCol.isScale	= true;
 			resultCol.doubles	= (double*)calloc(filteredRowCount, sizeof(double));
-			
-			boolvec filterToUse;
-			if(obeyFilter)
-				filterToUse = rbridge_dataSet->shownFilter()->filtered();
 
-			for(double value : column->dataAsRDoubles(filterToUse))
-				resultCol.doubles[rowNo++] = value;
+			doublevec values = column->dataAsRDoubles(filterToUse);
+
+			if(!sortedDeliveryOrder.empty() && values.size() == sortedDeliveryOrder.size())
+				for(size_t delivered = 0; delivered < sortedDeliveryOrder.size(); delivered++)
+					resultCol.doubles[rowNo++] = values[acceptedRank[sortedDeliveryOrder[delivered]]];
+			else
+				for(double value : values)
+					resultCol.doubles[rowNo++] = value;
 		}
 		else // if (requestedType != ColumnType::scale)
 		{
@@ -518,13 +569,13 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 			resultCol.isOrdinal = (requestedType == columnType::ordinal);
 			
 			intvec vals;
-			boolvec filterToUse;
-			if(obeyFilter)
-				filterToUse = rbridge_dataSet->shownFilter()->filtered();
-			
 			stringvec levels = column->dataAsRLevels(vals, filterToUse);
 			
-			memcpy(resultCol.ints, vals.data(), vals.size() * sizeof(int));
+			if(!sortedDeliveryOrder.empty() && vals.size() == sortedDeliveryOrder.size())
+				for(size_t delivered = 0; delivered < sortedDeliveryOrder.size(); delivered++)
+					resultCol.ints[delivered] = vals[acceptedRank[sortedDeliveryOrder[delivered]]];
+			else
+				memcpy(resultCol.ints, vals.data(), vals.size() * sizeof(int));
 			
 			resultCol.labels = rbridge_getLabels(levels, resultCol.nbLabels);
 		}
@@ -542,7 +593,7 @@ void __freeRBridgeColumnType(RBridgeColumnType *columns, size_t colMax)
 	delete[](columns);
 }
 
-extern "C" RBridgeColumn* STDCALL rbridge_readDataSetRequested(size_t * colMax, bool obeyFilter)
+static RBridgeColumn* rbridge_readDataSetRequestedImpl(size_t * colMax, bool obeyFilter, bool sortedDelivery)
 {
 	//Point the process-global ColumnEncoder at the shown dataset before encoding the wanted columns
 	//below. rbridge_readDataSet() at the end of this function does this too, but by then the names
@@ -612,11 +663,16 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSetRequested(size_t * colMax, 
         (*colMax)++;
     }
 
-	RBridgeColumn * theData = rbridge_readDataSet(requestedColumns, *colMax, obeyFilter);
+	RBridgeColumn * theData = rbridge_readDataSetImpl(requestedColumns, *colMax, obeyFilter, sortedDelivery);
 
 	__freeRBridgeColumnType(requestedColumns, *colMax);
 
 	return theData;
+}
+
+extern "C" RBridgeColumn* STDCALL rbridge_readDataSetRequested(size_t * colMax, bool obeyFilter)
+{
+	return rbridge_readDataSetRequestedImpl(colMax, obeyFilter, true);
 }
 
 extern "C" char** STDCALL rbridge_readDataColumnNames(size_t * colMax)

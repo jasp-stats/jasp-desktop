@@ -35,18 +35,79 @@ void ExpandDataProxyModel::onCurrentUndoStackChanged()
 	emit undoChanged();
 }
 
+void ExpandDataProxyModel::setSourceModel(QAbstractItemModel * newSourceModel)
+{
+	//A new source means a new (or reloaded) dataset: the grown blank area resets to its floor.
+	_extraRows = EXTRA_ROWS;
+	_extraCols = EXTRA_COLS;
+
+	//The virtual rows/columns break QIdentityProxyModel's persistent-index handling: during a source
+	//LAYOUT change (the row sort!) Qt's dance maps every persistent index above us through mapToSource
+	//(createSourceIndex) and registers the result on the source's QSortFilterProxyModel, whose
+	//store_persistent_indexes() then dereferences the pointers. That crashed (SEGV inside
+	//QSortFilterProxyModel::sort) whenever any selection existed, because selections are persistent
+	//indexes. Skip the dance and forward the layout signals ourselves: the view still rebuilds on a
+	//sort, and selections simply stay position-based across it, like a spreadsheet's.
+	setHandleSourceLayoutChanges(false);
+
+	QIdentityProxyModel::setSourceModel(newSourceModel);
+
+	if (QIdentityProxyModel::sourceModel())
+	{
+		connect(QIdentityProxyModel::sourceModel(), &QAbstractItemModel::layoutAboutToBeChanged, this, [this](const QList<QPersistentModelIndex> & parents, QAbstractItemModel::LayoutChangeHint hint)
+		{
+			emit layoutAboutToBeChanged(parents, hint);
+		});
+		connect(QIdentityProxyModel::sourceModel(), &QAbstractItemModel::layoutChanged, this, [this](const QList<QPersistentModelIndex> & parents, QAbstractItemModel::LayoutChangeHint hint)
+		{
+			emit layoutChanged(parents, hint);
+		});
+	}
+}
+
 int ExpandDataProxyModel::rowCount(const QModelIndex &) const
 {
 	if (!sourceModel())
 		return 0;
-	return sourceModel()->rowCount() + (_expandDataSet ? EXTRA_ROWS : 0);
+	return sourceModel()->rowCount() + (_expandDataSet ? _extraRows : 0);
 }
 
 int ExpandDataProxyModel::columnCount(const QModelIndex &) const
 {
 	if (!sourceModel())
 		return 0;
-	return sourceModel()->columnCount() + (_expandDataSet ? EXTRA_COLS : 0);
+	return sourceModel()->columnCount() + (_expandDataSet ? _extraCols : 0);
+}
+
+void ExpandDataProxyModel::ensureVirtualAreaAround(int row, int col, int marginRows, int marginCols)
+{
+	if (!_expandDataSet || !sourceModel())
+		return;
+
+	//Grow the blank area in chunks so a long scroll does not spam insert signals per row/column.
+	const int neededRows = row + marginRows - sourceModel()->rowCount() + 1;
+	if (neededRows > _extraRows)
+	{
+		const int newExtra	= std::max(neededRows, _extraRows + EXTRA_ROWS);
+		const int first		= sourceModel()->rowCount() + _extraRows;
+		const int last		= sourceModel()->rowCount() + newExtra - 1;
+
+		beginInsertRows({}, first, last);
+		_extraRows = newExtra;
+		endInsertRows();
+	}
+
+	const int neededCols = col + marginCols - sourceModel()->columnCount() + 1;
+	if (neededCols > _extraCols)
+	{
+		const int newExtra	= std::max(neededCols, _extraCols + EXTRA_COLS);
+		const int first		= sourceModel()->columnCount() + _extraCols;
+		const int last		= sourceModel()->columnCount() + newExtra - 1;
+
+		beginInsertColumns({}, first, last);
+		_extraCols = newExtra;
+		endInsertColumns();
+	}
 }
 
 QVariant ExpandDataProxyModel::data(const QModelIndex &indexP, int role) const
@@ -91,7 +152,9 @@ QVariant ExpandDataProxyModel::headerData(int section, Qt::Orientation orientati
 			case int(dataPkgRoles::filter):							return false;
 			case int(dataPkgRoles::computedColumnError):			return "";
 			case int(dataPkgRoles::columnType):						return int(columnType::unknown);
-			case int(dataPkgRoles::maxColString):					return "XXXXXXXXXXX";
+			case int(dataPkgRoles::columnWidthOverride):			return QVariant(); //virtual columns are never width-overridden
+			case int(dataPkgRoles::maxColString):					return QVariant(); //no contents to measure: use the fallback width below
+			case int(dataPkgRoles::columnWidthFallback):			return 96;
 			default:												return "";
 			}
 	}
@@ -123,6 +186,12 @@ QModelIndex ExpandDataProxyModel::index(int row, int column, const QModelIndex &
 {
 	if (!sourceModel())
 		return QModelIndex();
+
+	//Real cells carry the source's internal pointer, like QIdentityProxyModel::index does via
+	//mapFromSource: our bare createIndex used to hand out null pointers, and every proxy-machinery
+	//path that maps through mapToSource (createSourceIndex) then dereferences them.
+	if (row < sourceModel()->rowCount() && column < sourceModel()->columnCount())
+		return createIndex(row, column, sourceModel()->index(row, column).internalPointer());
 
 	return createIndex(row, column);
 }
@@ -548,6 +617,19 @@ Json::Value ExpandDataProxyModel::serializedColumn(int col)
 		return ds->column(rawCol)->serialize();
 
 	return Json::nullValue;
+}
+
+Column * ExpandDataProxyModel::columnShownAt(int col) const
+{
+	DataSet * ds = dataSetSourceModel();
+	if (!ds)
+		return nullptr;
+
+	int rawCol = shownToRaw(col, false);
+	if (rawCol >= 0 && rawCol < ds->columnCount())
+		return ds->column(rawCol);
+
+	return nullptr;
 }
 
 DataSet	* ExpandDataProxyModel::dataSetSourceModel() const 

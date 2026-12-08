@@ -110,6 +110,13 @@ DataSet::~DataSet()
 		
 	_emptyValues	= nullptr;
 	_defaultFilter	= nullptr;
+
+	//Detach the shown column *before* the (QObject-child) columns are destroyed below: otherwise the
+	//first destroyed column that is the shown one calls setShownColumn(nullptr) -> setShownDataSet,
+	//which dereferences this dataset's already-deleted encoder while the workspace is destructing
+	//(SEGV at teardown, hit when several datasets lived in one workspace).
+	_shownColumn	= nullptr;
+	_shownFilter	= nullptr;
 }
 
 void DataSet::deleteShownFilter()
@@ -972,18 +979,24 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 	if(_revision < db().dataSetGetRevision(_dataSetId))
 	{
 		dbLoad(-1, progressCallback);
-		
+
+		//A nameless column is a transient state (columns are inserted before they are named, by
+		//the importer and by manual column insertion): reporting one as changed or removed makes
+		//Filter::datasetChanged rewrite filter code around an empty name.
+		prevCols.erase("");
 		newColumns		= prevCols.size() < _columns.size();
 		rowCountChanged = rowCountPrev != rowCount();
-		
-		
+
+
 		colsChanged.clear();
 		for(Column * col : _columns)
 		{
-			colsChanged.push_back(col->name());
 			prevCols.erase(col->name());
+
+			if(!col->name().empty())
+				colsChanged.push_back(col->name());
 		}
-		
+
 		colsRemoved = stringvec(prevCols.begin(), prevCols.end());
 		
 		emit datasetChanged(_dataSetId, tq(colsChanged), tq(colsRemoved), {}, rowCountChanged, newColumns);
@@ -1024,7 +1037,9 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 			if(col->checkForUpdates())
 			{
 				somethingChanged = true;
-				colsChanged.push_back(col->name());
+
+				if(!col->name().empty()) //a nameless column is transient (inserted before it is named), never a change to report
+					colsChanged.push_back(col->name());
 			}
 		
 		colsRemoved		. clear();
@@ -1404,7 +1419,15 @@ stringset DataSet::findUsedColumnNames(std::string searchThis)
 	//Instead we'll make use of the encode->decode not being symmetrical (for the results to be less ugly) and dropping the type
 
 	for(const std::string & colPlusType : columnsWithTypeFound)
-		columnsFound.insert(ColumnEncoder::decode(view->encode(colPlusType)));
+	{
+		const std::string colName = ColumnEncoder::decode(view->encode(colPlusType));
+
+		//An empty name is a transient mint entry (columns are inserted before they are named),
+		//never a column reference; letting it into the used-columns set makes a later reload
+		//report "" as removed, which rewrites filter code around an empty name.
+		if(!colName.empty())
+			columnsFound.insert(colName);
+	}
 
 	return columnsFound;
 }
@@ -1509,6 +1532,14 @@ bool DataSet::setData(const QModelIndex &index, const QVariant &value, int role)
 							isVals	= role == int(dataPkgRoles::valuesStrList);
 		QVariantList		listVar	= isPair || isVals ? value.toList()	: QVariantList{ value };
 		bool				aChange = false;
+
+		//Snapshot what a *structural* edit would change, so the edit can be classified once it is in:
+		//setStringValue can flip an empty column's type on its first value. A label being added (a new
+		//distinct value in a labeled column) or orphan-removed below is NOT structural: no grid cell
+		//other than the edited one changes display, the labels editor never lived off the DataSet reset
+		//(it reads the column through ColumnModel, which does not reset on value edits either way), and
+		//the variables-list previews refresh on the dataChanged/datasetChanged that go out for either path.
+		const columnType	typeBefore		= column->type();
 		
 		if(!isVals)
 		{
@@ -1536,15 +1567,42 @@ bool DataSet::setData(const QModelIndex &index, const QVariant &value, int role)
 			column->nonFilteredCountersReset();
 			column->labelsHandleAutoSort();
 
-			refresh();
-			handleColumnChanged(column);
-			handleLabelsReordered(column);
-			
-			//Probably the labelfilter thing and the constructor thing should
-			if(column->hasLabelFilter())
+			//A *structural* edit (type flip, or a column with an active label filter - the row mask may
+			//change) keeps the full reset. Every other edit is announced as a scoped dataChanged instead:
+			//the view updates the one cell in place (DataSetViewBase::modelDataChanged) and the selection
+			//survives, like a spreadsheet's. This choice is invisible to the engine: it reads data through
+			//the database revisions whenever a run happens, and the encoder is (re)asserted in
+			//handleDataSetChanged - both run for either path, because they ride what DataSet and Column do,
+			//not what the qt model signals do.
+			if(column->type() != typeBefore || column->hasLabelFilter())
 			{
-				emit labelFilterChanged();
-				runFilters(tq(column->name()));
+				refresh();
+				handleColumnChanged(column);
+				handleLabelsReordered(column);
+				
+				//Probably the labelfilter thing and the constructor thing should
+				if(column->hasLabelFilter())
+				{
+					emit labelFilterChanged();
+					runFilters(tq(column->name()));
+				}
+			}
+			else
+			{
+				//Only this range of cells changed: announce exactly that, with the roles a cell's display
+				//is built from. The row mask did not change, so no filter/lines roles go out (those would
+				//needlessly push the view into a full rebuild).
+				const int	lastRow = std::min(int(index.row()) + int(listVar.size()) - 1, rowCount() - 1);
+
+				emit dataChanged(index, index.sibling(lastRow, index.column()),
+								{	Qt::DisplayRole,
+									int(dataPkgRoles::value),
+									int(dataPkgRoles::label),
+									int(dataPkgRoles::shadowDisplay),
+									int(dataPkgRoles::noSepaDisplay) });
+
+				handleColumnChanged(column);
+				handleLabelsReordered(column);
 			}
 		}
 		
@@ -1630,6 +1688,7 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 		}
 		case int(dataPkgRoles::maxColumnHeaderString):			return headerData(section, orientation, Qt::DisplayRole).toString() + "XXX";
 		case int(dataPkgRoles::maxRowHeaderString):				return QString::number(rowCount())		+ "XXX";
+		case int(dataPkgRoles::columnWidthOverride):			return		!col || col->displayWidth() <= 0	? QVariant()	: col->displayWidth();
 		case Qt::TextAlignmentRole:								return QVariant(Qt::AlignCenter);
 		case int(dataPkgRoles::filter):							return		!col ? false							: col->hasLabelFilter() || getColumnInDragNDropShownFilter(col);
 		case Qt::DisplayRole:									[[fallthrough]];
@@ -2172,6 +2231,52 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 	stringvec		missingColumns;
 
 	emit datasetChanged(_dataSetId, tq(changed), tq(missingColumns), tq(changeNameColumns), rowCountChanged, colCountChanged);
+
+	//Announce the pasted values to the views like any other edit (see DataSet::setData): a column
+	//with an active label filter can have its row mask changed by the paste -> full reset + filter
+	//re-run; otherwise one scoped dataChanged covers the pasted rectangle, so the view updates the
+	//cells in place and the selection survives. The structural parts already announced themselves
+	//on the way here: growth reset via setRowCount, new columns via setColumnCount/insertColumns,
+	//and a type flip via Column::setType. Note the growth reset happens BEFORE the values are
+	//written (setRowCount is called first), so the post-write announcement below is what makes the
+	//new values visible at all.
+	bool anyLabelFilter = false;
+	for(const std::string & changedName : changed)
+		if(Column * changedCol = column(changedName); changedCol && changedCol->hasLabelFilter())
+			anyLabelFilter = true;
+
+	if(anyLabelFilter)
+	{
+		emit labelFilterChanged();
+		refresh();
+		runFilters(tq(changed.size() > 0 ? changed[0] : ""));
+	}
+	else if(rowMax > 0 && colMax > 0)
+	{
+		const int	lastCol	= std::min(int(col + colMax) - 1, int(columnCount()) - 1);
+
+		//One dataChanged per changed column: a column that received LABELS must announce its whole
+		//height, because a pasted label (re)defines the display of every row that shares its value -
+		//not just the pasted cells. Columns that only got values announce exactly the pasted rows.
+		for(int c = 0; c < colMax && int(col) + c < columnCount(); c++)
+		{
+			const bool	gotLabels	= labels.size() > size_t(c) && std::any_of(labels[c].begin(), labels[c].end(), [](const QString & l){ return !l.isEmpty(); });
+			const int	firstRow	= gotLabels ? 0 : int(row),
+						lastRow		= gotLabels ? int(rowCount()) - 1 : std::min(int(row + rowMax) - 1, int(rowCount()) - 1);
+
+			emit dataChanged(index(firstRow, int(col) + c), index(lastRow, int(col) + c),
+							{	Qt::DisplayRole,
+								int(dataPkgRoles::value),
+								int(dataPkgRoles::label),
+								int(dataPkgRoles::shadowDisplay),
+								int(dataPkgRoles::noSepaDisplay) });
+		}
+
+		//Columns that (re)named themselves during the paste must restyle the headers too (the header
+		//items are styled from headerData at creation time).
+		if(changeNameColumns.size() > 0)
+			emit headerDataChanged(Qt::Horizontal, int(col), lastCol);
+	}
 }
 
 

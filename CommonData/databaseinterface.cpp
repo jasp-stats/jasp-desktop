@@ -189,6 +189,19 @@ void DatabaseInterface::_upgradeDBStatements(Version originalVersion)
 	if(!tableHasColumn("DataSets", "importLocale"))
 		runStatements("ALTER TABLE DataSets ADD COLUMN importLocale TEXT DEFAULT \"\";");
 
+	//Per-column display width the user dragged in the data view (presentation state, not data:
+	//so also not tied to a version, just an existence check like the columns above). NULL/-1 = auto width.
+	if(!tableHasColumn("Columns", "displayWidth"))
+		runStatements("ALTER TABLE Columns ADD COLUMN displayWidth INT NULL;");
+
+	//The per-filter row sort (the order the rows of a filtered dataset view are shown in and
+	//delivered to R in) is presentation state too, so just like the displayWidth above it is added
+	//purely on an existence check and not tied to a version. NULL = no sort.
+	if(!tableHasColumn("Filters", "sortColumn"))
+		runStatements("ALTER TABLE Filters ADD COLUMN sortColumn		TEXT NULL;");
+	if(!tableHasColumn("Filters", "sortDescending"))
+		runStatements("ALTER TABLE Filters ADD COLUMN sortDescending	INT NULL;");
+
 
 }
 
@@ -552,7 +565,7 @@ void DatabaseInterface::filterUpdate(int filterIndex, const std::string & rFilte
 	runStatements("UPDATE Filters SET rFilter=?, generatedFilter=?, constructorJson=?, constructorR=?, name=?, invalidated=? WHERE id = ?;", prepare);
 }
 
-void DatabaseInterface::filterLoad(int filterIndex, std::string & rFilter, std::string & generatedFilter, std::string & constructorJson, std::string & constructorR, int & revision, std::string & name, bool & invalidated)
+void DatabaseInterface::filterLoad(int filterIndex, std::string & rFilter, std::string & generatedFilter, std::string & constructorJson, std::string & constructorR, int & revision, std::string & name, bool & invalidated, std::string & sortColumn, bool & sortDescending)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::filterLoad);
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
@@ -564,7 +577,7 @@ void DatabaseInterface::filterLoad(int filterIndex, std::string & rFilter, std::
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 7);
+		assert(colCount == 9);
 		rFilter			= _wrap_sqlite3_column_text(stmt, 0);
 		generatedFilter	= _wrap_sqlite3_column_text(stmt, 1);
 		constructorJson	= _wrap_sqlite3_column_text(stmt, 2);
@@ -572,9 +585,32 @@ void DatabaseInterface::filterLoad(int filterIndex, std::string & rFilter, std::
 		revision		= sqlite3_column_int(		stmt, 4);
 		name			= _wrap_sqlite3_column_text(stmt, 5);
 		invalidated		= sqlite3_column_int(		stmt, 6);
+		sortColumn		= _wrap_sqlite3_column_text(stmt, 7); //NULL comes out as "", which is "no sort"
+		sortDescending	= sqlite3_column_int(		stmt, 8);
 	};
 
-	runStatements("SELECT rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated FROM Filters WHERE id = ?;", prepare, processRow);
+	runStatements("SELECT rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending FROM Filters WHERE id = ?;", prepare, processRow);
+}
+
+void DatabaseInterface::filterSetSort(int filterIndex, const std::string & sortColumn, bool sortDescending)
+{
+	JASPTIMER_SCOPE(DatabaseInterface::filterSetSort);
+	runStatements("UPDATE Filters SET sortColumn=?, sortDescending=? WHERE id = ?;", [&](sqlite3_stmt * stmt)
+	{
+		//An empty name means the sort was removed: store NULL so "no sort" is recognizable in the file itself
+		if(sortColumn.empty())
+		{
+			sqlite3_bind_null(stmt,	1);
+			sqlite3_bind_null(stmt,	2);
+		}
+		else
+		{
+			sqlite3_bind_text(stmt, 1, sortColumn.c_str(),	sortColumn.length(),	SQLITE_TRANSIENT);
+			sqlite3_bind_int (stmt, 2, sortDescending ? 1 : 0);
+		}
+
+		sqlite3_bind_int (stmt,	3, filterIndex);
+	});
 }
 
 std::string DatabaseInterface::filterLoadErrorMsg(int filterIndex)
@@ -1584,6 +1620,16 @@ void DatabaseInterface::columnSetDescription(int columnId, const std::string & d
 	});
 }
 
+void DatabaseInterface::columnSetDisplayWidth(int columnId, int displayWidth)
+{
+	JASPTIMER_SCOPE(DatabaseInterface::columnSetDisplayWidth);
+	runStatements("UPDATE Columns SET displayWidth=? WHERE id=?;", [&](sqlite3_stmt * stmt)
+	{
+		sqlite3_bind_int(stmt,	1, displayWidth);
+		sqlite3_bind_int(stmt,	2, columnId);
+	});
+}
+
 void DatabaseInterface::columnSetComputeFilter(int columnId, const std::string &filter)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::columnSetComputeFilter);
@@ -1613,7 +1659,7 @@ void DatabaseInterface::columnSetComputedInfo(int columnId, int analysisId, bool
 	});
 }
 
-void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std::string &title, std::string &description, columnType &colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels)
+void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std::string &title, std::string &description, columnType &colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels, int & displayWidth)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::columnGetBasicInfo);
 	
@@ -1628,7 +1674,7 @@ void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std:
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 9);
+		assert(colCount == 10);
 					name			= _wrap_sqlite3_column_text(stmt, 0);
 					title			= _wrap_sqlite3_column_text(stmt, 1);
 					description		= _wrap_sqlite3_column_text(stmt, 2);
@@ -1638,6 +1684,7 @@ void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std:
 					autoSort		= sqlite3_column_int(		stmt, 6);
 					dropLevels		= sqlite3_column_int(		stmt, 7);
 					hasLabels		= sqlite3_column_int(		stmt, 8);
+					displayWidth	= sqlite3_column_int(		stmt, 9); //NULL comes out as 0, which means "auto" just like -1
 					
 
 		colType = colTypeStr.empty() ? columnType::unknown : columnTypeFromString(colTypeStr);
@@ -1648,7 +1695,7 @@ void DatabaseInterface::columnGetBasicInfo(int columnId, std::string &name, std:
 		Json::Reader().parse(emptyValuesStr, emptyValuesJson);
 	};
 
-	runStatements("SELECT name, title, description, columnType, revision, emptyValuesJson, autoSortByValue, dropLevels, hasLabels FROM Columns WHERE id = ?;", prepare, processRow);
+	runStatements("SELECT name, title, description, columnType, revision, emptyValuesJson, autoSortByValue, dropLevels, hasLabels, displayWidth FROM Columns WHERE id = ?;", prepare, processRow);
 }
 
 

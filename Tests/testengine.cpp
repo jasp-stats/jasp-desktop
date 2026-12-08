@@ -14,6 +14,7 @@
 #include "columnencoder.h"
 #include "utilities/settings.h"
 #include "filter.h"
+#include "databaseinterface.h"
 #include "variableinfo.h"
 #include "scriptconstructormodel.h"
 #include "scriptnode.h"
@@ -566,6 +567,49 @@ void TestEngine::testBatchCreationGate()
 	AppInfo::setProMode(wasPro);
 }
 
+void TestEngine::testReloadNeverReportsEmptyColumnNames()
+{
+	//Columns are inserted before they are named (DataSet::insertColumns inserts nameless rows,
+	//the importer names them as it parses): a nameless column row is transient state. A reload
+	//that observes one must never report it as changed or removed - a removal of "" makes
+	//Filter::datasetChanged rewrite the filter code around an empty name. This is the
+	//filter-mangling bug: the engine's copy loads mid-import, sees nameless columns, and its
+	//reload after the import reports "" as removed.
+	QVERIFY2(_data, "No dataset!");
+
+	//The importer names empty CSV headers: debug.csv's first column is "V1", and no column is
+	//ever named "".
+	QVERIFY2(_data->getColumnIndex("V1") >= 0,	"The importer did not name the empty header V1");
+	QVERIFY2(_data->getColumnIndex("")  < 0,	"A column is named ''");
+
+	//Recreate the transient state: a column that exists but is not named yet in memory, while
+	//the DB already has its name (as if the importer's naming write raced ahead of the copy).
+	_data->insertColumn(0);
+	Column * unnamed = _data->column(0);
+	QVERIFY2(unnamed->name().empty(), "The inserted column should be nameless");
+	DatabaseInterface::singleton()->columnSetName(unnamed->id(), "renamedTransient");
+
+	QSignalSpy dsChangedSpy(_data, &DataSet::datasetChanged);
+	QVERIFY2(dsChangedSpy.isValid(), "Spy is broken!");
+
+	//A revision bump behind the DataSet's back: what the engine's copy sees after any edit
+	DatabaseInterface::singleton()->dataSetIncRevision(_data->id());
+	_data->checkForUpdates();
+
+	for(int i = 0; i < dsChangedSpy.count(); i++)
+	{
+		const QVariantList	args	= dsChangedSpy.at(i);
+		const QStringList	changed	= args[1].toStringList(),
+							missing	= args[2].toStringList();
+
+		QVERIFY2(!changed.contains(""), "A reload reported '' as a changed column");
+		QVERIFY2(!missing.contains(""), "A reload reported '' as a removed column");
+	}
+
+	QVERIFY2(_data->getColumnIndex("renamedTransient") >= 0,	"The renamed column did not survive the reload");
+	QVERIFY2(_data->getColumnIndex("") < 0,						"A column is named '' after the reload");
+}
+
 void TestEngine::testFilters()
 {
 	QVERIFY2(_data,			"No dataset!");
@@ -596,6 +640,55 @@ void TestEngine::testFilters()
 	QVERIFY2(!_data->defaultFilter()->filtered()[0],								"Expected first filtered to be FALSE");
 	QVERIFY2(_data->defaultFilter()->filtered()[1],									"Expected second filtered to be TRUE");
 
+}
+
+void TestEngine::testFilterThroughUIChain()
+{
+	//The production chain when the user types a filter in the filter window: SetRFilterCommand ->
+	//Filter::setRFilter -> setInvalidated -> auto-queued sendFilterByName -> (the MainWindow's
+	//package connections relay it to the engines, replicated here) -> the engine runs it ->
+	//filterByNameDone -> DataSet::filterByNameDone pulls the mask and refreshes. No explicit
+	//checkForUpdates: the production chain must deliver the mask by itself.
+	connect(_pkg, &DataSetPackage::sendFilter,		_engines, &EngineSync::sendFilter,			Qt::QueuedConnection);
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_engines->startStoppedEngine(_engineRep);
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	//contBinom is 0/1: keep only the "0" rows. debug.csv contBinom is 1,0,0,1,... so row 0 must
+	//drop and row 1 must stay.
+	_data->defaultFilter()->setRFilter("contBinom == \"0\"");
+
+	bool replied = false;
+	QString filterError;
+	while(!replied && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			filterError = response.size() > 2 ? response[2].toString() : QString();
+			replied = true;
+		}
+	QVERIFY2(replied, "The filter never answered");
+
+	//Mangled filter code (an empty-needle rewrite) fails to parse in R; a clean run has no error.
+	QVERIFY2(filterError.isEmpty(), "The filter run reported an error: the code did not run in R");
+
+	const boolvec & filtered = _data->defaultFilter()->filtered();
+	QVERIFY2(filtered.size() > 1,												"No filter result arrived");
+	QVERIFY2(!filtered[0],														"Row 0 (contBinom=1) should be filtered out");
+	QVERIFY2(filtered[1],														"Row 1 (contBinom=0) should pass");
+	QVERIFY2(_data->defaultFilter()->filteredRowCount() < _data->rowCount(),	"The filter did not filter anything");
+
+	//The engine loads the filter code by name from the DB and writes its (possibly rewritten)
+	//copy back: the stored code must come out of the chain exactly as it went in.
+	std::string dbRFilter, dbGen, dbJson, dbCR, dbName, dbSort;
+	int		dbRev	= -1;
+	bool	dbInv	= false,
+			dbDesc	= false;
+	DatabaseInterface::singleton()->filterLoad(_data->defaultFilter()->id(), dbRFilter, dbGen, dbJson, dbCR, dbRev, dbName, dbInv, dbSort, dbDesc);
+	QVERIFY2(dbRFilter == "contBinom == \"0\"", "The filter code in the DB was rewritten by the chain");
 }
 
 void TestEngine::testVariableInfoPerFilter()

@@ -347,6 +347,7 @@ QVariant Settings::value(Settings::Type key) {
 		{
 				default:                        return defaultValue(key);
 				case Type::STORE_STATE_ETC:     return false; //Dont store state in the data library
+				case Type::ONBOARDING_COMPLETED: return true; //Never show the onboarding tutorial in tests: it is a modal overlay that swallows every synthesized click
 		}
 	
   QString settingStringName = Settings::Values[key].type;

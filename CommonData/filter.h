@@ -46,6 +46,8 @@ class Filter : public DataSetBaseNode, public VariableInfoProvider
 	Q_PROPERTY( QString			defaultRFilter		READ defaultRFilter									NOTIFY defaultRFilterChanged	)
 	Q_PROPERTY( int				filteredRowCount	READ filteredRowCount								NOTIFY filteredRowCountChanged	)
 	Q_PROPERTY( bool			invalidated			READ invalidated									NOTIFY invalidatedChanged		)
+	Q_PROPERTY( QString			sortColumnName		READ sortColumnNameQ								NOTIFY sortChanged				) ///< The column the rows of this filter are sorted on ("" = no sort), "a filter is a dataset view"
+	Q_PROPERTY( bool			sortAscending		READ sortAscending									NOTIFY sortChanged				)
 	Q_PROPERTY( VariableInfo *	varInfo				READ varInfo										CONSTANT						)
 
 public:
@@ -66,6 +68,8 @@ public:
 	const std::string		&	errorMsg()			const { return _errorMsg;				}
 	const std::vector<bool>	&	filtered()			const { return _filtered;				}
 	int							filteredRowCount()	const { return _filteredRowCount;		}
+	const std::string		&	sortColumn()		const { return _sortColumn;				}
+	bool						sortAscending()		const { return _sortAscending;			}
 
 	QString						nameQ()					const;
 	QString						title()					const { return _name == DEFAULT_FILTER_NAME ? QObject::tr("Default filter") : nameQ(); };
@@ -75,6 +79,7 @@ public:
 	QString						filterErrorMsgQ()		const;
 	QString						generatedFilterQ()		const;
 	QString						constructorJsonQ()		const;
+	QString						sortColumnNameQ()		const;
 
 	void						dbCreate();
 	void						dbUpdate(bool writeFiltered = false);
@@ -102,6 +107,8 @@ public:
 	void						setGeneratedFilter(	const std::string	& generatedFilter);
 	void						setConstructorJson(	const std::string	& constructorJson);
 	void						setConstructorR(	const std::string	& constructorR);
+	void						setSort(			const std::string	& sortColumn, bool sortAscending);	///< Stores the row sort (empty name = no sort), writes it to the db and invalidates the filter: the delivered row order changed
+	void						setSortQ(			const QString		& sortColumn, bool sortAscending);
 	void						setInvalidated(		bool			 	  invalidated);
 	void						setErrorMsg(		const std::string	& errorMsg);
 	void						setName(			const std::string	& name);
@@ -152,6 +159,7 @@ signals:
 	void						generatedFilterChanged();
 	void						constructorJsonChanged();
 	void						filteredRowCountChanged();
+	void						sortChanged();
 	
 protected:
 	void						calculateFilteredRowCount();
@@ -184,8 +192,10 @@ private:
 								_constructorJson	= "",
 								_constructorR		= "",
 								_errorMsg			= "",
-								_name				= "";
+								_name				= "",
+								_sortColumn			= "";
 	bool						_invalidated		= false;
+	bool						_sortAscending		= true;
 	boolvec						_filtered;
 	stringset					_columnsInConstructorJson,
 								_columnsUsedInRFilter;

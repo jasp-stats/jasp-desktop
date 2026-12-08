@@ -105,6 +105,9 @@ Common → CommonData → QMLComponents → JASPEngine / JASPDesktopLib → JASP
 ## Qt quirks
 
 - Tests use `QApplication` (Widgets-based), need a display. Use `xvfb-run` on Linux; `QT_QPA_PLATFORM=offscreen` on macOS.
+- **A QML MouseArea drag dies when its item is hidden mid-delivery**: hiding (or unparenting) the grabber or an ancestor cancels the mouse grab, and the pooled item coming back does not restore it (`onReleased` never fires either). Anything that runs the full store/rebuild (`DataSetViewBase::calculateCellSizesAndClear` → `storeAllItems`) from inside a press/`onPositionChanged` handler must not touch the items the drag holds — column resize therefore updates layout in place (`resizeColumnLive`) during the drag and only reconciles on release.
+- Synthesized drag tests: `QTest::mouseMove` never moves with buttons held; send `QMouseEvent`s via `QCoreApplication::sendEvent` on the `QQuickWindow` instead (note Qt 6.12's ctor argument order: `type, local, global, button, buttons, modifiers`). See `sendWindowMouseEvent` in Tests/testediting.cpp.
+- A fresh worktree build has no `build/Resources` (they are copied only by the `JASP` target's POST_BUILD): run `cmake -E copy_directory Resources build/Resources` before launching test binaries, or they abort with "Could not find *any* qm-files!".
 - `PreferencesModel::prefs()` is still null inside the early `MainWindow` ctor (the model is constructed a few lines later in that same ctor); anything read there must be `this`-free (static `Settings`/static overrides only) — that is how the RPC server reads its host/port.
 - `#ifdef NOT_IGNORING_SYNCHING` — never defined anywhere, dead code.
 - `FileEvent::FileSyncData` — was dead/never existed, now added to enum.

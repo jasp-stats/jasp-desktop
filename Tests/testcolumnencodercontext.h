@@ -56,6 +56,7 @@ private slots:
 	void pathologicalNamesRawStringsAndBackticksAreHandled();
 	void colsPlusTypesForResolvesColumnsAndTypes();
 	void suggestColumnNamesRanksCloseMatchesFirst();
+	void emptyColumnNameIsNeverRemovedFromRScript();
 	void flattenTypesInOptionsSplitsLikeNonPreloadedEncoding();
 	void flattenTypesInOptionsKeepsColumnNamesPlain();
 };

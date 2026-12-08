@@ -80,9 +80,11 @@ void Column::dbLoad(int id, bool getValues)
 	
 	Json::Value			emptyVals;
 	int					dropLevelsTypeInt	= static_cast<int>(_dropLevels);
+	int					displayWidthRead	= -1;
 	std::string			oldError			= _error;
 	
-	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels);
+	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels, displayWidthRead);
+	_displayWidth = displayWidthRead > 0 ? displayWidthRead : -1;
 	db().columnGetComputedInfo(	_id, _analysisId, _invalidated, _codeType, _rCode, _error, _constructorJson, _computeFilter);
 	
 	if(oldError != _error)
@@ -322,6 +324,31 @@ void Column::setTitle(const std::string &title)
 void Column::setTitleQ(const QString &title)
 {
 	setTitle(fq(title));
+}
+
+int Column::displayWidth() const
+{
+	return _displayWidth;
+}
+
+void Column::setDisplayWidth(int width)
+{
+	//Presentation state: <= 0 means "auto fit". Deliberately no incRevision (that would re-run
+	//analyses for a purely visual change) and no undo command; it is persisted straight to the DB.
+	width = width > 0 ? width : -1;
+
+	if(_displayWidth == width)
+		return;
+
+	_displayWidth = width;
+	db().columnSetDisplayWidth(_id, _displayWidth);
+
+	if(data())
+	{
+		int columnIndex = data()->getColumnIndex(_name);
+		if(columnIndex >= 0)
+			emit data()->headerDataChanged(Qt::Orientation::Horizontal, columnIndex, columnIndex);
+	}
 }
 
 void Column::setDescription(const std::string &description)

@@ -100,6 +100,8 @@ public:
 			bool					setNameQ(			const QString	  & name			);
 			void					setTitle(			const std::string & title			);
 			void					setTitleQ(			const QString	  & title			);
+			int						displayWidth()							const;
+			void					setDisplayWidth(	int					width			); ///< User-dragged column width in pixels, <= 0 means auto. Presentation state: persisted but not undoable and never re-runs analyses.
 			void					setHasLabels(		bool				haveLabels		);
 			bool					setRCode(			const std::string & rCode			);
 			bool					setRCodeQ(			const QString	  & rCode			);
@@ -380,7 +382,8 @@ private:
 									_labelsByDisplay;
 			int						_batchedLabelDepth			= 0,
 									_maxWidthLabel				= -1,
-									_maxWidthValue				= -1;
+									_maxWidthValue				= -1,
+									_displayWidth				= -1;
 	static	bool					_autoSortByValuesByDefault;
 			
 			

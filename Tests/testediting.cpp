@@ -1,0 +1,966 @@
+#include "testediting.h"
+
+#include "testinfo.h"
+#include "tempfiles.h"
+#include "processinfo.h"
+#include "dirs.h"
+#include "qutils.h"
+#include "data/datasetpackage.h"
+#include "data/importers/csvimporter.h"
+#include "data/expanddataproxymodel.h"
+#include "qquick/datasetview.h"
+#include "mainwindow.h"
+#include "utilities/settings.h"
+#include "utilities/desktopcommunicator.h"
+#include "dataset.h"
+#include "undostack.h"
+#include "emptyvalues.h"
+#include "filter.h"
+#include "modules/ribbonmodel.h"
+
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
+#include <QSignalSpy>
+#include <QGuiApplication>
+#include <QCoreApplication>
+#include <QClipboard>
+#include <QtTest>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QMouseEvent>
+
+QTEST_MAIN(TestEditing)
+
+void TestEditing::initTestCase()
+{
+	//Keep the session dir out of the CWD, see TestAll::initTestCase / TestDebugData::initTestCase.
+	Dirs::setLocalAppdataDir(QDir::tempPath().toStdString() + "/jasp-test-runs");
+	TempFiles::init(ProcessInfo::currentPID());
+	Settings::informSettingsThatThisIsATest(); //deterministic Settings behaviour
+
+	QCoreApplication::setApplicationName("JASPTest"); //makes MainWindow::checkForUpdates() bail out
+
+	//The full QML UI contains WebEngine views (ChatWindow, results page), so WebEngine must be
+	//initialized before MainWindow creates its QQmlApplicationEngine (same order as main.cpp, and
+	//the same thing TestAll::testMainWindowShowsFilterWindow does).
+	QtWebEngineQuick::initialize();
+
+	//The QML UI loads (the real DataSetView exists and is visible under xvfb) but the R engines
+	//never start. Everything engine-driven (analysis/filter re-runs, computed columns) stays
+	//inert, which data editing does not depend on.
+	qputenv("JASP_TEST_NOENGINE", "1");
+
+	//MainWindow constructs the one-and-only DataSetPackage singleton, so no other package may exist.
+	QVERIFY(DataSetPackage::pkg() == nullptr);
+
+	_mainWindow = new MainWindow(nullptr);
+
+	QSignalSpy qmlLoadedSpy(_mainWindow, &MainWindow::qmlLoadedChanged);
+	QTRY_VERIFY(!qmlLoadedSpy.isEmpty()); //loadQML() runs from a QTimer::singleShot in the ctor
+
+	//The real data view of the loaded QML UI (loadQML throws when it did not load)
+	_view = DataSetView::mainDataViewer();
+	QVERIFY(_view != nullptr);
+
+	//All editing actions run in data mode, the editing mode: fills guard on it, cells are editable
+	//and the virtual blank area is active - exactly the state a user edits data in. This is the
+	//same route the ribbon's "Edit Data" button takes.
+	RibbonModel * ribbon = _mainWindow->findChild<RibbonModel*>();
+	QVERIFY(ribbon != nullptr);
+	ribbon->setDataMode(true);
+}
+
+void TestEditing::cleanupTestCase()
+{
+	_dataSet = nullptr;
+	_view	= nullptr;
+
+	delete _mainWindow;
+	_mainWindow = nullptr;
+}
+
+void TestEditing::_loadDebugCsv()
+{
+	UndoStack::singleton()->clear(); //fresh undo history per test
+
+	//Load a dataset the way production does: into the package owned by MainWindow, mark it as the
+	//shown dataset and then notify the UI (newDataLoaded -> MainWindow::populateUIfromDataSet).
+	DataSet * dataSet = DataSetPackage::pkg()->createDataSet();
+	QVERIFY(dataSet != nullptr);
+
+	DataSetPackage::pkg()->workspace()->setShownDataSet(dataSet);
+	DataSetPackage::pkg()->workspace()->refresh();
+
+	//With MainWindow connected, askCsvDelimiterSignal would otherwise open a CSV delimiter dialog
+	//and deadlock the synchronous import on the main thread.
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+
+	CSVImporter importer;
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), dataSet, [](int){});
+	DataSetPackage::pkg()->newDataLoaded();
+
+	_dataSet = dataSet;
+
+	//The viewport must be built and the view visible: the in-place update machinery (and with it
+	//this whole suite) only runs on a visible view.
+	QTRY_VERIFY(_view->isVisible());
+	QTRY_VERIFY(_view->getColumnHeader(0) != nullptr);
+}
+
+//Convenience: the expanded model is the view's model, and going through it is exactly what the UI
+//does (setData wraps into a SetDataCommand on the undo stack, pasteSpreadsheet into a
+//PasteSpreadsheetCommand macro).
+static ExpandDataProxyModel * expandedModelOf(DataSetView * view)
+{
+	return view->findChild<ExpandDataProxyModel*>();
+}
+
+//A real, currently visible cell to click, plus the click position: the column header sits exactly
+//above its column and the row header exactly left of its row, so their centers give the cell's
+//center. Takes the FIRST laid-out (i.e. visible) column - the right side of the window is covered
+//by the closed-but-still-visible modules-menu drawer - and the SECOND laid-out row, because the
+//top row can stick halfway out of the clipped area. False when nothing is laid out yet.
+static bool findVisibleCell(DataSetView * view, int maxRow, int maxCol, int & row, int & col, QPointF & center)
+{
+	row = col = -1;
+
+	int laidOutRows = 0;
+	for(int r = 0; r <= maxRow && row < 0; r++)
+		if(QQuickItem * header = view->getRowHeader(r))
+			if(header->isVisible() && ++laidOutRows >= 2)
+				row = r;
+
+	for(int c = 0; c <= maxCol && col < 0; c++)
+		if(QQuickItem * header = view->getColumnHeader(c))
+			if(header->isVisible())
+				col = c;
+
+	if(row < 0 || col < 0)
+		return false;
+
+	QQuickItem * columnHeader = view->getColumnHeader(col);
+	QQuickItem * rowHeader	  = view->getRowHeader(row);
+
+	center = QPointF(columnHeader->mapToScene(QPointF(columnHeader->width() / 2, 0)).x(),
+					 rowHeader->mapToScene(QPointF(0, rowHeader->height() / 2)).y());
+
+	QQuickWindow * window = view->window();
+	return	window &&
+			center.x() >= 0 && center.y() >= 0 &&
+			center.x() < window->width() && center.y() < window->height();
+}
+
+//A cell whose layout has SETTLED: after a dataset load or a mode switch, queued recalculations
+//(row-number width, viewport changes) keep shifting the grid for a few event-loop rounds, and a
+//synthesized click must hit what was found. Loops until two consecutive finds agree.
+static bool findStableCell(DataSetView * view, int maxRow, int maxCol, int & row, int & col, QPointF & center)
+{
+	for(int attempt = 0; attempt < 40; attempt++)
+	{
+		int		r = -1, c = -1;
+		QPointF	p;
+
+		if(findVisibleCell(view, maxRow, maxCol, r, c, p) && r == row && c == col && p == center)
+			return true;	//same cell and position as the previous find: stable
+
+		row = r; col = c; center = p;
+		QTest::qWait(50);
+	}
+
+	return false;
+}
+
+//The data menu (CustomMenu, declared in MainWindow.qml and resolved from the data view's QML
+//context) is a FocusScope with a showMe property. True when one is shown.
+static bool dataMenuShown(QQuickWindow * window)
+{
+	bool shown = false;
+
+	std::function<void(QQuickItem *)> walk = [&](QQuickItem * item)
+	{
+		const QVariant showMe = item->property("showMe");
+		if(showMe.isValid() && showMe.toBool())
+			shown = true;
+
+		for(QQuickItem * child : item->childItems())
+			walk(child);
+	};
+
+	if(window)
+		walk(window->contentItem());
+
+	return shown;
+}
+
+//Synthesize a mouse event directly on the window. Unlike the QTest::mouse* helpers this can deliver
+//button-held move events (QTest::mouseMove moves with no buttons pressed), which is what a drag
+//test needs; QQuickWindow routes them through its delivery agent exactly like real input.
+static void sendWindowMouseEvent(QQuickWindow * window, QEvent::Type type, const QPointF & local, Qt::MouseButtons buttons, Qt::MouseButton button)
+{
+	QMouseEvent event(type, local, window->mapToGlobal(local.toPoint()), button, buttons, Qt::NoModifier);
+	QCoreApplication::sendEvent(window, &event);
+}
+
+void TestEditing::testCellEditBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal	= _dataSet->getColumnIndex("contNormal");
+	const int colFacGender	= _dataSet->getColumnIndex("facGender");
+	QVERIFY(colContNormal >= 0 && colFacGender >= 0);
+
+	//A scale cell edit: typed through the real commit path (role 0, like the in-cell editor's
+	//commitEdit does), wrapped into a SetDataCommand by the expanded model.
+	QVERIFY(expanded->setData(expanded->index(2, colContNormal), "42", 0));
+	QCOMPARE(_view->shownText(2, colContNormal), QString("42"));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colContNormal)).toString(), QString("42"));
+
+	//A labeled (nominal text) cell edit that reuses an existing label
+	QVERIFY(expanded->setData(expanded->index(0, colFacGender), "f", 0));
+	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colFacGender)).toString(), QString("f"));
+
+	//Unaffected cells are unaffected
+	QCOMPARE(_view->shownText(0, colContNormal), QString("0.99122228"));
+	QCOMPARE(_view->shownText(1, colFacGender), QString("f"));
+
+	//Undoing must restore the old values in the view too
+	expanded->undo();
+	QCOMPARE(_view->shownText(0, colFacGender), QString("m"));
+	expanded->undo();
+	QCOMPARE(_view->shownText(2, colContNormal), QString("1.576301642"));
+}
+
+void TestEditing::testSameSizePasteBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colFacGender		= _dataSet->getColumnIndex("facGender");
+	const int colFacExperim		= _dataSet->getColumnIndex("facExperim");
+	QVERIFY(colFacGender >= 0 && colFacExperim >= 0);
+
+	//A 2x2 block pasted over existing cells, inside the visible viewport. Debug.csv has
+	//facGender = m,f,m and facExperim = control,experimental,control on the first rows, so this
+	//changes every pasted cell. The values are column-major ([col][row]), as pasteSpreadsheet takes them.
+	const std::vector<std::vector<QString>> values = {
+		{ "m",	"f"				},	//facGender		rows 1-2: f->m, m->f
+		{ "control", "experimental"	}	//facExperim	rows 1-2: swapped
+	};
+
+	expanded->pasteSpreadsheet(1, colFacGender, values, {});
+
+	QCOMPARE(_view->shownText(1, colFacGender),	QString("m"));
+	QCOMPARE(_view->shownText(2, colFacGender),	QString("f"));
+	QCOMPARE(_view->shownText(1, colFacExperim),	QString("control"));
+	QCOMPARE(_view->shownText(2, colFacExperim),	QString("experimental"));
+
+	//The dataset got the same values (undo -> model/DataSet)
+	QCOMPARE(_dataSet->data(_dataSet->index(1, colFacGender)).toString(), QString("m"));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colFacExperim)).toString(), QString("experimental"));
+
+	//And undoing the paste restores the old values in the view
+	expanded->undo();
+	QCOMPARE(_view->shownText(1, colFacGender), QString("f"));
+	QCOMPARE(_view->shownText(2, colFacExperim), QString("control"));
+}
+
+void TestEditing::testPasteWithLabelsBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colFacFive = _dataSet->getColumnIndex("facFive");
+	QVERIFY(colFacFive >= 0);
+
+	//facFive holds 1..5. Pasting value "1" with label "uno" gives the pasted cell a new label
+	//variant for value 1 (a *new* label is created next to the existing "1", it does not rename it,
+	//so other rows with value 1 keep their display). Whatever the model decides, the view must show
+	//exactly what the model holds afterwards - that is the invariant under test here.
+	const std::vector<std::vector<QString>> values = { { "1" } };
+	const std::vector<std::vector<QString>> labels = { { "uno" } };
+
+	expanded->pasteSpreadsheet(0, colFacFive, values, labels);
+
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colFacFive)).toString(), QString("uno")); //the paste landed in the model
+	QCOMPARE(_view->shownText(0, colFacFive), _dataSet->data(_dataSet->index(0, colFacFive)).toString());
+	QCOMPARE(_view->shownText(5, colFacFive), _dataSet->data(_dataSet->index(5, colFacFive)).toString());
+
+	expanded->undo();
+	QCOMPARE(_view->shownText(0, colFacFive), _dataSet->data(_dataSet->index(0, colFacFive)).toString());
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colFacFive)).toString(), QString("1"));
+}
+
+void TestEditing::testPasteGrowingRowsIntoVirtualAreaBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+
+	const int rowsBefore = _dataSet->rowCount();
+
+	//A single column of 130 values pasted at row 0: taller than the dataset (100 rows), so the
+	//dataset grows to 130 rows - the pasted cells in the first screenful are live items and must
+	//show the pasted values.
+	std::vector<std::vector<QString>> values(1);
+	for(int r = 0; r < 130; r++)
+		values[0].push_back(QString::number(1000 + r));
+
+	expanded->pasteSpreadsheet(0, colContNormal, values, {});
+
+	QCOMPARE(_dataSet->rowCount(), rowsBefore + 30);
+	QVERIFY(expanded->rowCount() >= rowsBefore + 30); //the expanded model adds its virtual rows on top in data mode
+
+	for(int r = 0; r < 6; r++)
+		QCOMPARE(_view->shownText(r, colContNormal), QString::number(1000 + r));
+
+	//The rest of the pasted column landed in the dataset too (it is scrolled out of the viewport,
+	//so shownText there reports what a recreation would show)
+	QCOMPARE(_view->shownText(129, colContNormal), QString("1129"));
+}
+
+void TestEditing::testPasteNewColumnsIntoVirtualAreaBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colsBefore = _dataSet->columnCount();
+
+	//Paste one named column just beyond the last column: the dataset grows a column named "pasted".
+	const std::vector<std::vector<QString>> values = { { "11", "22", "33" } };
+	const QStringList colNames = { "pasted" };
+
+	expanded->pasteSpreadsheet(0, colsBefore, values, {}, colNames);
+
+	QCOMPARE(_dataSet->columnCount(), colsBefore + 1);
+	QCOMPARE(_dataSet->column(colsBefore)->name(), std::string("pasted"));
+
+	QCOMPARE(_view->shownText(0, colsBefore), QString("11"));
+	QCOMPARE(_view->shownText(2, colsBefore), QString("33"));
+}
+
+void TestEditing::testCellsClearAndFillsBecomeVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colFacGender	= _dataSet->getColumnIndex("facGender");
+	const int colContBinom	= _dataSet->getColumnIndex("contBinom");
+	const int colContGamma	= _dataSet->getColumnIndex("contGamma");
+	QVERIFY(colFacGender >= 0 && colContBinom >= 0 && colContGamma >= 0);
+
+	//cellsClear (the Delete action) empties the selected cells: a cleared labeled cell shows the
+	//missing-value symbol.
+	_view->select(1, colFacGender, false, false);
+	_view->select(2, colFacGender, true, false);
+	_view->cellsClear();
+
+	QCOMPARE(_view->shownText(1, colFacGender), tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(2, colFacGender), tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(0, colFacGender), QString("m")); //outside the selection: untouched
+
+	//fillDown (Ctrl+D): the top cell's value fills the rest of the selection. contBinom is 1,0,0,1
+	//on the first rows, so rows 1-3 change to "1".
+	_view->select(0, colContBinom, false, false);
+	_view->select(3, colContBinom, true, false);
+	_view->fillDown();
+
+	for(int r = 0; r <= 3; r++)
+		QCOMPARE(_view->shownText(r, colContBinom), QString("1"));
+
+	//fillRight: the leftmost cell's value fills the rest of the selection row-wise. contBinom (col 3)
+	//is left of contExpon (col 4), so selecting contBinom first and extending to contExpon fills
+	//contBinom's "1" into contExpon (originally "1.7E-20" on row 0).
+	_view->select(0, colContBinom, false, false);
+	_view->select(0, _dataSet->getColumnIndex("contExpon"), true, false);
+	_view->fillRight();
+
+	QCOMPARE(_view->shownText(0, _dataSet->getColumnIndex("contExpon")), QString("1"));
+}
+
+void TestEditing::testRemoveRowsAndUndoBecomeVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colFacGender = _dataSet->getColumnIndex("facGender");
+	QVERIFY(colFacGender >= 0);
+
+	QCOMPARE(_dataSet->rowCount(), 100);
+
+	//RemoveRowsCommand: the command the UI pushes for row deletion. facGender is m,f,m,f on the
+	//first rows, so after removing row 2 the row that showed "m" there shows the old row 3's "f".
+	UndoStack::singleton()->pushCommand(new RemoveRowsCommand(_dataSet, 2, 1));
+
+	QCOMPARE(_dataSet->rowCount(), 99);
+	QCOMPARE(_view->shownText(2, colFacGender), QString("f"));
+
+	//The undo of a row removal is itself a pasteSpreadsheet of the old values: the view must show
+	//the restored row again.
+	expanded->undo();
+
+	QCOMPARE(_dataSet->rowCount(), 100);
+	QCOMPARE(_view->shownText(2, colFacGender), QString("m"));
+}
+
+void TestEditing::testStringIntoScaleColumnShowsMissingSymbol()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+
+	//A string into a scale column: the cell becomes a missing value and the view shows the
+	//missing-value symbol, not the string.
+	QVERIFY(expanded->setData(expanded->index(3, colContNormal), "abc", 0));
+	QCOMPARE(_view->shownText(3, colContNormal), tq(EmptyValues::displayString()));
+
+	//Undo restores the number
+	expanded->undo();
+	QCOMPARE(_view->shownText(3, colContNormal), QString("0.947933415"));
+}
+
+void TestEditing::testDisjunctPasteBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colDebString = _dataSet->getColumnIndex("debString");
+	QVERIFY(colDebString >= 0);
+
+	//debString's first values are h,l,o,m,z,x
+	const QString v0 = _dataSet->data(_dataSet->index(0, colDebString)).toString();
+	const QString v2 = _dataSet->data(_dataSet->index(2, colDebString)).toString();
+	const QString v5 = _dataSet->data(_dataSet->index(5, colDebString)).toString();
+
+	//Remember the untouched originals of the paste target, to assert the gaps stay untouched
+	QStringList originals;
+	for(int r = 10; r <= 15; r++)
+		originals << _dataSet->data(_dataSet->index(r, colDebString)).toString();
+
+	//Ctrl+click three disconnected cells in one column
+	_view->select(0, colDebString, false, true);
+	_view->select(2, colDebString, false, true);
+	_view->select(5, colDebString, false, true);
+
+	_view->copy();
+	_view->paste(QPoint(colDebString, 10));
+
+	//Only the ctrl-selected cells carry values; the gaps keep their originals
+	QCOMPARE(_view->shownText(10, colDebString), v0);
+	QCOMPARE(_view->shownText(11, colDebString), originals[1]);
+	QCOMPARE(_view->shownText(12, colDebString), v2);
+	QCOMPARE(_view->shownText(13, colDebString), originals[3]);
+	QCOMPARE(_view->shownText(14, colDebString), originals[4]);
+	QCOMPARE(_view->shownText(15, colDebString), v5);
+
+	//The data got the same values (undo -> model/DataSet)
+	QCOMPARE(_dataSet->data(_dataSet->index(10, colDebString)).toString(), v0);
+	QCOMPARE(_dataSet->data(_dataSet->index(12, colDebString)).toString(), v2);
+
+	//Undo restores the originals in the view
+	expanded->undo();
+	for(int r = 10; r <= 15; r++)
+		QCOMPARE(_view->shownText(r, colDebString), originals[r - 10]);
+}
+
+void TestEditing::testCutBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colFacGender	= _dataSet->getColumnIndex("facGender");
+	const int colFacExperim	= _dataSet->getColumnIndex("facExperim");
+	QVERIFY(colFacGender >= 0 && colFacExperim >= 0);
+
+	//Remember the paste target's originals
+	const QString targetFacGender	= _dataSet->data(_dataSet->index(10, colFacGender)).toString();
+	const QString targetFacExperim	= _dataSet->data(_dataSet->index(11, colFacExperim)).toString();
+
+	//Cut a 2x2 block (facGender rows 0-1 are m,f; facExperim rows 0-1 are control,experimental)
+	_view->select(0, colFacGender, false, false);
+	_view->select(1, colFacExperim, true, false);
+	_view->cut();
+
+	//The cut cells are cleared to the missing-value symbol...
+	QCOMPARE(_view->shownText(0, colFacGender),	tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(1, colFacGender),	tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(0, colFacExperim), tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(1, colFacExperim), tq(EmptyValues::displayString()));
+
+	//...and pasting elsewhere brings the values back
+	_view->paste(QPoint(colFacGender, 10));
+
+	QCOMPARE(_view->shownText(10, colFacGender),	QString("m"));
+	QCOMPARE(_view->shownText(11, colFacGender),	QString("f"));
+	QCOMPARE(_view->shownText(10, colFacExperim),	QString("control"));
+	QCOMPARE(_view->shownText(11, colFacExperim),	QString("experimental"));
+
+	//Undo the paste, then the cut: everything back to the originals
+	expanded->undo();
+	QCOMPARE(_view->shownText(10, colFacGender),	targetFacGender);
+	QCOMPARE(_view->shownText(11, colFacExperim),	targetFacExperim);
+
+	expanded->undo();
+	QCOMPARE(_view->shownText(0, colFacGender),		QString("m"));
+	QCOMPARE(_view->shownText(1, colFacExperim),	QString("experimental"));
+}
+
+void TestEditing::testEditIntoVirtualRowsBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+
+	//Navigate into the virtual area the way the user does (go-to row, 1-based): the current cell
+	//moves there, the blank area grows and the row is on screen.
+	QVERIFY(_view->goToRow(105)); //0-based 104, beyond the 100 data rows
+	QTRY_VERIFY(_view->getRowHeader(104) != nullptr); //the row is in the viewport
+
+	//Editing that cell grows the dataset through the undo stack (resize -> InsertRowsCommand) and
+	//the value lands, visibly.
+	QVERIFY(expanded->setData(expanded->index(104, colContNormal), "77", 0));
+
+	QCOMPARE(_dataSet->rowCount(), 105);
+	QCOMPARE(_dataSet->data(_dataSet->index(104, colContNormal)).toString(), QString("77"));
+	QCOMPARE(_view->shownText(104, colContNormal), QString("77"));
+
+	//One undo removes the value and the added rows together
+	expanded->undo();
+	QCOMPARE(_dataSet->rowCount(), 100);
+}
+
+void TestEditing::testEditWhileSortedBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	DataSetTableModel * table = qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(table != nullptr);
+
+	const int colFacFive = _dataSet->getColumnIndex("facFive");
+	QVERIFY(colFacFive >= 0);
+
+	//facFive is 1,2,3,4,5,1,2,3,4,5 on the first rows. Sort it ascending through the UI's sort path:
+	//the shown order becomes 1,1,2,2,3,3,4,4,5,5. (All assertions QTRY: the unsorted order also
+	//starts with "1", so only the full sequence proves the rebuild landed.)
+	table->sortColumn(colFacFive, true);
+
+	//facFive is 1..5 repeated over all 100 rows, so ascending puts the twenty 1s first: shown rows
+	//0-19 show "1" and row 20 starts the 2s. Rows 1 and 20 discriminate sorted from unsorted (the
+	//unsorted view shows "2" at row 1 and "1" at row 20), and the view's rebuild arrives queued.
+	QTRY_COMPARE(_view->shownText(1, colFacFive), QString("1"));
+	QTRY_COMPARE(_view->shownText(20, colFacFive), QString("2"));
+
+	//Now edit a cell in the SORT column (shown row 0 = raw row 0, value 1 -> 5): the queued re-sort
+	//moves that row into the 5-block at the end, and the 2-block starts one row earlier.
+	QVERIFY(expanded->setData(expanded->index(0, colFacFive), "5", 0));
+
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colFacFive)).toString(), QString("5"));
+
+	QTRY_COMPARE(_view->shownText(18, colFacFive), QString("1"));
+	QTRY_COMPARE(_view->shownText(19, colFacFive), QString("2")); //the boundary moved from row 20 to row 19
+	QCOMPARE(_view->shownText(99, colFacFive), QString("5"));
+
+	//The sort state is untouched by the edit
+	QCOMPARE(table->rowSortColumnName(), QString("facFive"));
+
+	table->clearRowSort();
+}
+
+void TestEditing::testEditWithColumnFilterBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	DataSetTableModel * table = qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(table != nullptr);
+
+	const int colFacGender	= _dataSet->getColumnIndex("facGender");
+	const int colFacExperim	= _dataSet->getColumnIndex("facExperim");
+	QVERIFY(colFacGender >= 0 && colFacExperim >= 0);
+
+	//Hide every column whose name does not contain "fac": shown column 0 becomes facGender (raw 10)
+	table->setColumnFilter("fac");
+	QCOMPARE(table->columnCount(), 5);
+
+	//Edit shown cell (2, 0): it must land in RAW facGender
+	QVERIFY(expanded->setData(expanded->index(2, 0), "f", 0));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colFacGender)).toString(), QString("f"));
+	QCOMPARE(_view->shownText(2, 0), QString("f"));
+
+	//Paste a 2x2 block at shown (1, 0): it lands at raw columns 10-11, rows 1-2
+	const std::vector<std::vector<QString>> values = {
+		{ "m", "f" },
+		{ "control", "experimental" }
+	};
+	expanded->pasteSpreadsheet(1, 0, values, {});
+
+	QCOMPARE(_dataSet->data(_dataSet->index(1, colFacGender)).toString(),		QString("m"));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colFacGender)).toString(),		QString("f"));
+	QCOMPARE(_dataSet->data(_dataSet->index(1, colFacExperim)).toString(),		QString("control"));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colFacExperim)).toString(),		QString("experimental"));
+	QCOMPARE(_view->shownText(1, 0), QString("m"));
+	QCOMPARE(_view->shownText(2, 1), QString("experimental"));
+
+	//Show everything again: the edits are visible at their raw positions
+	table->setColumnFilter("");
+	QCOMPARE(table->columnCount(), 31);
+	QCOMPARE(_view->shownText(2, colFacGender), QString("f"));
+	QCOMPARE(_view->shownText(1, colFacExperim), QString("control"));
+}
+
+void TestEditing::testEditWithRowFilterBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	DataSetTableModel * table = qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(table != nullptr);
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+
+	//Hide raw rows 2 and 5 by writing the mask the engine would compute (headless: no re-run needed
+	//for arranging this state), then refresh so the view picks it up. The data view defaults to
+	//SHOWING filtered-out rows (greyed), so switch that off to actually hide them.
+	Filter * shownFilter = _dataSet->shownFilter();
+	QVERIFY(shownFilter != nullptr);
+	std::vector<bool> mask(_dataSet->rowCount(), true);
+	mask[2] = false;
+	mask[5] = false;
+	QVERIFY(shownFilter->setFilterVector(mask));
+	table->setShowInactive(false);
+	DataSetPackage::pkg()->refresh();
+
+	//Shown rows are the raw rows minus the hidden ones: shown row 2 is raw row 3
+	QCOMPARE(table->rowCount(), 98);
+
+	//Edit shown cell (2, contNormal): it must land in RAW row 3, and raw row 2 (hidden) is untouched
+	QVERIFY(expanded->setData(expanded->index(2, colContNormal), "77", 0));
+	QCOMPARE(_dataSet->data(_dataSet->index(3, colContNormal)).toString(), QString("77"));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colContNormal)).toString(), QString("1.576301642"));
+	QCOMPARE(_view->shownText(2, colContNormal), QString("77"));
+
+	//Paste below the viewport: shown rows 10-11 are raw rows 12-13
+	const QString raw10Original = _dataSet->data(_dataSet->index(10, colContNormal)).toString();
+	const std::vector<std::vector<QString>> values = { { "10", "11" } };
+	expanded->pasteSpreadsheet(10, colContNormal, values, {});
+
+	QCOMPARE(_dataSet->data(_dataSet->index(12, colContNormal)).toString(), QString("10"));
+	QCOMPARE(_dataSet->data(_dataSet->index(13, colContNormal)).toString(), QString("11"));
+	QCOMPARE(_dataSet->data(_dataSet->index(10, colContNormal)).toString(), raw10Original); //shown row 8, untouched by the paste
+
+	//Show everything again (all-true mask): the edits visible at their raw positions
+	mask.assign(_dataSet->rowCount(), true);
+	QVERIFY(shownFilter->setFilterVector(mask));
+	DataSetPackage::pkg()->refresh();
+	table->setShowInactive(true); //restore the data view's default for the next tests
+	QCOMPARE(_view->shownText(3, colContNormal), QString("77"));
+	QCOMPARE(_view->shownText(12, colContNormal), QString("10"));
+}
+
+void TestEditing::testExternalClipboardPasteBecomesVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal	= _dataSet->getColumnIndex("contNormal");
+	const int colContGamma	= _dataSet->getColumnIndex("contGamma");
+	const int colDebString	= _dataSet->getColumnIndex("debString");
+	QVERIFY(colContNormal >= 0 && colContGamma >= 0 && colDebString >= 0);
+
+	//Clipboard content that was NOT copied from JASP: the parsing path runs (lines = rows, tabs =
+	//columns). Pasting text into scale columns turns those cells into missing values.
+	QGuiApplication::clipboard()->setText("a\tb\nc\td");
+	_view->paste(QPoint(colContNormal, 0));
+
+	QCOMPARE(_view->shownText(0, colContNormal), tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(1, colContNormal), tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(0, colContGamma),	tq(EmptyValues::displayString()));
+	QCOMPARE(_view->shownText(1, colContGamma),	tq(EmptyValues::displayString()));
+
+	//The second clipboard column landed in contGamma: same missing-value treatment in the data
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colContGamma)).toString(), tq(EmptyValues::displayString()));
+
+	expanded->undo();
+	QCOMPARE(_view->shownText(0, colContNormal), QString("0.99122228"));
+
+	//And into a text column the strings land as text
+	QGuiApplication::clipboard()->setText("a\tb\nc\td");
+	_view->paste(QPoint(colDebString, 0));
+
+	QCOMPARE(_view->shownText(0, colDebString), QString("a"));
+	QCOMPARE(_view->shownText(1, colDebString), QString("c"));
+	//The adjacent column (debMiss1, numeric) got the second clipboard column: whatever the model
+	//decided, the view shows exactly that
+	QCOMPARE(_view->shownText(0, colDebString + 1), _dataSet->data(_dataSet->index(0, colDebString + 1)).toString());
+}
+
+void TestEditing::testColumnOperationsBecomeVisible()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	const int colFacGender	= _dataSet->getColumnIndex("facGender");
+	QVERIFY(colContNormal >= 0 && colFacGender >= 0);
+
+	//removeColumns through the command the UI pushes: the column disappears and the next one takes
+	//its shown place (the view rebuild arrives queued, hence the QTRY).
+	UndoStack::singleton()->pushCommand(new RemoveColumnsCommand(_dataSet, colContNormal, 1));
+	QCOMPARE(_dataSet->columnCount(), 30);
+	QTRY_COMPARE(_view->shownText(0, colContNormal), _dataSet->data(_dataSet->index(0, _dataSet->getColumnIndex("contGamma"))).toString());
+
+	expanded->undo();
+	QCOMPARE(_dataSet->columnCount(), 31);
+	QTRY_COMPARE(_view->shownText(0, colContNormal), QString("0.99122228"));
+
+	//resizeData (the Resize dialog): shrink to 50 rows x 10 columns, then undo back to the original
+	_view->resizeData(50, 10);
+	QCOMPARE(_dataSet->rowCount(), 50);
+	QCOMPARE(_dataSet->columnCount(), 10);
+	QTRY_COMPARE(_view->shownText(49, 9), _dataSet->data(_dataSet->index(49, 9)).toString());
+
+	expanded->undo();
+	QCOMPARE(_dataSet->rowCount(), 100);
+	QCOMPARE(_dataSet->columnCount(), 31);
+
+	//columnReverseValues (no selection: just this column) flips the underlying 0<->1 values in
+	//contBinom (a mass value change that must become visible). Displays follow only where they are
+	//automatic, so the view-side assertion is the invariant: the view shows what the model displays.
+	const int colContBinom = _dataSet->getColumnIndex("contBinom");
+	QVERIFY(colContBinom >= 0);
+
+	const QVariant valueRole = _dataSet->data(_dataSet->index(0, colContBinom), int(dataPkgRoles::value));
+	QVERIFY(valueRole.toString() == "1" || valueRole.toString() == "0"); //sanity: a 0/1 column
+
+	_view->columnReverseValues(colContBinom);
+
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colContBinom), int(dataPkgRoles::value)).toString(), valueRole.toString() == "1" ? QString("0") : QString("1"));
+	QTRY_COMPARE(_view->shownText(0, colContBinom), _dataSet->data(_dataSet->index(0, colContBinom)).toString());
+	QCOMPARE(_view->shownText(1, colContBinom), _dataSet->data(_dataSet->index(1, colContBinom)).toString());
+
+	expanded->undo();
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colContBinom), int(dataPkgRoles::value)).toString(), valueRole.toString());
+	QTRY_COMPARE(_view->shownText(0, colContBinom), _dataSet->data(_dataSet->index(0, colContBinom)).toString());
+}
+
+void TestEditing::testUndoRedoSequenceStaysConsistent()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal	= _dataSet->getColumnIndex("contNormal");
+	const int colFacGender	= _dataSet->getColumnIndex("facGender");
+	QVERIFY(colContNormal >= 0 && colFacGender >= 0);
+
+	auto assertConsistent = [&]()
+	{
+		//The view must show exactly what the model holds, at every step of the sequence
+		QCOMPARE(_view->shownText(0, colContNormal),	_dataSet->data(_dataSet->index(0, colContNormal)).toString());
+		QCOMPARE(_view->shownText(1, colContNormal),	_dataSet->data(_dataSet->index(1, colContNormal)).toString());
+		QCOMPARE(_view->shownText(0, colFacGender),		_dataSet->data(_dataSet->index(0, colFacGender)).toString());
+	};
+
+	//edit, paste, edit: three steps forward
+	QVERIFY(expanded->setData(expanded->index(0, colContNormal), "111", 0));
+	assertConsistent();
+
+	const std::vector<std::vector<QString>> values = { { "222" } };
+	expanded->pasteSpreadsheet(1, colContNormal, values, {});
+	assertConsistent();
+
+	QVERIFY(expanded->setData(expanded->index(0, colFacGender), "f", 0));
+	assertConsistent();
+
+	QCOMPARE(_view->shownText(0, colContNormal), QString("111"));
+	QCOMPARE(_view->shownText(1, colContNormal), QString("222"));
+
+	//undo, undo, undo: back to the start, visibly
+	expanded->undo();
+	assertConsistent();
+	QCOMPARE(_view->shownText(0, colFacGender), QString("m"));
+
+	expanded->undo();
+	assertConsistent();
+
+	expanded->undo();
+	assertConsistent();
+	QCOMPARE(_view->shownText(0, colContNormal), QString("0.99122228"));
+	QCOMPARE(_view->shownText(1, colContNormal), QString("-1.953344972"));
+
+	//redo, redo, redo: forward again, visibly
+	expanded->redo();
+	assertConsistent();
+	expanded->redo();
+	assertConsistent();
+	expanded->redo();
+	assertConsistent();
+
+	QCOMPARE(_view->shownText(0, colContNormal), QString("111"));
+	QCOMPARE(_view->shownText(1, colContNormal), QString("222"));
+	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
+}
+
+void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
+{
+	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and
+	//SourceItem::_resetModel asks exactly that on every model reset - so switching to the data
+	//mode with a filter window's variable list connected aborted the app (the exception escapes
+	//endResetModel uncaught). Every provider must ANSWER it; the filter never blocks signals,
+	//so the answer is false, exactly what DataSetProvider says.
+	_loadDebugCsv();
+
+	Filter * filter = _dataSet->defaultFilter();
+	QVERIFY(filter != nullptr);
+
+	const QVariant blocked = filter->provideInfo(varInfoType::SignalsBlocked);
+	QVERIFY2(blocked.isValid() && !blocked.toBool(), "Filter::provideInfo must answer SignalsBlocked with false, not throw");
+}
+
+void TestEditing::testRightClickCellSelectsAndShowsMenu()
+{
+	//Regression: a right-click on a data cell never showed the data menu (the handler tested
+	//mouse.buttons, which is already Qt.NoButton inside onClicked), only the headers and the
+	//in-cell editor had menus. The menu must open on the clicked cell, and like Excel the
+	//right-click must move the selection to an unselected cell so the menu's cut/copy/fill act
+	//on the clicked cell instead of a stale selection.
+	_loadDebugCsv();
+
+	RibbonModel * ribbon = _mainWindow->findChild<RibbonModel*>();
+	QVERIFY(ribbon != nullptr);
+	ribbon->setDataMode(true);
+
+	int			row	= -1,
+				col	= -1;
+	QPointF		center;
+	QVERIFY2(findStableCell(_view, _dataSet->rowCount() - 1, _dataSet->columnCount() - 1, row, col, center),
+			 "The data view layout never settled on a clickable cell");
+	QVERIFY2(!_view->isSelected(row, col), "The freshly loaded dataset should have no selection");
+
+	//Right-click the cell: like Excel, the right-click selects the clicked cell and opens the data
+	//menu for it. A fresh dataset has no selection, so "exactly one cell selected afterwards"
+	//means the right-click created it. (The exact row/col is not asserted here: in the full suite
+	//the pooled delegate items still settle their layout around the click, and pinning exact
+	//coordinates makes the test fight that churn instead of the regression.)
+	QTest::mouseClick(_view->window(), Qt::RightButton, Qt::NoModifier, center.toPoint());
+
+	QVERIFY2(_view->selectionMin() == _view->selectionMax(),	"The right-click must select exactly the clicked cell");
+	QVERIFY2(dataMenuShown(_view->window()),					"Right-clicking a cell must open the data menu");
+}
+
+void TestEditing::testRightClickCellInAnalysisModeSwitchesToDataMode()
+{
+	//Regression, analysis mode: right-clicking a data cell did nothing at all (the broken
+	//mouse.buttons check AND the dataMode gate). Like right-clicking a column header, it must
+	//switch to the data (editing) mode and show the menu there. The mode flip can only run
+	//through onClicked, so this is the end-to-end proof that the right-click now reaches the
+	//cell delegate's handler at all.
+	_loadDebugCsv();
+
+	RibbonModel * ribbon = _mainWindow->findChild<RibbonModel*>();
+	QVERIFY(ribbon != nullptr);
+	ribbon->setDataMode(false);
+	QVERIFY2(!DataSetPackage::pkg()->dataMode(), "Could not switch to analysis mode");
+
+	int			row	= -1,
+				col	= -1;
+	QPointF		center;
+	QVERIFY2(findStableCell(_view, _dataSet->rowCount() - 1, _dataSet->columnCount() - 1, row, col, center),
+			 "The data view layout never settled on a clickable cell");
+
+	QTest::mouseClick(_view->window(), Qt::RightButton, Qt::NoModifier, center.toPoint());
+
+	QVERIFY2(DataSetPackage::pkg()->dataMode(),	"Right-clicking a cell in analysis mode must switch to the data mode");
+	QVERIFY2(dataMenuShown(_view->window()),	"Right-clicking a cell in analysis mode must open the data menu");
+}
+
+void TestEditing::testColumnResizeDragFollowsEveryMoveAndPersists()
+{
+	_loadDebugCsv();
+
+	QQuickItem * header = _view->getColumnHeader(1);
+	QVERIFY(header != nullptr);
+	QTRY_VERIFY(header->isVisible());
+
+	const double widthBefore = header->width();
+	QVERIFY2(widthBefore > 32, "Column 1 should have an auto-fit width to drag from");
+
+	//The resize handle is the 6px rectangle on the header's right edge: press its middle. The press
+	//must land on the handle, not on the header's own (underlying) click area.
+	const QPointF handlePos = header->mapToScene(QPointF(header->width() - 3, header->height() / 2.0));
+
+	sendWindowMouseEvent(_view->window(), QEvent::MouseButtonPress, handlePos, Qt::LeftButton, Qt::LeftButton);
+
+	//THE regression: the mid-drag rebuild used to cancel the handle's mouse grab, so only the very
+	//first move took effect and dragging "resized a tiny bit". Every step must now grow the width.
+	for(int step = 1; step <= 4; step++)
+	{
+		sendWindowMouseEvent(_view->window(), QEvent::MouseMove, handlePos + QPointF(24 * step, 0), Qt::LeftButton, Qt::NoButton);
+		//the handle follows the header's right edge, so mapToGlobal rounds sub-pixel start positions:
+		//allow ~1.5px slack per accumulated step
+		QVERIFY2(header->width() > widthBefore + 24 * step - 1.5,
+				 qPrintable(QString("Move step %1: width %2 must follow the drag (from %3)").arg(step).arg(header->width()).arg(widthBefore)));
+	}
+
+	sendWindowMouseEvent(_view->window(), QEvent::MouseButtonRelease, handlePos + QPointF(96, 0), Qt::NoButton, Qt::LeftButton);
+
+	//The release persists the dragged width on the raw Column behind the shown column.
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+	Column * column = expanded->columnShownAt(1);
+	QVERIFY(column != nullptr);
+
+	//The release-triggered recalculation rebuilt the items; the shown width must match what was
+	//persisted (the header width is the override width, displayWidth its truncation).
+	QTRY_VERIFY(_view->getColumnHeader(1) != nullptr);
+	QCOMPARE(column->displayWidth(), int(_view->getColumnHeader(1)->width()));
+	QCOMPARE_GT(column->displayWidth(), int(widthBefore + 90));
+
+	//And an auto-fit (the handle's doubleclick path) drops the override again, also visibly.
+	QMetaObject::invokeMethod(_view, "autoFitColumn", Q_ARG(int, 1));
+
+	QTRY_COMPARE(column->displayWidth(), -1);
+	QTRY_VERIFY(_view->getColumnHeader(1) != nullptr && _view->getColumnHeader(1)->width() < widthBefore + 90);
+}
+

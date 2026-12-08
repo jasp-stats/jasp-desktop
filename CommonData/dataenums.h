@@ -37,7 +37,8 @@ DECLARE_ENUM(
 	previewScale,
 	previewOrdinal,
 	previewNominal,
-	id
+	id,
+	columnWidthOverride ///< The user-dragged display width in pixels (from Column::displayWidth), or a null QVariant for auto width
 );
 
 DECLARE_ENUM(dataSetBaseNodeType,	unknown, dataSet, filter, column, label, workspace);

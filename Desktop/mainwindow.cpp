@@ -95,6 +95,15 @@ static bool backendlessTestMode()
 	return !qEnvironmentVariableIsEmpty("JASP_TEST_BACKENDLESS");
 }
 
+//Test mode that loads the full QML user interface (so the real DataSetView and the rest of the UI
+//exist and can be queried/driven by tests) but never starts the R engines: data editing does not
+//need them, and everything that does depend on engines (analysis re-runs, filter re-runs, computed
+//columns) simply stays inert in such a test.
+static bool noEngineTestMode()
+{
+	return !qEnvironmentVariableIsEmpty("JASP_TEST_NOENGINE");
+}
+
 MainWindow::MainWindow(Application * application, bool batchRun) : QObject(application), _application(application), _batchRunning(batchRun)
 {
 	std::cout << "MainWindow constructor started" << std::endl;
@@ -193,7 +202,7 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 
 	_languageModel->setApplicationEngine(_qml);
 
-	if(!backendlessTestMode())
+	if(!backendlessTestMode() && !noEngineTestMode())
 		_engineSync->start();
 	
 	checkForUpdates();
