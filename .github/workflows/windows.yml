@@ -290,6 +290,11 @@ jobs:
             $env:QTDIR = $env:QT_ROOT_DIR
             if (-not $env:QTDIR) { $env:QTDIR = Split-Path -Parent (Split-Path -Parent (Get-Command Qt6Core.dll).Source) }
             Write-Host "QTDIR: $env:QTDIR"
+            # Granting the engine's AppContainer access to QTDIR/bin adds an ACE for that container to the Qt folder,
+            # and from then on Chromium's sandboxed render process cannot load from it: every WebEngineView test
+            # (tst_webengine.qml) failed once an engine had run. The runner is thrown away afterwards, so run
+            # QtWebEngine without its own sandbox here.
+            $env:QTWEBENGINE_DISABLE_SANDBOX = "1"
             $timeoutSec = 3600
             $tests = @(
                 "JASPTest",
