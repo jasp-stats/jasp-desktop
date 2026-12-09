@@ -11861,9 +11861,9 @@ void TestAll::testTermFilterIdIsPartOfIdentity()
 
 void TestAll::testJaspArchiveVersionBlocksOlderBuilds()
 {
-	// the archive version written into every manifest is 7.0.0 (major).
+	// the archive version written into every manifest is 8.0.0 (major).
 	//JASPImporter::isCompatible blocks an older build on `archiveMajor > their own major`, so
-	//aware .jasp files (filter-id selections, eagerly materialised per-file filters) cannot be
+	//files with the value-table SQLite schema (and the multi-dataset features from 7.x) cannot be
 	//half-read by a pre-feature JASP; the same build round trips its own files.
 	QVERIFY(_newPkgWithDataSet());
 
@@ -11874,11 +11874,11 @@ void TestAll::testJaspArchiveVersionBlocksOlderBuilds()
 	JASPExporter().saveDataSet(jaspFile, [](int){});
 
 	const ManifestInfo manifest = ArchiveReader::readManifest(jaspFile);
-	//Version::asString minimises (trailing zeroes dropped), so the manifest reads "7": compare
-	//as Versions, which is exactly what JASPImporter::isCompatible does with it.
+	//Version::asString minimises (trailing zeroes dropped), so a pure major reads like "8":
+	//compare as Versions, which is exactly what JASPImporter::isCompatible does with it.
 	QVERIFY2(Version(manifest.jaspArchiveVersion) == JASPExporter::jaspArchiveVersion
-	         && Version(manifest.jaspArchiveVersion).major() == 7,
-	         qPrintable(QString("manifest should carry the 7.0.0 archive version, got: %1")
+	         && Version(manifest.jaspArchiveVersion).major() == JASPExporter::jaspArchiveVersion.major(),
+	         qPrintable(QString("manifest should carry the current archive version, got: %1")
 	                    .arg(tq(manifest.jaspArchiveVersion))));
 
 	//Same-build round trip: the importer's own gate must accept what this build wrote...
@@ -11886,11 +11886,11 @@ void TestAll::testJaspArchiveVersionBlocksOlderBuilds()
 	JASPImporter::loadDataSet(jaspFile, [](int){});
 	QVERIFY2(_pkg->dataSet(), "same-build round trip must open");
 	QVERIFY2(_pkg->dataSet()->jsonForCompare() == compareMe, "same-build round trip must preserve the dataset");
-	QCOMPARE(_pkg->archiveVersion().major(), 7);
+	QCOMPARE(_pkg->archiveVersion().major(), JASPExporter::jaspArchiveVersion.major());
 
-	//...and the gate's direction is the MAJOR comparison that blocks older builds (a 6.x build
-	//reading this file sees 7 > 6 and refuses; the other direction stays readable):
-	QVERIFY(Version("7.0.0").major() > Version("6.0.0").major());
+	//...and the gate's direction is the MAJOR comparison that blocks older builds (a 7.x build
+	//reading this file sees 8 > 7 and refuses; the other direction stays readable):
+	QVERIFY(JASPExporter::jaspArchiveVersion.major() > 7u);
 }
 
 void TestAll::testFilterRemoveFilter()

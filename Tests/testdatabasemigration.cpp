@@ -248,4 +248,51 @@ void TestDatabaseMigration::migrateCellsToSelfDescribing_isIdempotent()
 }
 
 
+void TestDatabaseMigration::rowCountTracksColumnValueWrites()
+{
+	DatabaseInterface db(/*create=*/true, /*inMemory=*/true);
+
+	const int ds  = db.dataSetInsert();
+	const int col = db.columnInsert(ds, 0, "x", columnType::scale);
+
+	QCOMPARE(db.dataSetRowCount(ds), 0);
+
+	intvec ints;
+	for(int i = 0; i < 10; i++)
+		ints.push_back(i);
+	db.columnSetValues(col, ints);
+	QCOMPARE(db.dataSetRowCount(ds), 10);
+
+	// A single-cell write beyond the cached row count must grow it, otherwise the load side
+	// (WHERE rowNumber <= rowCount) silently hides the new value.
+	db.columnSetValue(col, 20, 42);
+	QCOMPARE(db.dataSetRowCount(ds), 21);
+
+	intvec reread;
+	db.columnGetValues(col, reread);
+	QCOMPARE((int)reread.size(), 21);
+	QCOMPARE(reread[20], 42);
+
+	// Shrinking is explicit and must not be undone by a later column write below the limit.
+	db.dataSetSetRowCount(ds, 10);
+	QCOMPARE(db.dataSetRowCount(ds), 10);
+}
+
+void TestDatabaseMigration::legacyWideTableCanBeDropped()
+{
+	DatabaseInterface db(/*create=*/true, /*inMemory=*/true);
+	const int ds = db.dataSetInsert();
+	const std::string oldTable = db.dataSetName(ds);
+
+	db.runStatements("CREATE TABLE " + oldTable + " (rowNumber INTEGER PRIMARY KEY);");
+	QVERIFY(db.tableExists(oldTable));
+
+	db.dropLegacyWideTable(ds);
+	QVERIFY(!db.tableExists(oldTable));
+
+	// Idempotent: the old-version loader calls this unconditionally after rewriting values.
+	db.dropLegacyWideTable(ds);
+	QVERIFY(!db.tableExists(oldTable));
+}
+
 QTEST_MAIN(TestDatabaseMigration)

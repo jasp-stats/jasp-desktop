@@ -329,7 +329,7 @@ void DatabaseInterface::_upgradeDBStatements(Version originalVersion)
 	if(!tableHasColumn("DataSets", "rowCount"))
 		runStatements("ALTER TABLE DataSets ADD COLUMN rowCount INT DEFAULT 0;");
 
-	_migrateToValueSchema(originalVersion);
+	_migrateToValueSchema();
 
 	//Per-column display width the user dragged in the data view (presentation state, not data:
 	//so also not tied to a version, just an existence check like the columns above). NULL/-1 = auto width.
@@ -578,6 +578,20 @@ void DatabaseInterface::dataSetSetRowCount(int dataSetId, size_t rowCount)
 	}
 
 	transactionWriteEnd();
+}
+
+void DatabaseInterface::_ensureRowCountAtLeast(int dataSetId, size_t rowCount)
+{
+	if(dataSetId < 1 || rowCount == 0)
+		return;
+
+	runStatements("UPDATE DataSets SET rowCount=? WHERE id=? AND COALESCE(rowCount, 0)<?;",
+		[&](sqlite3_stmt *stmt)
+		{
+			sqlite3_bind_int64(stmt, 1, (int64_t)rowCount);
+			sqlite3_bind_int(stmt,   2, dataSetId);
+			sqlite3_bind_int64(stmt, 3, (int64_t)rowCount);
+		});
 }
 
 void DatabaseInterface::filterClear(int filterId)
@@ -965,6 +979,36 @@ intvec DatabaseInterface::columnsInsert(int dataSetId, int count, int index, con
 }
 
 
+void DatabaseInterface::dropLegacyWideTable(int dataSetId)
+{
+	JASPTIMER_SCOPE(DatabaseInterface::dropLegacyWideTable);
+	if(dataSetId < 1)
+		return;
+
+	const std::string oldTable = dataSetName(dataSetId);
+	if(tableExists(oldTable))
+		runStatements("DROP TABLE " + oldTable + ";");
+}
+
+bool DatabaseInterface::dataSetHasSplitColumns(int dataSetId)
+{
+	if(dataSetId < 1)
+		return false;
+
+	const std::string oldTable = dataSetName(dataSetId);
+	if(!tableExists(oldTable))
+		return false;
+
+	const int firstCol = runStatementsId(
+		"SELECT id FROM Columns WHERE dataSet=? ORDER BY colIdx LIMIT 1;",
+		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, dataSetId); });
+	if(firstCol < 1)
+		return false;
+
+	return tableHasColumn(oldTable, columnBaseName(firstCol, "DBL"))
+		&& tableHasColumn(oldTable, columnBaseName(firstCol, "INT"));
+}
+
 void DatabaseInterface::dataSetCreateTable(DataSet * dataSet)
 {
 	runStatements("DELETE FROM " + valuesTableName(dataSet->id()) + ";");
@@ -1050,6 +1094,13 @@ void DatabaseInterface::dataSetBatchedValuesUpdate(DataSet * data, Columns colum
 	}
 
 	// 2) Per-column bulk insert (skipping missing values).
+	//    The logical row count must cover every value we write; a column vector can be longer
+	//    than data->rowCount() after a direct column write, and hiding those rows on the next
+	//    load would silently drop data.
+	size_t writtenRowCount = data->rowCount();
+	for(Column * col : columns)
+		writtenRowCount = std::max(writtenRowCount, (size_t)col->rowCount());
+
 	const size_t totalCols = columns.size();
 	size_t doneCols = 0;
 	for(Column * col : columns)
@@ -1138,7 +1189,7 @@ void DatabaseInterface::dataSetBatchedValuesUpdate(DataSet * data, Columns colum
 	// 4) Record the new row count on DataSets.
 	runStatements("UPDATE DataSets SET rowCount=? WHERE id=?;", [&](sqlite3_stmt *stmt)
 	{
-		sqlite3_bind_int64(stmt, 1, (int64_t)data->rowCount());
+		sqlite3_bind_int64(stmt, 1, (int64_t)writtenRowCount);
 		sqlite3_bind_int(stmt,   2, ds);
 	});
 
@@ -1386,6 +1437,8 @@ void DatabaseInterface::columnSetValues(int columnId, const intvec &ints)
 			return true;
 		});
 
+	_ensureRowCountAtLeast(ds, ints.size());
+
 	transactionWriteEnd();
 }
 
@@ -1428,12 +1481,15 @@ void DatabaseInterface::columnSetValues(int columnId, const doublevec &dbls, con
 			return true;
 		});
 
+	_ensureRowCountAtLeast(ds, dbls.size());
+
 	transactionWriteEnd();
 }
 
 void DatabaseInterface::columnSetValue(int columnId, size_t row, int valueInt)
 {
 	const int ds = columnGetDataSetId(columnId);
+	transactionWriteBegin();
 	runStatements("INSERT OR REPLACE INTO " + valuesTableName(ds) + " (columnId, rowNumber, value) VALUES (?, ?, ?);",
 		[&](sqlite3_stmt *stmt)
 		{
@@ -1441,11 +1497,14 @@ void DatabaseInterface::columnSetValue(int columnId, size_t row, int valueInt)
 			sqlite3_bind_int64(stmt, 2, (int64_t)row + 1);
 			sqlite3_bind_int(stmt,   3, valueInt);
 		});
+	_ensureRowCountAtLeast(ds, row + 1);
+	transactionWriteEnd();
 }
 
 void DatabaseInterface::columnSetValue(int columnId, size_t row, double valueDbl, const std::string & valueStr, ValueMarker marker)
 {
 	const int ds = columnGetDataSetId(columnId);
+	transactionWriteBegin();
 	runStatements("INSERT OR REPLACE INTO " + valuesTableName(ds) + " (columnId, rowNumber, value) VALUES (?, ?, ?);",
 		[&](sqlite3_stmt *stmt)
 		{
@@ -1460,6 +1519,8 @@ void DatabaseInterface::columnSetValue(int columnId, size_t row, double valueDbl
 				sqlite3_bind_text(stmt, 3, cell.c_str(), cell.size(), SQLITE_TRANSIENT);
 			}
 		});
+	_ensureRowCountAtLeast(ds, row + 1);
+	transactionWriteEnd();
 }
 
 void DatabaseInterface::_doubleTroubleBinder(sqlite3_stmt * stmt, int param, double dbl, ValueMarker marker)
@@ -1607,7 +1668,7 @@ size_t DatabaseInterface::columnGetLabelCount(int columnId)
 }
 
 
-void DatabaseInterface::columnGetValues(int columnId, intvec & ints, const std::string & /*postFix*/)
+void DatabaseInterface::columnGetValues(int columnId, intvec & ints, const std::string & postFix)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::columnGetValues);
 	transactionReadBegin();
@@ -1616,6 +1677,24 @@ void DatabaseInterface::columnGetValues(int columnId, intvec & ints, const std::
 	const size_t rows = dataSetRowCount(ds);
 
 	ints.assign(rows, EmptyValues::missingValueInteger);
+
+	// Pre-0.19 files use two physical wide columns per logical column; dbLoadOldIndex asks for
+	// those explicitly with a postfix. Read them from the legacy wide table when it is still there.
+	if(!postFix.empty())
+	{
+		const std::string oldTable = dataSetName(ds);
+		const std::string oldCol   = columnBaseName(columnId, postFix);
+		if(tableExists(oldTable) && tableHasColumn(oldTable, oldCol))
+			runStatements("SELECT " + oldCol + " FROM " + oldTable + " ORDER BY rowNumber;",
+				[](sqlite3_stmt *){},
+				[&](size_t row, sqlite3_stmt *stmt) {
+					if(row < ints.size() && sqlite3_column_type(stmt, 0) != SQLITE_NULL)
+						ints[row] = sqlite3_column_int(stmt, 0);
+				});
+
+		transactionReadEnd();
+		return;
+	}
 
 	runStatements("SELECT rowNumber, value FROM " + valuesTableName(ds) +
 				  " WHERE columnId=? AND rowNumber<=? ORDER BY rowNumber",
@@ -1632,7 +1711,7 @@ void DatabaseInterface::columnGetValues(int columnId, intvec & ints, const std::
 	transactionReadEnd();
 }
 
-void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec &strs, const std::string & /*postFix*/)
+void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec &strs, const std::string & postFix)
 {
 	std::vector<ValueMarker> markersUnused;
 	columnGetValues(columnId, dbls, strs, markersUnused, postFix);
@@ -1648,6 +1727,25 @@ void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec
 
 	dbls.assign(rows, EmptyValues::missingValueDouble);
 	strs.assign(rows, "");
+
+	if(!postFix.empty())
+	{
+		const std::string oldTable = dataSetName(ds);
+		const std::string oldCol   = columnBaseName(columnId, postFix);
+		if(tableExists(oldTable) && tableHasColumn(oldTable, oldCol))
+			runStatements("SELECT " + oldCol + " FROM " + oldTable + " ORDER BY rowNumber;",
+				[](sqlite3_stmt *){},
+				[&](size_t row, sqlite3_stmt *stmt) {
+					if(row >= dbls.size()) return;
+					std::string s;
+					double d = _doubleTroubleReader(stmt, 0, &s);
+					dbls[row] = d;
+					strs[row] = std::isnan(d) ? s : "";
+				});
+
+		transactionReadEnd();
+		return;
+	}
 
 	runStatements("SELECT rowNumber, value FROM " + valuesTableName(ds) +
 			  " WHERE columnId=? AND rowNumber<=? ORDER BY rowNumber",
@@ -2921,9 +3019,8 @@ sqlite3 * DatabaseInterface::_db()
 	return dbFound;
 }
 
-void DatabaseInterface::_migrateToValueSchema(Version originalVersion)
+void DatabaseInterface::_migrateToValueSchema()
 {
-	const bool keepLegacyForDo019Fix = (originalVersion != Version() && originalVersion < "0.19");
 	const intset ids = dataSetIds();
 	
 	for(int ds : ids)
@@ -2950,8 +3047,10 @@ void DatabaseInterface::_migrateToValueSchema(Version originalVersion)
 				[&](sqlite3_stmt *s){ sqlite3_bind_int(s, 1, rc); sqlite3_bind_int(s, 2, ds); });
 		}
 	
-		// do019Fix needs the legacy wide table; skip the data migration, keep the table.
-		if(keepLegacyForDo019Fix)
+		// The pre-0.19 split layout (Column_<id>_DBL/_INT) is read by DataSet::dbLoadOldIndex;
+		// keep the wide table until that path has rewritten the values and calls
+		// dropLegacyWideTable(). Single-column pre-value schemas can be migrated (and dropped) here.
+		if(dataSetHasSplitColumns(ds))
 			continue;
 	
 		if(!tableExists(oldTable))
@@ -2993,17 +3092,6 @@ void DatabaseInterface::_migrateToValueSchema(Version originalVersion)
 	
 		runStatements("DROP TABLE " + oldTable + ";");
 	}
-}
-
-// Optional: drop legacy wide tables that were deliberately kept for older files.
-void DatabaseInterface::_dropLegacyWideTables()
-{
-for(int ds : dataSetIds())
-{
-	const std::string oldTable = dataSetName(ds);
-	if(tableExists(oldTable))
-		runStatements("DROP TABLE " + oldTable + ";");
-}
 }
 
 void DatabaseInterface::create()

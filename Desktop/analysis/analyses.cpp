@@ -509,7 +509,12 @@ void Analyses::setAnalysesUserData(Json::Value userData)
 //unresolvable token (column churned since save) simply stays raw.
 void Analyses::decodeLegacyResultTokens(Json::Value & analysisData, const Version & doUpgradeFrom)
 {
-	if(doUpgradeFrom.major() >= JASPExporter::jaspArchiveVersion.major())
+	// This threshold is intentionally NOT jaspArchiveVersion: the archive major was bumped to 8
+	// for the SQLite value-table layout, while the legacy bare-prefix result tokens remain a
+	// pre-7.0.0 concern. 7.x and 8.x files already use D-namespaces and must not be decoded.
+	static const Version legacyResultDecodeBefore("7.0.0");
+
+	if(doUpgradeFrom.major() >= legacyResultDecodeBefore.major())
 		return;
 
 	if(!analysisData.isObject() || !analysisData.isMember("results"))

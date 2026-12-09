@@ -42,7 +42,7 @@
 
 
 time_t JASPExporter::_now;
-const Version JASPExporter::jaspArchiveVersion = Version("7.0.0"); // major bump (multi-dataset aware .jasp files store filter-id selections and eager per-file filters; older builds must reject, not misread - see JASPImporter::isCompatible)
+const Version JASPExporter::jaspArchiveVersion = Version("8.0.0"); // major bump: the SQLite value-table schema (DataSet_<id>_Values) is not readable by 7.x builds; older builds must reject, not misread - see JASPImporter::isCompatible
 std::queue<std::string> JASPExporter::_snapshotQueue;
 std::mutex JASPExporter::_snapshotMutex;
 

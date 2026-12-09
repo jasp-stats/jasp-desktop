@@ -160,6 +160,8 @@ public:
 	void		dataSetInsertEmptyRow(	int dataSetId, size_t row);
 	stringset	dataSetFilterNames(		int dataSetId);
 	void		dataSetCreateTable(		DataSet * dataSet); ///< Assumes you are importing fresh data and havent created any DataSet_? table yet
+	void		dropLegacyWideTable(		int dataSetId); ///< Drops the pre-value-schema DataSet_<id> table if it still exists (idempotent)
+	bool		dataSetHasSplitColumns(	int dataSetId); ///< True for the pre-0.19 Column_<id>_INT/_DBL wide layout
 
 	void		dataSetBatchedValuesUpdate(DataSet * data, Columns columns, std::function<void(float)> progressCallback = [](float){});
 	void		dataSetBatchedValuesUpdate(DataSet * data, std::function<void(float)> progressCallback = [](float){});
@@ -274,8 +276,8 @@ private:
 	// Value-table helpers (to migrate the db architecture)
 	std::string valuesTableName(			int dataSetId) const;
 	std::string filterValuesTableName(		int dataSetId) const;
-	void		_migrateToValueSchema(		Version originalVersion);
-	void		_dropLegacyWideTables();
+	void		_migrateToValueSchema();
+	void		_ensureRowCountAtLeast(	int dataSetId, size_t rowCount); ///< Keeps the cached DataSets.rowCount >= the highest written row
 	
 	void		create();					///< Creates a new sqlite database in sessiondir and loads it
 
