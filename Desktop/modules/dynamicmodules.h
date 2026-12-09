@@ -132,6 +132,7 @@ signals:
 	void moduleEnabledChanged(QString moduleName, bool enabled);
 	void dataLoadedChanged(bool dataLoaded);
 	void loadedModulesChanged();
+	void dataLibraryChanged();
 	void reloadAnalysesJson();
 	void storeAnalysesJson();
 

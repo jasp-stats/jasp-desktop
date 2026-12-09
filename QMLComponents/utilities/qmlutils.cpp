@@ -15,6 +15,8 @@
 #include "modules/upgrader/changerename.h"
 #include "modules/upgrader/changesetvalue.h"
 #include "modules/upgrader/changeincompatible.h"
+#include "modules/datalibrary/datalibrarydescription.h"
+#include "modules/datalibrary/datafile.h"
 #include "columnencoder.h"
 #include "models/term.h"
 #include "jaspcontrol.h"
@@ -295,6 +297,10 @@ void QmlUtils::registerQmlModuleTypes()
 	qmlRegisterUncreatableType<Modules::EntryBase>				("JASP.Module", 1, 0, "EntryBase",						"Superclass for menu entries, shouldn't be instantiated manually");
 	qmlRegisterUncreatableType<Modules::DynamicModule>			("JASP.Module", 1, 0, "DynamicModule",					"Can only be instantiated by JASP");
 	qmlRegisterUncreatableType<Modules::DescriptionChildBase>	("JASP.Module", 1, 0, "DescriptionChildBase",			"Superclass for Description info, shouldn't be instantiated manually");
+	qmlRegisterType<Modules::DataLibraryDescription>			("JASP.Module", 1, 0, "DataLibrary"						);
+	qmlRegisterType<Modules::DataFolder>						("JASP.Module", 1, 0, "DataFolder"						);
+	qmlRegisterType<Modules::DataFile>							("JASP.Module", 1, 0, "DataFile"						);
+	qmlRegisterUncreatableType<Modules::DataLibraryEntry>		("JASP.Module", 1, 0, "DataLibraryEntry",				"Superclass for Data Library items, shouldn't be instantiated manually");
 }
 
 void QmlUtils::setupQMLEngine(QQmlEngine *engine)

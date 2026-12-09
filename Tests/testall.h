@@ -456,6 +456,7 @@ private slots:
 	// A mistake in an Upgrades.qml (like two Upgrades from the same version) must give a warning, and not
 	// terminate JASP because the error was thrown while Qt was still creating the QML.
 	void	testBrokenUpgradesQmlGivesWarning();
+	void	testDataLibraryFromModules();
 
 	// R syntax carries the version it was written for: the Upgrades.qml of the module of the analysis alone
 	// (no Upgrader, no DynamicModules) brings its options up to date, one Upgrade after the other.

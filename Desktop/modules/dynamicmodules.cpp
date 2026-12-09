@@ -116,6 +116,7 @@ bool DynamicModules::initializeModule(Modules::DynamicModule * module)
 			connect(module, &Modules::DynamicModule::readyForUseChanged,			this,	&DynamicModules::loadedModulesChanged			);
 			connect(module, &Modules::DynamicModule::titleChanged,					this,	&DynamicModules::loadedModulesChanged			);
 			connect(module, &Modules::DynamicModule::descriptionReloaded,			this,	&DynamicModules::descriptionReloaded			);
+			connect(module, &Modules::DynamicModule::dataLibraryChanged,			this,	&DynamicModules::dataLibraryChanged				);
 			connect(module, &Modules::DynamicModule::statusChanged,					module,	[this, module, moduleName]()
 			{
 				if(module->status() == moduleStatus::error)
@@ -142,7 +143,9 @@ bool DynamicModules::initializeModule(Modules::DynamicModule * module)
 			emit dynamicModuleChanged(module);
 			emit loadModuleTranslationFile(module);
 			emit reloadAnalysesJson();
-		}		
+		}
+		else //A developer module that already replaced the installed module of the same name (see installJASPDeveloperModule): it has its own translations
+			emit loadModuleTranslationFile(module);
 
 		emit reloadQmlImportPaths();
 
