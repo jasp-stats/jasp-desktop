@@ -4390,15 +4390,15 @@ void TestAll::testStorageAdversarialStringsRoundTrip()
 
 	mixed->dbUpdateValues();
 
-	//The DB spellings: quoted (with embedded quotes doubled), sentinels bare, empty missing.
+	//The DB spellings: quoted verbatim (outer pair only), sentinels bare, empty missing.
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 1), std::string("\"#1#\""));
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 2), std::string("\"##x##\""));
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 3), std::string("\"##1##\""));
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 4), std::string("\"#1\""));
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 5), std::string("\"##1#\""));
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 6), std::string("\"¤5\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 7), std::string("\"\"\"quoted\"\"\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 8), std::string("\"a\"\"b\""));
+	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 7), std::string("\"\"quoted\"\""));
+	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 8), std::string("\"a\"b\""));
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 9), std::string(""));			//the empty text row is a missing cell
 	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), texts.size() + 1), std::string("nan"));	//the sentinel stays bare: missing rows keep their sentinel text
 

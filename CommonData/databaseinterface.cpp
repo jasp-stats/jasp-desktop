@@ -43,44 +43,29 @@ thread_local 	int			_transactionWriteDepth	= 0,
 //   ##N##			days since 1970-01-01 (date)
 //   #N#				datetime seconds, UTC (fractional allowed)
 //   "..."			JASP string, quotes added by the writer at bind time and
-//					stripped on read; embedded quotes are doubled ("")
+//					stripped on read; embedded quotes are stored verbatim
 //   nan/inf/neg_inf	existing sentinels (missing / +-infinity)
 //   NULL/empty		missing
 // ---------------------------------------------------------------------------
 
-/// Doubles every '"' so the reader can strip exactly the outer pair again.
+/// Wraps the string in quotes so the reader can strip exactly the outer pair again. The leading
+/// quote alone makes the cell unambiguous: markers start with '#', the sentinels are bare, and no
+/// double or marker spelling ever starts with '"'. Content is stored verbatim, quotes included -
+/// the reader takes the substring between the outer quotes, so there is no escaping to keep in
+/// step (any escaping here would have to be undone there, for no gain: nothing else reads this).
 static std::string _dbQuoteString(const std::string & str)
 {
-	std::string quoted;
-	quoted.reserve(str.size() + 2);
-	quoted += '"';
-
-	for(char c : str)
-	{
-		quoted += c;
-		if(c == '"')	quoted += '"';
-	}
-
-	quoted += '"';
-	return quoted;
+	return '"' + str + '"';
 }
 
-/// The inverse of _dbQuoteString: strips exactly the outer quotes and undoubles the embedded ones.
-/// Returns false when the cell is not a quoted string at all (no/balanced-otherwise quotes).
+/// The inverse of _dbQuoteString: checks the outer quotes and returns the verbatim content.
+/// Returns false when the cell is not a quoted string at all.
 static bool _dbUnquoteString(const std::string & cell, std::string & unquoted)
 {
 	if(cell.size() < 2 || cell.front() != '"' || cell.back() != '"')
 		return false;
 
-	unquoted.clear();
-	unquoted.reserve(cell.size() - 2);
-
-	for(size_t i = 1; i + 1 < cell.size(); i++)
-	{
-		unquoted += cell[i];
-		if(cell[i] == '"' && i + 2 < cell.size() && cell[i + 1] == '"')	i++; //a doubled quote: consume both
-	}
-
+	unquoted = cell.substr(1, cell.size() - 2);
 	return true;
 }
 
