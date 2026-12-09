@@ -127,38 +127,25 @@ ImportDataSet* CSVImporter::loadFile(const string &locator, std::function<void(i
 		importColumns.push_back(new CSVImportColumn(result, colName, csv.numRows(), readNumbersAs));
 	}
 
-	//The csv preview decided per column what it is (currency, date or datetime: detected from the data, or picked by the
-	//user, see CsvPreviewModel). While importing they arrive indexed by column position; synchronising gets them keyed by
-	//column name instead, read back from the dataset (see DataSetLoader). Columns without a decision are sniffed as before.
-	//Either way the importer hands a name-keyed map back, so the dataset can persist the decisions under the names its
-	//columns really got.
+	//The csv preview can decide per column what it is (currency, date or datetime: detected from the data, or picked by the user, see
+	//CsvPreviewModel); at a first import those decisions arrive indexed by column position. A sync gets none: the column detects what the
+	//file's own content says (see CSVImportColumn::detectColumnType), deterministically, and the Column keeps whatever type the user gave it.
 	const QVariant		knownColumnTypes	= DesktopCommunicator::singleton()->knownCsvColumnTypes();
-	const bool			keyedByColumn		= knownColumnTypes.typeId() == QMetaType::QVariantMap;
-	const QVariantList	decisionList		= keyedByColumn ? QVariantList() : knownColumnTypes.toList();
-	const QVariantMap	decisionMap			= keyedByColumn ? knownColumnTypes.toMap()  : QVariantMap();
-	QVariantMap			decisionsByName;
+	const QVariantList	decisionList		= knownColumnTypes.toList();
 
 	if(knownColumnTypes.isValid())
-		for(size_t col = 0; col < importColumns.size(); col++)
+		for(size_t col = 0; col < importColumns.size() && col < size_t(decisionList.size()); col++)
 		{
-			const QVariantMap decision = keyedByColumn	? decisionMap.value(tq(importColumns[col]->name())).toMap()
-														: (col < decisionList.size() ? decisionList[col].toMap() : QVariantMap());
+			const QVariantMap decision = decisionList[col].toMap();
 
 			if(decision.isEmpty() || !columnTypeValid(decision.value("type").toInt()))
 				continue;
 
 			const columnType decided = columnType(decision.value("type").toInt());
 
-			if(decided == columnType::unknown)
-				continue;
-
-			importColumns[col]->setDecidedType(decided, fq(decision.value("code").toString()));
-
-			decisionsByName[tq(importColumns[col]->name())] = decision;
+			if(decided != columnType::unknown)
+				importColumns[col]->setDecidedType(decided, fq(decision.value("code").toString()));
 		}
-
-	if(knownColumnTypes.isValid())
-		DesktopCommunicator::singleton()->setKnownCsvColumnTypes(decisionsByName);
 
 	unsigned long long lastProgress = -1;
 

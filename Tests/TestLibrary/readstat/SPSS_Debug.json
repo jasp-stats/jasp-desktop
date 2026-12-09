@@ -1,17 +1,14 @@
 {
-	"columns" : 
-	[
+	"columns" : [
 		{
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -45,13 +42,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -85,13 +80,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -171,8 +164,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -203,8 +195,7 @@
 				}
 			],
 			"name" : "NumericScaleWithIntegralLabel",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -217,13 +208,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -303,8 +292,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -335,8 +323,7 @@
 				}
 			],
 			"name" : "NumericScaleWithDecimalLabels",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -349,13 +336,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -432,8 +417,7 @@
 				""
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -485,8 +469,7 @@
 				}
 			],
 			"name" : "NumericScaleLabelsIntegralAndDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"OneHalf",
 				"Two",
@@ -502,13 +485,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -585,8 +566,7 @@
 				""
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -638,8 +618,7 @@
 				}
 			],
 			"name" : "NumericScaleLabelsDecimalAndIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"OneHalf",
 				"Two",
@@ -655,13 +634,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				"2",
 				"3",
@@ -695,13 +672,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				"2.5",
 				"3.5",
@@ -735,13 +710,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				{
 					"l" : "Two",
@@ -818,8 +791,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -850,8 +822,7 @@
 				}
 			],
 			"name" : "NumericOrdinalWithIntegralLabels",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -864,13 +835,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				{
 					"l" : "TwoHalf",
@@ -947,8 +916,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -979,8 +947,7 @@
 				}
 			],
 			"name" : "NumericOrdinalWithDecimalLabels",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -993,13 +960,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -1033,13 +998,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -1073,13 +1036,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -1159,8 +1120,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -1191,8 +1151,7 @@
 				}
 			],
 			"name" : "NumericNominalWithIntegralLabels",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -1205,13 +1164,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -1291,8 +1248,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -1323,8 +1279,7 @@
 				}
 			],
 			"name" : "NumericNominalWithDecimalLabels",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -1337,13 +1292,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -1377,13 +1330,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -1417,13 +1368,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -1503,8 +1452,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -1535,8 +1483,7 @@
 				}
 			],
 			"name" : "CommaScaleLabelsIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -1549,13 +1496,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -1635,8 +1580,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -1667,8 +1611,7 @@
 				}
 			],
 			"name" : "CommaScaleLabelsDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -1681,13 +1624,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -1721,13 +1662,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -1761,13 +1700,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -1847,8 +1784,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -1879,8 +1815,7 @@
 				}
 			],
 			"name" : "CommaOrdinalLabelsIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -1893,13 +1828,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -1979,8 +1912,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -2011,8 +1943,7 @@
 				}
 			],
 			"name" : "CommaOrdinalLabelsDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -2025,13 +1956,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				"2",
 				"3",
@@ -2065,13 +1994,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				"2.5",
 				"3.5",
@@ -2105,13 +2032,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				{
 					"l" : "Two",
@@ -2188,8 +2113,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -2220,8 +2144,7 @@
 				}
 			],
 			"name" : "CommaNominalLabelsIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -2234,13 +2157,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				{
 					"l" : "TwoHalf",
@@ -2317,8 +2238,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -2349,8 +2269,7 @@
 				}
 			],
 			"name" : "CommaNominalLabelsDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -2363,13 +2282,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -2403,13 +2320,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -2443,13 +2358,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -2529,8 +2442,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -2561,8 +2473,7 @@
 				}
 			],
 			"name" : "DotScaleLabelsIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -2575,13 +2486,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -2661,8 +2570,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -2693,8 +2601,7 @@
 				}
 			],
 			"name" : "DotScaleLabelsDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -2707,13 +2614,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -2747,13 +2652,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -2787,13 +2690,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -2873,8 +2774,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -2905,8 +2805,7 @@
 				}
 			],
 			"name" : "DotOrdinalLabelsIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -2919,13 +2818,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -3005,8 +2902,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -3037,8 +2933,7 @@
 				}
 			],
 			"name" : "DotOrdinalLabelsDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -3051,13 +2946,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -3091,13 +2984,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -3131,13 +3022,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -3217,8 +3106,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -3249,8 +3137,7 @@
 				}
 			],
 			"name" : "DotNominalLabelsIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -3263,13 +3150,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -3349,8 +3234,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -3381,8 +3265,7 @@
 				}
 			],
 			"name" : "DotNominalLabelsDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -3395,13 +3278,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"A",
 				"B",
 				"C",
@@ -3435,13 +3316,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"A",
 				"B",
 				"C",
@@ -3475,13 +3354,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "One",
 					"v" : "1"
@@ -3561,8 +3438,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -3593,8 +3469,7 @@
 				}
 			],
 			"name" : "StringOrdinalLabelsIntegral",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"One",
 				"Two",
 				"Three"
@@ -3607,13 +3482,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "OneHalf",
 					"v" : "1.5"
@@ -3693,8 +3566,7 @@
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -3725,8 +3597,7 @@
 				}
 			],
 			"name" : "StringNominalLabelsDecimal",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"OneHalf",
 				"TwoHalf",
 				"ThreeHalf"
@@ -3739,33 +3610,31 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-03-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 13:45:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"1900-01-01 01:01:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00",
-				"2012-01-01 22:22:00",
+			"data" : [
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"3/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 1:45 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"1/1/1900 1:01 AM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM",
+				"1/1/2012 10:22 PM",
 				"",
-				"2020-02-02 12:34:00",
-				"2020-02-02 12:34:00"
+				"2/2/2020 12:34 PM",
+				"2/2/2020 12:34 PM"
 			],
 			"description" : "",
 			"labels" : [],
@@ -3779,13 +3648,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1",
 				"2",
 				"3",
@@ -3819,32 +3686,30 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
-				"10",
-				"1233",
-				"6676",
-				"456456456",
-				"956",
+			"data" : [
+				"$10.00",
+				"$1233.00",
+				"$6676.00",
+				"$456456456.00",
+				"$956.00",
 				"",
-				"1234",
-				"12",
-				"12",
-				"2",
+				"$1234.00",
+				"$12.00",
+				"$12.00",
+				"$2.00",
 				"",
-				"66",
-				"2",
-				"2",
-				"2",
-				"0",
-				"0",
+				"$66.00",
+				"$2.00",
+				"$2.00",
+				"$2.00",
+				"$0.00",
+				"$0.00",
 				"",
-				"3",
+				"$3.00",
 				""
 			],
 			"description" : "",
@@ -3859,33 +3724,31 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"",
 				"",
-				"75",
-				"775",
-				"33",
+				"$75.00",
+				"$775.00",
+				"$33.00",
 				"",
-				"777",
-				"",
-				"",
-				"345345",
-				"",
-				"2",
-				"4",
-				"3",
-				"2",
-				"1",
+				"$777.00",
 				"",
 				"",
+				"$345345.00",
 				"",
-				"2"
+				"$2.00",
+				"$4.00",
+				"$3.00",
+				"$2.00",
+				"$1.00",
+				"",
+				"",
+				"",
+				"$2.00"
 			],
 			"description" : "",
 			"labels" : [],
@@ -3896,11 +3759,9 @@
 			"type" : "currency"
 		}
 	],
-	"customEmptyValues" : 
-	{
+	"customEmptyValues" : {
 		"custom" : true,
-		"strings" : 
-		[
+		"strings" : [
 			".",
 			"Missing",
 			"NA",

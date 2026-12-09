@@ -17,7 +17,6 @@ CREATE TABLE DataSets (
 	dataFileSynch		INT,
 	csvDelimiter		INT DEFAULT 0,
 	importLocale		TEXT DEFAULT "",
-	csvColumnTypes		TEXT NULL,
 	codeType			TEXT NULL, 
 	rCode				TEXT NULL, 
 	invalidated			INT NULL,

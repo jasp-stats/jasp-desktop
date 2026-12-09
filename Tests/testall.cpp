@@ -512,10 +512,35 @@ void TestAll::testDataImport_data()
 	}
 }
 
+///Has (Q)ColumnUtils read and write numbers the way JASP does with its interface set to locale, until what is returned goes out of scope.
+///The tests here otherwise run without any locale of the interface, just like the numbers in C.
+static auto interfaceLocale(const QLocale & locale, bool useThousandSeparators = false)
+{
+	const QLocale defaultBefore;
+
+	QColumnUtils::setCallbacksAndDefaultLocale(locale, useThousandSeparators);
+
+	return qScopeGuard([defaultBefore]
+	{
+		QLocale::setDefault(defaultBefore);
+		ColumnUtils::setCurrentQLocaleId("C");
+		ColumnUtils::setDecimalPoint(".");
+		ColumnUtils::setAlternativeDoubleToString(nullptr, nullptr);
+		ColumnUtils::setAlternativeDateToString(nullptr);
+		ColumnUtils::setExtraStringToNumber(nullptr, nullptr);
+		ColumnUtils::setExtraStringToDate(nullptr);
+	});
+}
+
 void TestAll::testDataImport()
 {
 	QFETCH(QString, folder);
 	QFETCH(QString, dataFileAbsolutePath);
+
+	//The real application always has the interface-locale hooks installed (setCallbacksAndDefaultLocale at startup): detection and the
+	//type-aware parsing of incoming strings read amounts and dates the way the interface writes them. Mirror that here, or a csv column of
+	//"€1,234.56" would fail its currency detection in the C fallback of a hook-less test process.
+	auto	interfaceIsSet	= interfaceLocale(QLocale(QLocale::English, QLocale::UnitedStates));
 
 	QDir subDir(_testLibrary());
 	subDir.cd(folder);
@@ -1363,26 +1388,6 @@ void TestAll::testClickHouseServerReadOnlyUser()
 	db.close();
 }
 
-///Has (Q)ColumnUtils read and write numbers the way JASP does with its interface set to locale, until what is returned goes out of scope.
-///The tests here otherwise run without any locale of the interface, just like the numbers in C.
-static auto interfaceLocale(const QLocale & locale, bool useThousandSeparators = false)
-{
-	const QLocale defaultBefore;
-
-	QColumnUtils::setCallbacksAndDefaultLocale(locale, useThousandSeparators);
-
-	return qScopeGuard([defaultBefore]
-	{
-		QLocale::setDefault(defaultBefore);
-		ColumnUtils::setCurrentQLocaleId("C");
-		ColumnUtils::setDecimalPoint(".");
-		ColumnUtils::setAlternativeDoubleToString(nullptr, nullptr);
-		ColumnUtils::setAlternativeDateToString(nullptr);
-		ColumnUtils::setExtraStringToNumber(nullptr, nullptr);
-		ColumnUtils::setExtraStringToDate(nullptr);
-	});
-}
-
 ///Has a csv import take ';' as delimiter and read its numbers as picked (nothing picked: the way the interface does),
 ///as if the csv preview just closed, until what is returned goes out of scope
 static auto csvPreviewPicked(std::optional<QLocale> picked)
@@ -1796,19 +1801,8 @@ void TestAll::testCsvImportTypedColumns()
 	DataSet * data = _pkg->dataSet();
 	QVERIFY2(data && data->columnCount() == 5, "the import should give the five columns of CurrencyDateTime.csv");
 
-	//The importer handed the decisions back under the names the columns really got, which is what the dataset persists
-	const QVariantMap handedBack = DesktopCommunicator::singleton()->knownCsvColumnTypes().toMap();
-	QCOMPARE(handedBack.size(), 3);
-	QCOMPARE(handedBack["When"].toMap()["type"].toInt(),	int(columnType::date));
-	QCOMPARE(handedBack["Stamp"].toMap()["type"].toInt(),	int(columnType::datetime));
-	QCOMPARE(handedBack["Amount"].toMap()["type"].toInt(),	int(columnType::currency));
-	QCOMPARE(handedBack["Amount"].toMap()["code"].toString(),	QString("EUR"));
-
-	//Which is what DataSetLoader::loadPackage writes into the dataset, so a sync can read it back
-	data->setCsvChoices(';', "en-US", QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(handedBack)).toJson(QJsonDocument::Compact)).toStdString());
-	QVERIFY(!data->csvColumnTypes().empty());
-	QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(data->csvColumnTypes())).object().toVariantMap(), handedBack);
-
+	//The decisions ride into the columns: type and metadata (Amount's currency code) come from the preview, the values are parsed by the
+	//columns themselves (see Column::setValues)
 	Column	*	when	= data->column("When"),
 			*	stamp	= data->column("Stamp"),
 			*	amount	= data->column("Amount"),
@@ -1849,9 +1843,9 @@ void TestAll::testCsvImportTypedColumns()
 	QCOMPARE(label->getValue(0), std::string("hello"));
 }
 
-///Synchronising reads the file with the persisted per-column decisions again (see DataSetLoader::syncPackage), so an
-///unchanged file changes nothing: the canonical numbers the import hands over (see testCsvImportTypedColumns) compare
-///equal to what the columns store, however differently they are shown.
+///Synchronising re-derives the per-column types from the file's own content (see CSVImportColumn::detectColumnType), so an
+///unchanged file changes nothing: the raw text the import hands over (see testCsvImportTypedColumns) parses, per column, to
+///exactly what the columns store, however differently they are shown.
 void TestAll::testCsvSyncTypedColumns()
 {
 	if(_pkg)		delete _pkg;
@@ -1874,12 +1868,8 @@ void TestAll::testCsvSyncTypedColumns()
 
 	_importer->loadDataSet(fq(csvPath), _pkg->createDataSet(), [](int){});
 
-	//What DataSetLoader::loadPackage does with what the importer handed back (keyed by column name): persist it on the dataset
-	const QVariantMap handedBack = DesktopCommunicator::singleton()->knownCsvColumnTypes().toMap();
-	_pkg->dataSet()->setCsvChoices(';', "en-US", QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(handedBack)).toJson(QJsonDocument::Compact)).toStdString());
-
-	//...and what DataSetLoader::syncPackage reads back from it before a sync
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QJsonDocument::fromJson(QByteArray::fromStdString(_pkg->dataSet()->csvColumnTypes())).object().toVariantMap());
+	//A sync gets no decisions: the importer re-derives them from the file's own content (see CSVImportColumn::detectColumnType),
+	//deterministically, and each Column keeps the type the user gave it - nothing needs to have been persisted.
 
 	//MainWindow asks the user whether to synchronise, here the answer is always yes
 	QMetaObject::Connection syncing = connect(_pkg, &DataSetPackage::checkDoSync, this, []{ return true; });
@@ -1917,7 +1907,7 @@ void TestAll::testFailedLoadOrSyncForgetsCsvChoices()
 	QVERIFY(empty.open(QIODevice::WriteOnly));
 	empty.close();
 
-	_pkg->dataSet()->setCsvChoices(';', "de", "{\"x\": {\"type\": 6}}");
+	_pkg->dataSet()->setCsvChoices(';', "de");
 
 	QVERIFY_THROWS_EXCEPTION(std::exception, DataSetLoader::syncPackage(fq(empty.fileName()), ".csv", _pkg->dataSet()));
 	QCOMPARE(communicator->knownCsvDelimiter(), '\0');
@@ -2064,22 +2054,20 @@ void TestAll::testDataSetsTableUpgrade()
 
 	db->runStatements("ALTER TABLE DataSets DROP COLUMN importLocale;");
 	db->runStatements("ALTER TABLE DataSets DROP COLUMN csvDelimiter;");
-	db->runStatements("ALTER TABLE DataSets DROP COLUMN csvColumnTypes;");
 
 	db->upgradeDBFromVersion(AppInfo::version);
 
-	std::string	title, dataFilePath, description, databaseJson, emptyValuesJson, importLocale = "not read", csvColumnTypes = "not read";
+	std::string	title, dataFilePath, description, databaseJson, emptyValuesJson, importLocale = "not read";
 	long		dataFileTimestamp;
 	int			revision;
 	bool		dataSynch;
 	char		csvDelimiter = 'x';
 
 	//Throws "no such column" when the upgrade left one of them out
-	db->dataSetLoad(dataSetId, title, dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, revision, dataSynch, csvDelimiter, importLocale, csvColumnTypes);
+	db->dataSetLoad(dataSetId, title, dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, revision, dataSynch, csvDelimiter, importLocale);
 
 	QCOMPARE(csvDelimiter,		'\0');
 	QCOMPARE(importLocale,		std::string(""));
-	QCOMPARE(csvColumnTypes,	std::string(""));
 }
 
 // Regression test for https://github.com/jasp-stats/jasp-desktop/commit/0a90b9a34e9d754f55bc32ec1efd2f67940ef756

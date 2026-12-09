@@ -48,9 +48,9 @@ public:
 	void							setKnownImportLocale(std::optional<QLocale> locale)	{ _knownImportLocale = locale;	}
 
 	///Per-column type decisions of the csv preview (see CsvPreviewModel): a QVariantList indexed by column
-	///position while the preview hands them over, and a QVariantMap keyed by column name after the importer
-	///named the columns (which is also what synchronising gets, read back from the dataset). Invalid when
-	///there are no decisions at all.
+	///position, handed to the importer of a first import only. A sync gets none - the importer detects what the
+	///file's own content says (see CSVImportColumn::detectColumnType), and each Column keeps the type the user
+	///gave it. Invalid when there are no decisions at all.
 	const QVariant &				knownCsvColumnTypes() const							{ return _knownCsvColumnTypes;	}
 	void							setKnownCsvColumnTypes(const QVariant & columnTypes){ _knownCsvColumnTypes = columnTypes; }
 	

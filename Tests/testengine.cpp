@@ -1703,11 +1703,11 @@ void TestEngine::testDateDatetimeNativeDelivery()
 		QCOMPARE(evalR("jaspGetColumnFormat('When')$currencyCode"),									QString(""));
 
 		//Requests that keep the old behaviour: a date asked as scale stays raw numbers, asked as
-		//nominal stays a factor, and unknown columns format to empty strings. Explicit-name reads
-		//keep the plain name in the frame.
-		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.numeric='When')$When), collapse=',')"),	QString("numeric"));
-		QCOMPARE(evalR("paste(as.numeric(.readDataSetToEnd(columns.as.numeric='When')$When[1]))"),			QString("19737"));
-		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.factor='When')$When), collapse=',')"),		QString("factor"));
+		//nominal stays a factor, and unknown columns format to empty strings. Requested columns
+		//carry their encoded names like any other read, so index via encodeColNames.
+		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.numeric='When')[[encodeColNames('When')]]), collapse=',')"),	QString("numeric"));
+		QCOMPARE(evalR("paste(as.numeric(.readDataSetToEnd(columns.as.numeric='When')[[encodeColNames('When')]][1]))"),			QString("19737"));
+		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.factor='When')[[encodeColNames('When')]]), collapse=',')"),	QString("factor"));
 		QCOMPARE(evalR("jaspGetColumnFormat('NoSuchColumn')$currencyCode"),									QString(""));
 	}
 	catch(const std::exception & e) { QFAIL(e.what()); }

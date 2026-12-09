@@ -853,11 +853,11 @@ double Column::_interpretCellAsType(double number, ValueMarker marker, columnTyp
 	return number;	//marker and target agree (or the target has no unit): nothing to convert
 }
 
-bool Column::_parseStoredStringForType(const std::string & raw, columnType newType, double & parsed) const
+bool Column::_parseStoredStringForType(const std::string & raw, columnType newType, double & parsed, ColumnUtils::toDoubleF readNumbersAs) const
 {
 	switch(newType)
 	{
-	case columnType::currency:	return ColumnUtils::getCurrencyValue(raw, _currencyCode, parsed);
+	case columnType::currency:	return ColumnUtils::getCurrencyValue(raw, _currencyCode, parsed, readNumbersAs);
 	case columnType::date:		return ColumnUtils::getDateValue(raw, parsed, false, _timezone);
 	case columnType::datetime:	return ColumnUtils::getDateValue(raw, parsed, true,  _timezone);
 	default:					return false;
@@ -972,7 +972,7 @@ columnType Column::setValues(const stringvec & values, const stringvec & labels,
 				);
 }
 				
-columnType Column::setValues(size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, int thresholdScale, bool * aChange, bool useLocale, bool determineWhetherOneWantsLabels)
+columnType Column::setValues(size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, int thresholdScale, bool * aChange, bool useLocale, bool determineWhetherOneWantsLabels, columnType parseAsType, ColumnUtils::toDoubleF readNumbersAs)
 {
 	JASPTIMER_SCOPE(Column::setValues);
 
@@ -1029,6 +1029,20 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 			std::string	valueStr = valueLookup(i);
 			double		valueDbl = EmptyValues::missingValueDouble;
 			bool		isDouble = ColumnUtils::getDoubleValue(valueStr, valueDbl, useLocale); //useLocale is false whenever the values are not written the way the interface writes numbers but the way C does (R, the database, a csv with a locale of its own)
+
+			//The import hands raw file text: a column that is (or declares itself) currency/date/
+			//datetime parses its strings the way the column reads them - the same engine a user
+			//edit goes through - so import, sync and edits all interpret identically, and a later
+			//type change never needs a reconvert (the strings simply read differently).
+			if(!isDouble && parseAsType != columnType::unknown && parseAsType != columnType::scale)
+			{
+				double	typeValue = EmptyValues::missingValueDouble;
+				if(_parseStoredStringForType(valueStr, parseAsType, typeValue, readNumbersAs) && !isEmptyValue(typeValue))
+				{
+					valueDbl	= typeValue;
+					isDouble	= true;
+				}
+			}
 
 			//The width is that of the value as the data shows it, and a number written the way C does is shown written differently
 			_maxWidthValue = std::max(_maxWidthValue, int(stringUtils::approximateVisualLength(isDouble && !useLocale ? doubleToDisplayString(valueDbl) : valueStr)));
@@ -3242,7 +3256,7 @@ void Column::_promoteStoredStringsAfterLoad()
 				_markers[row] = defaultMarker;
 }
 
-bool Column::isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<bool(size_t, double &)> numberLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals) const
+bool Column::isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<bool(size_t, double &)> numberLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals, ColumnUtils::toDoubleF readNumbersAs) const
 {
 	if(!(title == _title && strEmptyVals == emptyValues()->emptyStrings() || rows != rowCount()))
 			return true;
@@ -3261,7 +3275,15 @@ bool Column::isColumnDifferentFromStringLookUps(const std::string & title, size_
 		//see Label::originalValueAsString), so two numbers are compared as numbers. Only numbers though: text is compared as text, also
 		//when the interface would read it as that number, because the import did not.
 		double impoNumber, dataNumber;
-		bool   sameValue	= impoVal == dataVal || (numberLookup(r, impoNumber) && numberAt(r, dataNumber) && impoNumber == dataNumber);
+		bool   impoIsNumber	= numberLookup(r, impoNumber);
+		if(!impoIsNumber && impoVal != dataVal)
+		{
+			//The import hands raw file text: parse it the way THIS column reads its type (its currency code, its timezone, and the locale
+			//the file's numbers were imported with), so an unchanged file compares equal to the canonical values stored, whatever the
+			//display shape of either side is.
+			impoIsNumber = _parseStoredStringForType(impoVal, _type, impoNumber, readNumbersAs);
+		}
+		bool   sameValue	= impoVal == dataVal || (impoIsNumber && numberAt(r, dataNumber) && impoNumber == dataNumber);
 
 		if(!sameValue || (impoLab != "" && impoLab != dataLab))
 			return true;
@@ -3784,7 +3806,7 @@ stringvec Column::previewTransform(columnType transformType)
 	return out;
 }
 
-bool Column::initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue, bool useLocale)
+bool Column::initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue, bool useLocale, ColumnUtils::toDoubleF readNumbersAs)
 {
 									setHasCustomEmptyValues(emptyValues.size());
 									setCustomEmptyValues(emptyValues);
@@ -3794,7 +3816,8 @@ bool Column::initFromLookups(const std::string & newName, size_t rows, const std
 	
 	bool		anyChanges		=	title != Column::title() || newName != name();
 	columnType	prevType		=	type(),
-				suggestedType	=	setValues(rows, valueLookup, labelLookup,	threshold, &anyChanges, useLocale, !_hasLabels);  //If less unique integers than the thresholdScale then we think it must be ordinal: https://github.com/jasp-stats/INTERNAL-jasp/issues/270
+				parseAsType		=	type() != columnType::unknown ? type() : desiredType,
+				suggestedType	=	setValues(rows, valueLookup, labelLookup,	threshold, &anyChanges, useLocale, !_hasLabels, parseAsType, readNumbersAs);  //If less unique integers than the thresholdScale then we think it must be ordinal: https://github.com/jasp-stats/INTERNAL-jasp/issues/270
 									setType(type() != columnType::unknown ? type() : desiredType == columnType::unknown ? suggestedType : desiredType);
 
 	//Storage v2: setValues ran before the type was known, so the numbers it stored are

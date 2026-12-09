@@ -16,6 +16,7 @@
 // <http://www.gnu.org/licenses/>.
 //
 #include "csvpreviewmodel.h"
+#include "data/importers/csv/csvimportcolumn.h"
 #include "utilities/desktopcommunicator.h"
 #include "qutils.h"
 #include "columnutils.h"
@@ -249,27 +250,6 @@ void CsvPreviewModel::updateInternalStructure()
 	emit columnTypesChanged();
 }
 
-///The currency signs JASP knows, with the ISO code each one stands for. Only signs the import strips, so
-///detection and import agree (see ColumnUtils::getCurrencyValue)
-static const std::vector<std::pair<QString, std::string>> & currencySigns()
-{
-	static const std::vector<std::pair<QString, std::string>> signs = {
-		{ "€", "EUR" },	{ "$", "USD" },	{ "£", "GBP" },	{ "¥", "JPY" },	{ "₹", "INR" },
-		{ "₩", "KRW" },	{ "₺", "TRY" },	{ "₽", "RUB" },	{ "₴", "UAH" },	{ "₪", "ILS" },
-		{ "฿", "THB" },	{ "₫", "VND" },	{ "₱", "PHP" },	{ "₦", "NGN" },	{ "₨", "PKR" },
-		{ "₡", "CRC" },	{ "₭", "LAK" },	{ "₮", "MNT" },	{ "₲", "PYG" }
-	};
-
-	return signs;
-}
-
-///ISO codes a currency can be written with as a word of its own ("5 USD", not "STUDY"): standalone words only
-static const QRegularExpression & currencyCodeWords()
-{
-	static const QRegularExpression words("\\b(USD|EUR|GBP|JPY|CHF|CAD|AUD|NZD|SEK|NOK|DKK|ISK|PLN|CZK|HUF|RON|BGN|TRY|RUB|UAH|INR|KRW|CNY|SGD|HKD|BRL|MXN|ARS|CLP|COP|ZAR|NGN|ILS|SAR|AED|THB|VND|IDR|MYR|PHP)\\b");
-	return words;
-}
-
 void CsvPreviewModel::_detectColumnTypes()
 {
 	const int cols = columnCount();
@@ -281,98 +261,22 @@ void CsvPreviewModel::_detectColumnTypes()
 	if(cols == 0 || rows < 2)	//Nothing but the header: no data to look at
 		return;
 
-	//The import reads amounts in the locale picked for this file, exactly like it reads plain numbers there
+	//The import reads amounts in the locale picked for this file, exactly like it reads plain numbers there.
+	//The detection itself is the importer's own (see CSVImportColumn::detectColumnType): what the preview shows
+	//and what a sync later re-derives from the file are the same functions reading the same values.
 	const ColumnUtils::toDoubleF readNumbersAs = QColumnUtils::stringToDoubleFor(_importLocale);
 
 	for(int c = 0; c < cols; c++)
 	{
-		bool	anyValue			= false,
-				allDates			= true,		//Every value parses as a date, with or without a time part
-				anyWithTime			= false,	//At least one value carries a time part
-				anyCurrencySign		= false;	//At least one value carries a currency sign or code
-		std::map<std::string, int> codesSeen;	//How often each candidate currency code turned up
-		std::vector<std::string> values;		//The non-empty raw values, for the currency check below
+		stringvec values;
 
 		for(int r = 1; r < rows; r++)
-		{
-			if(c >= int(_grid[r].size()))
-				continue;
+			if(c < int(_grid[r].size()) && !_grid[r][c].empty())
+				values.push_back(_grid[r][c]);
 
-			const QString cell = QString::fromStdString(_grid[r][c]);
-
-			if(cell.isEmpty())
-				continue;
-
-			anyValue = true;
-			const std::string raw = fq(cell);
-			values.push_back(raw);
-
-			double parsed;
-			const bool	dateOk		= ColumnUtils::getDateValue(raw, parsed, false),
-						dateTimeOk	= ColumnUtils::getDateValue(raw, parsed, true);
-
-			allDates		= allDates && (dateOk || dateTimeOk);
-			//A time part sits behind the date, separated by a T or a space (which the pure parser ignores
-			//when asked for a date only)
-			anyWithTime		= anyWithTime || (dateTimeOk && raw.size() > 10 && (raw[10] == 'T' || raw[10] == ' '));
-
-			for(const auto & [sign, code] : currencySigns())
-				if(cell.contains(sign))
-				{
-					anyCurrencySign = true;
-					codesSeen[code]++;
-				}
-
-			const QRegularExpressionMatch codeWord = currencyCodeWords().match(cell);
-			if(codeWord.hasMatch())
-			{
-				anyCurrencySign = true;
-				codesSeen[fq(codeWord.captured(1))]++;
-			}
-		}
-
-		if(!anyValue)
-			continue;	//An empty column is sniffed by the import, like it always was
-
-		if(allDates)
-		{
-			_detectedTypes[c] = anyWithTime ? columnType::datetime : columnType::date;
-			continue;
-		}
-
-		if(anyCurrencySign)
-		{
-			//The most common sign decides the code the column gets (an unknown one gives no code)
-			std::string	bestCode;
-			int			bestCount = 0;
-
-			for(const auto & [code, count] : codesSeen)
-				if(count > bestCount)
-				{
-					bestCount	= count;
-					bestCode	= code;
-				}
-
-			//Every value has to parse as an amount of that currency for the column to be one
-			bool allAmounts = true;
-
-			for(const std::string & raw : values)
-			{
-				double amount;
-
-				if(!ColumnUtils::getCurrencyValue(raw, bestCode, amount, readNumbersAs))
-				{
-					allAmounts = false;
-					break;
-				}
-			}
-
-			if(allAmounts)
-			{
-				_detectedTypes[c]	= columnType::currency;
-				_detectedCodes[c]	= tq(bestCode);
-			}
-		}
+		const auto [detectedType, detectedCode] = CSVImportColumn::detectColumnType(values, readNumbersAs);
+		_detectedTypes[size_t(c)]	= detectedType;
+		_detectedCodes[size_t(c)]	= tq(detectedCode);
 	}
 }
 

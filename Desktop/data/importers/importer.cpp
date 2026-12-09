@@ -81,7 +81,8 @@ public:
 					_importColumn->allEmptyValuesAsStrings(),
 					DataSetPackage::thresholdScale(),
 					DataSetPackage::orderByValueByDefault(),
-					_importColumn->valuesUseLocale());
+					_importColumn->valuesUseLocale(),
+					_importColumn->readNumbersAs());
 
 		//The csv preview decides on a sample of the file: make rows that turn out unparseable for
 		//the decided type visible in the log instead of silently missing.
@@ -291,8 +292,9 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 				importColumn->size(),
 				[&importColumn](size_t r){ return importColumn->valueLookupAsShown(r); },
 				[&importColumn](size_t r, double & number){ return ColumnUtils::getDoubleValue(importColumn->valueLookup(r), number, importColumn->valuesUseLocale()); }, //Just like Column::setValues reads it
-				[&importColumn](size_t r){ return importColumn->labelLookup(r); }, 
-				importColumn->allEmptyValuesAsStrings()
+				[&importColumn](size_t r){ return importColumn->labelLookup(r); },
+				importColumn->allEmptyValuesAsStrings(),
+				importColumn->readNumbersAs()
 				))
 			{				
 				InitColumnTask	* task			= new InitColumnTask(importColumn, dataSetColumn, totalCellsCallback);

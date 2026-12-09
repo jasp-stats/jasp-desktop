@@ -1,170 +1,77 @@
 {
-	"columns" : 
-	[
+	"columns" : [
 		{
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
-				"2024-01-15",
-				"2023-12-31",
-				"2020-02-29"
+			"data" : [
+				"1/15/2024",
+				"12/31/2023",
+				"2/29/2020"
 			],
 			"description" : "",
-			"labels" : 
-			[
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "2020-02-29",
-					"order" : 0,
-					"originalValue" : "2020-02-29"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "2023-12-31",
-					"order" : 1,
-					"originalValue" : "2023-12-31"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "2024-01-15",
-					"order" : 2,
-					"originalValue" : "2024-01-15"
-				}
-			],
+			"labels" : [],
 			"name" : "When",
-			"nonEmptyLabels" : 
-			[
-				"2020-02-29",
-				"2023-12-31",
-				"2024-01-15"
-			],
+			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
-			"type" : "nominal"
+			"type" : "date"
 		},
 		{
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
-				"2024-01-15T10:30:00",
-				"2023-12-31T23:59:59",
-				"2020-02-29T00:00:00"
+			"data" : [
+				"1/15/2024 10:30 AM",
+				"12/31/2023 11:59 PM",
+				"2/29/2020 12:00 AM"
 			],
 			"description" : "",
-			"labels" : 
-			[
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "2020-02-29T00:00:00",
-					"order" : 0,
-					"originalValue" : "2020-02-29T00:00:00"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "2023-12-31T23:59:59",
-					"order" : 1,
-					"originalValue" : "2023-12-31T23:59:59"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "2024-01-15T10:30:00",
-					"order" : 2,
-					"originalValue" : "2024-01-15T10:30:00"
-				}
-			],
+			"labels" : [],
 			"name" : "Stamp",
-			"nonEmptyLabels" : 
-			[
-				"2020-02-29T00:00:00",
-				"2023-12-31T23:59:59",
-				"2024-01-15T10:30:00"
-			],
+			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
-			"type" : "nominal"
+			"type" : "datetime"
 		},
 		{
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
-				"\u20ac 1234.56",
-				"\u20ac1,234.56",
-				"\u20ac9.99"
+			"data" : [
+				"€1234.56",
+				"€1234.56",
+				"€9.99"
 			],
 			"description" : "",
-			"labels" : 
-			[
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "\u20ac 1234.56",
-					"order" : 0,
-					"originalValue" : "\u20ac 1234.56"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "\u20ac1,234.56",
-					"order" : 1,
-					"originalValue" : "\u20ac1,234.56"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "\u20ac9.99",
-					"order" : 2,
-					"originalValue" : "\u20ac9.99"
-				}
-			],
+			"labels" : [],
 			"name" : "Amount",
-			"nonEmptyLabels" : 
-			[
-				"\u20ac 1234.56",
-				"\u20ac1,234.56",
-				"\u20ac9.99"
-			],
+			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
-			"type" : "nominal"
+			"type" : "currency"
 		},
 		{
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"42",
 				"3.5",
 				"1000"
@@ -181,20 +88,17 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"hello",
 				"world",
 				"jasp"
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -218,8 +122,7 @@
 				}
 			],
 			"name" : "Label",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"hello",
 				"jasp",
 				"world"
@@ -229,11 +132,9 @@
 			"type" : "nominal"
 		}
 	],
-	"customEmptyValues" : 
-	{
+	"customEmptyValues" : {
 		"custom" : true,
-		"strings" : 
-		[
+		"strings" : [
 			".",
 			"Missing",
 			"NA",

@@ -312,11 +312,6 @@ void DatabaseInterface::_upgradeDBStatements(Version originalVersion)
 		runStatements("ALTER TABLE DataSets ADD COLUMN csvDelimiter INT DEFAULT 0;");
 	if(!tableHasColumn("DataSets", "importLocale"))
 		runStatements("ALTER TABLE DataSets ADD COLUMN importLocale TEXT DEFAULT \"\";");
-	//What the csv preview decided per column (currency/date/datetime, see CsvPreviewModel), as a JSON object
-	//{columnName: {type, code}}, so that synchronising re-applies the decisions instead of re-sniffing. Not
-	//version-gated either, same reason as csvDelimiter/importLocale.
-	if(!tableHasColumn("DataSets", "csvColumnTypes"))
-		runStatements("ALTER TABLE DataSets ADD COLUMN csvColumnTypes TEXT NULL;");
 
 	//Per-column display width the user dragged in the data view (presentation state, not data:
 	//so also not tied to a version, just an existence check like the columns above). NULL/-1 = auto width.
@@ -365,11 +360,11 @@ DatabaseInterface::~DatabaseInterface()
 }
 
 
-int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale, const std::string & csvColumnTypes)
+int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetInsert);
-	
-	
+
+
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
 	{
 		sqlite3_bind_text(stmt, 1, dataFilePath.c_str(),	dataFilePath.length(),		SQLITE_TRANSIENT);
@@ -380,7 +375,6 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 		sqlite3_bind_int(stmt,	6, dataSynch);
 		sqlite3_bind_int(stmt,	7, csvDelimiter);
 		sqlite3_bind_text(stmt, 8, importLocale.c_str(),	importLocale.length(),		SQLITE_TRANSIENT);
-		sqlite3_bind_text(stmt, 9, csvColumnTypes.c_str(),	csvColumnTypes.length(),	SQLITE_TRANSIENT);
 
 	};
 
@@ -388,7 +382,7 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 	int id = -1;
 	try
 	{
-		id = runStatementsId("INSERT INTO DataSets (dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, dataFileSynch, csvDelimiter, importLocale, csvColumnTypes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;", prepare);
+		id = runStatementsId("INSERT INTO DataSets (dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, dataFileSynch, csvDelimiter, importLocale) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;", prepare);
 
 		if(tableExists(dataSetName(id)))
 			throw std::runtime_error("Table '" + dataSetName(id) + "' already exists!");
@@ -412,7 +406,7 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 	return id;
 }
 
-void DatabaseInterface::dataSetUpdate(int dataSetId,	const std::string & title, const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale, const std::string & csvColumnTypes)
+void DatabaseInterface::dataSetUpdate(int dataSetId,	const std::string & title, const std::string & dataFilePath, long dataFileTimestamp, const std::string & description, const std::string & databaseJson, const std::string & emptyValuesJson, bool dataSynch, char csvDelimiter, const std::string & importLocale)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetUpdate);
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
@@ -426,16 +420,15 @@ void DatabaseInterface::dataSetUpdate(int dataSetId,	const std::string & title, 
 		sqlite3_bind_int(stmt,	7, dataSynch);
 		sqlite3_bind_int(stmt,	8, csvDelimiter);
 		sqlite3_bind_text(stmt, 9, importLocale.c_str(),	importLocale.length(),		SQLITE_TRANSIENT);
-		sqlite3_bind_text(stmt, 10, csvColumnTypes.c_str(),	csvColumnTypes.length(),	SQLITE_TRANSIENT);
-		sqlite3_bind_int(stmt, 11, dataSetId);
+		sqlite3_bind_int(stmt, 10, dataSetId);
 	};
 
 	//Log::log() << "UPDATE DataSet " << dataSetId << " with Empty Values: " << emptyValuesJson << std::endl;
 
-	runStatements("UPDATE DataSets SET dataFilePath=?, title=?, dataFileTimestamp=?, description=?, databaseJson=?, emptyValuesJson=?, dataFileSynch=?, csvDelimiter=?, importLocale=?, csvColumnTypes=?, revision=revision+1 WHERE id = ?;", prepare);
+	runStatements("UPDATE DataSets SET dataFilePath=?, title=?, dataFileTimestamp=?, description=?, databaseJson=?, emptyValuesJson=?, dataFileSynch=?, csvDelimiter=?, importLocale=?, revision=revision+1 WHERE id = ?;", prepare);
 }
 
-void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::string & dataFilePath, long & dataFileTimestamp, std::string & description, std::string & databaseJson, std::string & emptyValuesJson, int & revision, bool & dataSynch, char & csvDelimiter, std::string & importLocale, std::string & csvColumnTypes)
+void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::string & dataFilePath, long & dataFileTimestamp, std::string & description, std::string & databaseJson, std::string & emptyValuesJson, int & revision, bool & dataSynch, char & csvDelimiter, std::string & importLocale)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetLoad);
 
@@ -448,7 +441,7 @@ void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::str
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 11);
+		assert(colCount == 10);
 
 		dataFilePath		= _wrap_sqlite3_column_text(stmt, 0);
 		title				= _wrap_sqlite3_column_text(stmt, 1);
@@ -460,12 +453,11 @@ void DatabaseInterface::dataSetLoad(int dataSetId, std::string & title, std::str
 		dataSynch			= sqlite3_column_int(	stmt, 7);
 		csvDelimiter		= static_cast<char>(sqlite3_column_int(stmt, 8));
 		importLocale		= _wrap_sqlite3_column_text(stmt, 9);
-		csvColumnTypes		= _wrap_sqlite3_column_text(stmt, 10);
 
 		//Log::log() << "Output loadDataset(dataSetId="<<dataSetId<<") had (dataFilePath='"<<dataFilePath<<"', databaseJson='"<<databaseJson<<"', emptyValuesJson='"<<emptyValuesJson<<"')" << std::endl;
 	};
 
-	runStatements("SELECT dataFilePath, title, dataFileTimestamp, description, databaseJson, emptyValuesJson, revision, dataFileSynch, csvDelimiter, importLocale, csvColumnTypes FROM DataSets WHERE id = ?;", prepare, processRow);
+	runStatements("SELECT dataFilePath, title, dataFileTimestamp, description, databaseJson, emptyValuesJson, revision, dataFileSynch, csvDelimiter, importLocale FROM DataSets WHERE id = ?;", prepare, processRow);
 }
 
 void DatabaseInterface::dataSetSetComputedInfo(int dataSetId, bool invalidated, computedDataSetType dataSetType, const std::string & rCode, const std::string & error, int defaultInputFilter, const std::string & constructorJson)

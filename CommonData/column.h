@@ -4,6 +4,7 @@
 #include "datasetbasenode.h"
 #include "label.h"
 #include "columntype.h"
+#include "columnutils.h"
 #include "utils.h"
 #include <list>
 #include "emptyvalues.h"
@@ -135,7 +136,7 @@ public:
 			bool					setAsNominalOrOrdinal(	const intvec	& values,									bool	is_ordinal = false);
 			bool					setAsNominalOrOrdinal(	const intvec	& values, intstrmap uniqueValues,			bool	is_ordinal = false);
 
-			bool					initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue, bool useLocale = true); ///< useLocale false: numbers in valueLookup are written the way C writes them
+			bool					initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue, bool useLocale = true, ColumnUtils::toDoubleF readNumbersAs = nullptr); ///< useLocale false: numbers in valueLookup are written the way C writes them; readNumbersAs reads them in the locale the file was imported with (see CSVImportColumn)
 			bool					overwriteDataAndType(	stringvec		data, columnType colType, bool computed);
 			void					labelsToNoLabels(bool signalOthers = true);
 			void					noLabelsToLabels();
@@ -148,7 +149,7 @@ public:
 			void					addLabelManually(QString value, QString label);
 			void					deleteLabelManually(int labelIndex);
 
-			bool					isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<bool(size_t, double &)> numberLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals) const; ///< valueLookup as the data shows it, numberLookup the number an import reads there (false for text)
+			bool					isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<bool(size_t, double &)> numberLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals, ColumnUtils::toDoubleF readNumbersAs = nullptr) const; ///< valueLookup as the data shows it, numberLookup the number an import reads there (false for text); readNumbersAs reads a number the way the importing file wrote it, for the type-aware fallback
 
 			columnType				type()					const	{ return _type;				}
 			int						id()					const	{ return _id;				}
@@ -256,7 +257,7 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			bool					setValue(					size_t row, double valueDbl,  const std::string & valueStr,	ValueMarker marker,	bool writeToDB = true); ///< storage v2: `marker` is the semantic unit the stored cell carries (Days/Seconds for date/datetime edits, Plain otherwise)
 			void					setCellMarker(				size_t row, ValueMarker marker); ///< (re)labels an already-stored number row without touching the value
 			columnType				setValues(				const stringvec &	values, const stringvec &	labels, int thresholdScale, bool * changedSomething = nullptr, bool useLocale = true, bool determineWhetherOneWantsLabels = false); ///< Returns what would be the most sensible columntype
-			columnType				setValues(size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, int thresholdScale, bool * changedSomething = nullptr, bool useLocale = true, bool determineWhetherOneWantsLabels = false); ///< Returns what would be the most sensible columntype
+			columnType				setValues(size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, int thresholdScale, bool * changedSomething = nullptr, bool useLocale = true, bool determineWhetherOneWantsLabels = false, columnType parseAsType = columnType::unknown, ColumnUtils::toDoubleF readNumbersAs = nullptr); ///< Returns what would be the most sensible columntype. parseAsType: when the column is (or declares itself) currency/date/datetime, incoming strings are parsed the way the column reads them - the same engine a user edit goes through - so import, sync and edits interpret identically; readNumbersAs reads an amount the way the importing file wrote it
 			
 			bool					setDescriptions(	strstrmap labelToDescriptionMap); ///<Returns any changes
 			void					rowInsertEmptyVal(size_t row);
@@ -349,7 +350,7 @@ protected:
 			std::string				_getLabelDisplayStringByValue(int key, bool ignoreEmptyValue = false) const;
 			columnTypeChangeResult	_changeColumnToNominalOrOrdinal(enum columnType newColumnType);
 			columnTypeChangeResult	_changeColumnToScale();
-			bool					_parseStoredStringForType(const std::string & raw, columnType newType, double & parsed) const; ///< one shared parse-engine call for the target type
+			bool					_parseStoredStringForType(const std::string & raw, columnType newType, double & parsed, ColumnUtils::toDoubleF readNumbersAs = nullptr) const; ///< one shared parse-engine call for the target type; readNumbersAs reads an amount the way the importing file wrote it
 			double					_interpretCellAsType(double number, ValueMarker marker, columnType asType) const; ///< storage v2 (interpretation at read): what a stored cell means when the column is read as `asType` - cross-unit marked cells convert in the column's timezone, nothing is rewritten
 			void					_convertVectorIntToDouble(intvec & intValues, doublevec & doubleValues);
 			void					_resetLabelValueMap();

@@ -6,6 +6,7 @@
 #include <map>
 #include <vector>
 #include "columntype.h"
+#include "columnutils.h"
 
 class ImportDataSet;
 
@@ -26,6 +27,7 @@ public:
 	virtual			std::string			valueLookup(size_t row)					const = 0;
 	virtual			std::string			labelLookup(size_t row)					const	{ return ""; }
 	virtual			bool				valuesUseLocale()						const	{ return true; } ///< False when valueLookup writes numbers the way C does, see CSVImportColumn
+	virtual			ColumnUtils::toDoubleF	readNumbersAs()						const	{ return nullptr; } ///< Reads a number the way the importing file writes them (the locale picked in the csv preview), empty when the file writes them like the interface does - the Column needs it to parse currency amounts the same way (see Column::_parseStoredStringForType)
 	virtual			std::string			valueLookupAsShown(size_t row)			const	{ return valueLookup(row); } ///< valueLookup(row) with numbers written the way the data shows them, for a sync to compare with Column::getValue (see Column::isColumnDifferentFromStringLookUps)
 	virtual const	stringset		&	allEmptyValuesAsStrings()				const	{ static stringset a; return a; }
 	virtual			columnType			getColumnType()							const	{ return columnType::unknown; }

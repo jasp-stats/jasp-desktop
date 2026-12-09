@@ -1,25 +1,33 @@
 {
-	"columns" : 
-	[
+	"columns" : [
 		{
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
-				"2024-01-15",
-				"2023-12-31",
-				"1970-01-01",
-				"1969-12-31"
+			"data" : [
+				{
+					"l" : "2024-01-15",
+					"v" : "1/15/2024"
+				},
+				{
+					"l" : "2023-12-31",
+					"v" : "12/31/2023"
+				},
+				{
+					"l" : "1970-01-01",
+					"v" : "1/1/1970"
+				},
+				{
+					"l" : "1969-12-31",
+					"v" : "12/31/1969"
+				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -50,8 +58,7 @@
 				}
 			],
 			"name" : "DateCol",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"1969-12-31",
 				"1970-01-01",
 				"2023-12-31",
@@ -65,33 +72,30 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				{
 					"l" : "2024-01-15T10:30:00",
-					"v" : "2024-01-15 10:30:00"
+					"v" : "1/15/2024 10:30 AM"
 				},
 				{
 					"l" : "2023-12-31T23:59:59",
-					"v" : "2023-12-31 23:59:59"
+					"v" : "12/31/2023 11:59 PM"
 				},
 				{
 					"l" : "1970-01-01T00:00:01",
-					"v" : "1970-01-01 00:00:01"
+					"v" : "1/1/1970 12:00 AM"
 				},
 				{
 					"l" : "1969-12-31T12:00:00",
-					"v" : "1969-12-31 12:00:00"
+					"v" : "12/31/1969 12:00 PM"
 				}
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -122,8 +126,7 @@
 				}
 			],
 			"name" : "DateTimeCol",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"1969-12-31T12:00:00",
 				"1970-01-01T00:00:01",
 				"2023-12-31T23:59:59",
@@ -137,17 +140,15 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
-				"1234.56",
-				"0.99",
-				"1000000",
-				"-42.42"
+			"data" : [
+				"$1234.56",
+				"$0.99",
+				"$1000000.00",
+				"($42.42)"
 			],
 			"description" : "",
 			"labels" : [],
@@ -161,13 +162,11 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"1.5",
 				"2.5",
 				"3.5",
@@ -185,21 +184,18 @@
 			"autoSortByValue" : true,
 			"codeType" : "notComputed",
 			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
+			"customEmptyValues" : {
 				"custom" : false,
 				"strings" : []
 			},
-			"data" : 
-			[
+			"data" : [
 				"a",
 				"b",
 				"c",
 				"d"
 			],
 			"description" : "",
-			"labels" : 
-			[
+			"labels" : [
 				{
 					"description" : "",
 					"filterAllows" : true,
@@ -230,8 +226,7 @@
 				}
 			],
 			"name" : "Label",
-			"nonEmptyLabels" : 
-			[
+			"nonEmptyLabels" : [
 				"a",
 				"b",
 				"c",
@@ -242,11 +237,9 @@
 			"type" : "nominal"
 		}
 	],
-	"customEmptyValues" : 
-	{
+	"customEmptyValues" : {
 		"custom" : true,
-		"strings" : 
-		[
+		"strings" : [
 			".",
 			"Missing",
 			"NA",
