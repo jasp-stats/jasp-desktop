@@ -4765,13 +4765,67 @@ void TestAll::testReadStatFormatClassification()
 // ---------------------------------------------------------------------------
 
 ///The raw text of one cell, read straight from sqlite (bypassing every JASP layer).
-static std::string _rawDbCell(DatabaseInterface * db, int dataSetId, const std::string & columnName, int rowNumber)
+///One value read straight from the block storage (no JASP layer in between): the double/int, its
+///storage-v2 marker and its text, so the tests can pin what actually lands in sqlite.
+struct RawBlockCell
 {
-	std::string cell;
-	db->runStatements("SELECT " + columnName + " FROM DataSet_" + std::to_string(dataSetId) + " WHERE rowNumber = " + std::to_string(rowNumber) + ";",
+	double      dbl      = 0;
+	int         intValue = 0;
+	ValueMarker marker   = ValueMarker::Plain;
+	std::string str;
+	bool        hasDbl   = false;
+	bool        hasInt   = false;
+};
+
+static RawBlockCell _rawBlockCell(DatabaseInterface * db, int dataSetId, int columnId, int rowNumber)
+{
+	static const int BLOCK_ROWS = 1024;	// mirrors DatabaseInterface::BLOCK_ROWS
+	RawBlockCell out;
+	const int row     = rowNumber - 1;
+	const int blockNo = row / BLOCK_ROWS;
+	const int off     = row % BLOCK_ROWS;
+
+	db->runStatements("SELECT dbls, ints, strs, marks FROM DataSet_" + std::to_string(dataSetId) + "_ColumnBlocks"
+					  " WHERE columnId=" + std::to_string(columnId) + " AND blockNo=" + std::to_string(blockNo) + ";",
 		[](sqlite3_stmt *) {},
-		[&](size_t, sqlite3_stmt * stmt) { cell = stmt && sqlite3_column_text(stmt, 0) ? reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)) : ""; });
-	return cell;
+		[&](size_t, sqlite3_stmt * stmt)
+		{
+			if(!stmt)
+				return;
+			if(sqlite3_column_blob(stmt, 0))
+			{
+				const double * d = (const double *)sqlite3_column_blob(stmt, 0);
+				out.dbl    = d[off];
+				out.hasDbl = true;
+			}
+			if(sqlite3_column_blob(stmt, 1))
+			{
+				const int * iv = (const int *)sqlite3_column_blob(stmt, 1);
+				out.intValue = iv[off];
+				out.hasInt   = true;
+			}
+			if(sqlite3_column_blob(stmt, 3))
+			{
+				const unsigned char * m = (const unsigned char *)sqlite3_column_blob(stmt, 3);
+				out.marker = ValueMarker(m[off]);
+			}
+			if(const unsigned char * p = (const unsigned char *)sqlite3_column_blob(stmt, 2))
+			{
+				const size_t bytes = (size_t)sqlite3_column_bytes(stmt, 2);
+				size_t at = 0;
+				for(int i = 0; i <= off && at + 4 <= bytes; i++)
+				{
+					const uint32_t len = uint32_t(p[at]) | (uint32_t(p[at+1]) << 8) | (uint32_t(p[at+2]) << 16) | (uint32_t(p[at+3]) << 24);
+					at += 4;
+					if(at + len > bytes)
+						break;
+					if(i == off)
+						out.str.assign((const char *)p + at, len);
+					at += len;
+				}
+			}
+		});
+	return out;
 }
 
 ///Storage round-trip: values written with their marker (typed edits + direct writes) come back
@@ -4835,23 +4889,20 @@ void TestAll::testStorageRoundTripMarkedValues()
 	QCOMPARE(markers[0], ValueMarker::Plain);
 	QVERIFY(std::abs(dbls[1] - 99.5) < 1e-9);
 
-	//And the raw cells spell the units (payload parsed instead of string-compared: the max-prec
-	//formatting is an implementation detail):
-	const std::string dateCell0 = _rawDbCell(db, ds->id(), "Column_" + std::to_string(dates->id()), 1);
-	QVERIFY2(dateCell0.size() >= 4 && dateCell0.substr(0, 2) == "##" && dateCell0.substr(dateCell0.size() - 2) == "##",
-			qPrintable(tq("the date cell is spelled '" + dateCell0 + "', not ##days##")));
-	double datePayload = -1;
-	QVERIFY2(ColumnUtils::getDoubleValue(dateCell0.substr(2, dateCell0.size() - 4), datePayload, false) && std::abs(datePayload - dateDays0) < 1e-9,
-			qPrintable(tq("the ##days## payload of '" + dateCell0 + "' does not read back as " + std::to_string(dateDays0))));
+	//And the stored block keeps the unit in its own marker column:
+	const RawBlockCell dateCell0 = _rawBlockCell(db, ds->id(), dates->id(), 1);
+	QVERIFY(dateCell0.hasDbl);
+	QCOMPARE(dateCell0.marker, ValueMarker::Days);
+	QVERIFY2(std::abs(dateCell0.dbl - dateDays0) < 1e-9,
+			qPrintable(tq("the stored date double does not read back as " + std::to_string(dateDays0))));
 
-	const std::string stampCell0 = _rawDbCell(db, ds->id(), "Column_" + std::to_string(stamps->id()), 1);
-	QVERIFY2(stampCell0.size() >= 3 && stampCell0.front() == '#' && stampCell0.back() == '#' && stampCell0[1] != '#',
-			qPrintable(tq("the datetime cell is spelled '" + stampCell0 + "', not #seconds#")));
+	const RawBlockCell stampCell0 = _rawBlockCell(db, ds->id(), stamps->id(), 1);
+	QCOMPARE(stampCell0.marker, ValueMarker::Seconds);
 
-	//A currency amount is an unmarked REAL:
-	const std::string moneyCell0 = _rawDbCell(db, ds->id(), "Column_" + std::to_string(money->id()), 1);
-	QVERIFY2(moneyCell0.find("##") == std::string::npos && moneyCell0.find('#') == std::string::npos,
-			qPrintable(tq("the currency cell is spelled '" + moneyCell0 + "' but amounts must stay unmarked")));
+	//A currency amount is unmarked:
+	const RawBlockCell moneyCell0 = _rawBlockCell(db, ds->id(), money->id(), 1);
+	QCOMPARE(moneyCell0.marker, ValueMarker::Plain);
+	QVERIFY(std::abs(moneyCell0.dbl - 1234.56) < 1e-9);
 }
 
 ///Adversarial strings: user text that looks like a marker, a sentinel or a quote must survive a
@@ -4881,17 +4932,14 @@ void TestAll::testStorageAdversarialStringsRoundTrip()
 
 	mixed->dbUpdateValues();
 
-	//The DB spellings: quoted verbatim (outer pair only), sentinels bare, empty missing.
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 1), std::string("\"#1#\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 2), std::string("\"##x##\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 3), std::string("\"##1##\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 4), std::string("\"#1\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 5), std::string("\"##1#\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 6), std::string("\"¤5\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 7), std::string("\"\"quoted\"\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 8), std::string("\"a\"b\""));
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), 9), std::string(""));			//the empty text row is a missing cell
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(mixed->id()), texts.size() + 1), std::string("nan"));	//the sentinel stays bare: missing rows keep their sentinel text
+	//The block stores each text row byte-for-byte in its text column (no quoting needed there):
+	for(size_t row = 0; row < texts.size(); row++)
+		QCOMPARE(_rawBlockCell(db, ds->id(), mixed->id(), (int)row + 1).str, texts[row]);
+
+	//The deliberate sentinel-looking text stays text next to a missing double:
+	const RawBlockCell sentinelCell = _rawBlockCell(db, ds->id(), mixed->id(), (int)texts.size() + 1);
+	QCOMPARE(sentinelCell.str, std::string("nan"));
+	QVERIFY(!sentinelCell.hasDbl || std::isnan(sentinelCell.dbl));
 
 	//And after a full read the exact strings come back, unquoted, with no marker misparse:
 	doublevec dbls; stringvec strs; std::vector<ValueMarker> markers;
@@ -4971,18 +5019,20 @@ void TestAll::testStoragePromotionCrystallizesStrings()
 	dates->dbUpdateValues();
 	stamps->dbUpdateValues();
 
-	const std::string dateCell = _rawDbCell(db, ds->id(), "Column_" + std::to_string(dates->id()), 1);
-	double datePayload = -1;
-	QVERIFY2(dateCell.size() >= 4 && dateCell.substr(0, 2) == "##" && dateCell.substr(dateCell.size() - 2) == "##" && ColumnUtils::getDoubleValue(dateCell.substr(2, dateCell.size() - 4), datePayload, false) && std::abs(datePayload - expectedDays) < 1e-9,
-			qPrintable(tq("the promoted date was written back as '" + dateCell + "', not ##days##")));
+	const RawBlockCell dateCell = _rawBlockCell(db, ds->id(), dates->id(), 1);
+	QCOMPARE(dateCell.marker, ValueMarker::Days);
+	QVERIFY2(dateCell.hasDbl && std::abs(dateCell.dbl - expectedDays) < 1e-9,
+			qPrintable(tq("the promoted date was not stored as its days double")));
 
-	const std::string stampCell = _rawDbCell(db, ds->id(), "Column_" + std::to_string(stamps->id()), 1);
-	double stampPayload = -1;
-	QVERIFY2(stampCell.size() >= 3 && stampCell.front() == '#' && stampCell.back() == '#' && stampCell[1] != '#' && ColumnUtils::getDoubleValue(stampCell.substr(1, stampCell.size() - 2), stampPayload, false) && std::abs(stampPayload - expectedSecs) < 1e-6,
-			qPrintable(tq("the promoted datetime was written back as '" + stampCell + "', not #seconds#")));
+	const RawBlockCell stampCell = _rawBlockCell(db, ds->id(), stamps->id(), 1);
+	QCOMPARE(stampCell.marker, ValueMarker::Seconds);
+	QVERIFY2(stampCell.hasDbl && std::abs(stampCell.dbl - expectedSecs) < 1e-6,
+			qPrintable(tq("the promoted datetime was not stored as its seconds double")));
 
-	//The unparseable one keeps its quoted-string spelling:
-	QCOMPARE(_rawDbCell(db, ds->id(), "Column_" + std::to_string(dates->id()), 2), std::string("\"not-a-date\""));
+	//The unparseable one keeps its text:
+	const RawBlockCell badCell = _rawBlockCell(db, ds->id(), dates->id(), 2);
+	QCOMPARE(badCell.str, std::string("not-a-date"));
+	QVERIFY(!badCell.hasDbl || std::isnan(badCell.dbl));
 
 	//Currency strings promote to plain amounts (no marker):
 	Column * money = ds->column(2);
