@@ -385,12 +385,19 @@ FocusScope
 					{
 						id:						columnFilterInput
 						text:					""
-						placeholderText:		qsTr("Columnfilter")
+						placeholderText:		qsTr("Column filter")
 						font:					jaspTheme.font
 						color:					jaspTheme.textEnabled
 						onTextChanged:			dataSetModel.columnFilter = text
 						height:					rowLayoutStatusBar.height
 						padding:				0
+						
+						hoverEnabled:				true
+						ToolTip.visible:			hovered
+						ToolTip.text:				qsTr("Type part of a column name to show only the columns whose names contain it (case-sensitive)")
+						ToolTip.timeout:			5000
+						ToolTip.delay:				500
+						ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 						
 						background:				Rectangle
 						{
@@ -414,6 +421,13 @@ FocusScope
 						color:					jaspTheme.textEnabled
 						height:					rowLayoutStatusBar.height
 						padding:				0
+						
+						hoverEnabled:				true
+						ToolTip.visible:			hovered
+						ToolTip.text:				qsTr("Type a row number or a column name and press Enter to go there (%1)").arg(MACOS ? qsTr("Cmd+G") : qsTr("Ctrl+G"))
+						ToolTip.timeout:			5000
+						ToolTip.delay:				500
+						ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 						
 						property bool notFound: false
 						
