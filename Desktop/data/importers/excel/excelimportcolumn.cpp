@@ -34,3 +34,13 @@ const std::vector<std::string> &ExcelImportColumn::getValues() const
 {
 	return _data;
 }
+
+columnType ExcelImportColumn::getColumnType() const
+{
+	//FreeXL (the JASP build) does not tell us a cell is a date: datetime detection is disabled in
+	//the freexl package, so date cells arrive as their serial number, undistinguishable from any
+	//other number. What CAN be detected is text: ISO dates and amounts with a currency sign or code
+	//word (see ImportColumn::detectColumnType) - and when the freexl package enables datetime
+	//detection, its DATE/DATETIME cells arrive as text and flow through this same path.
+	return detectColumnType(_data).first;
+}
