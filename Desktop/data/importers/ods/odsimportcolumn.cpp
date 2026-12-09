@@ -142,7 +142,7 @@ void ODSImportColumn::createSpace(size_t row)
 		_rows.resize(row+1);
 }
 
-void ODSImportColumn::setValue(int row, const string &data, XmlDatatype type)
+void ODSImportColumn::setValue(int row, const string &data, XmlDatatype type, const std::string & currencyCode)
 {
 	createSpace(row);
 
@@ -155,7 +155,11 @@ void ODSImportColumn::setValue(int row, const string &data, XmlDatatype type)
 
 		switch(type)
 		{
-		case odsType_currency:	_currencyCount++;			break;
+		case odsType_currency:
+			_currencyCount++;
+			if(!currencyCode.empty())
+				_currencyCodes[currencyCode]++;
+			break;
 		case odsType_date:
 		{
 			_dateCount++;
@@ -166,6 +170,22 @@ void ODSImportColumn::setValue(int row, const string &data, XmlDatatype type)
 		default:											break;
 		}
 	}
+}
+
+std::string ODSImportColumn::currencyCode() const
+{
+	//The most common office:currency among the cells decides the code the column gets (an unknown one gives none)
+	std::string	bestCode;
+	int			bestCount = 0;
+
+	for(const auto & [code, count] : _currencyCodes)
+		if(count > bestCount)
+		{
+			bestCount	= count;
+			bestCode	= code;
+		}
+
+	return bestCode;
 }
 
 void ODSImportColumn::setComment(int row, const string &data)

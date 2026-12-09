@@ -17,6 +17,7 @@ const QString ods::ODSXmlContentsHandler::_attValue("office:value");
 const QString ods::ODSXmlContentsHandler::_attDateValue("office:date-value");
 const QString ods::ODSXmlContentsHandler::_attTimeValue("office:time-value");
 const QString ods::ODSXmlContentsHandler::_attBoolValue("office:boolean-value");
+const QString ods::ODSXmlContentsHandler::_attCurrency("office:currency");
 const QString ods::ODSXmlContentsHandler::_attCellRepeatCount("table:number-columns-repeated");
 const QString ods::ODSXmlContentsHandler::_attRowRepeatCount("table:number-rows-repeated");
 
@@ -189,7 +190,7 @@ void ODSXmlContentsHandler::processEndElement(const QXmlStreamReader &reader)
 								if((!_currentCell.isEmpty() || !_currentComment.isEmpty()) && _column + _colRepeat != _excelMaxCols) {
 									for (int i = 0; i < _colRepeat; i++) {
 											auto & col = _dataSet->getOrCreate(_column + i);
-											col.setValue(_row - 1, fq(_currentCell), _lastType);
+											col.setValue(_row - 1, fq(_currentCell), _lastType, fq(_lastCurrencyCode));
 											if(!_currentComment.isEmpty())
 												col.setComment(_row - 1, fq(_currentComment));
 									}
@@ -241,6 +242,7 @@ void ODSXmlContentsHandler::resetDocument()
 	_lastNotEmptyColumn = -1;
 	_tableRead = false;
 	_lastType = odsType_unknown;
+	_lastCurrencyCode.clear();
 	_colRepeat = 1;
 	_rowRepeat = 1;
 	_dataSet->clear();
@@ -249,6 +251,7 @@ void ODSXmlContentsHandler::resetDocument()
 XmlDatatype ODSXmlContentsHandler::_setLastTypeGetValue(QString &value, const QXmlStreamAttributes &atts)
 {
 	_lastType = odsType_unknown;
+	_lastCurrencyCode.clear();
 	QString fromfile = atts.value(_attValueType).toString();
 
 	if (fromfile == _typeFloat)			_lastType = odsType_float;
@@ -258,6 +261,9 @@ XmlDatatype ODSXmlContentsHandler::_setLastTypeGetValue(QString &value, const QX
 	else if (fromfile == _typeDate)		_lastType = odsType_date;
 	else if (fromfile == _typeTime)		_lastType = odsType_time;
 	else if (fromfile == _typeString)	_lastType = odsType_string;
+
+	if(_lastType == odsType_currency)
+		_lastCurrencyCode = atts.value(_attCurrency).toString();
 
 	switch(_lastType)
 	{
