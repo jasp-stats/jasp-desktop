@@ -3667,8 +3667,11 @@ void TestAll::testColumnConversionMatrix()
 		
 		return col;
 	};
-	auto			setDbl		= [](Column * col, size_t row, double dbl) { QVERIFY(col->setValue(row, dbl, "", false)); };
-	auto			setStr		= [](Column * col, size_t row, const std::string & str) { QVERIFY(col->setValue(row, str, str, false)); };
+	//setValue returns whether the stored value CHANGED (NaN-aware change detection): a setup
+	//write of a value the cell already holds reports false but stored exactly what was asked.
+	//The value assertions below verify the outcome; only a real storage failure would show there.
+	auto			setDbl		= [](Column * col, size_t row, double dbl) { col->setValue(row, dbl, "", false); };
+	auto			setStr		= [](Column * col, size_t row, const std::string & str) { col->setValue(row, str, str, false); };
 
 	// ---- reinterpret: scale -> currency keeps the values, the code starts empty
 	{
@@ -4023,7 +4026,7 @@ void TestAll::testPreviewTransformForNewTypes()
 		QVERIFY(col->setValue(0, std::string("2024-01-15"),	std::string("2024-01-15"),	false));
 		QVERIFY(col->setValue(1, std::string("2024-02-30"),	std::string("2024-02-30"),	false));	//no such day
 		QVERIFY(col->setValue(2, std::string("nonsense"),	std::string("nonsense"),	false));
-		QVERIFY(col->setValue(3, std::string(""),			std::string(""),			false));	//empty: not a failure
+		QVERIFY(col->setValue(3, std::string(""),			std::string(""),			false) || col->strs()[3].empty());	//empty: storing it is not a failure (the return only says whether it changed)
 		col->setHasLabels(true);
 
 		stringvec preview = col->previewTransform(columnType::date);
@@ -4109,7 +4112,7 @@ void TestAll::testLazyInterpretationAfterTypeFlip()
 		QVERIFY(col->setValue(0, std::string("2024-01-15"), std::string("2024-01-15"), false));	//not a number: stays text
 		QVERIFY(col->setValue(1, std::string("\xE2\x82\xAC" "5"), std::string("\xE2\x82\xAC" "5"), false));
 		QVERIFY(col->setValue(2, std::string("oops"), std::string("oops"), false));
-		QVERIFY(col->setValue(3, std::string(""), std::string(""), false));	//missing
+		QVERIFY(col->setValue(3, std::string(""), std::string(""), false) || col->strs()[3].empty());	//missing: unchanged stores report false
 		QVERIFY(std::isnan(col->dbls()[0]));
 		QCOMPARE(col->strs()[0], std::string("2024-01-15"));
 

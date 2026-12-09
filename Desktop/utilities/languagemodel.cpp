@@ -685,12 +685,20 @@ void LanguageModel::setCurrencyOverride(bool overrideIt)
 	
 	if(_currencyOverride)
 	{
-		//Seed the fields with the currency the locale brings, so the user starts editing from there
-		_currencyCode		= derivedCode;
-		_currencySymbol		= derivedSymbol;
-		
-		Settings::setValue(Settings::CURRENCY_CODE,		_currencyCode);
-		Settings::setValue(Settings::CURRENCY_SYMBOL,	_currencySymbol);
+		//Seed the fields with the currency the locale brings, so the user starts editing from
+		//there - except what an admin forced: those values were loaded by initialize() and
+		//Settings::setValue refuses the write, so seeding would silently replace them in memory
+		//for the whole session (review of the currency-preference PR).
+		if(!Settings::isForced(Settings::CURRENCY_CODE))
+		{
+			_currencyCode = derivedCode;
+			Settings::setValue(Settings::CURRENCY_CODE, _currencyCode);
+		}
+		if(!Settings::isForced(Settings::CURRENCY_SYMBOL))
+		{
+			_currencySymbol = derivedSymbol;
+			Settings::setValue(Settings::CURRENCY_SYMBOL, _currencySymbol);
+		}
 	}
 	
 	Settings::setValue(Settings::CURRENCY_OVERRIDE, _currencyOverride);

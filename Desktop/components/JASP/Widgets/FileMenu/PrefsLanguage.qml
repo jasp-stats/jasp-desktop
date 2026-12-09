@@ -197,7 +197,7 @@ PrefsGroupRect
 			enabled:			!preferencesModel.settingIsForced("currencyOverride")
 			label:				qsTr("Override default currency")
 			checked:			languageModel.currencyOverride
-			onCheckedChanged:	languageModel.currencyOverride = checked
+			onCheckedChanged:	{ languageModel.currencyOverride = checked; checked = languageModel.currencyOverride; } //the write can be silently ignored (results-test mode, forced key): the binding only re-fires when the model value changes, so re-assign checked from it to undo an ignored click
 			toolTip:			qsTr("Use a currency of your own choosing instead of the one that belongs to the language and territory selected above.")
 
 			KeyNavigation.tab:	nextTabItem ? nextTabItem : undefined
