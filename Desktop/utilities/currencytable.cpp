@@ -120,4 +120,29 @@ namespace CurrencyTable
 
 		return QString();
 	}
+
+	QString uniqueCodeForSymbol(const QString & symbol)
+	{
+		//codeForSymbol returns the *first* entry with the symbol, so it cannot tell a shared
+		//symbol from an identifying one: "$" and "kr" belong to many codes and identify none.
+		QString code;
+		bool found = false;
+
+		for(const Entry & entry : entries())
+		{
+			if(symbol != entry.symbol)
+				continue;
+
+			if(found && code != entry.code)	//a second, different code goes by the same symbol
+				return QString();
+
+			if(!found)
+			{
+				found = true;
+				code = entry.code;
+			}
+		}
+
+		return found ? code : QString();
+	}
 }

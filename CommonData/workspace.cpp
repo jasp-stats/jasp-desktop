@@ -1978,6 +1978,16 @@ void Workspace::updateComputedColumnDependenciesForAnalysis(int analysisId, cons
 				col->setDependsOn(usedVariables);
 }
 
+void Workspace::currencyPreferenceChanged()
+{
+	//Only columns without their own code display through the preference; ones with a code (and
+	//every other type) render independently of it and are left alone.
+	for(DataSet * dataSet : dataSets())
+		for(Column * col : dataSet->columns())
+			if(col->type() == columnType::currency && col->currencyCode().empty())
+				col->refreshForCurrencyPreferenceChange();
+}
+
 void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QString warning, bool dataChanged)
 {
 	DataSet * dataSet = dataSetById(dataSetId);

@@ -699,6 +699,19 @@ void LanguageModel::setCurrencyOverride(bool overrideIt)
 	_emitCurrencyChanged();
 }
 
+QString LanguageModel::codeFollowingSymbol(const QString & currentCode, const QString & newSymbol)
+{
+	//When the symbol is the usual one for the current code, or is shared by several codes (like
+	//"$" or "kr"), the code stays: only a symbol that identifies exactly one code switches it.
+	//codeForSymbol returns the *first* match, so following it blindly turned DKK into SEK on
+	//"kr" and CAD into USD on "$" (review of the currency-preference PR).
+	if(CurrencyTable::symbolForCode(currentCode) == newSymbol)
+		return currentCode;
+
+	const QString code = CurrencyTable::uniqueCodeForSymbol(newSymbol);
+	return code.isEmpty() ? currentCode : code;
+}
+
 bool LanguageModel::setCurrencyCode(const QString & newCode)
 {
 	if(!_currencyOverride || Settings::isForced(Settings::CURRENCY_CODE))
@@ -737,16 +750,16 @@ bool LanguageModel::setCurrencySymbol(const QString & newSymbol)
 		return true;
 	
 	_currencySymbol = symbol;
-	
-	//When the symbol belongs to a known currency the code follows it, when it is shared by several (like "$") or unknown the code stays
-	const QString code = CurrencyTable::codeForSymbol(symbol);
-	
-	if(!code.isEmpty() && code != _currencyCode)
+
+	//The code follows only a symbol that identifies exactly one currency (see codeFollowingSymbol)
+	const QString code = codeFollowingSymbol(_currencyCode, symbol);
+
+	if(code != _currencyCode)
 	{
 		_currencyCode = code;
 		Settings::setValue(Settings::CURRENCY_CODE, _currencyCode);
 	}
-	
+
 	Settings::setValue(Settings::CURRENCY_SYMBOL, _currencySymbol);
 	
 	_emitCurrencyChanged();

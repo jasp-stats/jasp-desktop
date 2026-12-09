@@ -200,6 +200,8 @@ private slots:
 	// a dataChanged covering the column's cells must reach the model surface the dataviewer
 	// reads (the DataSet, through the DataSetTableModel proxy).
 	void	testMetadataChangeRepaintsCells();
+	void	testCurrencyPreferenceChangeRepaintsCells();
+	void	testCurrencySymbolDoesNotStealSharedCodes();
 
 	// Decode-superset semantics: every results-decode site is the static
 	// entry now, so ONE sweep resolves tokens from ANY live namespace - other datasets, other

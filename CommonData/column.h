@@ -106,6 +106,7 @@ public:
 			void					setDisplayWidth(	int					width			); ///< User-dragged column width in pixels, <= 0 means auto. Presentation state: persisted but not undoable and never re-runs analyses.
 			void					setCurrencyCode(	const std::string & currencyCode	);
 			void					setCurrencyCodeQ(	const QString	  & currencyCode	);
+			void					refreshForCurrencyPreferenceChange(); ///< The default-currency preference changed: a currency column without its own code renders through it, so re-measure and re-announce like a code change does (see setCurrencyCode)
 			void					setTimezone(		const std::string & timezone		);
 			void					setTimezoneQ(		const QString	  & timezone		);
 			void					setHasLabels(		bool				haveLabels		);

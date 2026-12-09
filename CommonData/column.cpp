@@ -430,6 +430,23 @@ void Column::setCurrencyCodeQ(const QString &currencyCode)
 	setCurrencyCode(fq(currencyCode));
 }
 
+void Column::refreshForCurrencyPreferenceChange()
+{
+	//Every cell re-renders through the preference at display time (doubleToDisplayString reads
+	//the column's code, or the default when there is none) and the rendered strings change shape,
+	//so re-measure the widths exactly like a type flip does (see setType).
+	_recomputeWidthCaches();
+
+	refresh();
+	data()->refresh(false);
+
+	//Announce the change on the model the dataviewer actually reads (see setCurrencyCode):
+	//headerDataChanged makes the header re-query its glyph and width, datasetChanged refreshes
+	//the variable window. Without it the data editor kept rendering the old values until the
+	//user scrolled.
+	data()->emitColumnChanged(nameQ());
+}
+
 const QString Column::timezoneQ() const
 {
 	return tq(_timezone);

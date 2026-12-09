@@ -363,6 +363,7 @@ public slots:
 			void					refreshAllCompCols(Filter * f);
 			void					updateComputedColumnDependenciesForAnalysis(int analysisId, const stringset & usedVariables);
 			void					computedColumnSucceeded(int dataSetId, QString columnName, QString warning, bool dataChanged);
+			void					currencyPreferenceChanged(); ///< The default-currency preference changed: re-render the currency columns that have no code of their own (they display through the preference), see Column::refreshForCurrencyPreferenceChange
 			void					computedDataSetSucceeded(int dataSetId, QString warning, bool dataChanged);
 			void					initializeComputedDatasets();
 			

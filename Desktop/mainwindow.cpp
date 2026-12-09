@@ -686,6 +686,14 @@ void MainWindow::makeConnections()
 	connect(_languageModel,			&LanguageModel::currentLanguageChanged,				_columnModel,			&ColumnModel::languageChangedHandler,						Qt::QueuedConnection);
 	connect(_languageModel,			&LanguageModel::currentLocaleChanged,				_resultsJsInterface,	&ResultsJsInterface::setLocale,								Qt::QueuedConnection);
 	connect(_languageModel,			&LanguageModel::currencyChanged,					_resultsJsInterface,	&ResultsJsInterface::setCurrency,							Qt::QueuedConnection);
+	connect(_languageModel,			&LanguageModel::currencyChanged,					this,					[]
+	{
+		//The results page gets the new currency through setCurrency above; the data editor's
+		//currency columns that have no code of their own render through the preference as well,
+		//so they must re-render and re-measure (else they keep the old symbol until scrolled).
+		if(DataSetPackage::pkg()->workspace())
+			DataSetPackage::pkg()->workspace()->currencyPreferenceChanged();
+	},																													Qt::QueuedConnection);
 	connect(_languageModel,			&LanguageModel::currentLanguageChanged,				_allHelp,				&AllHelp::helpChanged,										Qt::QueuedConnection);
 
 	connect(_resultsJsInterface,	&ResultsJsInterface::packageModified,				this,					&MainWindow::setPackageModified								);

@@ -4670,6 +4670,90 @@ void TestAll::testMetadataChangeRepaintsCells()
 	QVERIFY2(stamps->getDisplay(0) != displayedAtUtc, qPrintable(tq("the datetime display did not change with the timezone: '" + displayedAtUtc + "'")));
 }
 
+///REPRO (currency-preference PR follow-up): a currency column without its own code renders its
+///amounts through the default-currency preference. Changing that preference re-arms the
+///formatting callbacks (LanguageModel::_emitCurrencyChanged), but nothing told the data editor:
+///the cells kept the old symbol until the user scrolled. Workspace::currencyPreferenceChanged()
+///(wired to LanguageModel::currencyChanged in mainwindow.cpp) must re-measure and re-announce
+///exactly those columns.
+void TestAll::testCurrencyPreferenceChangeRepaintsCells()
+{
+	const auto localeGuard = interfaceLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+	//The preference provides the default symbol the callback falls back on (an empty symbol on a
+	//column without a code must not render the locale's ISO code - see qutils.cpp):
+	QColumnUtils::setCallbacksAndDefaultLocale(QLocale(QLocale::English, QLocale::UnitedStates), false, "$");
+
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds && ds->columnCount() > 1);
+
+	Column * money = ds->column(0);
+	QVERIFY(money);
+	money->setType(columnType::currency);
+	QVERIFY2(money->currencyCode().empty(), "the test column must not have a code of its own: it has to render through the preference");
+	money->setValue(0, 1234.56, std::string());
+
+	//What the dataviewer listens to on its (proxy) model: dataChanged for the cells and
+	//headerDataChanged for the header. Record what the DataSet emits while the preference changes.
+	QVector<QModelIndex>	dataChangedTL,
+							dataChangedBR;
+	int						displayRoleChanges	= 0,
+							headerDataChanges	= 0;
+	QObject::connect(ds, &QAbstractItemModel::dataChanged, ds, [&](const QModelIndex &tl, const QModelIndex &br, const QVector<int> &roles)
+	{
+		dataChangedTL.push_back(tl);
+		dataChangedBR.push_back(br);
+		if(roles.contains(Qt::DisplayRole))
+			displayRoleChanges++;
+	});
+	QObject::connect(ds, &QAbstractItemModel::headerDataChanged, ds, [&](Qt::Orientation o, int, int)
+	{
+		if(o == Qt::Horizontal) headerDataChanges++;
+	});
+
+	const std::string displayedBefore = money->getDisplay(0);
+	QVERIFY2(displayedBefore.find("$") != std::string::npos, qPrintable(tq("the display before the change is '" + displayedBefore + "', no $ in it")));
+
+	//The preference changes: the language model re-arms the callbacks and announces it, and the
+	//workspace walk (what mainwindow.cpp connects to currencyChanged) refreshes the columns.
+	QColumnUtils::setCallbacksAndDefaultLocale(QLocale(QLocale::English, QLocale::UnitedStates), false, "€");
+	_pkg->workspace()->currencyPreferenceChanged();
+
+	//The displayed value must actually be re-rendered through the new preference:
+	const std::string displayedAfter = money->getDisplay(0);
+	QVERIFY2(displayedBefore != displayedAfter, qPrintable(tq("the currency display did not change with the preference: '" + displayedBefore + "'")));
+	QVERIFY2(displayedAfter.find("€") != std::string::npos, qPrintable(tq("the display after the change is '" + displayedAfter + "', no € in it")));
+
+	//The dataviewer must have been told to re-render: dataChanged with DisplayRole covering the
+	//column's rows, plus headerDataChanged for the header.
+	QVERIFY2(displayRoleChanges > 0, "no dataChanged with DisplayRole was emitted for the column after the preference change");
+	bool columnCovered = false;
+	for(int i=0; i<dataChangedTL.size(); i++)
+		if(dataChangedTL[i].column() <= 0 && dataChangedBR[i].column() >= 0 && dataChangedTL[i].row() == 0)
+			columnCovered = true;
+	QVERIFY2(columnCovered, "the dataChanged(s) emitted after the preference change do not cover column 0's rows");
+	QVERIFY2(headerDataChanges > 0, "no headerDataChanged was emitted for the column after the preference change");
+}
+
+///REPRO (currency-preference PR review): setCurrencySymbol followed codeForSymbol(), which
+///returns the *first* code that goes by the symbol, so typing "kr" with DKK selected switched
+///the code to SEK and "$" with CAD to USD. The code may only follow a symbol that identifies
+///exactly one code - and stays when the symbol is the usual one for the current code.
+void TestAll::testCurrencySymbolDoesNotStealSharedCodes()
+{
+	//The decision logic of LanguageModel::setCurrencySymbol (LanguageModel::codeFollowingSymbol):
+	QCOMPARE(LanguageModel::codeFollowingSymbol("DKK", "kr"),	QString("DKK"));	//"kr" is DKK's own symbol, and shared by the Scandinavian codes besides
+	QCOMPARE(LanguageModel::codeFollowingSymbol("CAD", "$"),	QString("CAD"));	//"$" is shared by about twenty codes
+	QCOMPARE(LanguageModel::codeFollowingSymbol("DKK", "€"),	QString("EUR"));	//"€" identifies exactly one code: the code follows it
+	QCOMPARE(LanguageModel::codeFollowingSymbol("USD", "€"),	QString("EUR"));
+	QCOMPARE(LanguageModel::codeFollowingSymbol("XXX", "€"),	QString("EUR"));	//an unknown current code still follows an identifying symbol
+
+	//and the table helper itself: shared symbols identify nothing
+	QCOMPARE(CurrencyTable::uniqueCodeForSymbol("kr"),	QString(""));
+	QCOMPARE(CurrencyTable::uniqueCodeForSymbol("$"),	QString(""));
+	QCOMPARE(CurrencyTable::uniqueCodeForSymbol("€"),	QString("EUR"));
+}
+
 ///REPRO (Issue 2): the data-editor header QML reads the currency symbol through the
 ///columnCurrencySymbol role (QMLComponents/datasetviewbase.cpp setStyleDataColumnHeader ->
 ///_model->headerData(column, Qt::Horizontal, getRole("columnCurrencySymbol"))), and
