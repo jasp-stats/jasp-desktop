@@ -282,10 +282,15 @@ Item
 					forceActiveFocus();
 				}
 
+				//The data view has its own Ctrl+F (its find bar, DataTableView.qml): two enabled shortcuts on
+				//the same key cancel each other out, so this one steps aside while the focus is in the data panel.
 				Shortcut
 				{
 					sequences:		["Ctrl+F"]
+					enabled:		!focusIsInside(dataPanel.Window.activeFocusItem, dataPanel)
 					onActivated: 	searchBar.startSearching()
+					
+					function focusIsInside(focusItem, container) { for(var item = focusItem; item; item = item.parent) if(item === container) return true; return false }
 				}
 
 				function search(thisText) { if(resultsView) resultsView.findText(thisText); }
