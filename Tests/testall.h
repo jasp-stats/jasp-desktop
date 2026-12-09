@@ -333,6 +333,10 @@ private slots:
 	// previous order (also in between two sorts, not just back to "no sort").
 	void	testFilterSortPerFilterAndView();
 	void	testFilterSortPersistsThroughDbRoundTrip();
+
+	// The sort column is tracked by name, so a rename must carry the sort along (filter, db and view),
+	// and another column that later takes the old name must not pick the sort up.
+	void	testFilterSortFollowsColumnRename();
 	void	testFilterSortUndo();
 
 	// Sorted delivery to R: the raw row order DataSetTableModel::sortedDeliveryRows computes for a

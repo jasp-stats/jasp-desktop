@@ -6498,6 +6498,102 @@ void TestAll::testFilterSortPersistsThroughDbRoundTrip()
 	QCOMPARE(sortDescending, false);
 }
 
+void TestAll::testFilterSortFollowsColumnRename()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("sortrename.csv");
+	{
+		QFile csvFile(csvPath);
+		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+		csvFile.write("num,other\n"
+					  "3,30\n"
+					  "1,20\n"
+					  "2,10\n");
+	}
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column	* colNum	= dataSet->column(dataSet->getColumnIndex("num")),
+			* colOther	= dataSet->column(dataSet->getColumnIndex("other"));
+	QVERIFY(colNum && colOther);
+	colNum	->setType(columnType::scale);
+	colOther->setType(columnType::scale);
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(3, true));
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataSetTableModel view(this, false);
+	view.handleDataSetChange(dataSet);
+	view.sortColumn(0, true);	//ascending on num
+
+	auto shownOrder = [&]()
+	{
+		QList<int> order;
+		for(int r = 0; r < view.rowCount(); r++)
+			order << view.mapToSource(view.index(r, 0)).row() + 1;
+		return order;
+	};
+
+	auto storedSortColumn = [&]()
+	{
+		std::string rFilter, generatedFilter, constructorJson, constructorR, name, sortColumn;
+		int		revision		= -1;
+		bool	invalidated		= false,
+				sortDescending	= false;
+
+		DatabaseInterface::singleton()->filterLoad(defaultFilter->id(), rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending);
+		return tq(sortColumn);
+	};
+
+	QTRY_COMPARE(shownOrder(), (QList<int>{ 2, 3, 1 }));
+	QCOMPARE(view.rowSortStateForColumn(0), 1);
+
+	//Rename exactly like the column editor does: through the undo stack (-> Column::setNameManually)
+	auto renameColumn = [&](Column * col, const QString & newName)
+	{
+		dataSet->undoStack()->push(new SetColumnPropertyCommand(col, newName, SetColumnPropertyCommand::ColumnProperty::Name));
+	};
+
+	//Renaming the sort column carries the sort along: filter, db, header indicator and row order
+	renameColumn(colNum, "number");
+
+	QCOMPARE(colNum->nameQ(),					QString("number"));
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("number"));
+	QCOMPARE(defaultFilter->sortAscending(),	true);
+	QCOMPARE(storedSortColumn(),				QString("number"));
+	QCOMPARE(view.rowSortStateForColumn(0),		1);
+
+	view.handleDataSetChange(dataSet);	//a reset re-applies the sort: it must still find its column
+	QTRY_COMPARE(shownOrder(), (QList<int>{ 2, 3, 1 }));
+
+	//Undo and redo of the rename take the sort along both ways
+	dataSet->undoStack()->undo();
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("num"));
+	QCOMPARE(storedSortColumn(),				QString("num"));
+	dataSet->undoStack()->redo();
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("number"));
+
+	//Another column taking over the old name does not get the sort
+	renameColumn(colOther, "num");
+
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("number"));
+	QCOMPARE(view.rowSortStateForColumn(0),		1);
+	QCOMPARE(view.rowSortStateForColumn(1),		0);
+
+	view.handleDataSetChange(dataSet);
+	QTRY_COMPARE(shownOrder(), (QList<int>{ 2, 3, 1 }));	//still sorted on number, not on (the new) num: that would be 3, 2, 1
+}
+
 void TestAll::testFilterSortUndo()
 {
 	QVERIFY(_newPkgWithDataSet());

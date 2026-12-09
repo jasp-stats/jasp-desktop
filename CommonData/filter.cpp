@@ -709,6 +709,11 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 		if(it.key().isEmpty() || it.value().isEmpty())	it = changeNameColumns.erase(it);
 		else											++it;
 
+	//The row sort is tracked by column NAME: follow a rename, otherwise the sort silently goes
+	//dormant and would come back on whichever column later takes the old name.
+	if(!_sortColumn.empty() && changeNameColumns.contains(tq(_sortColumn)))
+		setSort(fq(changeNameColumns.value(tq(_sortColumn))), _sortAscending);
+
 	bool invalidateMe = rowCountChanged;
 
 	if(!invalidateMe)
