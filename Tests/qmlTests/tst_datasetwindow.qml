@@ -249,54 +249,98 @@ TestCase
 		}
 	}
 
+	//Make sure `name` is selected in the list's model (the merge pane prefills selections,
+	//so a blind toggle could just as well remove it).
+	function ensureSelected(list, name)
+	{
+		var entries = list.selection.entries
+		for(var i = 0; i < entries.length; i++)
+			if(entries[i].columnName === name)
+				return
+		list.toggleOption(name)
+	}
+
+	function test_merge_pane_prefills_inputs()
+	{
+		//Regression: the merge pane started empty, and an input whose dropdown merely
+		//*showed* a dataset still had no dataset in the model - so "Apply" refused with
+		//"Pick a dataset for every input" although every dropdown showed one.
+		var shown = useType(computedDataSetTypeMerge)
+		try
+		{
+			var params = win.workspace.mergeParams
+			compare(params.inputCount, 2, "A merge starts with two inputs")
+
+			for(var i = 0; i < params.inputCount; i++)
+			{
+				var filterId = params.input(i).filterId
+				verify(filterId >= 0, "Input " + (i + 1) + " has no dataset")
+				verify(win.workspace.filterInfo(filterId).dataSetId !== win.workspace.shownDataSetId(), "An input must never be the merged dataset itself")
+				verify(params.input(i).columns.entries.length > 0, "A picked dataset includes its columns by default")
+			}
+
+			//the dropdowns offer the same: never the merged dataset's own filters
+			var entries = win.workspace.inputFilterDropDownList
+			for(var e = 0; e < entries.length; e++)
+				verify(win.workspace.filterInfo(parseInt(entries[e].value)).dataSetId !== win.workspace.shownDataSetId())
+		}
+		finally
+		{
+			resetType(shown)
+		}
+	}
+
 	function test_merge_pane_wiring()
 	{
 		//The merge pane's per-input lists feed the stamped params: input 0's entries stay
 		//bare, foreign inputs' entries carry the input's provenance, and the codegen emits
 		//the qualified references for them.
 		var shown = useType(computedDataSetTypeMerge)
+		var orgInputFilterId = shown.defaultInputFilterId
 		try
 		{
-			var entries = dataSetPackage.workspace.dataSetFilterDropDownList
-			verify(entries.length >= 2, "The harness fixture needs two datasets")
-			var ownId = shown.defaultInputFilterId
-			var otherId = -1
-			for(var i = 0; i < entries.length; i++)
-				if(parseInt(entries[i].value) !== ownId)
-				{
-					otherId = parseInt(entries[i].value)
-					break
-				}
-			verify(otherId >= 0, "No second filter found")
+			var params = win.workspace.mergeParams
+			compare(params.inputCount, 2)
+			tryVerify(function() { return win.mergeInputsRepeater.count === 2 && win.mergeInputsRepeater.itemAt(0).keysList !== null && win.mergeInputsRepeater.itemAt(1).keysList !== null })
 
-			win.workspace.mergeParams.addInput()
-			win.workspace.mergeParams.addInput()
-			win.workspace.mergeParams.setInputFilter(0, ownId)
-			win.workspace.mergeParams.setInputFilter(1, otherId)
-			tryVerify(function() { return win.mergeInputsRepeater.count > 0 && win.mergeInputsRepeater.itemAt(0).keysList !== null && win.mergeInputsRepeater.itemAt(1).keysList !== null })
+			var firstId		= params.input(0).filterId
+			var secondId	= params.input(1).filterId
+			var firstInfos	= dataSetPackage.workspace.dataSetColumnInfoByFilter(firstId)
+			var secondInfos	= dataSetPackage.workspace.dataSetColumnInfoByFilter(secondId)
+			verify(firstInfos.length > 1 && secondInfos.length > 0)
 
-			var ownInfos = dataSetPackage.workspace.dataSetColumnInfoByFilter(ownId)
-			var otherInfos = dataSetPackage.workspace.dataSetColumnInfoByFilter(otherId)
-			verify(ownInfos.length > 0 && otherInfos.length > 0)
+			ensureSelected(win.mergeInputsRepeater.itemAt(0).keysList, firstInfos[0].name)
+			ensureSelected(win.mergeInputsRepeater.itemAt(1).keysList, secondInfos[0].name)
 
-			win.mergeInputsRepeater.itemAt(0).keysList.toggleOption(ownInfos[0].name)
-			win.mergeInputsRepeater.itemAt(0).columnsList.toggleOption(ownInfos[0].name)
-			win.mergeInputsRepeater.itemAt(1).keysList.toggleOption(otherInfos[0].name)
+			//a key column is not offered again among the columns to include
+			var columnOptions = win.mergeInputsRepeater.itemAt(0).columnsList.options
+			for(var c = 0; c < columnOptions.length; c++)
+				verify(columnOptions[c].name !== firstInfos[0].name, "The key column is offered as a column too")
 
 			var request = dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeMerge)
-			console.info("PROBE merge request:", JSON.stringify(request))
-			var params = JSON.parse(request).params
-			compare(params.inputs.length, 2)
-			verify(params.inputs[0].keyColumns[0].dataSetTitle === undefined, "Input 0's entries must stay bare")
-			verify(params.inputs[1].keyColumns[0].dataSetTitle !== undefined, "Foreign entries must be stamped")
-			verify(params.inputs[1].keyColumns[0].filterName !== undefined, "Foreign entries must carry the filter name")
+			var json = JSON.parse(request).params
+			compare(json.inputs.length, 2)
+			verify(json.inputs[0].keyColumns[0].dataSetTitle === undefined, "Input 0's entries must stay bare")
+			verify(json.inputs[1].keyColumns[0].dataSetTitle !== undefined, "Foreign entries must be stamped")
+			verify(json.inputs[1].keyColumns[0].filterName !== undefined, "Foreign entries must carry the filter name")
+			for(var k = 0; k < json.inputs[0].columns.length; k++)
+				verify(json.inputs[0].columns[k].columnName !== firstInfos[0].name, "A key column must not be serialized among the columns")
 
 			var result = dataSetPackage.workspace.generateRecipeRCode(request)
 			verify(result.error === undefined, "codegen failed: " + result.error)
 			verify(result.code.indexOf("merge(") >= 0, "No merge in the generated code:\n" + result.code)
+
+			//input 1's bare columns resolve against the run's input: apply makes them one
+			compare(params.warning, "")
+			verify(win.applyDataSet(), "Apply should succeed: " + win.recipeError)
+			compare(shown.defaultInputFilterId, firstId)
 		}
 		finally
 		{
+			shown.constructorJson = ""
+			shown.rCode = ""
+			if(orgInputFilterId >= 0)
+				shown.defaultInputFilterId = orgInputFilterId
 			resetType(shown)
 		}
 	}

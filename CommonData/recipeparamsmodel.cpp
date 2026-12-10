@@ -21,6 +21,7 @@
 
 #include <QRegularExpression>
 #include <algorithm>
+#include <set>
 
 namespace
 {
@@ -113,6 +114,15 @@ void RecipeColumnEntries::setOverride(const QString & columnName, int requestedT
 
 	if(!found)	//cycling an unselected column selects it (with the requested type)
 		next.push_back(DataSetRecipes::ColumnRef{ name, "", "", requestedType });
+
+	setEntries(std::move(next));
+}
+
+void RecipeColumnEntries::setNames(const QStringList & columnNames)
+{
+	std::vector<DataSetRecipes::ColumnRef> next;
+	for(const QString & name : columnNames)
+		next.push_back(DataSetRecipes::ColumnRef{ fq(name), "", "", -1 });
 
 	setEntries(std::move(next));
 }
@@ -403,6 +413,24 @@ void MergeInput::setJoinType(const QString & joinType)
 
 // ------------- MergeParams -------------
 
+namespace
+{
+
+QStringList columnNamesOf(int filterId)
+{
+	QStringList out;
+	for(const QVariant & info : Workspace::singleton()->dataSetColumnInfoByFilter(filterId))
+		out << info.toMap().value("name").toString();
+	return out;
+}
+
+int dataSetIdOf(int filterId)
+{
+	return filterId < 0 ? -1 : Workspace::singleton()->filterInfo(filterId).value("dataSetId", -1).toInt();
+}
+
+} // namespace
+
 MergeParams::MergeParams(QObject * parent)
 : QObject(parent)
 {
@@ -413,15 +441,134 @@ void MergeParams::connectInput(MergeInput * input)
 	connect(input, &MergeInput::filterIdChanged,	this, &MergeParams::inputsChanged);
 	connect(input, &MergeInput::joinTypeChanged,	this, &MergeParams::inputsChanged);
 	connect(input->keyColumns(),	&RecipeColumnEntries::entriesChanged, this, &MergeParams::inputsChanged);
+	//the other inputs follow the first input's key choice when they have no keys of their own
+	connect(input->keyColumns(),	&RecipeColumnEntries::entriesChanged, this, &MergeParams::suggestDefaults);
 	connect(input->columns(),		&RecipeColumnEntries::entriesChanged, this, &MergeParams::inputsChanged);
+}
+
+int MergeParams::nextUnusedFilterId() const
+{
+	Workspace *		workspace	= Workspace::singleton();
+	const DataSet *	shown		= workspace->shownDataSet();
+	const int		shownId		= shown ? shown->id() : -1;
+
+	//The first input preferably is what the shown dataset already reads from (when that is not
+	//the dataset itself): that keeps the run anchor where the user put it.
+	if(_inputs.empty() && shown && shown->defaultInputFilterId() >= 0)
+	{
+		const int anchorDataSet = dataSetIdOf(shown->defaultInputFilterId());
+		if(anchorDataSet >= 0 && anchorDataSet != shownId)
+			return shown->defaultInputFilterId();
+	}
+
+	std::set<int> usedDataSets;
+	for(const MergeInput * input : _inputs)
+		usedDataSets.insert(dataSetIdOf(input->filterId()));
+
+	//inputFilterDropDownList already leaves the shown dataset out, default filters come first
+	int fallback = -1;
+	for(const QVariant & entry : workspace->inputFilterDropDownList())
+	{
+		bool		ok			= false;
+		const int	filterId	= entry.toMap().value("value").toString().toInt(&ok);
+		if(!ok || filterId < 0)
+			continue;
+
+		if(fallback < 0)
+			fallback = filterId;
+
+		if(!usedDataSets.count(dataSetIdOf(filterId)))
+			return filterId;
+	}
+
+	return fallback;
 }
 
 void MergeParams::addInput()
 {
 	MergeInput * input = new MergeInput(this);
+	input->setFilterId(nextUnusedFilterId());
+	if(input->filterId() >= 0)
+		input->columns()->setNames(columnNamesOf(input->filterId()));
 	connectInput(input);
 	_inputs.push_back(input);
+	suggestDefaults();
 	emit inputsChanged();
+}
+
+void MergeParams::ensureDefaultInputs()
+{
+	while(_inputs.size() < 2)
+		addInput();
+}
+
+void MergeParams::suggestDefaults()
+{
+	//Key columns are suggested, never forced: only inputs WITHOUT keys get them, so a user's
+	//own key choice is never overwritten.
+	std::vector<QStringList> columnsPerInput;
+	for(const MergeInput * input : _inputs)
+		columnsPerInput.push_back(input->filterId() >= 0 ? columnNamesOf(input->filterId()) : QStringList());
+
+	auto hasAll = [](const QStringList & columns, const QStringList & names)
+	{
+		for(const QString & name : names)
+			if(!columns.contains(name))
+				return false;
+		return !names.isEmpty();
+	};
+
+	//1. the first input has keys: the other inputs take the same-named columns when they have them
+	const QStringList firstKeys = _inputs.empty() ? QStringList() : _inputs[0]->keyColumns()->names();
+	if(!firstKeys.isEmpty())
+	{
+		for(size_t i = 1; i < _inputs.size(); i++)
+			if(_inputs[i]->keyColumns()->names().isEmpty() && hasAll(columnsPerInput[i], firstKeys))
+				_inputs[i]->keyColumns()->setNames(firstKeys);
+		return;
+	}
+
+	//2. nobody has keys yet: a column every input shares is the natural key - an id-like one
+	//(id, ID, subjectId, participant_id...) when there is exactly one, else the only shared one
+	if(_inputs.size() < 2)
+		return;
+
+	QStringList shared;
+	for(size_t i = 0; i < _inputs.size(); i++)
+	{
+		if(_inputs[i]->filterId() < 0 || !_inputs[i]->keyColumns()->names().isEmpty())
+			return;
+
+		if(i == 0)
+			shared = columnsPerInput[0];
+		else
+		{
+			QStringList kept;
+			for(const QString & name : shared)
+				if(columnsPerInput[i].contains(name))
+					kept << name;
+			shared = kept;
+		}
+	}
+
+	QString key;
+	QStringList idLike;
+	for(const QString & name : shared)
+	{
+		if(name.compare("id", Qt::CaseInsensitive) == 0)
+		{
+			key = name;
+			break;
+		}
+		if(name.endsWith("id", Qt::CaseInsensitive))
+			idLike << name;
+	}
+	if(key.isEmpty() && idLike.size() == 1)	key = idLike[0];
+	if(key.isEmpty() && shared.size() == 1)	key = shared[0];
+
+	if(!key.isEmpty())
+		for(MergeInput * input : _inputs)
+			input->keyColumns()->setNames({ key });
 }
 
 void MergeParams::removeInput(int index)
@@ -439,7 +586,17 @@ void MergeParams::setInputFilter(int index, int filterId)
 	if(index < 0 || index >= int(_inputs.size()))
 		return;
 
-	_inputs[size_t(index)]->setFilterId(filterId);
+	MergeInput * input = _inputs[size_t(index)];
+	if(input->filterId() == filterId)
+		return;
+
+	//The previous selections named the previous dataset's columns: start over, with every
+	//column included (the usual merge wants them all; unchecking is one click each).
+	input->setFilterId(filterId);
+	input->keyColumns()->reset();
+	input->columns()->setNames(filterId >= 0 ? columnNamesOf(filterId) : QStringList());
+
+	suggestDefaults();
 }
 
 QString MergeParams::warning() const
@@ -512,7 +669,13 @@ Json::Value MergeParams::toJson() const
 			}
 		inputJson["keyColumns"] = keyColumns;
 
-		Json::Value columns = input->columns()->toJson();
+		//A key column is carried by the keys already (renamed to the first input's key names):
+		//listing it again among the columns would duplicate it in the merged data.
+		Json::Value allColumns = input->columns()->toJson(), columns(Json::arrayValue);
+		const QStringList keyNames = input->keyColumns()->names();
+		for(const Json::Value & column : allColumns)
+			if(!keyNames.contains(tq(column.get("columnName", "").asString())))
+				columns.append(column);
 		if(!stamp.isEmpty())
 			for(Json::ArrayIndex c = 0; c < columns.size(); c++)
 			{

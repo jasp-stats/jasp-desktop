@@ -651,15 +651,19 @@ void Workspace::syncRecipeParams()
 		return;
 
 	Json::Value root;
-	if(!Json::Reader().parse(shownDataSet()->constructorJson(), root) || !root.isObject())
-		return;
+	if(Json::Reader().parse(shownDataSet()->constructorJson(), root) && root.isObject())
+	{
+		const std::string recipe = root.get("recipe", "").asString();
+		const Json::Value & params = root.get("params", Json::nullValue);
 
-	const std::string recipe = root.get("recipe", "").asString();
-	const Json::Value & params = root.get("params", Json::nullValue);
+		if(recipe == "longToWide")			longToWide->fromJson(params);
+		else if(recipe == "wideToLong")		wideToLong->fromJson(params);
+		else if(recipe == "merge")			merge->fromJson(params);
+	}
 
-	if(recipe == "longToWide")			longToWide->fromJson(params);
-	else if(recipe == "wideToLong")		wideToLong->fromJson(params);
-	else if(recipe == "merge")			merge->fromJson(params);
+	//a merge pane never starts empty (prefilled inputs, see MergeParams::ensureDefaultInputs)
+	if(shownDataSet()->dataSetType() == computedDataSetType::merge)
+		merge->ensureDefaultInputs();
 }
 
 QString Workspace::recipeRequestJson(int dataSetType) const

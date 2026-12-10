@@ -52,6 +52,7 @@ public:
 
 	Q_INVOKABLE void	toggle(const QString & columnName);				///< add/remove the column's entry
 	Q_INVOKABLE void	setOverride(const QString & columnName, int requestedType); ///< transform-on-demand override (constructor semantics); creates the entry if needed
+	void				setNames(const QStringList & columnNames); ///< replace the selection by these plain (override-free) entries
 
 	void				fromJson(const Json::Value & array);
 	Json::Value			toJson() const;
@@ -206,9 +207,16 @@ public:
 	QString			warning() const;
 
 	Q_INVOKABLE MergeInput *	input(int index) const { return _inputs[size_t(index)]; }
+	///< Adds an input, preselecting the first loaded dataset no other input uses yet (never the
+	///< shown dataset itself: a merge cannot read its own output).
 	Q_INVOKABLE void			addInput();
 	Q_INVOKABLE void			removeInput(int index);
+	///< Picks the input's dataset; a CHANGED dataset resets the input's keys and columns (they
+	///< named the previous dataset's columns) and re-suggests them, see suggestDefaults.
 	Q_INVOKABLE void			setInputFilter(int index, int filterId);
+	///< A fresh merge pane starts with two prefilled inputs instead of an empty list: input 1 is
+	///< the shown dataset's current input (when it has a usable one), input 2 the next dataset.
+	Q_INVOKABLE void			ensureDefaultInputs();
 
 	void	fromJson(const Json::Value & params);
 	Json::Value	toJson() const;
@@ -218,6 +226,9 @@ signals:
 
 private:
 	void					connectInput(MergeInput * input);
+	int						nextUnusedFilterId() const;
+	void					suggestDefaults();
+
 	std::vector<MergeInput *>	_inputs;
 };
 

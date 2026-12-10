@@ -397,6 +397,11 @@ component ColumnSelectList: ColumnLayout
 				recipeError = workspace.mergeParams.warning
 				return false
 			}
+			//Input 1's columns are generated bare: they resolve against the run's own input,
+			//so the dataset's input IS input 1 (there is no separate input filter for merges).
+			var anchorFilterId = workspace.mergeParams.input(0).filterId
+			if(shownDataSet.defaultInputFilterId !== anchorFilterId)
+				shownDataSet.defaultInputFilterId = anchorFilterId
 			return applyRecipe()
 		}
 
@@ -431,7 +436,17 @@ component ColumnSelectList: ColumnLayout
 		descriptionField.text	= shownDataSet ? shownDataSet.description : ""
 		codeEdit.text			= shownDataSet ? shownDataSet.rCode : ""
 		workspace.syncRecipeParams()
+		ensureMergeInputs()
 	}
+
+	//A merge pane never starts empty: two inputs, prefilled with the loaded datasets
+	function ensureMergeInputs()
+	{
+		if(workspace && currentType === computedDataSetTypeMerge)
+			workspace.mergeParams.ensureDefaultInputs()
+	}
+
+	onCurrentTypeChanged:	ensureMergeInputs()
 
 	Connections
 	{
@@ -1033,13 +1048,7 @@ component ColumnSelectList: ColumnLayout
 						wrapMode:			Text.Wrap
 						font:				jaspTheme.font
 						color:				jaspTheme.textEnabled
-						text:				qsTr("Combine the loaded datasets column-wise: every input contributes its key columns (matched positionally against the first input's keys) and its own columns.")
-					}
-
-					RecipeFilterBar
-					{
-						id:					mergeFilter
-						Layout.fillWidth:	true
+						text:				qsTr("Combine datasets side by side: rows are matched on the key columns (for instance a participant id), and every input adds the columns you include.")
 					}
 
 					Repeater
@@ -1049,7 +1058,28 @@ component ColumnSelectList: ColumnLayout
 
 						ColumnLayout
 						{
+							id:					mergeInputItem
 							required property int index
+							Layout.fillWidth:	true
+
+							readonly property var	mergeInput:		workspace.mergeParams.input(index)
+							readonly property var	columnInfos:	mergeInput.filterId >= 0 ? dataSetWindow.workspace.dataSetColumnInfoByFilter(mergeInput.filterId) : []
+							//the key columns are carried by the keys already, so they are not offered again
+							readonly property var	nonKeyInfos:
+							{
+								var keys = mergeInput.keyColumns.entries
+								var out = []
+								for(var i = 0; i < columnInfos.length; i++)
+								{
+									var isKey = false
+									for(var k = 0; k < keys.length; k++)
+										if(keys[k].columnName === columnInfos[i].name)
+											isKey = true
+									if(!isKey)
+										out.push(columnInfos[i])
+								}
+								return out
+							}
 
 							//the input's two lists, for the tests (tst_datasetwindow.qml)
 							property alias keysList:	mergeKeysList
@@ -1063,7 +1093,8 @@ component ColumnSelectList: ColumnLayout
 								{
 									Layout.fillWidth:	true
 									label:				qsTr("Input %1").arg(index + 1)
-									values:				dataSetWindow.workspace.dataSetFilterDropDownList
+									//never the merged dataset itself: it cannot read its own output
+									values:				dataSetWindow.workspace.inputFilterDropDownList
 									startValue:			""
 									currentValue:		workspace.mergeParams.input(index).filterId >= 0 ? String(workspace.mergeParams.input(index).filterId) : ""
 									//activated (not valueChanged): only a USER selection may change the
@@ -1082,7 +1113,7 @@ component ColumnSelectList: ColumnLayout
 								JaspControls.DropDown
 								{
 									visible:			index > 0
-									label:				qsTr("Keep")
+									label:				qsTr("Keep rows")
 									values:				[ { label: qsTr("Only matching rows"),			value: "inner" },
 														  { label: qsTr("All rows of the first dataset"), value: "left" },
 														  { label: qsTr("All rows of this dataset"),	value: "right" },
@@ -1098,6 +1129,8 @@ component ColumnSelectList: ColumnLayout
 									radius:				height
 									iconSource:			jaspTheme.iconPath + "close-button.png"
 									toolTip:			qsTr("Remove this input")
+									//two inputs is the minimum of a merge
+									visible:			workspace.mergeParams.inputCount > 2
 									onClicked:			workspace.mergeParams.removeInput(index)
 								}
 							}
@@ -1105,25 +1138,27 @@ component ColumnSelectList: ColumnLayout
 							ColumnSelectList
 							{
 								id:			mergeKeysList
-								listTitle:	index === 0 ? qsTr("Key columns (the shared identifiers)") : qsTr("Key columns (matched against input 1's keys)")
-								options:	workspace.mergeParams.input(index).filterId >= 0 ? dataSetWindow.workspace.dataSetColumnInfoByFilter(workspace.mergeParams.input(index).filterId) : []
-								selection:	workspace.mergeParams.input(index).keyColumns
-								nameFilter:	mergeFilter.nameFilter
-								showScale:	mergeFilter.showScale
-								showOrdinal:	mergeFilter.showOrdinal
-								showNominal:	mergeFilter.showNominal
+								Layout.fillWidth:	true
+								listTitle:	index === 0 ? qsTr("Match rows on (key columns)") : qsTr("Match rows on (key columns, in the same order as input 1)")
+								options:	mergeInputItem.columnInfos
+								selection:	mergeInputItem.mergeInput.keyColumns
 							}
 
 							ColumnSelectList
 							{
 								id:			mergeColumnsList
+								Layout.fillWidth:	true
 								listTitle:	qsTr("Columns to include")
-								options:	workspace.mergeParams.input(index).filterId >= 0 ? dataSetWindow.workspace.dataSetColumnInfoByFilter(workspace.mergeParams.input(index).filterId) : []
-								selection:	workspace.mergeParams.input(index).columns
-								nameFilter:	mergeFilter.nameFilter
-								showScale:	mergeFilter.showScale
-								showOrdinal:	mergeFilter.showOrdinal
-								showNominal:	mergeFilter.showNominal
+								options:	mergeInputItem.nonKeyInfos
+								selection:	mergeInputItem.mergeInput.columns
+							}
+
+							Rectangle
+							{
+								Layout.fillWidth:	true
+								Layout.topMargin:	4 * jaspTheme.uiScale
+								height:				1
+								color:				jaspTheme.uiBorder
 							}
 						}
 					}
