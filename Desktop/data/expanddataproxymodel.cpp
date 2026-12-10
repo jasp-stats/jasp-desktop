@@ -240,7 +240,7 @@ int ExpandDataProxyModel::shownToRaw(int shownIndex, bool isRow) const
 			+ (shownIndex - shownCount);
 
 	QModelIndex shownIdx	= isRow ? table->index(shownIndex, 0) : table->index(0, shownIndex);
-	QModelIndex raw			= table->mapToSource(shownIdx);
+	QModelIndex raw			= table->mapToDataSet(shownIdx);	//the full chain: shown -> SortedData -> raw DataSet
 
 	if (raw.isValid())
 		return isRow ? raw.row() : raw.column();

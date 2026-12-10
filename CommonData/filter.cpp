@@ -7,6 +7,7 @@
 #include "workspace.h"	// the Filter::nameChanged -> Workspace::filterNameChanged relay
 #include "dataenums.h"
 #include "filtereddata.h"
+#include "sorteddata.h"
 #include "columnencoder.h"
 #include "jsonutilities.h"
 #include "varinfomodelproxy.h"
@@ -544,14 +545,30 @@ void Filter::reset()
 DatabaseInterface		& Filter::db()			{ return *DatabaseInterface::singleton(); }
 const DatabaseInterface & Filter::db() const	{ return *DatabaseInterface::singleton(); }
 
+SortedData *Filter::sortedData()
+{
+	if(!_sortedData)
+	{
+		_sortedData = new SortedData(this);
+		_sortedData->setSourceModel(_data);
+	}
+
+	return _sortedData;
+}
+
+SortedData *Filter::sortedData() const
+{
+	return _sortedData;
+}
+
 FilteredData *Filter::rowFilteredData()
 {
 	if(!_rowFilteredData)
 	{
-		_rowFilteredData = new FilteredData(this);
-		_rowFilteredData->setSourceModel(_data);
+		_rowFilteredData = new FilteredData(this, this);
+		_rowFilteredData->setSourceModel(sortedData());	//DataSet -> SortedData -> FilteredData: the var-info sees the mask AND the sort
 	}
-	
+
 	return _rowFilteredData;
 }
 

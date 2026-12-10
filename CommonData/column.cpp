@@ -9,6 +9,7 @@
 #include "columnutils.h"
 #include "databaseinterface.h"
 #include "columnencoder.h"
+#include "sorteddata.h"
 
 bool Column::_autoSortByValuesByDefault = true;
 
@@ -1016,6 +1017,17 @@ bool Column::overwriteDataAndType(stringvec colData, columnType colType, bool co
 const Filter * shown = data()->shownFilter();
 	assert(shown && shown->name() == computeFilter());
 
+	//The values R hands back are in the order its read delivered them. Computed-column results
+	//come from the unsorted compute environment: raw mask order, which is what the scatter
+	//below does. A column written by an ANALYSIS (computed == false) was read through the shown
+	//filter's SortedData: its delivery order - mask AND sort. That order is resolved BEFORE the
+	//first mutation here: the write bumps the revisions, and with them the very order we need
+	//to scatter by.
+	intvec deliveryOrder;
+	if(!computed && !shown->sortColumn().empty())
+		if(SortedData * sorted = shown->sortedData())
+			deliveryOrder = sorted->deliveryRows();
+
 	boolvec		fallbackFilter;
 	const boolvec * filtered = nullptr;
 	if(shown)
@@ -1028,13 +1040,28 @@ const Filter * shown = data()->shownFilter();
 		fallbackFilter = boolvec(static_cast<size_t>(rowCount()), true);
 		filtered = &fallbackFilter;
 	}
-
+	
 	stringvec		newData;
-				newData	 . reserve(filtered->size());
-					
-	for(size_t iFilter=0, iData=0; iFilter < filtered->size() && iData < colData.size(); iFilter++)
-		newData.push_back((*filtered)[iFilter] ? colData[iData++] : "");
-					
+
+	if(!deliveryOrder.empty())
+	{
+		//Unscramble: delivered position i holds the value for raw row deliveryOrder[i]; the rows
+		//the filter does not accept keep their empty value.
+		newData	. assign(data()->rowCount(), "");
+
+		const size_t shared = std::min(deliveryOrder.size(), colData.size());
+
+		for(size_t i = 0; i < shared; i++)
+			newData[deliveryOrder[i]] = colData[i];
+	}
+	else
+	{
+		newData	. reserve(filtered->size());
+
+		for(size_t iFilter=0, iData=0; iFilter < filtered->size() && iData < colData.size(); iFilter++)
+			newData.push_back((*filtered)[iFilter] ? colData[iData++] : "");
+	}
+
 	colData = newData;
 	
 	Log::log() << "Column " << _name << " overwriteDataAndType(" << colData.size() << " rows of data, "<<columnTypeToString(colType)<<", bool computed=" << (computed ? "true" : "false") << ")" << std::endl;

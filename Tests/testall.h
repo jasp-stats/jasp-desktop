@@ -339,16 +339,29 @@ private slots:
 	void	testFilterSortFollowsColumnRename();
 	void	testFilterSortUndo();
 
-	// Sorted delivery to R: the raw row order DataSetTableModel::sortedDeliveryRows computes for a
-	// filter (sort applied, mask obeyed) must be exactly the order the data view shows for that
-	// filter when it is made shown - per row AND per column value, empties last included. A filter
-	// without a sort keeps delivering the mask path order.
+	// Sorted delivery to R: the raw row order the filter's SortedData computes (sort applied,
+	// mask obeyed) must be exactly the order the data view shows for that filter when it is
+	// made shown - per row AND per column value, empties last included. A filter without a
+	// sort keeps delivering the mask path order.
 	void	testSortedDeliveryOrderMatchesView();
 
 	// The same invariant through the full engine read entry (rbridge_readDataSet): the R row
 	// numbers and each column's values come out in the shown filter's sorted order (empties last),
 	// while a filter without a sort keeps the raw mask order byte-for-byte.
 	void	testSortedDeliveryThroughRBridgeRead();
+
+	// The write-back counterpart: an analysis reads SORTED, computes and writes a column - its
+	// values (one per DELIVERED row) must land on exactly the raw rows they were delivered for,
+	// unscrambled over both the mask and the sort. Filtered-out rows keep their empty value.
+	void	testSortedWriteBackUnscrambles();
+
+	// Sorted-delivery timing: how long one sorted read (delivery order + rbridge_readDataSet)
+	// takes on the small debug.csv dataset and on a generated 100k-row random-float dataset,
+	// and how much of that is repeated per read (the sort is currently rebuilt on EVERY read,
+	// so "first" vs "repeat avg" shows exactly what a per-read re-sort costs an analysis run).
+	// Timings are only logged; the assertions check order correctness, not speed.
+	void	testSortedDeliveryTimingDebugDataset();
+	void	testSortedDeliveryTimingRandom100kRows();
 
 	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
 	// ranges, skipping virtual cells, empty for a single cell.
@@ -636,6 +649,7 @@ private:
 	DataSetPackage		*	_pkg		= nullptr;
 	Importer			*	_importer	= nullptr;
 	bool					_newPkgWithDataSet();
+	void					_sortedDeliveryTimingTest(bool useDebugCsv);	///< Shared body of the two sorted-delivery timing tests
 	bool					_checkDoSyncFake();
 	static bool				_writeTextFile(const QString & path, const QByteArray & contents);
 	QSignalSpy			*	_newMainWindowWithExitSpy(MainWindow *& mw);

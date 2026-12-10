@@ -1,0 +1,387 @@
+//
+// Copyright (C) 2013-2018 University of Amsterdam
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program.  If not, see
+// <http://www.gnu.org/licenses/>.
+//
+
+#include "sorteddata.h"
+#include "dataset.h"
+#include "column.h"
+#include "log.h"
+
+#include <QThread>
+#include <QTimer>
+#include <algorithm>
+
+SortedData::SortedData(Filter * filter)
+: QAbstractProxyModel(filter),
+  _filter(filter)
+{
+	Q_ASSERT(_filter);
+
+	//A changed sort spec moves the rows SYNCHRONOUSLY, like the old live view sort did: whoever
+	//changed the sort wants the rows to move right away (and tests count the layout changes
+	//without an event-loop turn in between). Data-driven re-sorts stay queued (see queueReSort);
+	//the delivery path needs neither: deliveryRows() checks the stamps synchronously.
+	connect(_filter, &Filter::sortChanged, this, &SortedData::refreshSort);
+}
+
+void SortedData::setSourceModel(QAbstractItemModel * sourceModel)
+{
+	for(QMetaObject::Connection & connection : _sourceConnections)
+		if(connection)
+			disconnect(connection);
+	_sourceConnections.clear();
+
+	_stampValid	= false;
+	_rows		. clear();
+	_rowsInverse	. clear();
+	_deliveryRowsCache . clear();
+	_rowSorter	. clear();
+
+	QAbstractProxyModel::setSourceModel(sourceModel);
+
+	DataSet * dataSet = dataSetSource();
+
+	if(dataSet)
+	{
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::dataChanged,			this, &SortedData::onSourceDataChanged		));
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::modelReset,			this, &SortedData::onSourceStructureChanged	));
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::rowsInserted,			this, &SortedData::onSourceStructureChanged	));
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::rowsRemoved,			this, &SortedData::onSourceStructureChanged	));
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::columnsInserted,		this, &SortedData::onSourceStructureChanged	));
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::columnsRemoved,		this, &SortedData::onSourceStructureChanged	));
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::headerDataChanged,	this, &SortedData::headerDataChanged		));
+
+		//These name-carried changes may not emit a dataChanged on their own: the stamps catch
+		//them for the delivery path, this makes the desktop view re-sort promptly too.
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::labelsReordered,		this, &SortedData::queueReSort				));
+		_sourceConnections.push_back(connect(dataSet,	&DataSet::columnTypeChanged,	this, &SortedData::queueReSort				));
+	}
+
+	//Whoever observes us gets a clean slate (the dataset under an existing SortedData can be swapped).
+	beginResetModel();
+	endResetModel();
+}
+
+DataSet * SortedData::dataSetSource() const
+{
+	return qobject_cast<DataSet*>(sourceModel());
+}
+
+QModelIndex SortedData::index(int row, int column, const QModelIndex & parent) const
+{
+	return parent.isValid() || row < 0 || column < 0 || row >= rowCount() || column >= columnCount()
+			? QModelIndex()
+			: createIndex(row, column);
+}
+
+QModelIndex SortedData::parent(const QModelIndex & child) const
+{
+	Q_UNUSED(child);
+	return QModelIndex();	//flat table
+}
+
+int SortedData::rowCount(const QModelIndex & parent) const
+{
+	return parent.isValid() || !sourceModel() ? 0 : sourceModel()->rowCount();
+}
+
+int SortedData::columnCount(const QModelIndex & parent) const
+{
+	return parent.isValid() || !sourceModel() ? 0 : sourceModel()->columnCount();
+}
+
+QVariant SortedData::data(const QModelIndex & index, int role) const
+{
+	return sourceModel() ? sourceModel()->data(mapToSource(index), role) : QVariant();
+}
+
+bool SortedData::setData(const QModelIndex & index, const QVariant & value, int role)
+{
+	return sourceModel() ? sourceModel()->setData(mapToSource(index), value, role) : false;
+}
+
+Qt::ItemFlags SortedData::flags(const QModelIndex & index) const
+{
+	return sourceModel() ? sourceModel()->flags(mapToSource(index)) : Qt::NoItemFlags;
+}
+
+QVariant SortedData::headerData(int section, Qt::Orientation orientation, int role) const
+{
+	if(!sourceModel())
+		return QVariant();
+
+	//Vertical header sections are rows: they follow the sort like everything else
+	if(orientation == Qt::Vertical)
+		section = mapToSource(index(section, 0)).row();
+
+	return sourceModel()->headerData(section, orientation, role);
+}
+
+QHash<int, QByteArray> SortedData::roleNames() const
+{
+	//QAbstractProxyModel does not forward roleNames on its own (QIdentityProxyModel does)
+	return sourceModel() ? sourceModel()->roleNames() : QAbstractProxyModel::roleNames();
+}
+
+QModelIndex SortedData::mapToSource(const QModelIndex & proxyIndex) const
+{
+	if(!sourceModel() || !proxyIndex.isValid() || proxyIndex.model() != this)
+		return QModelIndex();
+
+	const int n = rowCount();
+
+	if(proxyIndex.row() < 0 || proxyIndex.row() >= n)
+		return QModelIndex();
+
+	//Mapping not (yet) rebuilt for the current row count (a structure change just landed and
+	//the coalesced rebuild is still queued): serve the storage order, like the old view did
+	//between a structure change and its queued re-sort.
+	if(int(_rows.size()) != n)
+		return sourceModel()->index(proxyIndex.row(), proxyIndex.column());
+
+	return sourceModel()->index(_rows[proxyIndex.row()], proxyIndex.column());
+}
+
+QModelIndex SortedData::mapFromSource(const QModelIndex & sourceIndex) const
+{
+	if(!sourceModel() || !sourceIndex.isValid() || sourceIndex.model() != sourceModel())
+		return QModelIndex();
+
+	const int n = rowCount();
+
+	if(sourceIndex.row() < 0 || sourceIndex.row() >= n)
+		return QModelIndex();
+
+	//Stale mapping (see mapToSource): the storage order means source row == proxy row.
+	if(int(_rows.size()) != n)
+		return createIndex(sourceIndex.row(), sourceIndex.column());
+
+	return createIndex(_rowsInverse[sourceIndex.row()], sourceIndex.column());
+}
+
+bool SortedData::stampsMatch() const
+{
+	DataSet * dataSet = dataSetSource();
+
+	if(!dataSet || !_stampValid)
+		return false;
+
+	Column * sortColumn = dataSet->column(_filter->sortColumn());
+
+	return	_stampRevision		== dataSet->nestedRevision()
+		&&	_stampSortColumn	== _filter->sortColumn()
+		&&	_stampAscending		== _filter->sortAscending()
+		&&	_stampRowCount		== int(dataSet->rowCount())
+		&&	_stampColumnType	== (sortColumn ? sortColumn->type() : columnType::unknown);
+}
+
+bool SortedData::ensureSorted() const
+{
+	if(stampsMatch())
+		return false;
+
+	buildMapping();
+	return true;
+}
+
+bool SortedData::refreshSort()
+{
+	//Coordinate-stable proxy: row r stays row r, only the source row behind it changes, so no
+	//persistent-index remapping is needed between the two signals - observers re-resolve
+	//through the (freshly rebuilt) mapping.
+	if(!ensureSorted())
+		return false;
+
+	emit layoutAboutToBeChanged();
+	emit layoutChanged();
+	return true;
+}
+
+void SortedData::buildMapping() const
+{
+	DataSet * dataSet = dataSetSource();
+
+	_rows				. clear();
+	_rowsInverse		. clear();
+	_deliveryRowsCache	. clear();
+
+	if(!dataSet || dataSet->rowCount() <= 0)
+	{
+		_stampValid = false;
+		return;
+	}
+
+	const int n = int(dataSet->rowCount());
+
+	_rows		. resize(n);
+	_rowsInverse. resize(n);
+
+	for(int i = 0; i < n; i++)
+		_rows[i] = i;
+
+	Column * sortColumn = dataSet->column(_filter->sortColumn());
+
+	if(sortColumn && (	sortColumn->type() == columnType::scale ||
+						sortColumn->type() == columnType::ordinal ||
+						sortColumn->type() == columnType::nominal))
+	{
+		_rowSorter.build(sortColumn, n);
+
+		const bool descending = !_filter->sortAscending();
+
+		//Qt implements descending order by swapping the arguments of lessThan
+		//(QSortFilterProxyModelGreaterThan): the sort must be called exactly like that, or
+		//this order is not the order the live view sort used to produce.
+		std::stable_sort(_rows.begin(), _rows.end(), [this, descending](int left, int right)
+		{
+			return descending ? _rowSorter.lessThan(right, left, true) : _rowSorter.lessThan(left, right, false);
+		});
+	}
+	else
+		_rowSorter.clear();	//no (resolvable) sort: keep the storage order
+
+	for(int proxyRow = 0; proxyRow < n; proxyRow++)
+		_rowsInverse[_rows[proxyRow]] = proxyRow;
+
+	_stampRevision		= dataSet->nestedRevision();
+	_stampSortColumn	= _filter->sortColumn();
+	_stampAscending		= _filter->sortAscending();
+	_stampRowCount		= n;
+	_stampColumnType	= sortColumn ? sortColumn->type() : columnType::unknown;
+	_stampValid			= true;
+}
+
+const intvec & SortedData::deliveryRows()
+{
+	ensureSorted();	//synchronous on purpose: delivery must never serve a stale order
+
+	_deliveryRowsCache . clear();
+
+	const boolvec & mask = _filter->filtered();
+
+	for(int sourceRow : _rows)
+		if(mask.size() <= size_t(sourceRow) || mask[sourceRow])
+			_deliveryRowsCache.push_back(sourceRow);
+
+	return _deliveryRowsCache;
+}
+
+void SortedData::queueReSort()
+{
+	if(_reSortQueued)
+		return;
+
+	_reSortQueued = true;
+
+	//Queued on purpose: a committed edit is delivered through dataChanged while the edit item
+	//still exists on the stack; the rows must only move after that unwinds (which also coalesces
+	//pastes and import bursts into one re-sort).
+	QTimer::singleShot(0, this, &SortedData::processQueuedReSort);
+}
+
+void SortedData::processQueuedReSort()
+{
+	_reSortQueued = false;
+
+	if(sourceModel())
+		refreshSort();
+}
+
+void SortedData::onSourceDataChanged(const QModelIndex & topLeft, const QModelIndex & bottomRight, const QVector<int> & roles)
+{
+	const int n = rowCount();
+
+	//Forward the change to whoever chains on us, with the same scope the source announced. The
+	//affected source rows can be scattered all over our order, so map them: a full-column
+	//change stays one signal, anything narrower is announced per contiguous run of affected
+	//proxy rows (a single-cell edit stays a single precise signal, which the edit tests and
+	//the selection code count on).
+	if(n > 0 && sourceModel() && topLeft.column() >= 0 && bottomRight.column() < columnCount() && topLeft.row() >= 0 && bottomRight.row() < n)
+	{
+		if(topLeft.row() == 0 && bottomRight.row() == n - 1)
+		{
+			emit dataChanged(index(0, topLeft.column()), index(n - 1, bottomRight.column()), roles);
+		}
+		else
+		{
+			int runStart = -1,
+				runEnd	= -1;
+
+			const auto flushRun = [&]()
+			{
+				if(runStart >= 0)
+					emit dataChanged(index(runStart, topLeft.column()), index(runEnd, bottomRight.column()), roles);
+
+				runStart = -1;
+			};
+
+			for(int sourceRow = topLeft.row(); sourceRow <= bottomRight.row(); sourceRow++)
+			{
+				const int proxyRow = mapFromSource(sourceModel()->index(sourceRow, topLeft.column())).row();
+
+				if(proxyRow < 0)	//outside the current mapping: nothing to announce for it
+					continue;
+
+				if(runStart >= 0 && proxyRow == runEnd + 1)
+					runEnd = proxyRow;
+				else
+				{
+					flushRun();
+					runStart = runEnd = proxyRow;
+				}
+			}
+
+			flushRun();
+		}
+	}
+
+	//Did the sort column itself change? Then the rows may need to move (queued, so the change
+	//is fully committed before they do).
+	DataSet * dataSet = dataSetSource();
+
+	if(dataSet && !_filter->sortColumn().empty())
+	{
+		const int sortColumnIndex = dataSet->getColumnIndex(_filter->sortColumn());
+
+		if(sortColumnIndex >= 0 && topLeft.column() <= sortColumnIndex && bottomRight.column() >= sortColumnIndex)
+			queueReSort();
+	}
+}
+
+void SortedData::onSourceStructureChanged()
+{
+	//Structure changes (rows/columns added or removed, dataset reload): mark the mapping stale
+	//and let the coalesced rebuild announce the new state with layoutChanged (while it is
+	//stale, mapToSource/mapFromSource serve the storage order - see there).
+	//
+	//A reset emitted on OUR OWN thread (a real reload, a type-flipping edit) is additionally
+	//forwarded as a reset, like the old direct chain did - views and tests count on it. The
+	//per-column refreshes of a running import arrive from the worker threads instead: they
+	//must NOT cascade a reset each (against the importing workers that stalls the event
+	//loop), the coalesced rebuild covers them.
+	_stampValid	= false;
+	_rowSorter	. clear();
+	_deliveryRowsCache . clear();
+
+	if(QThread::currentThread() == thread())
+	{
+		beginResetModel();
+		endResetModel();
+	}
+
+	queueReSort();
+}

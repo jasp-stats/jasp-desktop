@@ -14,6 +14,7 @@
 class DataSet;
 class VariableInfo;
 class FilteredData;
+class SortedData;
 class VarInfoModelProxy;
 class DatabaseInterface;
 class LabelFilterGenerator;
@@ -129,9 +130,11 @@ public:
 	const DatabaseInterface	&	db() const;
 	
 	VariableInfo			*	varInfo();
+	SortedData				*	sortedData();							///< This filter's sorted row view (DataSet -> SortedData), created on first use: the order the rows are shown AND delivered in
 	FilteredData			*	rowFilteredData();
 	VarInfoModelProxy		*	rowFilteredVarInfo();
 	VarInfoModelProxy		*	rowFilteredVarInfo()	const;
+	SortedData				*	sortedData()			const;			///< Non-creating read: nullptr until sortedData() was called
 	FilteredData			*	rowFilteredData()		const;
 	VariableInfo			*	varInfo()				const;
 	QAbstractItemModel		*	providerModel() override;
@@ -201,6 +204,7 @@ private:
 								_columnsUsedInRFilter;
 	QString						_statusBarText;
 	LabelFilterGenerator	*	_labelGen			= nullptr;
+	SortedData				*	_sortedData			= nullptr;
 	FilteredData			*	_rowFilteredData	= nullptr;
 	VarInfoModelProxy		*	_rowFilteredVarInfo	= nullptr;
 	VariableInfo			*	_varInfo			= nullptr;

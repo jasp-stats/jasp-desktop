@@ -18,16 +18,47 @@
 
 #include "filtereddata.h"
 #include "dataset.h"
+#include "sorteddata.h"
 
-FilteredData::FilteredData(Filter * filter) 
-: QSortFilterProxyModel(filter),
+FilteredData::FilteredData(QObject * parent, Filter * filter)
+: QSortFilterProxyModel(parent),
   _filter(filter)
-{	
+{
 	setFilterRole(int(dataPkgRoles::filter));
+
+	//The mask is materialized together with the resets that carry it (engine dbLoad -> refresh,
+	//filter swaps), so a dynamic re-filter on every forwarded data change only burns cycles on
+	//big datasets (and Amplifies import storms for no gain).
+	setDynamicSortFilter(false);
+}
+
+Filter * FilteredData::governingFilter() const
+{
+	return _filter;
 }
 
 bool FilteredData::filterAcceptsRow(int source_row, const QModelIndex & source_parent)	const
 {
-	return !_filter || _filter->filtered().size() <= source_row || _filter->filtered()[source_row];
-}
+	Q_UNUSED(source_parent);
 
+	//showInactive bypasses the row filter entirely (the desktop data view shows inactive rows
+	//greyed out). An empty mask (not computed yet) accepts everything, like before.
+	if(_showInactive)
+		return true;
+
+	Filter * filter = governingFilter();
+
+	if(!filter)
+		return true;
+
+	//source_row is a row of OUR SOURCE - the SortedData, whose rows are a permutation of the
+	//dataset's - but the filter mask is indexed by RAW dataset rows. Translate first, or the
+	//mask selects sorted *positions* instead of rows and the wrong rows get dropped.
+	SortedData * sorted = qobject_cast<SortedData*>(sourceModel());
+
+	const int rawRow = sorted && sorted->dataSetSource()
+					? sorted->mapToSource(sorted->index(source_row, 0)).row()
+					: source_row;
+
+	return filter->filtered().size() <= size_t(rawRow) || filter->filtered()[rawRow];
+}

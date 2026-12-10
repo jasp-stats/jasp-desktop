@@ -18,7 +18,7 @@
 #include "rbridge.h"
 #include <json/json.h>
 #include "dataset.h"
-#include "datasettablemodel.h"
+#include "sorteddata.h"
 #include "filter.h"
 #include "appinfo.h"
 #include "tempfiles.h"
@@ -48,10 +48,12 @@ std::string						computedColumnFilter	= "";
 char** rbridge_getLabels(const Labels &levels, size_t &nbLevels);
 char** rbridge_getLabels(const std::vector<std::string> &levels, size_t &nbLevels);
 
-//The row-sorted variants of the read entries: the analysis reads deliver the rows in the order the
-//filter's sort defines (what the data view shows is what R gets delivered), while the computed-column
-//environment reads stay in raw row order - their R result is written back positionally per filter
-//mask (Column::overwriteDataAndType), a sorted delivery there would scramble the values over the rows.
+//The row-sorted variants of the read entries: the analysis reads deliver the rows in the order
+//the filter's sort defines (what the data view shows is what R gets delivered), while the
+//computed-column environment reads stay in raw row order - their R result is written back
+//positionally per filter mask (Column::overwriteDataAndType), a sorted delivery there would
+//scramble the values over the rows. Analysis writes (computed == false) DO get unscrambled
+//through the shown filter's SortedData delivery order.
 static RBridgeColumn * rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery);
 static RBridgeColumn * rbridge_readDataSetRequestedImpl(size_t * colMax, bool obeyFilter, bool sortedDelivery);
 
@@ -468,11 +470,11 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 
 	//Sorted delivery: when the filter of this read carries a row sort, the rows must reach R in
 	//exactly the order the data view shows them for that filter ("a filter is a dataset view") -
-	//same proxy, same comparator (RowSorter). Without a sort nothing changes: the mask path below
-	//runs exactly as it always did.
+	//the filter's SortedData owns that order (view and delivery share it). Without a sort nothing
+	//changes: the mask path below runs exactly as it always did.
 	intvec sortedDeliveryOrder;
 	if(obeyFilter && sortedDelivery && rbridge_dataSet->shownFilter())
-		sortedDeliveryOrder = DataSetTableModel::sortedDeliveryRows(rbridge_dataSet, rbridge_dataSet->shownFilter());
+		sortedDeliveryOrder = rbridge_dataSet->shownFilter()->sortedData()->deliveryRows();
 
 	const Columns & columns = rbridge_dataSet->columns();
 

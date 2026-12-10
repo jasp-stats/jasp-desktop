@@ -43,6 +43,7 @@
 #include "workspace.h"
 #include "undostack.h"
 #include "filter.h"
+#include "sorteddata.h"
 #include "columnencoder.h"
 #include "databridge.h"
 #include "rbridge.h"
@@ -53,6 +54,8 @@
 #include "rsyntax/formulaparser.h"	// emission + re-parse roundtrip
 #include "rsyntax/rsyntax.h"
 #include <limits>
+#include <random>
+#include <QElapsedTimer>
 #include "data/asyncloader.h"
 #include "data/fileevent.h"
 #include "utils.h"
@@ -6332,10 +6335,13 @@ void TestAll::testExpandProxyMappingWithFilterAndSort()
 	for(int r = 0; r < dataSet->rowCount(); r++)	//"2" is gone, "42" survived
 		QVERIFY(dataSet->data(dataSet->index(r, 0), int(dataPkgRoles::value)).toString() != "2");
 
-	//3) With a columnfilter only "ord" is shown: shown column 0 maps to raw column 2
+	//3) With a columnfilter only "ord" is shown: shown column 0 maps to raw column 2. The row
+	//sort keeps applying even while its column is hidden (the wish is kept, no dormancy): the
+	//rows stay in sorted order, and shown row 0 is raw row 0 either way here ("3" is first in
+	//storage AND sorted order after the removal above).
 	table.setColumnFilter("ord");
 	QCOMPARE(table.columnCount(), 1);
-	QTest::qWait(10);	//the queued re-sort puts the (hidden) sort column dormant, so shown rows = storage order
+	QTest::qWait(10);	//the queued re-sort after the removal has landed
 	QVERIFY(expanded.setData(expanded.index(0, 0), QVariant("mid"), 0));
 	QCOMPARE(dataSet->data(dataSet->index(0, 2), int(dataPkgRoles::value)).toString(), QString("mid"));
 
@@ -6540,7 +6546,7 @@ void TestAll::testFilterSortFollowsColumnRename()
 	{
 		QList<int> order;
 		for(int r = 0; r < view.rowCount(); r++)
-			order << view.mapToSource(view.index(r, 0)).row() + 1;
+			order << view.mapToDataSet(view.index(r, 0)).row() + 1;
 		return order;
 	};
 
@@ -6732,7 +6738,7 @@ void TestAll::testSortedDeliveryOrderMatchesView()
 	{
 		intvec rows;
 		for(int r = 0; r < view.rowCount(); r++)
-			rows.push_back(view.mapToSource(view.index(r, 0)).row());
+			rows.push_back(view.mapToDataSet(view.index(r, 0)).row());
 		return toQList(rows);
 	};
 
@@ -6753,7 +6759,7 @@ void TestAll::testSortedDeliveryOrderMatchesView()
 	};
 
 	//1) The shown filter's delivery order is exactly the view order, empties last (raw row 2 holds the empty num)
-	const intvec defaultDelivery = DataSetTableModel::sortedDeliveryRows(dataSet, defaultFilter);
+	const intvec defaultDelivery = defaultFilter->sortedData()->deliveryRows();
 	QCOMPARE(toQList(defaultDelivery), (QList<int>{ 1, 3, 0, 5, 4, 2 }));	//1,2,3,4,5 then the empty row last
 	QCOMPARE(viewRawRows(), toQList(defaultDelivery));
 	QCOMPARE(int(defaultDelivery.size()), defaultFilter->filteredRowCount());
@@ -6762,16 +6768,16 @@ void TestAll::testSortedDeliveryOrderMatchesView()
 		QCOMPARE(valuesInDeliveryOrder(col, defaultDelivery), viewValues(col));
 
 	//2) The same invariant for the NON-shown filter: its delivery order is what the view shows once it is made shown
-	const intvec filter0Delivery = DataSetTableModel::sortedDeliveryRows(dataSet, filter0);
+	const intvec filter0Delivery = filter0->sortedData()->deliveryRows();
 	QCOMPARE(toQList(filter0Delivery), (QList<int>{ 4, 0, 3, 1 }));	//5,3,2,1 descending
 	QCOMPARE(int(filter0Delivery.size()), filter0->filteredRowCount());
 
 	dataSet->showFilter(filter0);
 	QTRY_COMPARE(viewRawRows(), toQList(filter0Delivery));
 
-	//3) A filter without a sort yields no delivery order at all: the engine keeps its mask path
+	//3) A filter without a sort delivers the raw mask order: the engine's unsorted path is unchanged
 	filter0->setSortQ("", true);
-	QVERIFY(DataSetTableModel::sortedDeliveryRows(dataSet, filter0).empty());
+	QCOMPARE(toQList(filter0->sortedData()->deliveryRows()), (QList<int>{ 0, 1, 3, 4 }));
 	QTRY_COMPARE(viewRawRows(), (QList<int>{ 0, 1, 3, 4 }));	//and the view falls back to the mask order too
 }
 
@@ -6843,7 +6849,7 @@ void TestAll::testSortedDeliveryThroughRBridgeRead()
 		for(size_t r = 0; r < read[3].nbRows; r++)
 			rowNumbers << read[3].ints[r];
 		for(int r = 0; r < view.rowCount(); r++)
-			viewOrder << view.mapToSource(view.index(r, 0)).row() + 1;
+			viewOrder << view.mapToDataSet(view.index(r, 0)).row() + 1;
 
 		QCOMPARE(rowNumbers, (QList<int>{ 2, 4, 1, 6, 5, 3 }));	//1,2,3,4,5 then the empty row last
 		QCOMPARE(rowNumbers, viewOrder);
@@ -6891,6 +6897,224 @@ void TestAll::testSortedDeliveryThroughRBridgeRead()
 		free(colHeaders[c].name);
 
 	freeRBridgeColumns();
+	rbridge_setDataBridge(nullptr);
+}
+
+void TestAll::_sortedDeliveryTimingTest(bool useDebugCsv)
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	const char * colName = useDebugCsv ? "contNormal" : "rnd";
+	DataSet	* dataSet = nullptr;
+
+	if(useDebugCsv)
+		dataSet = _pkg->dataSet();	//debug.csv is already loaded by _newPkgWithDataSet
+	else
+	{
+		//A generated 100k-row dataset with one scale column of random floats; every 1000th row
+		//is empty so the empties-last sorting path is exercised at scale too.
+		constexpr int rows = 100000;
+
+		std::mt19937						rng(42);
+		std::normal_distribution<double>	normal(0.0, 1.0);
+
+		QTemporaryDir tempDir;
+		QVERIFY(tempDir.isValid());
+
+		const QString csvPath = tempDir.filePath("random100k.csv");
+		{
+			QFile csvFile(csvPath);
+			QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+
+			QTextStream out(&csvFile);
+			out << "rnd\n";
+			for(int r = 0; r < rows; r++)
+				out << (r % 1000 == 7 ? "" : QString::number(normal(rng), 'f', 10)) << "\n";
+		}
+
+		dataSet = _pkg->workspace()->createDataSet();
+		QVERIFY(dataSet);
+
+		CSVImporter importer;
+		importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+		QVERIFY2(dataSet->rowCount() == rows, "the generated dataset must hold exactly 100k rows");
+	}
+
+	Column * col = dataSet->column(colName);
+	QVERIFY2(col && col->type() == columnType::scale, qPrintable(QString("%1 must be a typed scale column").arg(colName)));
+
+	//Materialize the shown filter's mask and sort ascending on the column: exactly the delivery
+	//path the engine pays on every read (and thus on every analysis run).
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(dataSet->rowCount(), true));
+	defaultFilter->setSortQ(colName, true);
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	RBridgeColumnType colHeader;
+	colHeader.name = strdup(colName);
+	colHeader.type = int(columnType::scale);
+
+	QElapsedTimer timer;
+
+	//1) The delivery order alone: first call (cold: key build + sort) vs repeated calls
+	timer.start();
+	const intvec firstOrder = defaultFilter->sortedData()->deliveryRows();
+	const qint64 firstOrderNs = timer.nsecsElapsed();
+
+	QCOMPARE(int(firstOrder.size()), defaultFilter->filteredRowCount());
+
+	const int orderRepeats = useDebugCsv ? 200 : 20;
+	timer.restart();
+	for(int i = 0; i < orderRepeats; i++)
+		defaultFilter->sortedData()->deliveryRows();
+	const double repeatOrderUs = double(timer.nsecsElapsed()) / double(orderRepeats) / 1000.0;
+	//2) The full engine read entry (what R pays per read/analysis run): first vs repeated
+	timer.restart();
+	RBridgeColumn * read = rbridge_readDataSet(&colHeader, 1, true);
+	const qint64 firstReadNs = timer.nsecsElapsed();
+	QVERIFY(read);
+	QCOMPARE(read[0].nbRows, size_t(defaultFilter->filteredRowCount()));
+
+	//Correctness, not speed: the delivered values must be non-decreasing with the empties (NaN)
+	//at the end, and the R row numbers must be a permutation of the accepted raw rows.
+	{
+		std::set<int> deliveredRows;
+		for(size_t r = 0; r < read[0].nbRows; r++)
+			deliveredRows.insert(read[1].ints[r]);	//the extra slot at index colMax carries the row numbers
+
+		QCOMPARE(int(deliveredRows.size()), int(read[0].nbRows));
+
+		bool	emptiesStarted	= false;
+		double	prev			= -std::numeric_limits<double>::infinity();
+
+		for(size_t r = 0; r < read[0].nbRows; r++)
+		{
+			const double v = read[0].doubles[r];
+
+			if(std::isnan(v))
+			{
+				emptiesStarted = true;
+				continue;
+			}
+
+			QVERIFY2(!emptiesStarted, "a non-empty value after an empty one: empties must sort last");
+			QVERIFY2(v >= prev, qPrintable(QString("delivered doubles not ascending at position %1: %2 < %3").arg(int(r)).arg(v).arg(prev)));
+			prev = v;
+		}
+	}
+
+	freeRBridgeColumns();
+
+	const int readRepeats = useDebugCsv ? 100 : 20;
+	timer.restart();
+	for(int i = 0; i < readRepeats; i++)
+	{
+		read = rbridge_readDataSet(&colHeader, 1, true);
+		QVERIFY(read);
+		freeRBridgeColumns();
+	}
+	const double repeatReadUs = double(timer.nsecsElapsed()) / double(readRepeats) / 1000.0;
+
+	qWarning() << "[timing]" << (useDebugCsv ? "debug.csv" : "random100k")
+			   << "rows:" << dataSet->rowCount()
+			   << "| sortedDeliveryRows first:" << firstOrderNs / 1000.0 << "us"
+			   << "| repeat avg (" << orderRepeats << "):" << repeatOrderUs << "us"
+			   << "| rbridge_readDataSet first:" << firstReadNs / 1000.0 << "us"
+			   << "| repeat avg (" << readRepeats << "):" << repeatReadUs << "us";
+
+	free(colHeader.name);
+	freeRBridgeColumns();
+	rbridge_setDataBridge(nullptr);
+}
+
+void TestAll::testSortedDeliveryTimingDebugDataset()
+{
+	_sortedDeliveryTimingTest(true);
+}
+
+void TestAll::testSortedDeliveryTimingRandom100kRows()
+{
+	_sortedDeliveryTimingTest(false);
+}
+
+void TestAll::testSortedWriteBackUnscrambles()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//The write-back counterpart of the sorted delivery: an analysis reads the dataset SORTED
+	//(delivery order), computes a column and writes it back - the values (one per DELIVERED
+	//row) must land on exactly the raw rows they were delivered for, unscrambled over BOTH the
+	//mask and the sort. Filtered-out rows keep their empty value.
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("sortedwriteback.csv");
+	{
+		QFile csvFile(csvPath);
+		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+		csvFile.write("num\n"
+					  "3\n"
+					  "1\n"
+					  "\n"			//empty num: would sort last, but its row is filtered out
+					  "2\n"
+					  "5\n"
+					  "4\n");
+	}
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	//A fresh column the "analysis" writes into
+	dataSet->insertColumn(dataSet->columnCount());
+	Column * written = dataSet->column(dataSet->columnCount() - 1);
+	QVERIFY(written);
+	written->setName("written");
+	written->setType(columnType::nominal);
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec{ true, true, false, true, true, false });	//raw rows 0,1,3,4 accepted
+	defaultFilter->setSortQ("num", true);			//ascending on num
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	//What a sorted read delivers: the accepted rows (0,1,3,4) in ascending num order 1,2,3,5
+	const intvec delivery = defaultFilter->sortedData()->deliveryRows();
+	QCOMPARE(delivery, (intvec{ 1, 3, 0, 4 }));
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	//The analysis writes one value per DELIVERED row (the shape of R's data frame after a sorted read)
+	std::vector<std::string> values;
+	for(size_t i = 0; i < delivery.size(); i++)
+		values.push_back("D" + std::to_string(i));
+
+	QVERIFY(bridge.setColumnDataAndType("written", values, columnType::nominal, false));
+
+	//Unscrambled: delivered position i belongs to raw row delivery[i]
+	const int writtenCol = dataSet->getColumnIndex("written");
+
+	for(size_t i = 0; i < delivery.size(); i++)
+		QCOMPARE(dataSet->data(dataSet->index(delivery[i], writtenCol), int(dataPkgRoles::value)).toString(), QString("D%1").arg(int(i)));
+
+	//And the filtered-out rows keep their empty value
+	QCOMPARE(dataSet->data(dataSet->index(2, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
+	QCOMPARE(dataSet->data(dataSet->index(5, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
+
 	rbridge_setDataBridge(nullptr);
 }
 
