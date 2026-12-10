@@ -98,6 +98,12 @@ Item
 		{
 			//All press semantics (plain = select+anchor+draggable, shift = extend and keep dragging,
 			//ctrl = toggle) live in DataSetViewBase::pressCell so the QML cannot re-anchor by accident.
+			//
+			//In every mode a press puts the keyboard focus in the grid: a click in the data says the user
+			//works there, so Ctrl+F opens the data's Find window and not the results search (MainPage.qml
+			//decides that on the focus). Outside the data mode nothing else happens: no selection, no edit.
+			dataTableView.view.forceActiveFocus()
+
 			if(!ribbonModel.dataMode)
 				return;
 

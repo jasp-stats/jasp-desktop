@@ -1128,8 +1128,30 @@ void TestEditing::testCtrlFOpensDataFindBar()
 	QTRY_VERIFY(window->activeFocusItem() == outside);
 	QVERIFY2(pressCtrlF(Qt::ControlModifier), "Ctrl+F with the focus outside the data view (and no results) did not open the find bar");
 
+	//3) With analyses (results to search) in the analysis mode: clicking a cell must still make Ctrl+F
+	//   the data's Find, the click says where the user is working. Before, a click in the analysis mode
+	//   did not move the focus into the grid, so Ctrl+F went to the results search.
+	{
+		_mainWindow->setAnalysesAvailable(true);
+		auto noAnalyses = qScopeGuard([&]() { _mainWindow->setAnalysesAvailable(false); });
+
+		ribbon->setDataMode(false);
+
+		//Start with the focus outside the data view (closing the Find window would put it in the
+		//grid, so do that first), then click a cell and press Ctrl+F right away
+		findBar->setVisible(false);
+		window->requestActivate();
+		QTRY_VERIFY(QGuiApplication::focusWindow() == window);
+		outside->forceActiveFocus();
+		QTRY_VERIFY(window->activeFocusItem() == outside);
+
+		QVERIFY(clickACell());
+		QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+		QVERIFY2(QTest::qWaitFor([&]() { return findBar->isVisible(); }, 1000), "Ctrl+F after clicking a cell in the analysis mode, with analyses present, did not open the Find window");
+	}
+
 #ifdef Q_OS_MACOS
-	//3) On macOS "Ctrl" is Cmd; the physical Control key (Qt::MetaModifier there) opens it as well
+	//4) On macOS "Ctrl" is Cmd; the physical Control key (Qt::MetaModifier there) opens it as well
 	QVERIFY(clickACell());
 	QVERIFY2(pressCtrlF(Qt::MetaModifier), "The physical Control+F on macOS did not open the find bar");
 #endif
@@ -1241,6 +1263,9 @@ void TestEditing::testFindWindowIsAFixedSizeToolWindow()
 	QVERIFY(_view->findNext("3", false));
 	QVERIFY(_view->findMatchRow() >= 0);
 
+	//Escape reaches the window while it has the focus, as it has when the user presses it
+	findWindow->requestActivate();
+	QTRY_VERIFY(QGuiApplication::focusWindow() == findWindow);
 	QTest::keyClick(findWindow, Qt::Key_Escape);
 	QTRY_VERIFY(!findWindow->isVisible());
 	QCOMPARE(_view->findMatchRow(), -1);
