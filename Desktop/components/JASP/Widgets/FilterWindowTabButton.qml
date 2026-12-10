@@ -42,6 +42,15 @@ Item
 		anchors.verticalCenter:	theButton.verticalCenter
 		x:						(root.spinnerSpace - width) / 2
 	}
+	
+	MouseArea
+	{
+		cursorShape:			Qt.IBeamCursor
+		anchors.fill:			textFieldLoader
+		acceptedButtons:		Qt.NoButton
+		z:						1000
+		enabled:				showTextField
+	}
 
 	Loader
 	{
@@ -56,8 +65,8 @@ Item
 	{
 		id:			theButton
 		height:		implicitHeight + offset
-		width:		doSeparator ? height : showTextField ? Math.max(implicitWidth, textFieldLoader.width + jaspTheme.generalAnchorMargin) : implicitWidth
-
+		width:		doSeparator ? height : (buttonActive && showTextField ? 12 * jaspTheme.uiScale : 0 ) + showTextField ? Math.max(implicitWidth, textFieldLoader.width + jaspTheme.generalAnchorMargin) : implicitWidth
+ 
 		border.width:	doSeparator ? 0 : 1
 
 		property real offset: 4 * jaspTheme.uiScale
