@@ -102,7 +102,7 @@ This will make sure JASP checks for new data at that time interval whenever the 
 
 ## Examples
 
-Below examples for [Sqlite](#sqlite), [SQL server](#sql-server) and [Snowflake Warehouse](#snowflake-warehouse).
+Below examples for [Sqlite](#sqlite), [SQL server](#sql-server), [Snowflake Warehouse](#snowflake-warehouse) and [ClickHouse](#clickhouse).
 
 ### Sqlite
 
@@ -198,6 +198,31 @@ Name: DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com
 Username: [sso login]
 Password:
 ```
+
+### ClickHouse
+
+JASP talks to [ClickHouse](https://clickhouse.com) directly over its HTTP interface, so unlike the other databases no driver needs to be installed.
+
+Settings should look like:
+```
+DB Driver: ClickHouse (HTTP interface)
+Hostname: localhost                          (or https://[your_instance].clickhouse.cloud)
+Port: 8123                                   (0 uses 8123 for http and 8443 for https)
+Name: [your database]                        (optional, the default database for the query)
+Username: [ClickHouse user]                  (for example "default")
+Password: [ClickHouse password]
+```
+
+Add `https://` in front of the hostname to connect over TLS, which is required for ClickHouse Cloud. Without it JASP uses https only for port 8443, and otherwise plain http, which sends your password unencrypted, so only leave it out for a server on your own computer or a network you trust. An IPv6 address can be entered as it is, for example `::1`.
+
+Files synchronising with ClickHouse can't resume that synchronisation in versions of JASP from before ClickHouse support was added.
+
+Write the query without a `FORMAT` clause, JASP requests the results in a format it can read itself:
+```
+SELECT * FROM my_table LIMIT 1000
+```
+
+Nullable columns are imported with NULL as a missing value. Columns with types JASP has no direct equivalent for (arrays, maps, tuples, UUIDs, 128/256 bit integers) are imported as text.
 )for_c++_include");
 }
 QString AllHelp::PrefsAI()
