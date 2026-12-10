@@ -1471,6 +1471,9 @@ void MainWindow::addNewDataSet()
 	newSet->setColumnCount(1);
 	newSet->setRowCount(1, false);
 	newSet->column(0)->initFromLookups(newSet->freeNewColumnName(0), 1, [](size_t){return "";}, [](size_t){return "";}, "", columnType::scale, {}, PreferencesModel::prefs()->thresholdScale(), PreferencesModel::prefs()->orderByValueByDefault());
+	
+	
+	setDataSetWindowVisible(true);
 
 }
 

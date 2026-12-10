@@ -129,7 +129,7 @@ Item
 				placeholderText:	qsTr("<ISO 4217 code, e.g. EUR>")
 				fieldWidth:			120 * jaspTheme.uiScale
 				value:				columnModel.currencyCode
-				onEditingFinished:	if(columnModel.currencyCode !== displayValue.trim().toUpperCase()) columnModel.setCurrencyCodeQ(displayValue.trim().toUpperCase())
+				onEditingFinished:	if(columnModel.currencyCode !== displayValue.trim().toUpperCase()) columnModel.currencyCode = displayValue.trim().toUpperCase()
 				controlLabel.width:	leftColumn.labelWidth
 				enabled:			!columnModel.isVirtual
 			}

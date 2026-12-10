@@ -263,4 +263,6 @@ void FilterModel::addFilter(int dataSetId)
 	
 	if(dataSet)
 		dataSet->addFilter();
+	
+	setFilterVisible(true);
 }

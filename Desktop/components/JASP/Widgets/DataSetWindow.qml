@@ -1183,10 +1183,11 @@ component ColumnSelectList: ColumnLayout
 
 			JaspControls.RectangularButton
 			{
-				id:				applyButton
-				text:			qsTr("Apply dataset")
-				Layout.alignment: Qt.AlignRight
-				onClicked:		dataSetWindow.applyDataSet()
+				id:					applyButton
+				text:				qsTr("Apply dataset")
+				Layout.alignment:	Qt.AlignRight
+				onClicked:			dataSetWindow.applyDataSet()
+				Layout.fillWidth:	true
 			}
 
 			Text

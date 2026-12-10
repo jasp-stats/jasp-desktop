@@ -75,6 +75,7 @@ Rectangle
 				mainWindow.dataSetWindowVisible = false	// the user cancelled, so abort opening the DataSetWindow
 				return
 			}
+			
 			if(filterModel.filterVisible && filterLoader.item)
 			{
 				filterLoader.item.requestClose()
@@ -139,8 +140,8 @@ Rectangle
 						dataSetName:		entryDataSetName
 						text:				doSeparator ? "" : labelText
 
-						buttonActive:		isDataSetHeader ? valueText == "*" : filterModel.currentFilterId == valueText
-						showTextField:		isDataSetHeader ? (buttonActive && mainWindow.dataSetWindowVisible) : (buttonActive && filterModel.currentFilter != "DEFAULT_FILTER")
+						buttonActive:		filterModel.filterVisible ? !isDataSetHeader && filterModel.currentFilterId == valueText : isDataSetHeader && dataSetName === dataSetPackage.workspace.shownDataSet.name
+						showTextField:		buttonActive && (isDataSetHeader || filterModel.currentFilter != "DEFAULT_FILTER")
 						doSeparator:		valueText == "---"
 
 						onClicked:
@@ -156,9 +157,11 @@ Rectangle
 									mainWindow.dataSetWindowVisible = !mainWindow.dataSetWindowVisible
 								else
 								{
+									filterModel.filterVisible		= false;
 									dataSetPackage.workspace.setShownDataSet(dataSetName)
-									mainWindow.dataSetWindowVisible = true
+									//mainWindow.dataSetWindowVisible = true
 								}
+								
 								return
 							}
 
@@ -168,9 +171,10 @@ Rectangle
 							var switchOrClose = function()
 							{
 								if(buttonActive)
-									filterModel.filterVisible = false
+									filterModel.filterVisible = !filterModel.filterVisible
 								else
 								{
+									mainWindow.dataSetWindowVisible	= false;
 									filterModel.currentFilterId = valueText
 									filterModel.filterVisible = true
 								}

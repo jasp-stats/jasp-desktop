@@ -69,6 +69,7 @@ Item
 		color:				doSeparator ? jaspTheme.uiBackground : buttonActive ? jaspTheme.white : jaspTheme.buttonColor
 		enabled:			!hideButtoness && !doSeparator
 		textColor:			hideButtoness ? hideButtonCol : !showTextField ? jaspTheme.textEnabled : theButton.color;
+		buttonPadding:		10 * jaspTheme.uiScale
 
 		Rectangle
 		{
