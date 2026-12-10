@@ -532,6 +532,38 @@ static auto interfaceLocale(const QLocale & locale, bool useThousandSeparators =
 	});
 }
 
+///REPRO (user report): load an xlsx of scalars, convert a column to currency via the data editor's
+///type menu (a pure flip: no code yet, so the display falls back to the preference currency), then
+///type "EUR" in the variable window's currency field (a SetColumnPropertyCommand whose redo calls
+///setCurrencyCode). The code must be set and the display must flip to the code's symbol.
+void TestAll::testCurrencyCodeEditAfterTypeChange()
+{
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	_pkg		= new DataSetPackage(this);
+	_importer	= new ExcelImporter();
+
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("excel/Book5.xlsx")), _pkg->createDataSet(), [](int){});
+
+	DataSet * data = _pkg->dataSet();
+	QVERIFY(data && data->columnCount() > 0);
+
+	Column * col = data->column(0);
+	QVERIFY(col);
+	QCOMPARE(col->type(), columnType::scale);
+
+	//the data editor's type menu: a pure metadata flip, no conversion
+	col->changeType(columnType::currency);
+	QCOMPARE(col->type(), columnType::currency);
+	QVERIFY2(col->currencyCode().empty(), "a type flip must not set a code: the display falls back to the preference currency");
+
+	//the variable window's currency field: SetColumnPropertyCommand, whose redo calls setCurrencyCode
+	col->setCurrencyCode("EUR");
+	QCOMPARE(col->currencyCode(), std::string("EUR"));
+	QVERIFY2(col->getValue(0).find("€") != std::string::npos, qPrintable(tq("the display after the code change is '" + col->getValue(0) + "', no € in it")));
+}
+
 void TestAll::testDataImport()
 {
 	QFETCH(QString, folder);
@@ -3579,7 +3611,7 @@ void TestAll::testCurrencyDateTimeValueParsing()
 	money->setType(columnType::currency);
 	money->setCurrencyCode("EUR");
 	money->setStringValue(0, "€5");
-	QCOMPARE(tq(money->getDisplay(0)), QString("5"));	//no locale callback in tests: plain number
+	QCOMPARE(tq(money->getDisplay(0)), QString("5.00€"));	//no locale callback in tests: the C locale's own currency shape, symbol and all
 
 	//An unparseable FIRST entry must not demote the column's type: empty scale columns get
 	//auto-typed from their content, but the new types keep the type they were given.
@@ -4117,7 +4149,7 @@ void TestAll::testLazyInterpretationAfterTypeFlip()
 		//date -> currency: the same cells read as amounts now
 		QCOMPARE(col->changeType(columnType::currency), columnTypeChangeResult::changed);
 		col->setCurrencyCode("EUR");
-		QCOMPARE(tq(col->getDisplay(1)), QString("5"));	//the parsed amount (no locale callback in tests: no symbol)
+		QCOMPARE(tq(col->getDisplay(1)), QString("5.00€"));	//the parsed amount (no locale callback in tests: the C locale's currency shape)
 		QCOMPARE(col->strs()[1], std::string("\xE2\x82\xAC" "5"));	//storage untouched
 		delivered = col->dataAsRDoubles({});
 		QCOMPARE(delivered[1], 5.0);

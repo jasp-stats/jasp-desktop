@@ -26,6 +26,7 @@
 #endif
 #include <codecvt>
 #include <regex>
+#include <QLocale>
 #include <cmath>
 #include <cctype>
 #include <iomanip>
@@ -226,8 +227,12 @@ std::string ColumnUtils::doubleToStringMaxPrec(double dbl, bool sepas)
 
 string ColumnUtils::currencyString(double money, const std::string &symbol, bool sepas)
 {
+	//Without the interface-locale hooks (the engine, the tests) the code's symbol must still be
+	//applied: a currency column with a code may never render as a bare number. The C locale gives
+	//a deterministic shape ("€1400.00"); the interface hook provides placement and separators when
+	//it is installed.
 	if(!_alternativeCurrencyToString)
-		return doubleToString(money, sepas);
+		return symbol.empty() ? doubleToString(money, sepas) : QLocale::c().toCurrencyString(money, QString::fromStdString(symbol)).toStdString();
 	
 	return _alternativeCurrencyToString(money, symbol, sepas);
 }
