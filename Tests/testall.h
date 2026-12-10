@@ -200,6 +200,7 @@ private slots:
 	// a dataChanged covering the column's cells must reach the model surface the dataviewer
 	// reads (the DataSet, through the DataSetTableModel proxy).
 	void	testMetadataChangeRepaintsCells();
+	void	testCurrencyCodeEditAfterTypeChange();
 	void	testCurrencyPreferenceChangeRepaintsCells();
 	void	testCurrencySymbolDoesNotStealSharedCodes();
 
