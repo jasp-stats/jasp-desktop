@@ -133,7 +133,6 @@ void TestAll::init()
 	//The CSV delimiter scratchpad (_knownCsvDelimiter) is a per-import value in production
 	//(reset by DataSetLoader); make sure a leftover value can never leak between tests.
 	DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariant());
 	//_pkg->reset(false);
 }
 
@@ -1426,13 +1425,11 @@ static auto csvPreviewPicked(std::optional<QLocale> picked)
 {
 	DesktopCommunicator::singleton()->setKnownCsvDelimiter(';');
 	DesktopCommunicator::singleton()->setKnownImportLocale(picked);
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariant());
 
 	return qScopeGuard([]
 	{
 		DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
 		DesktopCommunicator::singleton()->setKnownImportLocale(std::nullopt);
-		DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariant());
 	});
 }
 
@@ -1800,10 +1797,9 @@ void TestAll::testCsvSyncTextAndNumbersStayApart()
 	QCOMPARE(_pkg->dataSet()->column("becomesText")->strs()[0], std::string("1,234.56")); //Still a scale column, which shows text as missing
 }
 
-///The csv preview decides per column what it is (see CsvPreviewModel), and the import applies that decision: a date column
-///arrives as days-since-1970, a datetime column as epoch-seconds-UTC and a currency column as plain amounts with the code of
-///its sign. Columns without a decision are sniffed as before. The importer hands the decisions back keyed by column name, which
-///is what the dataset then persists (see DataSetLoader::loadPackage).
+///The import detects what every column is from the file's own content (see ImportColumn::getColumnType): a date column
+///arrives as days-since-1970, a datetime column as epoch-seconds-UTC and a currency column as plain amounts with the code
+///of its sign. This pins what the dataset then persists (see DataSetLoader::loadPackage).
 void TestAll::testCsvImportTypedColumns()
 {
 	if(_pkg)		delete _pkg;
@@ -1812,19 +1808,7 @@ void TestAll::testCsvImportTypedColumns()
 	_pkg		= new DataSetPackage(this);
 	_importer	= new CSVImporter(false);
 
-	//What the preview detected for this file: When is a date, Stamp a datetime (its values carry a time part), Amount is
-	//currency with the code of its sign, and Plain/Label get no decision, so the import sniffs them like it always did
-	const QVariantList decisions = QVariantList{
-		QVariantMap{{ "type", int(columnType::date) }},
-		QVariantMap{{ "type", int(columnType::datetime) }},
-		QVariantMap{{ "type", int(columnType::currency) }, { "code", "EUR" }},
-		QVariantMap{},
-		QVariantMap{}
-	};
-
 	auto	previewPicked	= csvPreviewPicked(QLocale(QLocale::English, QLocale::UnitedStates));
-
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(decisions);
 
 	const QString csvPath = _testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv");
 
@@ -1833,8 +1817,8 @@ void TestAll::testCsvImportTypedColumns()
 	DataSet * data = _pkg->dataSet();
 	QVERIFY2(data && data->columnCount() == 5, "the import should give the five columns of CurrencyDateTime.csv");
 
-	//The decisions ride into the columns: type and metadata (Amount's currency code) come from the preview, the values are parsed by the
-	//columns themselves (see Column::setValues)
+	//The detected types ride into the columns: type and metadata (Amount's currency code) come from the file's own content, the values
+	//are parsed by the columns themselves (see Column::setValues)
 	Column	*	when	= data->column("When"),
 			*	stamp	= data->column("Stamp"),
 			*	amount	= data->column("Amount"),
@@ -1890,18 +1874,10 @@ void TestAll::testCsvSyncTypedColumns()
 
 	const QString csvPath = _testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv");
 
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariantList{
-		QVariantMap{{ "type", int(columnType::date) }},
-		QVariantMap{{ "type", int(columnType::datetime) }},
-		QVariantMap{{ "type", int(columnType::currency) }, { "code", "EUR" }},
-		QVariantMap{},
-		QVariantMap{}
-	});
-
 	_importer->loadDataSet(fq(csvPath), _pkg->createDataSet(), [](int){});
 
-	//A sync gets no decisions: the importer re-derives them from the file's own content (see CSVImportColumn::detectColumnType),
-	//deterministically, and each Column keeps the type the user gave it - nothing needs to have been persisted.
+	//A sync re-derives the types from the file's own content (see ImportColumn::getColumnType), deterministically, and each
+	//Column keeps the type the user gave it - nothing needs to have been persisted.
 
 	//MainWindow asks the user whether to synchronise, here the answer is always yes
 	QMetaObject::Connection syncing = connect(_pkg, &DataSetPackage::checkDoSync, this, []{ return true; });
@@ -1915,7 +1891,7 @@ void TestAll::testCsvSyncTypedColumns()
 	QCOMPARE(changed.count(), 1);
 	QVERIFY2(changed[0][1].toStringList().isEmpty(), qPrintable("these columns count as changed: " + changed[0][1].toStringList().join(", ")));
 
-	//And the types are still what the preview decided
+	//And the types are still what the file's own content says
 	QCOMPARE(_pkg->dataSet()->column("When")->type(),		columnType::date);
 	QCOMPARE(_pkg->dataSet()->column("Stamp")->type(),		columnType::datetime);
 	QCOMPARE(_pkg->dataSet()->column("Amount")->type(),		columnType::currency);
@@ -1944,15 +1920,12 @@ void TestAll::testFailedLoadOrSyncForgetsCsvChoices()
 	QVERIFY_THROWS_EXCEPTION(std::exception, DataSetLoader::syncPackage(fq(empty.fileName()), ".csv", _pkg->dataSet()));
 	QCOMPARE(communicator->knownCsvDelimiter(), '\0');
 	QVERIFY (!communicator->knownImportLocale());
-	QVERIFY (!communicator->knownCsvColumnTypes().isValid());
 
 	communicator->setKnownCsvDelimiter(';'); //Which is how data_load in MainWindow opens a csv without its preview
-	communicator->setKnownCsvColumnTypes(QVariantList{ QVariantMap{{"type", 6}} });
 
 	QVERIFY_THROWS_EXCEPTION(std::exception, DataSetLoader::loadPackage(fq(empty.fileName()), ".csv"));
 	QCOMPARE(communicator->knownCsvDelimiter(), '\0');
 	QVERIFY (!communicator->knownImportLocale());
-	QVERIFY (!communicator->knownCsvColumnTypes().isValid());
 }
 
 ///The numbers in an .ods file are written the way C writes them (office:value), whatever the locale of the spreadsheet or of JASP,
@@ -4912,14 +4885,6 @@ void TestAll::testCsvImportTypedColumnsWidthFitsDisplay()
 	_importer	= new CSVImporter(false);
 
 	auto	previewPicked	= csvPreviewPicked(QLocale(QLocale::English, QLocale::UnitedStates));
-
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariantList{
-		QVariantMap{{ "type", int(columnType::date) }},
-		QVariantMap{{ "type", int(columnType::datetime) }},
-		QVariantMap{{ "type", int(columnType::currency) }, { "code", "EUR" }},
-		QVariantMap{},
-		QVariantMap{}
-	});
 
 	const QString csvPath = _testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv");
 

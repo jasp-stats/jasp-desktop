@@ -42,7 +42,6 @@ public:
 	virtual			columnType			getColumnType()							const; ///< What the file's own content says (see detectColumnType), detected over allValuesAsStrings() once and cached; a subclass that knows better - the file declared a type, or the csv preview decided - overrides it
 	virtual			std::string			currencyCode()							const; ///< ISO 4217 code when getColumnType() reads currency, else ""
 	virtual			std::string			timezone()								const	{ return ""; } ///< IANA timezone id when this import column is a datetime in a known zone
-	virtual			int					parseFailureCount()						const	{ return 0; } ///< rows that could not be parsed as the decided type (see CSVImportColumn)
 			const	std::string		&	title()									const;
 			const	std::string		&	name()									const;
 			void						setName(const std::string & name);

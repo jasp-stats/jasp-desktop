@@ -72,7 +72,7 @@ Importer* DataSetLoader::getImporter(const string & locator, const string &ext)
 	return nullptr; //If NULL then JASP will try to load it as a .jasp file (if the extension matches)
 }
 
-///The delimiter, the locale and the per-column type decisions of a csv reach its importer through DesktopCommunicator, and hold for
+///The delimiter and the locale of a csv reach its importer through DesktopCommunicator, and hold for
 ///that one load or sync only. So they are forgotten afterwards, whichever way it ends: left behind, the next csv opened would not show
 ///the preview but take them over (see DesktopCommunicator::askCsvDelimiter)
 static auto forgetCsvChoicesAfterwards()
@@ -81,7 +81,6 @@ static auto forgetCsvChoicesAfterwards()
 	{
 		DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
 		DesktopCommunicator::singleton()->setKnownImportLocale(std::nullopt);
-		DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariant());
 	});
 }
 

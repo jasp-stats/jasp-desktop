@@ -1600,27 +1600,19 @@ void TestEngine::testDateDatetimeNativeDelivery()
 	QVERIFY2(_engines,		"No EngineSync!");
 	QVERIFY2(_engineRep,	"No EngineRepresentation!");
 
-	//Import the typed fixture the way the csv preview hands it over (decisions per column), so
-	//the dataset really has a date, a datetime and a currency column for the engine to read.
+	//Import the typed fixture so the dataset really has a date, a datetime and a currency column for
+	//the engine to read: the import detects them from the file's own content.
 	DataSet * typed = _pkg->createDataSet();
 	QVERIFY2(typed, "Could not create the typed dataset!");
 
 	DesktopCommunicator::singleton()->setKnownCsvDelimiter(';');
 	DesktopCommunicator::singleton()->setKnownImportLocale(QLocale(QLocale::English, QLocale::UnitedStates));
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariantList{
-		QVariantMap{{ "type", int(columnType::date) }},
-		QVariantMap{{ "type", int(columnType::datetime) }},
-		QVariantMap{{ "type", int(columnType::currency) }, { "code", "EUR" }},
-		QVariantMap{},
-		QVariantMap{}
-	});
 
 	CSVImporter importer(false);
 	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv")), typed, [](int){});
 
 	DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
 	DesktopCommunicator::singleton()->setKnownImportLocale(std::nullopt);
-	DesktopCommunicator::singleton()->setKnownCsvColumnTypes(QVariant());
 
 	QVERIFY2(typed->columnCount() == 5, "the import should give the five columns of CurrencyDateTime.csv");
 	QCOMPARE(typed->column("When")->type(),		columnType::date);

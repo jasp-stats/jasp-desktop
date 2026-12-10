@@ -127,26 +127,6 @@ ImportDataSet* CSVImporter::loadFile(const string &locator, std::function<void(i
 		importColumns.push_back(new CSVImportColumn(result, colName, csv.numRows(), readNumbersAs));
 	}
 
-	//The csv preview can decide per column what it is (currency, date or datetime: detected from the data, or picked by the user, see
-	//CsvPreviewModel); at a first import those decisions arrive indexed by column position. A sync gets none: the column detects what the
-	//file's own content says (see CSVImportColumn::detectColumnType), deterministically, and the Column keeps whatever type the user gave it.
-	const QVariant		knownColumnTypes	= DesktopCommunicator::singleton()->knownCsvColumnTypes();
-	const QVariantList	decisionList		= knownColumnTypes.toList();
-
-	if(knownColumnTypes.isValid())
-		for(size_t col = 0; col < importColumns.size() && col < size_t(decisionList.size()); col++)
-		{
-			const QVariantMap decision = decisionList[col].toMap();
-
-			if(decision.isEmpty() || !columnTypeValid(decision.value("type").toInt()))
-				continue;
-
-			const columnType decided = columnType(decision.value("type").toInt());
-
-			if(decided != columnType::unknown)
-				importColumns[col]->setDecidedType(decided, fq(decision.value("code").toString()));
-		}
-
 	unsigned long long lastProgress = -1;
 
 	size_t columnCount = importColumns.size();

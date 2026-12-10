@@ -320,52 +320,10 @@ Window
 					Text
 					{
 						id:					theText
-						//modelData only aliases a role value while the model exposes exactly one (Qt 6): with the
-						//per-column type roles the cell text lives in the display role, so bind that instead.
 						text:				model.display
 						color:				jaspTheme.textEnabled
 						font:				jaspTheme.font
 						anchors.horizontalCenter: parent.horizontalCenter
-					}
-
-					//What this column will be imported as: detected from its data, or picked by clicking (JASP cycles through the
-					//types, see CsvPreviewModel::cycleColumnType). Blue when the user picked it instead of the detected one.
-					Row
-					{
-						id:					typeChip
-						visible:			row === 0 && model.columnTypeName !== ""
-						spacing:			2 * jaspTheme.uiScale
-						anchors.horizontalCenter: parent.horizontalCenter
-
-						Image
-						{
-							source:					model.columnTypeIcon
-							width:					Math.round(12 * jaspTheme.uiScale)
-							height:					width
-							sourceSize.width:		width * 2
-							sourceSize.height:		height * 2
-							anchors.verticalCenter:	parent.verticalCenter
-						}
-
-						Text
-						{
-							text:					model.columnTypeName
-							color:					model.columnTypeOverridden ? jaspTheme.blue : jaspTheme.textEnabled
-							font:					jaspTheme.font
-							anchors.verticalCenter:	parent.verticalCenter
-						}
-
-						MouseArea
-						{
-							anchors.fill:		parent
-							cursorShape:		Qt.PointingHandCursor
-							onClicked:			csvPreviewModel.cycleColumnType(column)
-
-							ToolTip.visible:	containsMouse
-							ToolTip.text:		qsTr("Click here to change how this column is read")
-							ToolTip.delay:		500
-							ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
-						}
 					}
 				}
 			}

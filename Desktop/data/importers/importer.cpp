@@ -84,12 +84,6 @@ public:
 					_importColumn->valuesUseLocale(),
 					_importColumn->readNumbersAs());
 
-		//The csv preview decides on a sample of the file: make rows that turn out unparseable for
-		//the decided type visible in the log instead of silently missing.
-		if(const int failures = _importColumn->parseFailureCount())
-			Log::log() << "CSV import: " << failures << " value(s) in column '" << _importColumn->name()
-					   << "' could not be parsed as the decided type and were read as missing." << std::endl;
-
 		_importColumn->finish(!_progressCells);
 	}
 		

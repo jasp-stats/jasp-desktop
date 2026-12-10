@@ -12,9 +12,8 @@
 /// stays text. valueLookup hands the file's text on exactly as it was written: the Column parses it the way it reads its own type (see
 /// Column::setValues), so import, sync and user edits all interpret identically, and a later type change never needs a reconvert. Only
 /// plain numbers are normalized when this file's numbers are read in a locale of their own - the Column cannot know that locale (see
-/// valuesUseLocale). The csv preview can also decide per column what it is (currency, date or datetime, detected from the data or picked
-/// by the user, see CsvPreviewModel): getColumnType hands that decision to the Column. Without a decision the column detects it from the
-/// file's own content (see detectColumnType), deterministically, so a sync re-derives exactly what the import did.
+/// valuesUseLocale). What each column is comes from the file's own content (see ImportColumn::getColumnType), deterministically, so a
+/// sync re-derives exactly what the import did.
 class CSVImportColumn : public ImportColumn
 {
 public:
@@ -30,17 +29,9 @@ public:
 			void			addValue(const std::string &value);
 	const	stringvec	&	getValues()								const;
 
-			void			setDecidedType(columnType decided, const std::string & currencyCode);	///< What the csv preview decided this column is (see CsvPreviewModel); wins over what the file's own content says
-			columnType		getColumnType()							const	override;	///< The decided type, or else what the file's own content says (see ImportColumn::getColumnType)
-	std::string				currencyCode()							const	override;	///< ISO 4217 code of the decided or detected currency, empty when unknown
-	int						parseFailureCount()						const	override	{ return int(_failedRows.size()); }
-
 private:
 	stringvec				_data;
 	ColumnUtils::toDoubleF	_readNumbersAs;	///< Reads numbers in the locale picked for this file in the csv preview, empty when none was picked
-	columnType				_decidedType	= columnType::unknown;
-	std::string				_currencyCode;
-	mutable std::set<size_t> _failedRows;	///< rows whose value could not be parsed as the decided type (see parseFailureCount)
 
 };
 

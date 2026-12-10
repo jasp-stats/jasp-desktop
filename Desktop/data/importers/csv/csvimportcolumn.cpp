@@ -32,43 +32,15 @@ std::string CSVImportColumn::valueLookup(size_t row) const
 	if(raw.empty())
 		return raw;
 
-	//Decided or not, the value is handed on exactly as the file wrote it: the Column parses it the way it reads its own type (see
-	//Column::setValues), so import, sync and user edits interpret identically, and a later type change never needs a reconvert. The only
-	//thing normalized here is a plain number when this file's numbers are read in a locale of their own - the Column cannot know that
-	//locale (see valuesUseLocale). A value that does not parse as the decided type is counted (see parseFailureCount) and handed on too;
-	//the column lands it as missing, the way an unparseable user edit does.
-	switch(_decidedType)
-	{
-	case columnType::currency:
-	{
-		double amount;
-		if(!amountOf(raw, amount))
-			_failedRows.insert(row);
-		break;
-	}
-	case columnType::date:
-	case columnType::datetime:
-	{
-		double dateValue;
-		if(!ColumnUtils::getDateValue(raw, dateValue, _decidedType == columnType::datetime))
-			_failedRows.insert(row);
-		break;
-	}
-	default:
-		break;
-	}
-
+	//The value is handed on exactly as the file wrote it: the Column parses it the way it reads its own type (see
+	//Column::setValues), so import, sync and user edits interpret identically, and a later type change never needs a
+	//reconvert. The only thing normalized here is a plain number when this file's numbers are read in a locale of their
+	//own - the Column cannot know that locale (see valuesUseLocale).
 	if(!_readNumbersAs)
 		return ColumnUtils::doubleToLocale(raw);
 
 	double number;
 	return readNumber(raw, number) ? canonicalNumberString(number) : raw; //As many digits as doubleToLocale keeps
-}
-
-void CSVImportColumn::setDecidedType(columnType decided, const std::string & currencyCode)
-{
-	_decidedType	= decided;
-	_currencyCode	= currencyCode;
 }
 
 void CSVImportColumn::addValue(const std::string &value)
@@ -79,20 +51,4 @@ void CSVImportColumn::addValue(const std::string &value)
 const std::vector<std::string> &CSVImportColumn::getValues() const
 {
 	return _data;
-}
-
-columnType CSVImportColumn::getColumnType() const
-{
-	if(_decidedType != columnType::unknown)
-		return _decidedType;
-
-	return ImportColumn::getColumnType();
-}
-
-std::string CSVImportColumn::currencyCode() const
-{
-	if(_decidedType == columnType::currency)
-		return _currencyCode;
-
-	return ImportColumn::currencyCode();
 }

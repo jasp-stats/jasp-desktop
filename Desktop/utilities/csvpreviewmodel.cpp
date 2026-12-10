@@ -102,7 +102,6 @@ void CsvPreviewModel::setDelimiter(QChar delim)
 	if (_delimiter == delim) return;
 	_delimiter = delim;
 	_parser->setDelimiter(delim.toLatin1());
-	_typeOverrides.clear();	//Another split: these are not the same columns anymore, whatever was picked for the previous ones
 	emit delimiterChanged();
 	updateInternalStructure();
 }
@@ -114,7 +113,6 @@ void CsvPreviewModel::setDelimiterFromChar(char delim)
 
 void CsvPreviewModel::preparePreview(const QString &data, char delimiter)
 {
-	_typeOverrides.clear();	//A new file starts without the picks of the previous one
 	setDelimiter(QChar(delimiter));
 	setRawData(data);
 	setVisible(true);
@@ -231,112 +229,16 @@ void CsvPreviewModel::updateInternalStructure()
 	if (_rawData.isEmpty())
 	{
 		_grid.clear();
-		_detectedTypes.clear();
-		_detectedCodes.clear();
 		endResetModel();
 		emit clearTableForResize();
-		emit columnTypesChanged();
 		return;
 	}
 
 	// Parse using CSVParser
 	_grid = _parser->parse(_rawData.toStdString());
 
-	//And detect what each column is, with the same functions the import will read it with
-	_detectColumnTypes();
-
 	endResetModel();
 	emit clearTableForResize();
-	emit columnTypesChanged();
-}
-
-void CsvPreviewModel::_detectColumnTypes()
-{
-	const int cols = columnCount();
-	const int rows = rowCount();
-
-	_detectedTypes.assign(size_t(cols), columnType::unknown);
-	_detectedCodes.assign(size_t(cols), QString());
-
-	if(cols == 0 || rows < 2)	//Nothing but the header: no data to look at
-		return;
-
-	//The import reads amounts in the locale picked for this file, exactly like it reads plain numbers there.
-	//The detection itself is the importer's own (see CSVImportColumn::detectColumnType): what the preview shows
-	//and what a sync later re-derives from the file are the same functions reading the same values.
-	const ColumnUtils::toDoubleF readNumbersAs = QColumnUtils::stringToDoubleFor(_importLocale);
-
-	for(int c = 0; c < cols; c++)
-	{
-		stringvec values;
-
-		for(int r = 1; r < rows; r++)
-			if(c < int(_grid[r].size()) && !_grid[r][c].empty())
-				values.push_back(_grid[r][c]);
-
-		const auto [detectedType, detectedCode] = CSVImportColumn::detectColumnType(values, readNumbersAs);
-		_detectedTypes[size_t(c)]	= detectedType;
-		_detectedCodes[size_t(c)]	= tq(detectedCode);
-	}
-}
-
-QVariantMap CsvPreviewModel::_columnDecision(int column) const
-{
-	if(column < 0 || column >= int(_detectedTypes.size()))
-		return QVariantMap();
-
-	const auto	overrideIt	= _typeOverrides.find(column);
-	const columnType decided	= overrideIt != _typeOverrides.end() ? overrideIt->second : _detectedTypes[size_t(column)];
-
-	if(decided == columnType::unknown)
-		return QVariantMap();	//Automatic without anything detected: the import sniffs it like before
-
-	QVariantMap decision;
-
-	decision["type"] = int(decided);
-
-	if(decided == columnType::currency)
-		decision["code"] = _detectedCodes[size_t(column)];	//The code comes from the data, a pick only changes the type
-
-	return decision;
-}
-
-QVariantList CsvPreviewModel::_columnDecisions() const
-{
-	QVariantList decisions;
-
-	for(int c = 0; c < columnCount(); c++)
-		decisions.push_back(_columnDecision(c));
-
-	return decisions;
-}
-
-void CsvPreviewModel::cycleColumnType(int column)
-{
-	if(column < 0 || column >= int(_detectedTypes.size()))
-		return;
-
-	//What clicking cycles through; unknown is automatic again, i.e. whatever the data looks like
-	static const columnType cycle[] = { columnType::currency, columnType::date, columnType::datetime, columnType::scale, columnType::nominal, columnType::unknown };
-
-	const auto	overrideIt	= _typeOverrides.find(column);
-	columnType	current		= overrideIt != _typeOverrides.end() ? overrideIt->second : _detectedTypes[size_t(column)];
-
-	size_t next = 0;
-	for(size_t i = 0; i < std::size(cycle); i++)
-		if(cycle[i] == current)
-		{
-			next = (i + 1) % std::size(cycle);
-			break;
-		}
-
-	if(cycle[next] == columnType::unknown)
-		_typeOverrides.erase(column);	//Automatic: forget the pick, what the data looks like applies
-	else
-		_typeOverrides[column] = cycle[next];
-
-	emit dataChanged(index(0, column), index(0, column));
-	emit columnTypesChanged();
 }
 
 int CsvPreviewModel::rowCount(const QModelIndex &) const
@@ -365,36 +267,6 @@ QVariant CsvPreviewModel::data(const QModelIndex &index, int role) const
 
 	int r = index.row();
 	int c = index.column();
-
-	//The header cells carry what their column will be imported as
-	switch(role)
-	{
-	case ColumnTypeRole:
-	case ColumnTypeFriendlyRole:
-	case ColumnTypeIconRole:
-	case ColumnTypeOverriddenRole:
-	{
-		if(r != 0 || c >= int(_detectedTypes.size()))
-			//Data cells have no type of their own: an empty string for the ones the header chip reads (so they do not
-			//turn undefined in QML), nothing for the rest
-			return role == ColumnTypeFriendlyRole || role == ColumnTypeIconRole ? QVariant(QString()) : QVariant();
-
-		const auto		overrideIt	= _typeOverrides.find(c);
-		const bool		overridden	= overrideIt != _typeOverrides.end();
-		const columnType	decided	= overridden ? overrideIt->second : _detectedTypes[size_t(c)];
-
-		switch(role)
-		{
-		case ColumnTypeRole:			return int(decided);
-		case ColumnTypeOverriddenRole:	return overridden && decided != columnType::unknown;
-		case ColumnTypeFriendlyRole:	return decided == columnType::unknown ? QString() : QColumnUtils::getTypeFriendly(decided);
-		case ColumnTypeIconRole:		return decided == columnType::unknown ? QString() : JaspTheme::currentIconPath() + getIconFilename(decided, varIconType::DefaultIconType);
-		default:						return QVariant();
-		}
-	}
-	default:
-		break;
-	}
 
 	if (role != Qt::DisplayRole)
 		return QVariant();
@@ -427,10 +299,6 @@ QHash<int, QByteArray> CsvPreviewModel::roleNames() const
 {
 	QHash<int, QByteArray> roles;
 	roles[Qt::DisplayRole]				= "display";
-	roles[ColumnTypeRole]				= "columnType";
-	roles[ColumnTypeFriendlyRole]		= "columnTypeName";
-	roles[ColumnTypeIconRole]			= "columnTypeIcon";
-	roles[ColumnTypeOverriddenRole]		= "columnTypeOverridden";
 	return roles;
 }
 
@@ -451,7 +319,6 @@ void CsvPreviewModel::setVisible(bool newVisible)
 	{
 		//Hand the locale and the per-column type decisions to the importer, which is waiting on another thread for delimiterChosen
 		DesktopCommunicator::singleton()->setKnownImportLocale(_importLocale);
-		DesktopCommunicator::singleton()->setKnownCsvColumnTypes(_columnDecisions());
 		DesktopCommunicator::singleton()->delimiterChosen(_delimiter.toLatin1());
 	}
 }
