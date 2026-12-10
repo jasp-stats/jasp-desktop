@@ -1024,15 +1024,25 @@ void TestEditing::testColumnResizeDragFollowsEveryMoveAndPersists()
 
 
 
-//The data view's Find window (DataTableView.qml): a separate tool window with objectName
-//"dataFindWindow". Null when the QML does not have one.
-static QQuickWindow * findDataFindBar(QQuickWindow *)
+//The data view's Find bar (DataTableView.qml): the strip under the grid with objectName
+//"dataFindBar". Null when the QML does not have one.
+static QQuickItem * findDataFindBar(QQuickWindow * window)
 {
-	for(QWindow * window : QGuiApplication::allWindows())
-		if(window->objectName() == "dataFindWindow")
-			return qobject_cast<QQuickWindow*>(window);
+	QQuickItem * found = nullptr;
 
-	return nullptr;
+	std::function<void(QQuickItem *)> walk = [&](QQuickItem * item)
+	{
+		if(!found && item->objectName() == "dataFindBar")
+			found = item;
+
+		for(QQuickItem * child : item->childItems())
+			walk(child);
+	};
+
+	if(window)
+		walk(window->contentItem());
+
+	return found;
 }
 
 void TestEditing::testCtrlFOpensDataFindBar()
@@ -1044,7 +1054,7 @@ void TestEditing::testCtrlFOpensDataFindBar()
 	//are results to search and the focus is outside the data panel, the data find bar otherwise. No
 	//analyses exist here, so Ctrl+F must open the data find bar wherever the focus is.
 	QQuickWindow	* window	= _view->window();
-	QQuickWindow	* findBar	= findDataFindBar(window);
+	QQuickItem		* findBar	= findDataFindBar(window);
 	RibbonModel		* ribbon	= _mainWindow->findChild<RibbonModel*>();
 	QVERIFY(window && findBar && ribbon);
 
@@ -1053,8 +1063,7 @@ void TestEditing::testCtrlFOpensDataFindBar()
 	auto pressCtrlF = [&](Qt::KeyboardModifier modifier) -> bool
 	{
 		//A window's shortcuts only run while it has the focus. Clicking the main window gives it the
-		//focus on a real desktop, a synthesized click does not, so do that here. (QWindow::isActive()
-		//is no use for waiting: it is already true while the Find window, its transient child, has it.)
+		//focus on a real desktop, a synthesized click does not, so make sure of it here.
 		findBar->setVisible(false);
 		window->requestActivate();
 		if(!QTest::qWaitFor([&]() { return QGuiApplication::focusWindow() == window; }, 1000))
@@ -1185,7 +1194,7 @@ void TestEditing::testFindMatchIsColoredOutsideEditMode()
 	//The selection is only drawn in the data (edit) mode, so outside it a find used to move the
 	//current cell without anything visible. The found cell gets its own color in every mode.
 	QQuickWindow		* window	= _view->window();
-	QQuickWindow		* findBar	= findDataFindBar(window);
+	QQuickItem			* findBar	= findDataFindBar(window);
 	RibbonModel			* ribbon	= _mainWindow->findChild<RibbonModel*>();
 	DataSetTableModel	* table		= qobject_cast<DataSetTableModel*>(_view->model());
 	QVERIFY(window && findBar && ribbon && table);
@@ -1227,48 +1236,65 @@ void TestEditing::testFindMatchIsColoredOutsideEditMode()
 }
 
 
-void TestEditing::testFindWindowIsAFixedSizeToolWindow()
+void TestEditing::testFindBarSitsUnderTheGrid()
 {
 	_loadDebugCsv();
 
-	//Find is a small window of its own, like Excel's: titled "Find", movable, not resizable, on top of
-	//(transient for) the main window. Escape closes it, which also drops the find-match color.
-	QQuickWindow * mainWindow	= _view->window();
-	QQuickWindow * findWindow	= findDataFindBar(mainWindow);
-	QVERIFY(mainWindow && findWindow);
-	QVERIFY(findWindow != mainWindow);
+	//Find is a bar directly under the grid, hidden by default. Opening it makes the grid shorter by
+	//exactly its height (the bar takes the grid's bottom), the Replace row makes both adjust again,
+	//and its close button or Escape hides it: the grid gets its full height back and the find-match
+	//color goes.
+	QQuickWindow	* window	= _view->window();
+	QQuickItem		* findBar	= findDataFindBar(window);
+	QVERIFY(window && findBar);
+	QCOMPARE(findBar->window(), window);	//part of the main window, no window of its own
 
-	auto restore = qScopeGuard([&]() { findWindow->hide(); });
+	auto restore = qScopeGuard([&]() { findBar->setProperty("showReplace", false); findBar->setVisible(false); });
 
-	QCOMPARE(findWindow->title(),				QString("Find"));
-	QVERIFY(findWindow->flags() & Qt::Tool);
-	QCOMPARE(findWindow->transientParent(),		mainWindow);
-	QVERIFY(!findWindow->isVisible());
+	QQuickItem * grid = _view;	//the JASPDataView around the DataSetView is what is anchored to the bar
+	while(grid && !QString(grid->metaObject()->className()).startsWith("JASPDataView"))
+		grid = grid->parentItem();
+	QVERIFY2(grid, "No JASPDataView around the data view");
 
-	QVERIFY(QMetaObject::invokeMethod(findWindow, "openFind"));
-	QTRY_VERIFY(findWindow->isVisible());
+	auto top		= [](QQuickItem * item) { return item->mapToScene(QPointF(0, 0)).y(); };
+	auto bottom		= [](QQuickItem * item) { return item->mapToScene(QPointF(0, item->height())).y(); };
+	auto barFits	= [&]() { return qAbs(bottom(grid) - top(findBar)) < 0.5 && qAbs(findBar->width() - grid->width()) < 0.5; };
 
-	//Not resizable: minimum == maximum == its size, also after the replace row opened
-	auto fixedSize = [&]() { return findWindow->minimumSize() == findWindow->maximumSize() && findWindow->maximumSize() == findWindow->size(); };
-	QTRY_VERIFY(fixedSize());
+	QVERIFY(!findBar->isVisible());	//hidden by default
+	const double gridBottomAlone = bottom(grid);
 
-	const QSize findOnly = findWindow->size();
-	QVERIFY(findWindow->setProperty("showReplace", true));
-	QTRY_VERIFY(findWindow->size().height() > findOnly.height());
-	QTRY_VERIFY(fixedSize());
-	QVERIFY(findWindow->setProperty("showReplace", false));
-	QTRY_COMPARE(findWindow->size(), findOnly);
+	QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+	QTRY_VERIFY(findBar->isVisible());
+	QTRY_VERIFY(barFits());
+	QVERIFY(qAbs(bottom(findBar) - gridBottomAlone) < 0.5);	//it took exactly the grid's bottom
 
-	//A find colors the match; Escape in the window closes it and the color goes with it
+	const double findOnlyHeight = findBar->height();
+	QVERIFY(findOnlyHeight > 0);
+
+	QVERIFY(findBar->setProperty("showReplace", true));
+	QTRY_VERIFY(findBar->height() > findOnlyHeight);
+	QTRY_VERIFY(barFits());
+	QVERIFY(findBar->setProperty("showReplace", false));
+	QTRY_COMPARE(findBar->height(), findOnlyHeight);
+
+	//The close button hides it and drops the find-match color
 	QVERIFY(_view->findNext("3", false));
 	QVERIFY(_view->findMatchRow() >= 0);
 
-	//Escape reaches the window while it has the focus, as it has when the user presses it
-	findWindow->requestActivate();
-	QTRY_VERIFY(QGuiApplication::focusWindow() == findWindow);
-	QTest::keyClick(findWindow, Qt::Key_Escape);
-	QTRY_VERIFY(!findWindow->isVisible());
+	QQuickItem * closeButton = findBar->findChild<QQuickItem*>("dataFindClose");
+	QVERIFY2(closeButton, "The Find bar has no close button");
+	QVERIFY(QMetaObject::invokeMethod(closeButton, "clicked"));
+	QTRY_VERIFY(!findBar->isVisible());
 	QCOMPARE(_view->findMatchRow(), -1);
+	QTRY_VERIFY(qAbs(bottom(grid) - gridBottomAlone) < 0.5);	//full height back
+
+	//Escape (the focus is in the Find field after opening) hides it too
+	QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+	QTRY_VERIFY(findBar->isVisible());
+	window->requestActivate();
+	QTRY_VERIFY(QGuiApplication::focusWindow() == window);
+	QTest::keyClick(window, Qt::Key_Escape);
+	QTRY_VERIFY(!findBar->isVisible());
 }
 
 
@@ -1278,11 +1304,11 @@ void TestEditing::testFindReopensWithoutSelectingTheText()
 
 	//Opening Find again (a second Ctrl+F) keeps the previous search text, but does not select it:
 	//the cursor waits at its end.
-	QQuickWindow * findWindow = findDataFindBar(_view->window());
-	QVERIFY(findWindow);
+	QQuickItem * findBar = findDataFindBar(_view->window());
+	QVERIFY(findBar);
 
 	QQuickItem * findInput = nullptr;
-	auto restore = qScopeGuard([&]() { if(findInput) findInput->setProperty("text", ""); findWindow->hide(); });
+	auto restore = qScopeGuard([&]() { if(findInput) findInput->setProperty("text", ""); findBar->setVisible(false); });
 	std::function<void(QQuickItem *)> walk = [&](QQuickItem * item)
 	{
 		if(!findInput && item->property("placeholderText").toString() == "Find")
@@ -1291,23 +1317,23 @@ void TestEditing::testFindReopensWithoutSelectingTheText()
 		for(QQuickItem * child : item->childItems())
 			walk(child);
 	};
-	walk(findWindow->contentItem());
-	QVERIFY2(findInput, "The Find window has no Find text field");
+	walk(findBar);
+	QVERIFY2(findInput, "The Find bar has no Find text field");
 
-	QVERIFY(QMetaObject::invokeMethod(findWindow, "openFind"));
-	QTRY_VERIFY(findWindow->isVisible());
+	QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+	QTRY_VERIFY(findBar->isVisible());
 	QVERIFY(findInput->setProperty("text", "contNormal"));
 
 	for(int open = 0; open < 2; open++)	//reopening while open and after closing
 	{
 		if(open == 1)
 		{
-			findWindow->hide();
-			QTRY_VERIFY(!findWindow->isVisible());
+			findBar->setVisible(false);
+			QTRY_VERIFY(!findBar->isVisible());
 		}
 
-		QVERIFY(QMetaObject::invokeMethod(findWindow, "openFind"));
-		QTRY_VERIFY(findWindow->isVisible());
+		QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+		QTRY_VERIFY(findBar->isVisible());
 
 		QCOMPARE(findInput->property("text").toString(),		QString("contNormal"));
 		QCOMPARE(findInput->property("selectedText").toString(),	QString());

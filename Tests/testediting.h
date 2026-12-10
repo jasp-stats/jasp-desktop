@@ -124,9 +124,9 @@ private slots:
 	// rows are re-sorted.
 	void testFindMatchIsColoredOutsideEditMode();
 
-	// The Find window is a separate, fixed-size tool window titled "Find" on top of the main window:
-	// not resizable (also when the replace row opens or closes), and Escape closes it.
-	void testFindWindowIsAFixedSizeToolWindow();
+	// Find is a bar directly under the grid, hidden by default: opening it takes the grid's bottom (the
+	// grid gets shorter), the Replace row grows it, and its close button or Escape hides it again.
+	void testFindBarSitsUnderTheGrid();
 
 	// Reopening Find (a second Ctrl+F) keeps the previous search text without selecting it: the cursor
 	// waits at its end.

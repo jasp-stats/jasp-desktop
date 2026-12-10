@@ -134,7 +134,7 @@ FocusScope
 			anchors.top:			dataStatusBar.bottom
 			anchors.left:			parent.left
 			anchors.right:			parent.right
-			anchors.bottom:			computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
+			anchors.bottom:			dataFindBar.visible ? dataFindBar.top : computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
 
 			itemHorizontalPadding:	8 * jaspTheme.uiScale
 			itemVerticalPadding:	8 * jaspTheme.uiScale
@@ -489,47 +489,32 @@ FocusScope
 			}
 		}
 		
-		//The Find window: a small, movable, fixed-size tool window titled "Find" (like Excel's), kept on
-		//top of the main window. Typing here never reaches the grid's typing-to-edit. Escape or the
-		//window's own close button closes it: the find-match color goes and the grid gets the focus back.
-		//It keeps the id dataFindBar so the shortcuts and the status bar reach it as before.
-		Window
+		//The Find bar: a strip directly under the grid, hidden until Ctrl+F (or the find shortcut)
+		//opens it; the grid gets shorter while it is shown. Typing here never reaches the grid's
+		//typing-to-edit. Escape or its close button hides it again: the find-match color goes and the
+		//grid gets the focus back.
+		Rectangle
 		{
 			id:				dataFindBar
-			objectName:		"dataFindWindow"
-			title:			qsTr("Find")
+			objectName:		"dataFindBar"
 			visible:		false
-			color:			jaspTheme.uiBackground
-			flags:			Qt.Tool | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.MSWindowsFixedSizeDialogHint
+			color:			jaspTheme.grayMuchLighter	//like the status bar above the grid
+			border.color:	jaspTheme.grayLighter
+			border.width:	1
+			height:			dataFindContent.implicitHeight
 			
-			//No resizing by the user: the size always follows the content (also when the replace row opens).
-			//All six come from the content itself, not from each other, so they can never disagree.
-			readonly property int contentWidth:		dataFindContent.implicitWidth
-			readonly property int contentHeight:	dataFindContent.implicitHeight
-			
-			width:			contentWidth
-			height:			contentHeight
-			minimumWidth:	contentWidth
-			maximumWidth:	contentWidth
-			minimumHeight:	contentHeight
-			maximumHeight:	contentHeight
+			anchors
+			{
+				left:		parent.left
+				right:		parent.right
+				bottom:		computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
+			}
 			
 			property bool showReplace:	false
-			property bool positioned:	false	//placed once next to the data view, afterwards it stays where the user moved it
 			
 			function openFind()
 			{
-				if(!positioned)
-				{
-					var topLeft	= __myRoot.mapToGlobal(__myRoot.width - width - jaspTheme.generalAnchorMargin, dataStatusBar.height + jaspTheme.generalAnchorMargin)
-					x			= topLeft.x
-					y			= topLeft.y
-					positioned	= true
-				}
-				
-				show()
-				raise()
-				requestActivate()
+				visible = true
 				dataFindInput.forceActiveFocus()
 				dataFindInput.deselect()								//the previous search text is not selected,
 				dataFindInput.cursorPosition = dataFindInput.length		//the cursor waits at its end
@@ -538,20 +523,8 @@ FocusScope
 			
 			function closeFind()
 			{
-				hide()
-			}
-			
-			//Both closeFind() and the window's own close button end up here
-			onVisibleChanged:
-			{
-				if(visible)
-					return
-				
+				visible = false
 				dataTableView.view.clearFindMatch()
-				
-				if(__myRoot.Window.window)
-					__myRoot.Window.window.requestActivate()
-				
 				dataTableView.view.forceActiveFocus()
 			}
 			
@@ -583,13 +556,6 @@ FocusScope
 				matchCountText.notFound = info.total === 0
 			}
 			
-			//F3/Shift+F3 while this window has the focus. Only enabled while it is active, and the main
-			//window's pair only while it is not: Qt can count a shortcut of this (transient) window while
-			//the main window has the focus, and two enabled shortcuts on one key run neither. (Ctrl+F needs
-			//no copy here: the main window's opens/focuses this window through openFind() anyway.)
-			Shortcut { sequence: "F3";			enabled: dataFindBar.active;	onActivated: if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)	}
-			Shortcut { sequence: "Shift+F3";	enabled: dataFindBar.active;	onActivated: if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)	}
-			
 			Timer
 			{
 				id:				dataFindDebounce
@@ -602,6 +568,25 @@ FocusScope
 				target: dataTableView.view
 				
 				function onFindStateChanged() { dataFindBar.updateMatchCount() }
+			}
+			
+			JaspControls.MenuButton
+			{
+				id:				dataFindClose
+				objectName:		"dataFindClose"
+				height:			24 * jaspTheme.uiScale
+				width:			height
+				radius:			height
+				iconSource:		jaspTheme.iconPath + "close-button.png"
+				toolTip:		qsTr("Close (Escape)")
+				onClicked:		dataFindBar.closeFind()
+				
+				anchors
+				{
+					top:		parent.top
+					right:		parent.right
+					margins:	jaspTheme.generalAnchorMargin
+				}
 			}
 			
 			Item
@@ -617,7 +602,9 @@ FocusScope
 				ColumnLayout
 				{
 					id:					dataFindRows
-					anchors.centerIn:	parent
+					anchors.left:		parent.left
+					anchors.top:		parent.top
+					anchors.margins:	jaspTheme.generalAnchorMargin
 					spacing:			jaspTheme.generalAnchorMargin
 					
 					RowLayout
