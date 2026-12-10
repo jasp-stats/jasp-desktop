@@ -97,7 +97,11 @@ void ListModelFactorsForm::initFactors(const FactorVec &factors)
 	}
 	
 	_setTerms(newTerms);
+	// The repeater registers the named factor lists during the reset. Publish their names
+	// afterwards so a row control can resolve its factor list as soon as it sees the name.
 	endResetModel();
+	emit _factorsForm->factorsTitlesChanged();
+	emit _factorsForm->factorsItemsChanged();
 }
 
 int ListModelFactorsForm::countVariables() const
@@ -140,6 +144,8 @@ void ListModelFactorsForm::addFactor()
 	_factors.push_back(Factor(name, title, terms));
 
 	endInsertRows();
+	emit _factorsForm->factorsTitlesChanged();
+	emit _factorsForm->factorsItemsChanged();
 	
 }
 
@@ -161,6 +167,8 @@ void ListModelFactorsForm::removeFactor()
 			_factors.pop_back();
 
 			endRemoveRows();
+			emit _factorsForm->factorsTitlesChanged();
+			emit _factorsForm->factorsItemsChanged();
 		}
 		else
 			Log::log() << "No list View found when removing factor" << std::endl;
