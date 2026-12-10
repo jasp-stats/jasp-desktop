@@ -512,6 +512,9 @@ FocusScope
 			
 			property bool showReplace:	false
 			
+			//Replacing writes cells, and cells are only editable in the data (editing) mode
+			onShowReplaceChanged: if(showReplace && !ribbonModel.dataMode) ribbonModel.dataMode = true
+			
 			function openFind()
 			{
 				visible = true
@@ -568,25 +571,6 @@ FocusScope
 				target: dataTableView.view
 				
 				function onFindStateChanged() { dataFindBar.updateMatchCount() }
-			}
-			
-			JaspControls.MenuButton
-			{
-				id:				dataFindClose
-				objectName:		"dataFindClose"
-				height:			24 * jaspTheme.uiScale
-				width:			height
-				radius:			height
-				iconSource:		jaspTheme.iconPath + "close-button.png"
-				toolTip:		qsTr("Close (Escape)")
-				onClicked:		dataFindBar.closeFind()
-				
-				anchors
-				{
-					top:		parent.top
-					right:		parent.right
-					margins:	jaspTheme.generalAnchorMargin
-				}
 			}
 			
 			Item
@@ -680,9 +664,24 @@ FocusScope
 						
 						JaspControls.RectangularButton
 						{
-							iconSource:	jaspTheme.currentIconPath() + (dataFindBar.showReplace ? "expander-arrow-up.png" : "expander-arrow-down.png")
-							toolTip:	dataFindBar.showReplace ? qsTr("Hide replace") : qsTr("Show replace")
+							id:			dataFindReplaceToggle
+							objectName:	"dataFindReplaceToggle"
+							iconSource:	jaspTheme.iconPath + "replace.png" // Icon made by Valueinvestor from https://www.flaticon.com/free-icon/replace_5953676
+							toolTip:	dataFindBar.showReplace ? qsTr("Hide replace") : qsTr("Show replace (switches to the data editing mode)")
 							onClicked:	dataFindBar.showReplace = !dataFindBar.showReplace
+						}
+						
+						//Closes the bar, the same button as the variables window's
+						JaspControls.MenuButton
+						{
+							id:			dataFindClose
+							objectName:	"dataFindClose"
+							height:		dataFindReplaceToggle.height
+							width:		height
+							radius:		height
+							iconSource:	jaspTheme.iconPath + "collapse.png"
+							toolTip:	qsTr("Close (Escape)")
+							onClicked:	dataFindBar.closeFind()
 						}
 
 					}

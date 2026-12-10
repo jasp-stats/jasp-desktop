@@ -1281,8 +1281,18 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 	QVERIFY(_view->findNext("3", false));
 	QVERIFY(_view->findMatchRow() >= 0);
 
-	QQuickItem * closeButton = findBar->findChild<QQuickItem*>("dataFindClose");
-	QVERIFY2(closeButton, "The Find bar has no close button");
+	QQuickItem * closeButton	= findBar->findChild<QQuickItem*>("dataFindClose"),
+			   * replaceToggle	= findBar->findChild<QQuickItem*>("dataFindReplaceToggle");
+	QVERIFY2(closeButton && replaceToggle, "The Find bar has no close or replace button");
+
+	//The close button is the variables window's (collapse icon), right after the replace button and as
+	//tall as the buttons in that row
+	QVERIFY(closeButton->property("iconSource").toString().endsWith("collapse.png"));
+	QVERIFY(replaceToggle->property("iconSource").toString().endsWith("replace.png"));
+	QCOMPARE(closeButton->parentItem(), replaceToggle->parentItem());
+	QVERIFY(closeButton->x() > replaceToggle->x());
+	QCOMPARE(closeButton->height(), replaceToggle->height());
+	QVERIFY(closeButton->height() >= 20);
 	QVERIFY(QMetaObject::invokeMethod(closeButton, "clicked"));
 	QTRY_VERIFY(!findBar->isVisible());
 	QCOMPARE(_view->findMatchRow(), -1);
@@ -1339,4 +1349,40 @@ void TestEditing::testFindReopensWithoutSelectingTheText()
 		QCOMPARE(findInput->property("selectedText").toString(),	QString());
 		QCOMPARE(findInput->property("cursorPosition").toInt(),		QString("contNormal").length());
 	}
+}
+
+
+void TestEditing::testReplaceSwitchesToDataMode()
+{
+	_loadDebugCsv();
+
+	//Replacing writes cells, which are only editable in the data (editing) mode: opening the Replace
+	//row from the analysis mode switches to the data mode.
+	QQuickWindow	* window	= _view->window();
+	QQuickItem		* findBar	= findDataFindBar(window);
+	RibbonModel		* ribbon	= _mainWindow->findChild<RibbonModel*>();
+	QVERIFY(window && findBar && ribbon);
+
+	QQuickItem * replaceToggle = findBar->findChild<QQuickItem*>("dataFindReplaceToggle");
+	QVERIFY(replaceToggle);
+
+	auto restore = qScopeGuard([&]() { findBar->setProperty("showReplace", false); findBar->setVisible(false); ribbon->setDataMode(true); });
+
+	ribbon->setDataMode(false);
+	QTRY_VERIFY(!DataSetPackage::pkg()->dataMode());
+	QVERIFY(!(_view->model()->flags(_view->model()->index(0, 0)) & Qt::ItemIsEditable));
+
+	QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+	QTRY_VERIFY(findBar->isVisible());
+	QVERIFY(!DataSetPackage::pkg()->dataMode());	//finding alone does not switch
+
+	QVERIFY(QMetaObject::invokeMethod(replaceToggle, "clicked"));
+	QTRY_VERIFY(findBar->property("showReplace").toBool());
+	QTRY_VERIFY(DataSetPackage::pkg()->dataMode());
+	QTRY_VERIFY(_view->model()->flags(_view->model()->index(0, 0)) & Qt::ItemIsEditable);
+
+	//Hiding the Replace row again leaves the mode alone
+	QVERIFY(QMetaObject::invokeMethod(replaceToggle, "clicked"));
+	QTRY_VERIFY(!findBar->property("showReplace").toBool());
+	QVERIFY(DataSetPackage::pkg()->dataMode());
 }

@@ -132,6 +132,9 @@ private slots:
 	// waits at its end.
 	void testFindReopensWithoutSelectingTheText();
 
+	// Opening the Replace row from the analysis mode switches to the data mode, where cells are editable.
+	void testReplaceSwitchesToDataMode();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

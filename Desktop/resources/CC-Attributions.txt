@@ -6,3 +6,5 @@ filter.png, filterConstructorBackground.png, exclamation.svg, font.svg, eyeOpen.
 originally from "Font Awesome by Dave Gandy - https://fortawesome.github.com/Font-Awesome"
 
 sqrtSelector.png vaguely based on https://www.flaticon.com/free-icon/square-root-mathematical-symbol_43743 by Freepik
+
+replace.png (lightTheme and darkTheme, recolored): "Replace" icon by Valueinvestor - https://www.flaticon.com/free-icon/replace_5953676
