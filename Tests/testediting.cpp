@@ -17,6 +17,7 @@
 #include "emptyvalues.h"
 #include "filter.h"
 #include "modules/ribbonmodel.h"
+#include <QScopeGuard>
 
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <QSignalSpy>
@@ -964,3 +965,109 @@ void TestEditing::testColumnResizeDragFollowsEveryMoveAndPersists()
 	QTRY_VERIFY(_view->getColumnHeader(1) != nullptr && _view->getColumnHeader(1)->width() < widthBefore + 90);
 }
 
+
+
+//The data view's find bar (DataTableView.qml): a Rectangle with a showReplace property and an
+//openFind() function. Null when the QML does not have one.
+static QQuickItem * findDataFindBar(QQuickWindow * window)
+{
+	QQuickItem * found = nullptr;
+
+	std::function<void(QQuickItem *)> walk = [&](QQuickItem * item)
+	{
+		if(!found && item->property("showReplace").isValid() && item->metaObject()->indexOfMethod("openFind()") >= 0)
+			found = item;
+
+		for(QQuickItem * child : item->childItems())
+			walk(child);
+	};
+
+	if(window)
+		walk(window->contentItem());
+
+	return found;
+}
+
+void TestEditing::testCtrlFOpensDataFindBar()
+{
+	_loadDebugCsv();
+
+	//The results page has a Ctrl+F too ("Search in results"). Two enabled shortcuts on one key cancel
+	//each other out, so a single shortcut in MainPage.qml decides: the results search only when there
+	//are results to search and the focus is outside the data panel, the data find bar otherwise. No
+	//analyses exist here, so Ctrl+F must open the data find bar wherever the focus is.
+	QQuickWindow	* window	= _view->window();
+	QQuickItem		* findBar	= findDataFindBar(window);
+	RibbonModel		* ribbon	= _mainWindow->findChild<RibbonModel*>();
+	QVERIFY(window && findBar && ribbon);
+
+	auto restore = qScopeGuard([&]() { findBar->setVisible(false); ribbon->setDataMode(true); });
+
+	auto pressCtrlF = [&](Qt::KeyboardModifier modifier) -> bool
+	{
+		findBar->setVisible(false);
+		QTest::keyClick(window, Qt::Key_F, modifier);
+		return QTest::qWaitFor([&]() { return findBar->isVisible(); }, 1000);
+	};
+
+	auto clickACell = [&]() -> bool
+	{
+		int		row = -1, col = -1;
+		QPointF	center;
+
+		if(!findStableCell(_view, _dataSet->rowCount() - 1, _dataSet->columnCount() - 1, row, col, center))
+			return false;
+
+		sendWindowMouseEvent(window, QEvent::MouseButtonPress,		center, Qt::LeftButton, Qt::LeftButton);
+		sendWindowMouseEvent(window, QEvent::MouseButtonRelease,	center, Qt::NoButton,	Qt::LeftButton);
+		return true;
+	};
+
+	//1) After clicking a cell, in the data (editing) mode and in the analysis mode
+	for(bool dataMode : { true, false })
+	{
+		ribbon->setDataMode(dataMode);
+		QVERIFY(clickACell());
+		QVERIFY2(pressCtrlF(Qt::ControlModifier), qPrintable(QString("Ctrl+F after clicking a cell did not open the find bar (data mode %1)").arg(dataMode)));
+	}
+
+	//2) With the focus outside the data view: right after loading data or clicking the ribbon
+	QQuickItem * dataTableView = nullptr, * outside = nullptr;
+
+	std::function<void(QQuickItem *)> findDataTableView = [&](QQuickItem * item)
+	{
+		if(item->objectName() == "dataSetTableView")
+			dataTableView = item;
+
+		for(QQuickItem * child : item->childItems())
+			if(!dataTableView)
+				findDataTableView(child);
+	};
+
+	std::function<void(QQuickItem *)> findOutside = [&](QQuickItem * item)
+	{
+		if(item == dataTableView)
+			return;
+
+		if(!outside && item->isVisible() && !(item->flags() & QQuickItem::ItemIsFocusScope) && item->activeFocusOnTab())
+			outside = item;
+
+		for(QQuickItem * child : item->childItems())
+			findOutside(child);
+	};
+
+	findDataTableView(window->contentItem());
+	QVERIFY(dataTableView);
+	findOutside(window->contentItem());
+	QVERIFY2(outside, "No focusable item outside the data view found");
+
+	outside->forceActiveFocus();
+	QTRY_VERIFY(window->activeFocusItem() == outside);
+	QVERIFY2(pressCtrlF(Qt::ControlModifier), "Ctrl+F with the focus outside the data view (and no results) did not open the find bar");
+
+#ifdef Q_OS_MACOS
+	//3) On macOS "Ctrl" is Cmd; the physical Control key (Qt::MetaModifier there) opens it as well
+	QVERIFY(clickACell());
+	QVERIFY2(pressCtrlF(Qt::MetaModifier), "The physical Control+F on macOS did not open the find bar");
+#endif
+}

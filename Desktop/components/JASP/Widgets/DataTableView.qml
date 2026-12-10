@@ -34,17 +34,10 @@ FocusScope
 	//Find bar: opened with Ctrl+F, searched through the view's find machinery so it walks exactly
 	//the shown cells the user sees. F3/Shift+F3 repeat the last search; while the grid itself has
 	//focus those keys are handled by DataSetViewBase (its ShortcutOverride suppresses these).
-	//The results page has its own Ctrl+F (MainPage.qml, "Search in results"): two enabled shortcuts on
-	//the same key in one window cancel each other out (Qt only reports them as ambiguous), so this one
-	//is only enabled while the focus is inside the data view, and that one only while it is not.
-	function focusIsInside(focusItem, container) { for(var item = focusItem; item; item = item.parent) if(item === container) return true; return false }
-	
-	Shortcut
-	{
-		sequences:		["Ctrl+F"]
-		enabled:		__myRoot.focusIsInside(__myRoot.Window.activeFocusItem, __myRoot)
-		onActivated:	dataFindBar.openFind()
-	}
+	//Ctrl+F itself lives in MainPage.qml: the results page wants the same key for "Search in results",
+	//and two enabled shortcuts on one key cancel each other out, so that single shortcut decides which
+	//one opens and calls openFind() (through DataPanel.openDataFind) for the data.
+	function openFind() { dataFindBar.openFind() }
 	
 	Shortcut
 	{

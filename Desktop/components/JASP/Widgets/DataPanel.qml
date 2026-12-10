@@ -15,6 +15,11 @@ Rectangle
 		dataTableView.focusAndEdit();
 	}
 
+	function openDataFind()
+	{
+		dataTableView.openFind();
+	}
+
 	color:			jaspTheme.uiBackground
 
 	property int leftHandSpace: 0 //Used to allow splithandler to move out of the screen on the left a bit.

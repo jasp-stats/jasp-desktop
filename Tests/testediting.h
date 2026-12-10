@@ -108,6 +108,11 @@ private slots:
 	//width. Every move step must grow the width and the release must persist it on the Column.
 	void testColumnResizeDragFollowsEveryMoveAndPersists();
 
+	// Ctrl+F opens the data find bar: after clicking a cell (data and analysis mode), with the focus
+	// outside the data view while there are no results to search, and with the physical Control key
+	// on macOS. The results page's Ctrl+F used to cancel it out (two shortcuts on one key run neither).
+	void testCtrlFOpensDataFindBar();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();
