@@ -489,34 +489,47 @@ FocusScope
 			}
 		}
 		
-		//The find bar: an overlay over the top of the grid. Typing here never reaches the grid's
-		//typing-to-edit (that only fires when the grid itself has the focus) and Escape from any of
-		//its children closes it and hands the focus back to the grid.
-		Rectangle
+		//The Find window: a small, movable, fixed-size tool window titled "Find" (like Excel's), kept on
+		//top of the main window. Typing here never reaches the grid's typing-to-edit. Escape or the
+		//window's own close button closes it: the find-match color goes and the grid gets the focus back.
+		//It keeps the id dataFindBar so the shortcuts and the status bar reach it as before.
+		Window
 		{
 			id:				dataFindBar
+			objectName:		"dataFindWindow"
+			title:			qsTr("Find")
 			visible:		false
-			z:				100
-			color:			jaspTheme.grayMuchLighter
-			border.color:	jaspTheme.grayLighter
-			border.width:	1
+			color:			jaspTheme.uiBackground
+			flags:			Qt.Tool | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.MSWindowsFixedSizeDialogHint
 			
-			anchors
-			{
-				top:			dataStatusBar.bottom
-				right:			parent.right
-				topMargin:		jaspTheme.generalAnchorMargin
-				rightMargin:	jaspTheme.generalAnchorMargin
-			}
+			//No resizing by the user: the size always follows the content (also when the replace row opens).
+			//All six come from the content itself, not from each other, so they can never disagree.
+			readonly property int contentWidth:		dataFindContent.implicitWidth
+			readonly property int contentHeight:	dataFindContent.implicitHeight
 			
-			width:		dataFindRows.implicitWidth	+ 2 * jaspTheme.generalAnchorMargin
-			height:		dataFindRows.implicitHeight	+ 2 * jaspTheme.generalAnchorMargin
+			width:			contentWidth
+			height:			contentHeight
+			minimumWidth:	contentWidth
+			maximumWidth:	contentWidth
+			minimumHeight:	contentHeight
+			maximumHeight:	contentHeight
 			
-			property bool showReplace: false
+			property bool showReplace:	false
+			property bool positioned:	false	//placed once next to the data view, afterwards it stays where the user moved it
 			
 			function openFind()
 			{
-				visible = true
+				if(!positioned)
+				{
+					var topLeft	= __myRoot.mapToGlobal(__myRoot.width - width - jaspTheme.generalAnchorMargin, dataStatusBar.height + jaspTheme.generalAnchorMargin)
+					x			= topLeft.x
+					y			= topLeft.y
+					positioned	= true
+				}
+				
+				show()
+				raise()
+				requestActivate()
 				dataFindInput.forceActiveFocus()
 				dataFindInput.selectAll()
 				updateMatchCount() //a text that was already there gets its counter back
@@ -524,8 +537,20 @@ FocusScope
 			
 			function closeFind()
 			{
-				visible = false
+				hide()
+			}
+			
+			//Both closeFind() and the window's own close button end up here
+			onVisibleChanged:
+			{
+				if(visible)
+					return
+				
 				dataTableView.view.clearFindMatch()
+				
+				if(__myRoot.Window.window)
+					__myRoot.Window.window.requestActivate()
+				
 				dataTableView.view.forceActiveFocus()
 			}
 			
@@ -557,7 +582,12 @@ FocusScope
 				matchCountText.notFound = info.total === 0
 			}
 			
-			Keys.onEscapePressed: (event) => { closeFind(); event.accepted = true }
+			//F3/Shift+F3 while this window has the focus. Only enabled while it is active, and the main
+			//window's pair only while it is not: Qt can count a shortcut of this (transient) window while
+			//the main window has the focus, and two enabled shortcuts on one key run neither. (Ctrl+F needs
+			//no copy here: the main window's opens/focuses this window through openFind() anyway.)
+			Shortcut { sequence: "F3";			enabled: dataFindBar.active;	onActivated: if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)	}
+			Shortcut { sequence: "Shift+F3";	enabled: dataFindBar.active;	onActivated: if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)	}
 			
 			Timer
 			{
@@ -573,150 +603,155 @@ FocusScope
 				function onFindStateChanged() { dataFindBar.updateMatchCount() }
 			}
 			
-			ColumnLayout
+			Item
 			{
-				id:					dataFindRows
-				anchors.centerIn:	parent
-				spacing:			jaspTheme.generalAnchorMargin
+				id:				dataFindContent
+				anchors.fill:	parent
+				focus:			true
+				implicitWidth:	dataFindRows.implicitWidth	+ 2 * jaspTheme.generalAnchorMargin
+				implicitHeight:	dataFindRows.implicitHeight	+ 2 * jaspTheme.generalAnchorMargin
 				
-				RowLayout
-				{
-					spacing:	jaspTheme.itemPadding
-					
-					TextField
-					{
-						id:					dataFindInput
-						placeholderText:	qsTr("Find")
-						font:				jaspTheme.font
-						color:				jaspTheme.textEnabled
-						padding:			0
-						
-						background: Rectangle
-						{
-							color:				jaspTheme.controlBackgroundColor
-							border.color:		jaspTheme.buttonBorderColor
-							border.width:		1
-							radius:				jaspTheme.borderRadius
-							implicitWidth:		180 * jaspTheme.uiScale
-							implicitHeight:		24 * jaspTheme.uiScale
-						}
-						
-						onTextChanged:
-						{
-							replaceReportText.text = ""
-							dataFindDebounce.restart()
-						}
-						
-						//Enter searches immediately (no debounce) and remembers the text, so the grid's F3
-						//picks up exactly what was just searched.
-						Keys.onReturnPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
-						Keys.onEnterPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
-					}
-					
-					Text
-					{
-						id:					matchCountText
-						property bool notFound: false
-						
-						text:		""
-						font:		jaspTheme.font
-						color:		notFound ? jaspTheme.red : jaspTheme.textEnabled
-						visible:	text !== ""
-					}
-					
-					JaspControls.RectangularButton
-					{
-						iconSource:	jaspTheme.currentIconPath() + "arrow-up.png"
-						toolTip:	qsTr("Find previous (Shift+F3)")
-						onClicked:	dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
-					}
-					
-					JaspControls.RectangularButton
-					{
-						iconSource:	jaspTheme.currentIconPath() + "arrow-down.png"
-						toolTip:	qsTr("Find next (F3)")
-						onClicked:	dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
-					}
-					
-					JaspControls.CheckBox
-					{
-						id:					dataFindCase
-						text:				qsTr("Match case")
-						
-						onCheckedChanged:
-						{
-							replaceReportText.text = ""
-							dataFindDebounce.restart()
-						}
-					}
-					
-					JaspControls.RectangularButton
-					{
-						iconSource:	jaspTheme.currentIconPath() + (dataFindBar.showReplace ? "expander-arrow-up.png" : "expander-arrow-down.png")
-						toolTip:	dataFindBar.showReplace ? qsTr("Hide replace") : qsTr("Show replace")
-						onClicked:	dataFindBar.showReplace = !dataFindBar.showReplace
-					}
-					
-					JaspControls.RectangularButton
-					{
-						iconSource:	jaspTheme.currentIconPath() + "close-button.png"
-						toolTip:	qsTr("Close (Escape)")
-						onClicked:	dataFindBar.closeFind()
-					}
-				}
+				Keys.onEscapePressed: (event) => { dataFindBar.closeFind(); event.accepted = true }
 				
-				RowLayout
+				ColumnLayout
 				{
-					visible:	dataFindBar.showReplace
-					spacing:	jaspTheme.itemPadding
+					id:					dataFindRows
+					anchors.centerIn:	parent
+					spacing:			jaspTheme.generalAnchorMargin
 					
-					TextField
+					RowLayout
 					{
-						id:					dataReplaceInput
-						placeholderText:	qsTr("Replace with")
-						font:				jaspTheme.font
-						color:				jaspTheme.textEnabled
-						padding:			0
+						spacing:	jaspTheme.itemPadding
 						
-						background: Rectangle
+						TextField
 						{
-							color:				jaspTheme.controlBackgroundColor
-							border.color:		jaspTheme.buttonBorderColor
-							border.width:		1
-							radius:				jaspTheme.borderRadius
-							implicitWidth:		180 * jaspTheme.uiScale
-							implicitHeight:		24 * jaspTheme.uiScale
+							id:					dataFindInput
+							placeholderText:	qsTr("Find")
+							font:				jaspTheme.font
+							color:				jaspTheme.textEnabled
+							padding:			0
+							
+							background: Rectangle
+							{
+								color:				jaspTheme.controlBackgroundColor
+								border.color:		jaspTheme.buttonBorderColor
+								border.width:		1
+								radius:				jaspTheme.borderRadius
+								implicitWidth:		180 * jaspTheme.uiScale
+								implicitHeight:		24 * jaspTheme.uiScale
+							}
+							
+							onTextChanged:
+							{
+								replaceReportText.text = ""
+								dataFindDebounce.restart()
+							}
+							
+							//Enter searches immediately (no debounce) and remembers the text, so the grid's F3
+							//picks up exactly what was just searched.
+							Keys.onReturnPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
+							Keys.onEnterPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
 						}
 						
-						Keys.onReturnPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
-						Keys.onEnterPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
-					}
-					
-					JaspControls.RectangularButton
-					{
-						text:		qsTr("Replace")
-						toolTip:	qsTr("Replace in the current cell and find the next match")
-						onClicked:	dataTableView.view.replaceCurrent(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
-					}
-					
-					JaspControls.RectangularButton
-					{
-						text:		qsTr("Replace All")
-						toolTip:	qsTr("Replace every match in the shown data as one undoable step")
-						onClicked:
+						Text
 						{
-							var replaced = dataTableView.view.replaceAll(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
-							replaceReportText.text = replaced > 0 ? qsTr("Replaced %1").arg(replaced) : qsTr("Nothing replaced")
+							id:					matchCountText
+							property bool notFound: false
+							
+							text:		""
+							font:		jaspTheme.font
+							color:		notFound ? jaspTheme.red : jaspTheme.textEnabled
+							visible:	text !== ""
 						}
+						
+						JaspControls.RectangularButton
+						{
+							iconSource:	jaspTheme.currentIconPath() + "arrow-up.png"
+							toolTip:	qsTr("Find previous (Shift+F3)")
+							onClicked:	dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
+						}
+						
+						JaspControls.RectangularButton
+						{
+							iconSource:	jaspTheme.currentIconPath() + "arrow-down.png"
+							toolTip:	qsTr("Find next (F3)")
+							onClicked:	dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+						}
+						
+						JaspControls.CheckBox
+						{
+							id:					dataFindCase
+							text:				qsTr("Match case")
+							
+							onCheckedChanged:
+							{
+								replaceReportText.text = ""
+								dataFindDebounce.restart()
+							}
+						}
+						
+						JaspControls.RectangularButton
+						{
+							iconSource:	jaspTheme.currentIconPath() + (dataFindBar.showReplace ? "expander-arrow-up.png" : "expander-arrow-down.png")
+							toolTip:	dataFindBar.showReplace ? qsTr("Hide replace") : qsTr("Show replace")
+							onClicked:	dataFindBar.showReplace = !dataFindBar.showReplace
+						}
+
 					}
 					
-					Text
+					RowLayout
 					{
-						id:			replaceReportText
-						text:		""
-						font:		jaspTheme.font
-						color:		jaspTheme.textEnabled
-						visible:	text !== ""
+						visible:	dataFindBar.showReplace
+						spacing:	jaspTheme.itemPadding
+						
+						TextField
+						{
+							id:					dataReplaceInput
+							placeholderText:	qsTr("Replace with")
+							font:				jaspTheme.font
+							color:				jaspTheme.textEnabled
+							padding:			0
+							
+							background: Rectangle
+							{
+								color:				jaspTheme.controlBackgroundColor
+								border.color:		jaspTheme.buttonBorderColor
+								border.width:		1
+								radius:				jaspTheme.borderRadius
+								implicitWidth:		180 * jaspTheme.uiScale
+								implicitHeight:		24 * jaspTheme.uiScale
+							}
+							
+							Keys.onReturnPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
+							Keys.onEnterPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
+						}
+						
+						JaspControls.RectangularButton
+						{
+							text:		qsTr("Replace")
+							toolTip:	qsTr("Replace in the current cell and find the next match")
+							onClicked:	dataTableView.view.replaceCurrent(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
+						}
+						
+						JaspControls.RectangularButton
+						{
+							text:		qsTr("Replace All")
+							toolTip:	qsTr("Replace every match in the shown data as one undoable step")
+							onClicked:
+							{
+								var replaced = dataTableView.view.replaceAll(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
+								replaceReportText.text = replaced > 0 ? qsTr("Replaced %1").arg(replaced) : qsTr("Nothing replaced")
+							}
+						}
+						
+						Text
+						{
+							id:			replaceReportText
+							text:		""
+							font:		jaspTheme.font
+							color:		jaspTheme.textEnabled
+							visible:	text !== ""
+						}
 					}
 				}
 			}

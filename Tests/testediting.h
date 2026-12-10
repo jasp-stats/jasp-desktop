@@ -124,6 +124,10 @@ private slots:
 	// rows are re-sorted.
 	void testFindMatchIsColoredOutsideEditMode();
 
+	// The Find window is a separate, fixed-size tool window titled "Find" on top of the main window:
+	// not resizable (also when the replace row opens or closes), and Escape closes it.
+	void testFindWindowIsAFixedSizeToolWindow();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

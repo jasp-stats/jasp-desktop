@@ -1024,25 +1024,15 @@ void TestEditing::testColumnResizeDragFollowsEveryMoveAndPersists()
 
 
 
-//The data view's find bar (DataTableView.qml): a Rectangle with a showReplace property and an
-//openFind() function. Null when the QML does not have one.
-static QQuickItem * findDataFindBar(QQuickWindow * window)
+//The data view's Find window (DataTableView.qml): a separate tool window with objectName
+//"dataFindWindow". Null when the QML does not have one.
+static QQuickWindow * findDataFindBar(QQuickWindow *)
 {
-	QQuickItem * found = nullptr;
+	for(QWindow * window : QGuiApplication::allWindows())
+		if(window->objectName() == "dataFindWindow")
+			return qobject_cast<QQuickWindow*>(window);
 
-	std::function<void(QQuickItem *)> walk = [&](QQuickItem * item)
-	{
-		if(!found && item->property("showReplace").isValid() && item->metaObject()->indexOfMethod("openFind()") >= 0)
-			found = item;
-
-		for(QQuickItem * child : item->childItems())
-			walk(child);
-	};
-
-	if(window)
-		walk(window->contentItem());
-
-	return found;
+	return nullptr;
 }
 
 void TestEditing::testCtrlFOpensDataFindBar()
@@ -1054,7 +1044,7 @@ void TestEditing::testCtrlFOpensDataFindBar()
 	//are results to search and the focus is outside the data panel, the data find bar otherwise. No
 	//analyses exist here, so Ctrl+F must open the data find bar wherever the focus is.
 	QQuickWindow	* window	= _view->window();
-	QQuickItem		* findBar	= findDataFindBar(window);
+	QQuickWindow	* findBar	= findDataFindBar(window);
 	RibbonModel		* ribbon	= _mainWindow->findChild<RibbonModel*>();
 	QVERIFY(window && findBar && ribbon);
 
@@ -1062,7 +1052,14 @@ void TestEditing::testCtrlFOpensDataFindBar()
 
 	auto pressCtrlF = [&](Qt::KeyboardModifier modifier) -> bool
 	{
+		//A window's shortcuts only run while it has the focus. Clicking the main window gives it the
+		//focus on a real desktop, a synthesized click does not, so do that here. (QWindow::isActive()
+		//is no use for waiting: it is already true while the Find window, its transient child, has it.)
 		findBar->setVisible(false);
+		window->requestActivate();
+		if(!QTest::qWaitFor([&]() { return QGuiApplication::focusWindow() == window; }, 1000))
+			return false;
+
 		QTest::keyClick(window, Qt::Key_F, modifier);
 		return QTest::qWaitFor([&]() { return findBar->isVisible(); }, 1000);
 	};
@@ -1124,6 +1121,9 @@ void TestEditing::testCtrlFOpensDataFindBar()
 	findOutside(window->contentItem());
 	QVERIFY2(outside, "No focusable item outside the data view found");
 
+	findBar->setVisible(false);	//the Find window from the presses above may still have the focus
+	window->requestActivate();
+	QTRY_VERIFY(QGuiApplication::focusWindow() == window);
 	outside->forceActiveFocus();
 	QTRY_VERIFY(window->activeFocusItem() == outside);
 	QVERIFY2(pressCtrlF(Qt::ControlModifier), "Ctrl+F with the focus outside the data view (and no results) did not open the find bar");
@@ -1163,7 +1163,7 @@ void TestEditing::testFindMatchIsColoredOutsideEditMode()
 	//The selection is only drawn in the data (edit) mode, so outside it a find used to move the
 	//current cell without anything visible. The found cell gets its own color in every mode.
 	QQuickWindow		* window	= _view->window();
-	QQuickItem			* findBar	= findDataFindBar(window);
+	QQuickWindow		* findBar	= findDataFindBar(window);
 	RibbonModel			* ribbon	= _mainWindow->findChild<RibbonModel*>();
 	DataSetTableModel	* table		= qobject_cast<DataSetTableModel*>(_view->model());
 	QVERIFY(window && findBar && ribbon && table);
@@ -1202,4 +1202,46 @@ void TestEditing::testFindMatchIsColoredOutsideEditMode()
 	table->sortColumn(_dataSet->getColumnIndex("facFive"), false);
 	QTRY_COMPARE(_view->findMatchRow(), -1);
 	QTRY_COMPARE(visibleFindMatchHighlights(window), 0);
+}
+
+
+void TestEditing::testFindWindowIsAFixedSizeToolWindow()
+{
+	_loadDebugCsv();
+
+	//Find is a small window of its own, like Excel's: titled "Find", movable, not resizable, on top of
+	//(transient for) the main window. Escape closes it, which also drops the find-match color.
+	QQuickWindow * mainWindow	= _view->window();
+	QQuickWindow * findWindow	= findDataFindBar(mainWindow);
+	QVERIFY(mainWindow && findWindow);
+	QVERIFY(findWindow != mainWindow);
+
+	auto restore = qScopeGuard([&]() { findWindow->hide(); });
+
+	QCOMPARE(findWindow->title(),				QString("Find"));
+	QVERIFY(findWindow->flags() & Qt::Tool);
+	QCOMPARE(findWindow->transientParent(),		mainWindow);
+	QVERIFY(!findWindow->isVisible());
+
+	QVERIFY(QMetaObject::invokeMethod(findWindow, "openFind"));
+	QTRY_VERIFY(findWindow->isVisible());
+
+	//Not resizable: minimum == maximum == its size, also after the replace row opened
+	auto fixedSize = [&]() { return findWindow->minimumSize() == findWindow->maximumSize() && findWindow->maximumSize() == findWindow->size(); };
+	QTRY_VERIFY(fixedSize());
+
+	const QSize findOnly = findWindow->size();
+	QVERIFY(findWindow->setProperty("showReplace", true));
+	QTRY_VERIFY(findWindow->size().height() > findOnly.height());
+	QTRY_VERIFY(fixedSize());
+	QVERIFY(findWindow->setProperty("showReplace", false));
+	QTRY_COMPARE(findWindow->size(), findOnly);
+
+	//A find colors the match; Escape in the window closes it and the color goes with it
+	QVERIFY(_view->findNext("3", false));
+	QVERIFY(_view->findMatchRow() >= 0);
+
+	QTest::keyClick(findWindow, Qt::Key_Escape);
+	QTRY_VERIFY(!findWindow->isVisible());
+	QCOMPARE(_view->findMatchRow(), -1);
 }
