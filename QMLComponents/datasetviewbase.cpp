@@ -304,6 +304,9 @@ void DataSetViewBase::modelAboutToBeReset()
 {
 	_storedLineFlags.clear();
 	_storedDisplayText.clear();
+
+	//Also reached for layout changes (a re-sort): the match's row/column index would point at another cell
+	clearFindMatch();
 }
 
 void DataSetViewBase::modelWasReset()
@@ -1621,6 +1624,7 @@ bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSens
 			continue;
 
 		setCurrentCell(row, col); //selects the match and scrolls it into view
+		setFindMatch(row, col);   //and colors it, as the selection is only drawn in the data (edit) mode
 		return true;
 	}
 
@@ -1780,6 +1784,24 @@ void DataSetViewBase::rememberSearch(const QString & searchText, bool matchCase)
 {
 	_findText		= searchText;
 	_findMatchCase	= matchCase;
+
+	if(searchText.isEmpty())
+		clearFindMatch();
+}
+
+void DataSetViewBase::setFindMatch(int row, int col)
+{
+	if(_findMatchRow == row && _findMatchCol == col)
+		return;
+
+	_findMatchRow = row;
+	_findMatchCol = col;
+	emit findMatchChanged();
+}
+
+void DataSetViewBase::clearFindMatch()
+{
+	setFindMatch(-1, -1);
 }
 
 bool DataSetViewBase::goTo(const QString & ref)

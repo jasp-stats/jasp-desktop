@@ -128,6 +128,7 @@ JaspTheme
 
 	itemHighlight:						focusBorderColor
 	itemHoverColor:						blueMuchLighter
+	findMatchColor:						"#FFD45C" //the cell the data view's find bar found: amber, like a browser's find highlight
 	itemSelectedColor:					blueDarker
 	itemSelectedNoFocusColor:			grayLighter
 

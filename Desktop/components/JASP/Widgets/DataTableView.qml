@@ -525,6 +525,7 @@ FocusScope
 			function closeFind()
 			{
 				visible = false
+				dataTableView.view.clearFindMatch()
 				dataTableView.view.forceActiveFocus()
 			}
 			

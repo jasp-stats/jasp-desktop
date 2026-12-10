@@ -79,6 +79,8 @@ class DataSetViewBase : public QQuickItem
 	Q_PROPERTY( int						currentRow				READ currentRow												NOTIFY currentCellChanged			)
 	Q_PROPERTY( int						currentCol				READ currentCol												NOTIFY currentCellChanged			)
 	Q_PROPERTY( QString					selectionStats			READ selectionStats											NOTIFY selectionStatsChanged		)
+	Q_PROPERTY( int						findMatchRow			READ findMatchRow											NOTIFY findMatchChanged				) ///< The cell the find bar found last (-1 = none): colored in every mode, also outside the data (edit) mode where the selection is not drawn
+	Q_PROPERTY( int						findMatchCol			READ findMatchCol											NOTIFY findMatchChanged				)
 
 public:
 
@@ -97,6 +99,8 @@ public:
 	int						currentRow()						const	{ return _currentRow;				}
 	int						currentCol()						const	{ return _currentCol;				}
 	QString					selectionStats()					const	{ return _selectionStats;			}
+	int						findMatchRow()						const	{ return _findMatchRow;				}
+	int						findMatchCol()						const	{ return _findMatchCol;				}
 
 	double					viewportX()							const	{ return _viewportX;				}
 	double					viewportY()							const	{ return _viewportY;				}
@@ -198,6 +202,7 @@ signals:
 	///Emitted after a find/replace moved the current cell (also via F3/Shift+F3), so the find bar
 	///can refresh its match counter.
 	void		findStateChanged();
+	void		findMatchChanged();
 	///Emitted (in content coordinates) whenever a cell should be scrolled into view, e.g. after keyboard navigation.
 	///The Flickable-wrapper in QML listens to this and adjusts contentX/contentY.
 	void		ensureRectVisible(qreal x, qreal y, qreal w, qreal h);
@@ -287,6 +292,7 @@ public slots:
 	QVariantMap	matchInfo(const QString & searchText, bool matchCase = false);
 	///The find bar keeps its text/match-case here so F3/Shift+F3 can repeat the search from keyPressEvent.
 	void		rememberSearch(const QString & searchText, bool matchCase);
+	void		clearFindMatch();	///< Drop the find-match color, e.g. when the find bar closes
 
 	///Go-to: a bare integer (or "#<integer>") jumps to that 1-based row number (as shown in the row
 	///header) in the current column, any other text is a column reference resolved case-insensitively
@@ -473,6 +479,9 @@ protected:
 	//grid has the focus.
 	QString													_findText;
 	bool													_findMatchCase		= false;
+	int														_findMatchRow		= -1,
+															_findMatchCol		= -1;
+	void													setFindMatch(int row, int col);
 
 	
 };

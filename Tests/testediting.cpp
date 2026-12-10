@@ -16,6 +16,7 @@
 #include "undostack.h"
 #include "emptyvalues.h"
 #include "filter.h"
+#include "datasettablemodel.h"
 #include "modules/ribbonmodel.h"
 #include <QScopeGuard>
 
@@ -1132,4 +1133,73 @@ void TestEditing::testCtrlFOpensDataFindBar()
 	QVERIFY(clickACell());
 	QVERIFY2(pressCtrlF(Qt::MetaModifier), "The physical Control+F on macOS did not open the find bar");
 #endif
+}
+
+
+//The live cell delegates that currently show the find-match color (DataTableViewItem.qml)
+static int visibleFindMatchHighlights(QQuickWindow * window)
+{
+	int count = 0;
+
+	std::function<void(QQuickItem *)> walk = [&](QQuickItem * item)
+	{
+		if(item->objectName() == "findMatchHighlight" && item->isVisible())
+			count++;
+
+		for(QQuickItem * child : item->childItems())
+			walk(child);
+	};
+
+	if(window)
+		walk(window->contentItem());
+
+	return count;
+}
+
+void TestEditing::testFindMatchIsColoredOutsideEditMode()
+{
+	_loadDebugCsv();
+
+	//The selection is only drawn in the data (edit) mode, so outside it a find used to move the
+	//current cell without anything visible. The found cell gets its own color in every mode.
+	QQuickWindow		* window	= _view->window();
+	QQuickItem			* findBar	= findDataFindBar(window);
+	RibbonModel			* ribbon	= _mainWindow->findChild<RibbonModel*>();
+	DataSetTableModel	* table		= qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(window && findBar && ribbon && table);
+
+	auto restore = qScopeGuard([&]() { _view->clearFindMatch(); table->clearRowSort(); ribbon->setDataMode(true); });
+
+	ribbon->setDataMode(false);	//viewing analyses: no selection drawn
+	QTest::qWait(100);
+
+	QCOMPARE(_view->findMatchRow(), -1);
+	QCOMPARE(visibleFindMatchHighlights(window), 0);
+
+	//facFive holds 1..5, so a "3" is found; the match becomes the current cell and gets the color
+	QVERIFY(_view->findNext("3", false));
+
+	QCOMPARE(_view->findMatchRow(), _view->currentRow());
+	QCOMPARE(_view->findMatchCol(), _view->currentCol());
+	QVERIFY(_view->findMatchRow() >= 0);
+	QTRY_COMPARE(visibleFindMatchHighlights(window), 1);	//exactly the found cell, scrolled into view
+
+	//The next match moves the color along
+	const int firstRow = _view->findMatchRow(), firstCol = _view->findMatchCol();
+	QVERIFY(_view->findNext("3", false));
+	QVERIFY(_view->findMatchRow() != firstRow || _view->findMatchCol() != firstCol);
+	QTRY_COMPARE(visibleFindMatchHighlights(window), 1);
+
+	//Closing the find bar drops the color
+	findBar->setVisible(true);
+	QVERIFY(QMetaObject::invokeMethod(findBar, "closeFind"));
+	QCOMPARE(_view->findMatchRow(), -1);
+	QTRY_COMPARE(visibleFindMatchHighlights(window), 0);
+
+	//A re-sort moves rows, so a match's index would point at another cell: it is dropped as well
+	QVERIFY(_view->findNext("3", false));
+	QTRY_COMPARE(visibleFindMatchHighlights(window), 1);
+	table->sortColumn(_dataSet->getColumnIndex("facFive"), false);
+	QTRY_COMPARE(_view->findMatchRow(), -1);
+	QTRY_COMPARE(visibleFindMatchHighlights(window), 0);
 }

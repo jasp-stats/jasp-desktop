@@ -119,6 +119,11 @@ private slots:
 	// on macOS. The results page's Ctrl+F used to cancel it out (two shortcuts on one key run neither).
 	void testCtrlFOpensDataFindBar();
 
+	// The cell a find lands on gets the find-match color in every mode (the selection is only drawn in
+	// the data mode); the color follows the next match and goes away when the find bar closes or the
+	// rows are re-sorted.
+	void testFindMatchIsColoredOutsideEditMode();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

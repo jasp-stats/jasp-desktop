@@ -179,4 +179,24 @@ Item
 		}
 	}
 
+	//The cell the find bar found last: colored in every mode, because the selection (above) is only
+	//drawn in the data (edit) mode and a match would otherwise be invisible while viewing analyses.
+	Rectangle
+	{
+		id:				findMatchHighlight
+		objectName:		"findMatchHighlight"
+		visible:		dataTableView.view.findMatchRow === rowIndex && dataTableView.view.findMatchCol === columnIndex
+		color:			jaspTheme.findMatchColor
+		z:				-1
+
+		anchors
+		{
+			fill:			 parent
+			topMargin:		-dataTableView.itemVerticalPadding
+			leftMargin:		-dataTableView.itemHorizontalPadding
+			rightMargin:	-dataTableView.itemHorizontalPadding
+			bottomMargin:	-dataTableView.itemVerticalPadding
+		}
+	}
+
 }
