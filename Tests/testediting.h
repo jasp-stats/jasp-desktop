@@ -128,6 +128,10 @@ private slots:
 	// not resizable (also when the replace row opens or closes), and Escape closes it.
 	void testFindWindowIsAFixedSizeToolWindow();
 
+	// Reopening Find (a second Ctrl+F) keeps the previous search text without selecting it: the cursor
+	// waits at its end.
+	void testFindReopensWithoutSelectingTheText();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

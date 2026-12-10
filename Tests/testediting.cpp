@@ -1270,3 +1270,47 @@ void TestEditing::testFindWindowIsAFixedSizeToolWindow()
 	QTRY_VERIFY(!findWindow->isVisible());
 	QCOMPARE(_view->findMatchRow(), -1);
 }
+
+
+void TestEditing::testFindReopensWithoutSelectingTheText()
+{
+	_loadDebugCsv();
+
+	//Opening Find again (a second Ctrl+F) keeps the previous search text, but does not select it:
+	//the cursor waits at its end.
+	QQuickWindow * findWindow = findDataFindBar(_view->window());
+	QVERIFY(findWindow);
+
+	QQuickItem * findInput = nullptr;
+	auto restore = qScopeGuard([&]() { if(findInput) findInput->setProperty("text", ""); findWindow->hide(); });
+	std::function<void(QQuickItem *)> walk = [&](QQuickItem * item)
+	{
+		if(!findInput && item->property("placeholderText").toString() == "Find")
+			findInput = item;
+
+		for(QQuickItem * child : item->childItems())
+			walk(child);
+	};
+	walk(findWindow->contentItem());
+	QVERIFY2(findInput, "The Find window has no Find text field");
+
+	QVERIFY(QMetaObject::invokeMethod(findWindow, "openFind"));
+	QTRY_VERIFY(findWindow->isVisible());
+	QVERIFY(findInput->setProperty("text", "contNormal"));
+
+	for(int open = 0; open < 2; open++)	//reopening while open and after closing
+	{
+		if(open == 1)
+		{
+			findWindow->hide();
+			QTRY_VERIFY(!findWindow->isVisible());
+		}
+
+		QVERIFY(QMetaObject::invokeMethod(findWindow, "openFind"));
+		QTRY_VERIFY(findWindow->isVisible());
+
+		QCOMPARE(findInput->property("text").toString(),		QString("contNormal"));
+		QCOMPARE(findInput->property("selectedText").toString(),	QString());
+		QCOMPARE(findInput->property("cursorPosition").toInt(),		QString("contNormal").length());
+	}
+}

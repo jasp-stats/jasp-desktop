@@ -531,7 +531,8 @@ FocusScope
 				raise()
 				requestActivate()
 				dataFindInput.forceActiveFocus()
-				dataFindInput.selectAll()
+				dataFindInput.deselect()								//the previous search text is not selected,
+				dataFindInput.cursorPosition = dataFindInput.length		//the cursor waits at its end
 				updateMatchCount() //a text that was already there gets its counter back
 			}
 			
