@@ -567,53 +567,56 @@ component ColumnSelectList: ColumnLayout
 			onEditingFinished:		if(shownDataSet && text !== shownDataSet.description) shownDataSet.description = text
 		}
 
-		// ---------- dataset type ----------
-		JaspControls.DropDown
-		{
-			id:						dataSetTypeDropDown
-			Layout.fillWidth:		true
-			label:					qsTr("Dataset type")
-			values:					workspace ? workspace.dataSetTypeOptions() : []
-			currentValue:			shownDataSet ? shownDataSet.dataSetType : -1
-			onValueChanged:
-			{
-				if(!shownDataSet)
-					return
-
-				//the dropdown hands values back as strings; the enum values are the ints
-				var parsed = parseInt(currentValue)
-				if(!isNaN(parsed) && parsed >= 0)
-					workspace.setDataSetComputed(shownDataSet.name, parsed)
-			}
-		}
-
-		// ---------- input filter (single-input computed types) ----------
 		RowLayout
 		{
-			Layout.fillWidth:	true
-			visible:			dataSetWindow.usesSharedInputFilter
-
-			Text
-			{
-				text:			qsTr("Input filter")
-				font:			jaspTheme.font
-				color:			jaspTheme.textEnabled
-			}
-
+			// ---------- dataset type ----------
 			JaspControls.DropDown
 			{
-				id:				inputDropDown
-				Layout.fillWidth: true
-				values:			workspace.inputFilterDropDownList
-				startValue:		""
-				currentValue:	shownDataSet && shownDataSet.defaultInputFilterId >= 0 ? String(shownDataSet.defaultInputFilterId) : ""
+				id:						dataSetTypeDropDown
+				//Layout.fillWidth:		true
+				label:					qsTr("Dataset type")
+				values:					workspace ? workspace.dataSetTypeOptions() : []
+				currentValue:			shownDataSet ? shownDataSet.dataSetType : -1
 				onValueChanged:
 				{
-					if(shownDataSet && inputDropDown.currentValue.length > 0)
+					if(!shownDataSet)
+						return
+	
+					//the dropdown hands values back as strings; the enum values are the ints
+					var parsed = parseInt(currentValue)
+					if(!isNaN(parsed) && parsed >= 0)
+						workspace.setDataSetComputed(shownDataSet.name, parsed)
+				}
+			}
+	
+			// ---------- input filter (single-input computed types) ----------
+			RowLayout
+			{
+				Layout.fillWidth:	true
+				visible:			dataSetWindow.usesSharedInputFilter
+	
+				Text
+				{
+					text:			qsTr("Input filter")
+					font:			jaspTheme.font
+					color:			jaspTheme.textEnabled
+				}
+	
+				JaspControls.DropDown
+				{
+					id:				inputDropDown
+					Layout.fillWidth: true
+					values:			workspace.inputFilterDropDownList
+					startValue:		""
+					currentValue:	shownDataSet && shownDataSet.defaultInputFilterId >= 0 ? String(shownDataSet.defaultInputFilterId) : ""
+					onValueChanged:
 					{
-						var filterId = parseInt(inputDropDown.currentValue)
-						if(!isNaN(filterId) && filterId >= 0)
-							shownDataSet.defaultInputFilterId = filterId
+						if(shownDataSet && inputDropDown.currentValue.length > 0)
+						{
+							var filterId = parseInt(inputDropDown.currentValue)
+							if(!isNaN(filterId) && filterId >= 0)
+								shownDataSet.defaultInputFilterId = filterId
+						}
 					}
 				}
 			}

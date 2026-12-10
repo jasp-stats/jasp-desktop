@@ -159,7 +159,9 @@ Rectangle
 								{
 									filterModel.filterVisible		= false;
 									dataSetPackage.workspace.setShownDataSet(dataSetName)
-									//mainWindow.dataSetWindowVisible = true
+									
+									if(columnModel.visible)
+										mainWindow.dataSetWindowVisible = true
 								}
 								
 								return
@@ -175,8 +177,8 @@ Rectangle
 								else
 								{
 									mainWindow.dataSetWindowVisible	= false;
-									filterModel.currentFilterId = valueText
-									filterModel.filterVisible = true
+									filterModel.currentFilterId		= valueText
+									filterModel.filterVisible		= true
 								}
 							}
 
