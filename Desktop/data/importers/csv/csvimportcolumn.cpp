@@ -86,9 +86,7 @@ columnType CSVImportColumn::getColumnType() const
 	if(_decidedType != columnType::unknown)
 		return _decidedType;
 
-	_detectType();
-
-	return _detectedType;
+	return ImportColumn::getColumnType();
 }
 
 std::string CSVImportColumn::currencyCode() const
@@ -96,16 +94,5 @@ std::string CSVImportColumn::currencyCode() const
 	if(_decidedType == columnType::currency)
 		return _currencyCode;
 
-	_detectType();
-
-	return _detectedType == columnType::currency ? _detectedCode : "";
-}
-
-void CSVImportColumn::_detectType() const
-{
-	if(_detected)
-		return;
-
-	_detected		= true;
-	std::tie(_detectedType, _detectedCode) = detectColumnType(_data, _readNumbersAs);
+	return ImportColumn::currencyCode();
 }

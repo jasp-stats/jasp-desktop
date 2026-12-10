@@ -31,20 +31,15 @@ public:
 	const	stringvec	&	getValues()								const;
 
 			void			setDecidedType(columnType decided, const std::string & currencyCode);	///< What the csv preview decided this column is (see CsvPreviewModel); wins over what the file's own content says
-			columnType		getColumnType()							const	override;	///< The decided type, or else what ImportColumn::detectColumnType reads from the file's own content
+			columnType		getColumnType()							const	override;	///< The decided type, or else what the file's own content says (see ImportColumn::getColumnType)
 	std::string				currencyCode()							const	override;	///< ISO 4217 code of the decided or detected currency, empty when unknown
 	int						parseFailureCount()						const	override	{ return int(_failedRows.size()); }
 
 private:
-	void					_detectType()							const;	///< Runs ImportColumn::detectColumnType over the whole column, once
-
 	stringvec				_data;
 	ColumnUtils::toDoubleF	_readNumbersAs;	///< Reads numbers in the locale picked for this file in the csv preview, empty when none was picked
 	columnType				_decidedType	= columnType::unknown;
 	std::string				_currencyCode;
-	mutable bool			_detected		= false;
-	mutable columnType		_detectedType	= columnType::unknown;
-	mutable std::string		_detectedCode;
 	mutable std::set<size_t> _failedRows;	///< rows whose value could not be parsed as the decided type (see parseFailureCount)
 
 };

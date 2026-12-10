@@ -39,8 +39,8 @@ public:
 	static std::pair<columnType, std::string>	detectColumnType(const stringvec & values, ColumnUtils::toDoubleF readNumbersAs = nullptr);
 	virtual			std::string			valueLookupAsShown(size_t row)			const	{ return valueLookup(row); } ///< valueLookup(row) with numbers written the way the data shows them, for a sync to compare with Column::getValue (see Column::isColumnDifferentFromStringLookUps)
 	virtual const	stringset		&	allEmptyValuesAsStrings()				const	{ static stringset a; return a; }
-	virtual			columnType			getColumnType()							const	{ return columnType::unknown; }
-	virtual			std::string			currencyCode()							const	{ return ""; } ///< ISO 4217 code when this import column is known to be currency
+	virtual			columnType			getColumnType()							const; ///< What the file's own content says (see detectColumnType), detected over allValuesAsStrings() once and cached; a subclass that knows better - the file declared a type, or the csv preview decided - overrides it
+	virtual			std::string			currencyCode()							const; ///< ISO 4217 code when getColumnType() reads currency, else ""
 	virtual			std::string			timezone()								const	{ return ""; } ///< IANA timezone id when this import column is a datetime in a known zone
 	virtual			int					parseFailureCount()						const	{ return 0; } ///< rows that could not be parsed as the decided type (see CSVImportColumn)
 			const	std::string		&	title()									const;
@@ -58,6 +58,13 @@ protected:
 	std::string		_name,
 					_title;
 	bool			_imported = true;
+
+private:
+	void			_detectColumnType()						const; ///< Runs detectColumnType over the whole column, once (see getColumnType)
+
+	mutable bool			_detected		= false;
+	mutable columnType		_detectedType	= columnType::unknown;
+	mutable std::string		_detectedCode;
 };
 
 #endif // IMPORTCOLUMN_H

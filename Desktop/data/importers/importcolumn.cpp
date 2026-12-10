@@ -5,6 +5,7 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <cmath>
+#include <tuple>
 
 ImportColumn::ImportColumn(ImportDataSet* importDataSet,  const std::string & name,  const std::string & title)
 	: _importDataSet(importDataSet), _name(stringUtils::trimAndRemoveEscapes(name)), _title(stringUtils::trimAndRemoveEscapes(title))
@@ -55,6 +56,29 @@ bool ImportColumn::containsAnythingAtAll()
 			return true;	
 	
 	return false;
+}
+
+columnType ImportColumn::getColumnType() const
+{
+	_detectColumnType();
+
+	return _detectedType;
+}
+
+std::string ImportColumn::currencyCode() const
+{
+	_detectColumnType();
+
+	return _detectedType == columnType::currency ? _detectedCode : "";
+}
+
+void ImportColumn::_detectColumnType() const
+{
+	if(_detected)
+		return;
+
+	_detected = true;
+	std::tie(_detectedType, _detectedCode) = detectColumnType(allValuesAsStrings(), readNumbersAs());
 }
 
 void ImportColumn::finish(bool doCallback)

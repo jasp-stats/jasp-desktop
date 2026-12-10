@@ -1,0 +1,285 @@
+{
+	"columns" : 
+	[
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"1/15/2024",
+				"12/31/2023",
+				"2/29/2020"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "When",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "date"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"1/15/2024",
+				"12/31/2023",
+				"2/29/2020"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "ISO",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "date"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"1/15/2024 10:30\u202fAM",
+				"12/31/2023 11:59\u202fPM",
+				"2/29/2020 12:00\u202fAM"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "Stamp",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "datetime"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"10:30:00",
+				"23:59:59",
+				"00:00:00"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "00:00:00",
+					"order" : 0,
+					"originalValue" : "00:00:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "10:30:00",
+					"order" : 1,
+					"originalValue" : "10:30:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "23:59:59",
+					"order" : 2,
+					"originalValue" : "23:59:59"
+				}
+			],
+			"name" : "Clock",
+			"nonEmptyLabels" : 
+			[
+				"00:00:00",
+				"10:30:00",
+				"23:59:59"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"10:30:00",
+				"23:59:59",
+				"00:00:00"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "00:00:00",
+					"order" : 0,
+					"originalValue" : "00:00:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "10:30:00",
+					"order" : 1,
+					"originalValue" : "10:30:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "23:59:59",
+					"order" : 2,
+					"originalValue" : "23:59:59"
+				}
+			],
+			"name" : "ClockCustom",
+			"nonEmptyLabels" : 
+			[
+				"00:00:00",
+				"10:30:00",
+				"23:59:59"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"\u20ac1234.56",
+				"\u20ac1234.56",
+				"\u20ac9.99"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "Amount",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "currency"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"42",
+				"3.5",
+				"1000"
+			],
+			"description" : "",
+			"labels" : [],
+			"name" : "Plain",
+			"nonEmptyLabels" : [],
+			"rCode" : "",
+			"title" : "",
+			"type" : "scale"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"hello",
+				"world",
+				"jasp"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "hello",
+					"order" : 0,
+					"originalValue" : "hello"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "jasp",
+					"order" : 1,
+					"originalValue" : "jasp"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "world",
+					"order" : 2,
+					"originalValue" : "world"
+				}
+			],
+			"name" : "Label",
+			"nonEmptyLabels" : 
+			[
+				"hello",
+				"jasp",
+				"world"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		}
+	],
+	"customEmptyValues" : 
+	{
+		"custom" : true,
+		"strings" : 
+		[
+			".",
+			"Missing",
+			"NA",
+			"NaN",
+			"nan"
+		]
+	}
+}
