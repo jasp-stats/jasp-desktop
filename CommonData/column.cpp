@@ -1050,7 +1050,7 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 			}
 
 			//The width is that of the value as the data shows it, and a number written the way C does is shown written differently
-			size_t width = stringUtils::approximateVisualLength(isDouble && !useLocale ? doubleToDisplayString(valueDbl) : valueStr);
+			auto width = stringUtils::approximateVisualLength(isDouble && !useLocale ? doubleToDisplayString(valueDbl) : valueStr);
 
 			//A type-aware parse converted this row: the display renders through the type (with
 			//seconds and separators), which can be wider than the raw file text was - and a later
