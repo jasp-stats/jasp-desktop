@@ -484,12 +484,15 @@ void ResultsJsInterface::setCurrency(QString code, QString symbol)
 {
 	//Monetary columns are formatted by the results page itself, so when the currency really changed it has to re-render them
 	const bool changed = code != _currencyCode || symbol != _currencySymbol;
-	
+
+	if(!changed && _resultsLoaded)
+		return;	//nothing new to tell the page, and the re-render would only burn CPU per analysis change
+
 	_currencyCode	= code;
 	_currencySymbol	= symbol;
-	
+
 	runJavaScript("window.setCurrency('" + escapeJavascriptString(code) + "', '" + escapeJavascriptString(symbol) + "');");
-	
+
 	if(changed && _resultsLoaded)
 		runJavaScript("window.reRenderAnalyses();");
 }

@@ -449,6 +449,15 @@ void JaspTheme::setItemHoverColor(QColor itemHoverColor)
 	emit itemHoverColorChanged(_itemHoverColor);
 }
 
+void JaspTheme::setFindMatchColor(QColor findMatchColor)
+{
+	if (_findMatchColor == findMatchColor)
+		return;
+
+	_findMatchColor = findMatchColor;
+	emit findMatchColorChanged(_findMatchColor);
+}
+
 void JaspTheme::setItemSelectedColor(QColor itemSelectedColor)
 {
 	if (_itemSelectedColor == itemSelectedColor)

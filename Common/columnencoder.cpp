@@ -690,6 +690,13 @@ std::string	ColumnEncoder::replaceAll(std::string text, const std::map<std::stri
 		//First we find the first occurence of a replaceable text.
 		for(const std::string & replaceMe : names) //We follow names instead of keyvals from map because they ought to be sorted from largest to smallest string (_originalNames) to not make sub-replacements
 		{
+			//An empty needle matches everywhere (std::string::find("") returns the search start),
+			//so an empty name would be "found" at every position and rewrite the entire script.
+			//A nameless column is a transient state (columns are inserted before they are named),
+			//never a replacement target.
+			if(replaceMe.empty())
+				continue;
+
 			size_t pos = text.find(replaceMe, foundPos);
 			if(pos < firstFoundPos)
 			{
@@ -795,6 +802,12 @@ std::string ColumnEncoder::encodeRScript(std::string text, const std::map<std::s
 	//for now we simply replace any found columnname by its encoded variant if found
 	for(const std::string & oldCol : names)
 	{
+		//An empty name matches at every position of every code token (see
+		//getPositionsColumnNameMatches) and must never be rewritten or collected: a nameless
+		//column is a transient state (columns are inserted before they are named).
+		if(oldCol.empty())
+			continue;
+
 		std::string	newCol	= map.at(oldCol);
 
 		std::vector<size_t> foundColPositions = getPositionsColumnNameMatches(text, oldCol);
@@ -955,7 +968,7 @@ void ColumnEncoder::collectColumnNamesFromStringLiterals(const std::string & tex
 		{
 			const auto foundColumn = map.find(text.substr(token.start, token.end - token.start));
 
-			if(foundColumn != map.end())
+			if(foundColumn != map.end() && !foundColumn->first.empty()) //an empty name is a transient mint entry, never a reference
 				found.insert(foundColumn->first);
 		}
 }
@@ -1059,7 +1072,8 @@ std::string ColumnEncoder::removeColumnNamesFromRScript(const std::string & rCod
 	std::map<std::string, std::string> replaceBy;
 
 	for(const std::string & col : colsToRemove)
-		replaceBy[col] = "stop('column " + col + " was removed from this RScript')";
+		if(!col.empty()) //A nameless column is a transient state (columns are inserted before they are named), never a real removal: an empty needle would rewrite the entire script
+			replaceBy[col] = "stop('column " + col + " was removed from this RScript')";
 
 	return replaceColumnNamesInRScript(rCode, replaceBy);
 }

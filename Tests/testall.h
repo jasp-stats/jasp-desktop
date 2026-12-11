@@ -290,6 +290,153 @@ private slots:
 	// precedence (bare titles win).
 	void	testDataSetSelectionSurfaceMap();
 
+	// Excel-style keyboard navigation in DataSetViewBase: the current cell, the selection
+	// anchor, Tab/Backtab wrap and Ctrl+arrow edge jumps are the state machine the whole
+	// data editor leans on - the QML delegates only render what this computes.
+	void	testDataSetViewKeyboardNavigation();
+
+	// Find & replace in the VISIBLE dataset: the shown cells walked in view order (row-major),
+	// wrapping at the ends, matching the display text case-insensitively unless matchCase. The
+	// columnfilter hides columns (their matches are not found), a row filter hides rows likewise,
+	// and the counter reports total matches plus the current cell's 1-based position among them.
+	void	testDataSetViewFindWrapsAndRespectsFilters();
+
+	// Replace writes through the model's setData path (the in-cell editor's), never into computed
+	// columns or virtual cells, and replaceAll applies every match as ONE undo step that restores
+	// everything. With a real selection (more than the one cell a click always selects) only the
+	// selected cells are replaced; a single selected cell is just the current cell (Excel semantics).
+	void	testDataSetViewReplaceCurrentAndAll();
+
+	// Go to row/column: a bare integer (or #N) jumps to that 1-based row number (as shown in the
+	// row header) keeping the column, any other text resolves the column case-insensitively by
+	// name first and by title second, keeping the row. Unknown input changes nothing.
+	void	testDataSetViewGoToRowAndColumn();
+
+	// Live row sorting in DataSetTableModel (the same live-view-state family as the column
+	// name/type filters): scale numerically, ordinal by label-index, nominal by alphanumeric
+	// label string, empties last in BOTH directions, re-sort on committed edits, dormant while
+	// the sort column is hidden by the columnfilter and back once it is visible again.
+	void	testDataSetTableModelRowSort();
+
+	// The user-dragged column width is presentation state: persisted in the Columns table (with
+	// a migration for older files) and round-tripped through dbLoad, <= 0 meaning auto width.
+	void	testColumnDisplayWidthPersistence();
+
+	// A freshly imported dataset carries the name of the file it came from as its user-facing
+	// title ("my survey 2024" from "my survey 2024.csv"), through the same DataSetLoader::loadPackage
+	// funnel every file import passes. A dataset that already has a title keeps it.
+	void	testDataSetTitleTakenFromImportedFile();
+
+	// The shown->raw index mapping of ExpandDataProxyModel is load-bearing for every edit: with
+	// sorting and columnfiltering active, setData/removeRows/insertRows/pasteSpreadsheet through
+	// the expanded model must land on exactly the right raw DataSet cells, and pasting into the
+	// virtual area must append rows. Also covers the endless-ish blank-area growth.
+	void	testExpandProxyMappingWithFilterAndSort();
+
+	// The row sort lives on the Filter ("a filter is a dataset view"): two filters of one dataset
+	// can carry different sorts, the shown filter's sort drives the data view and switching shown
+	// filters swaps it, the spec survives a db round-trip, and undoing a sort change restores the
+	// previous order (also in between two sorts, not just back to "no sort").
+	void	testFilterSortPerFilterAndView();
+	void	testFilterSortPersistsThroughDbRoundTrip();
+
+	// The sort column is tracked by name, so a rename must carry the sort along (filter, db and view),
+	// and another column that later takes the old name must not pick the sort up.
+	void	testFilterSortFollowsColumnRename();
+	void	testFilterSortUndo();
+
+	// Sorted delivery to R: the raw row order the filter's SortedData computes (sort applied,
+	// mask obeyed) must be exactly the order the data view shows for that filter when it is
+	// made shown - per row AND per column value, empties last included. A filter without a
+	// sort keeps delivering the mask path order.
+	void	testSortedDeliveryOrderMatchesView();
+
+	// The same invariant through the full engine read entry (rbridge_readDataSet): the R row
+	// numbers and each column's values come out in the shown filter's sorted order (empties last),
+	// while a filter without a sort keeps the raw mask order byte-for-byte.
+	void	testSortedDeliveryThroughRBridgeRead();
+
+	// A named filter whose mask lags the dataset (rows added, the filter reply not yet in) cannot
+	// be honored by the delivery: the read must fall back to an unfiltered read - like it always
+	// did for a not-yet-computed mask - instead of writing past the row buffers. The delivered
+	// rows are still exactly what the view shows (extended mask + sort).
+	void	testSortedDeliveryWithLaggingMaskFallsBack();
+
+	// The write-back counterpart: an analysis reads SORTED, computes and writes a column - its
+	// values (one per DELIVERED row) must land on exactly the raw rows they were delivered for,
+	// unscrambled over both the mask and the sort. Filtered-out rows keep their empty value.
+	void	testSortedWriteBackUnscrambles();
+
+	// The write side of the lagging-mask fallback: with the mask lagging the dataset the READ
+	// falls back to the raw unfiltered order, so the WRITE must be positional too - one value
+	// per raw row, nothing scrambled over the stale mask or the sort, nothing wiped.
+	void	testSortedWriteBackWithLaggingMaskWritesPositionally();
+
+	//Sorted-delivery timing: how long one sorted read (delivery order + rbridge_readDataSet)
+	//takes on the small debug.csv dataset and on a generated 100k-row random-float dataset,
+	//and what a repeat read costs on top of the first one (the first read builds the sort
+	//mapping once; a repeat read only re-checks the stamps, so the delta shows what the
+	//delivery itself costs an analysis run that changes no data).
+	//Timings are only logged; the assertions check order correctness, not speed.
+	void	testSortedDeliveryTimingDebugDataset();
+	void	testSortedDeliveryTimingRandom100kRows();
+
+	//Find timing: what one findNext/matchInfo scan costs the data layer on the small debug.csv
+	//dataset and on a generated 100k-row dataset (one scale column: per-row display compare,
+	//nothing cacheable; one nominal column with a tiny label set: the label path - each label
+	//display tested once, then an int read + a set lookup per row). Also logs what a repeat of
+	//the same search costs (the find bar scans twice per keystroke: findNext + matchInfo).
+	//Timings are only logged; the assertions check correctness, not speed.
+	void	testFindTimingDebugDataset();
+	void	testFindTimingRandom100kRows();
+
+	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
+	// ranges, skipping virtual cells, empty for a single cell.
+	void	testSelectionStats();
+
+	// A plain single-cell edit announces exactly one scoped dataChanged and NOTHING else: the
+	// queued re-sort it triggers (labelsReordered, sort or no sort) must not end in
+	// layoutAboutToBeChanged/layoutChanged when the rebuilt permutation is identical - that
+	// churn would end every scoped edit with a full viewport rebuild. Under an active sort an
+	// edit that DOES move rows must still announce the layout change, and one that moves no row
+	// (stable sort, equal value) must not.
+	void	testPlainEditDoesNotChurnTheView();
+
+	// Reproduction of the macOS crash on sorting: any selection (the view always has one after a
+	// click) made the first-ever layout change on the stack (the row sort) crash inside
+	// QSortFilterProxyModel::sort, because the expanded proxy's virtual area breaks Qt's
+	// persistent-index handling. Guards both the fix (no crash, layout changes still forwarded)
+	// and the selection semantics (position-based across a sort, like a spreadsheet's).
+	void	testSortWithSelectionSurvives();
+
+	// Mouse press/drag semantics: pressCell/dragCell/releaseCell carry them all in C++ now.
+	// Guards the shift+press bug (pressCell used to re-anchor, so shift+click just MOVED the
+	// selection instead of extending it), shift+drag extend/shrink from one anchor, ctrl-toggle
+	// never dragging, and plain presses re-anchoring.
+	void	testDataSetViewMouseSelection();
+
+	// dataChanged handling in the cached (data) view: text-ish role changes update the view in
+	// place (no full rebuild) as long as the column size is unchanged, while a size change or a
+	// role the renderer cannot reflect in place (grid lines, unknown roles) still recalculates
+	// everything. Counted via headerData calls: a full calculateCellSizes queries it for every
+	// column plus the row header, the in-place path only for the single width pre-check.
+	void	testDataSetViewDataChangedUpdatesInPlace();
+
+	// Scoped delivery of edits (slice b): a plain value edit announces exactly the edited cell
+	// through dataChanged (no model reset, selection survives), while a structural edit (first
+	// value into an empty column flips its type and creates a label) keeps the full reset.
+	void	testDataSetPlainEditEmitsScopedDataChanged();
+
+	// undo -> model: the editing commands the UI pushes land in the DataSet and undoing restores
+	// it exactly (values, row/column counts). Small and quicktest-like: no QML, no view.
+	void	testUndoCommandsLandInDataSet();
+
+	// model -> view contract: every editing path announces itself with the right model signals -
+	// a scoped dataChanged exactly covering the affected cells for non-structural edits, a reset
+	// only for structural ones (growth, type flips, label-filter columns). Pins "apply it
+	// everywhere" mechanically.
+	void	testEditsAnnounceCorrectSignals();
+
 	// the user-qualified column-reference grammar - pure
 	// parse/render: the three grammar levels + the bare production, roundtrip
 	// parse(render(x)) == x for names with dots/quotes/backslashes/unicode, exactly two
@@ -538,6 +685,8 @@ private:
 	DataSetPackage		*	_pkg		= nullptr;
 	Importer			*	_importer	= nullptr;
 	bool					_newPkgWithDataSet();
+	void					_sortedDeliveryTimingTest(bool useDebugCsv);	///< Shared body of the two sorted-delivery timing tests
+	void					_findTimingTest(bool useDebugCsv);				///< Shared body of the two find timing tests
 	bool					_checkDoSyncFake();
 	static bool				_writeTextFile(const QString & path, const QByteArray & contents);
 	QSignalSpy			*	_newMainWindowWithExitSpy(MainWindow *& mw);

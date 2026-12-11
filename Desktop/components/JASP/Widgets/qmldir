@@ -9,6 +9,7 @@ DataTableViewItem           1.0 DataTableViewItem.qml
 DataTableViewEdit           1.0 DataTableViewEdit.qml
 DataTableViewRowHeader      1.0 DataTableViewRowHeader.qml
 DataTableViewColumnHeader   1.0 DataTableViewColumnHeader.qml
+DataTableViewFind           1.0 DataTableViewFind.qml
 FilterWindow                1.0 FilterWindow.qml
 JASPDataView                1.0 JASPDataView.qml
 JASPMouseAreaToolTipped     1.0 JASPMouseAreaToolTipped.qml

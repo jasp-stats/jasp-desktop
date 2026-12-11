@@ -9,6 +9,11 @@
 #include "columnutils.h"
 #include "databaseinterface.h"
 #include "columnencoder.h"
+#include "sorteddata.h"
+
+#include <algorithm>
+#include <limits>
+#include <unordered_set>
 
 bool Column::_autoSortByValuesByDefault = true;
 
@@ -80,9 +85,11 @@ void Column::dbLoad(int id, bool getValues)
 	
 	Json::Value			emptyVals;
 	int					dropLevelsTypeInt	= static_cast<int>(_dropLevels);
+	int					displayWidthRead	= -1;
 	std::string			oldError			= _error;
 	
-	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels);
+	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels, displayWidthRead);
+	_displayWidth = displayWidthRead > 0 ? displayWidthRead : -1;
 	db().columnGetComputedInfo(	_id, _analysisId, _invalidated, _codeType, _rCode, _error, _constructorJson, _computeFilter);
 	
 	if(oldError != _error)
@@ -322,6 +329,35 @@ void Column::setTitle(const std::string &title)
 void Column::setTitleQ(const QString &title)
 {
 	setTitle(fq(title));
+}
+
+int Column::displayWidth() const
+{
+	return _displayWidth;
+}
+
+void Column::setDisplayWidth(int width)
+{
+	//Presentation state: <= 0 means "auto fit". Deliberately no incRevision (that would re-run
+	//analyses for a purely visual change) and no undo command; it is persisted straight to the DB.
+	width = width > 0 ? width : -1;
+
+	if(_displayWidth == width)
+		return;
+
+	_displayWidth = width;
+
+	//Never touch the DB while a batched import is still writing: the other db-writing mutators
+	//guard on this, and a syncer-driven setDisplayWidth must not interleave with one.
+	if(!_data->writeBatchedToDB())
+		db().columnSetDisplayWidth(_id, _displayWidth);
+
+	if(data())
+	{
+		int columnIndex = data()->getColumnIndex(_name);
+		if(columnIndex >= 0)
+			emit data()->headerDataChanged(Qt::Orientation::Horizontal, columnIndex, columnIndex);
+	}
 }
 
 void Column::setDescription(const std::string &description)
@@ -986,8 +1022,21 @@ bool Column::overwriteDataAndType(stringvec colData, columnType colType, bool co
 {
 	JASPTIMER_SCOPE(Column::overwriteDataAndType);
 	
-const Filter * shown = data()->shownFilter();
+Filter * shown = data()->shownFilter();
 	assert(shown && shown->name() == computeFilter());
+
+	//The values R hands back are in the order its read delivered them. Computed-column results
+	//come from the unsorted compute environment: raw mask order, which is the scatter below
+	//does. A column written by an ANALYSIS (computed == false) was read through the shown
+	//filter's SortedData: its delivery order - mask AND sort. That order is resolved BEFORE the
+	//first mutation here: the write bumps the revisions, and with them the very order we need
+	//to scatter by. The CREATING accessor on purpose: even if this process never did a sorted
+	//read (so no SortedData exists yet), writing positionally under an active sort would
+	//silently scramble the values over the rows.
+	intvec deliveryOrder;
+	if(!computed && !shown->sortColumn().empty())
+		if(SortedData * sorted = shown->sortedData())
+			deliveryOrder = sorted->deliveryRows();
 
 	boolvec		fallbackFilter;
 	const boolvec * filtered = nullptr;
@@ -1002,12 +1051,47 @@ const Filter * shown = data()->shownFilter();
 		filtered = &fallbackFilter;
 	}
 
+	//Mirror the gates rbridge_readDataSetImpl applies when it decides to serve the sorted order:
+	//the mask must match the row count and the delivery order must fill exactly the row count the
+	//read's buffers were sized for. When the mask lags the dataset (rows added, the filter reply
+	//not in yet) the read fell back to the raw unfiltered order - scattering colData over the
+	//sorted delivery order would assign values to the wrong rows and wipe the rows beyond it
+	//(and the mask path would do the same through the stale mask). In that state the values must
+	//be written back positionally, one per raw row, exactly as they were delivered.
+	const size_t	rowsCount			= size_t(data()->rowCount());
+	const bool		maskMatchesRows		= filtered->size() == rowsCount;
+	const size_t	filteredRowCount	= maskMatchesRows && shown ? size_t(shown->filteredRowCount()) : rowsCount;
+	const bool		useDeliveryOrder	= maskMatchesRows
+										&& !deliveryOrder.empty()
+										&& deliveryOrder.size() == filteredRowCount;
+
 	stringvec		newData;
-				newData	 . reserve(filtered->size());
-					
-	for(size_t iFilter=0, iData=0; iFilter < filtered->size() && iData < colData.size(); iFilter++)
-		newData.push_back((*filtered)[iFilter] ? colData[iData++] : "");
-					
+
+	if(useDeliveryOrder)
+	{
+		//Unscramble: delivered position i holds the value for raw row deliveryOrder[i]; the rows
+		//the filter does not accept keep their empty value.
+		newData	. assign(rowsCount, "");
+
+		const size_t shared = std::min(deliveryOrder.size(), colData.size());
+
+		for(size_t i = 0; i < shared; i++)
+			newData[deliveryOrder[i]] = colData[i];
+	}
+	else if(maskMatchesRows)
+	{
+		newData	. reserve(filtered->size());
+
+		for(size_t iFilter=0, iData=0; iFilter < filtered->size() && iData < colData.size(); iFilter++)
+			newData.push_back((*filtered)[iFilter] ? colData[iData++] : "");
+	}
+	else
+	{
+		//Lagging mask: the read served all rows in storage order, so write them back in storage
+		//order too (positionally); the resize below pads/trims to the row count as before.
+		newData = std::move(colData);
+	}
+
 	colData = newData;
 	
 	Log::log() << "Column " << _name << " overwriteDataAndType(" << colData.size() << " rows of data, "<<columnTypeToString(colType)<<", bool computed=" << (computed ? "true" : "false") << ")" << std::endl;
@@ -1517,6 +1601,86 @@ std::string Column::getDisplay(size_t row, bool fancyEmptyValue, bool sepas) con
 	return _type == columnType::scale	
 		?	getValue(row, fancyEmptyValue, false, sepas)
 		:	getLabel(row, fancyEmptyValue, false, sepas);
+}
+
+intvec Column::matchingRows(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords) const
+{
+	intvec matches;
+
+	if(searchText.isEmpty() || rowCount() == 0)
+		return matches;
+
+	const auto matchesDisplay = [&](const QString & display)
+	{
+		return	!wholeWords ? display.contains(searchText, caseSensitivity)
+							: containsWholeWordOccurrence(display, searchText, caseSensitivity);
+	};
+
+	if(_type == columnType::scale)
+	{
+		//A scale display is a formatted number, Inf/-Inf/NaN, or the missing marker: a search that
+		//contains no digit and equals none of those can never match - skip without touching a row.
+		//All four strings are computed through the very function the displays themselves use, so
+		//the allowlist is exact rather than guessed.
+		const QString marker	= tq(doubleToDisplayString(EmptyValues::missingValueDouble,		true, false, true));
+		const QString inf		= tq(doubleToDisplayString( std::numeric_limits<double>::infinity(),	true, false, true));
+		const QString nan		= tq(doubleToDisplayString( std::numeric_limits<double>::quiet_NaN(),	true, false, true));
+
+		const bool skipWholeColumn =	!std::any_of(searchText.cbegin(), searchText.cend(), [](QChar c){ return c.isDigit(); })
+									&&	searchText.compare(marker, Qt::CaseInsensitive) != 0
+									&&	searchText.compare(inf,    Qt::CaseInsensitive) != 0
+									&&	searchText.compare(nan,    Qt::CaseInsensitive) != 0;
+
+		if(skipWholeColumn)
+			return matches;
+
+		for(size_t row = 0; row < rowCount(); row++)
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+
+		return matches;
+	}
+
+	if(!_hasLabels)
+	{
+		//A non-scale column without labels displays its raw strings (or formatted doubles)
+		for(size_t row = 0; row < rowCount(); row++)
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+
+		return matches;
+	}
+
+	//Labeled: test each label display ONCE (the word borders live in the display string, so the
+	//whole-word test runs there too), then answer per row by ints-id - one int read and a set
+	//lookup, using the existing label maps.
+	std::unordered_set<int> matchedIds;
+
+	for(const Label * label : _labels)
+		if(label && matchesDisplay(tq(label->getDisplay(true, true))))
+			matchedIds.insert(label->intsId());
+
+	for(size_t row = 0; row < rowCount(); row++)
+	{
+		const int intsId = _ints[row];
+
+		if(intsId == EmptyValues::missingValueInteger)
+		{
+			//An empty cell shows the fancy missing display: compare its actual string. Usually a
+			//handful of rows; a fully-empty column degenerates to this per-row path.
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+		}
+		else if(matchedIds.count(intsId) > 0)
+			matches.push_back(int(row));
+		else if(!labelByIntsId(intsId)) //an orphaned ints entry displays the missing marker
+		{
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+		}
+	}
+
+	return matches;
 }
 
 std::string Column::getShadow(size_t row, bool fancyEmptyValue, bool sepas) const

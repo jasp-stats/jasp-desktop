@@ -62,6 +62,7 @@ class JaspTheme : public QQuickItem
 
 	Q_PROPERTY(QColor             itemHighlight                   READ itemHighlight                   WRITE setItemHighlight                   NOTIFY itemHighlightChanged                   )
 	Q_PROPERTY(QColor             itemHoverColor                  READ itemHoverColor                  WRITE setItemHoverColor                  NOTIFY itemHoverColorChanged                  )
+	Q_PROPERTY(QColor             findMatchColor                  READ findMatchColor                  WRITE setFindMatchColor                  NOTIFY findMatchColorChanged                  )
 	Q_PROPERTY(QColor             itemSelectedColor               READ itemSelectedColor               WRITE setItemSelectedColor               NOTIFY itemSelectedColorChanged               )
 	Q_PROPERTY(QColor             itemSelectedNoFocusColor        READ itemSelectedNoFocusColor        WRITE setItemSelectedNoFocusColor        NOTIFY itemSelectedNoFocusColorChanged        )
 
@@ -231,6 +232,7 @@ public:
 	QColor				buttonBorderColorHovered()			const	{ return _buttonBorderColorHovered; }
 	QColor				itemHighlight()						const	{ return _itemHighlight; }
 	QColor				itemHoverColor()					const	{ return _itemHoverColor; }
+	QColor				findMatchColor()					const	{ return _findMatchColor; }
 	QColor				itemSelectedColor()					const	{ return _itemSelectedColor; }
 	QColor				itemSelectedNoFocusColor()			const	{ return _itemSelectedNoFocusColor; }
 	QColor				borderColor()						const	{ return _borderColor; }
@@ -374,6 +376,7 @@ signals:
 	void buttonBorderColorHoveredChanged(QColor buttonBorderColorHovered);
 	void itemHighlightChanged(QColor itemHighlight);
 	void itemHoverColorChanged(QColor itemHoverColor);
+	void findMatchColorChanged(QColor findMatchColor);
 	void itemSelectedColorChanged(QColor itemSelectedColor);
 	void itemSelectedNoFocusColorChanged(QColor itemSelectedNoFocusColor);
 	void borderColorChanged(QColor borderColor);
@@ -511,6 +514,7 @@ public slots:
 	void setButtonBorderColorHovered(QColor buttonBorderColorHovered);
 	void setItemHighlight(QColor itemHighlight);
 	void setItemHoverColor(QColor itemHoverColor);
+	void setFindMatchColor(QColor findMatchColor);
 	void setItemSelectedColor(QColor itemSelectedColor);
 	void setItemSelectedNoFocusColor(QColor itemSelectedNoFocusColor);
 	void setBorderColor(QColor borderColor);
@@ -657,6 +661,7 @@ private:
 						_buttonBorderColorHovered,
 						_itemHighlight,
 						_itemHoverColor,
+						_findMatchColor,
 						_itemSelectedColor,
 						_itemSelectedNoFocusColor,
 						_borderColor,

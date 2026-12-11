@@ -282,10 +282,24 @@ Item
 					forceActiveFocus();
 				}
 
+				//The one Ctrl+F of the main window. Both this results search and the data view's find bar want
+				//it, and two enabled shortcuts on one key cancel each other out (Qt reports them as ambiguous and
+				//runs neither), so this shortcut decides: the results search when there are results to search
+				//and the focus is not in the data panel, the data find bar otherwise - also when nothing in the
+				//data view has the focus yet, e.g. right after loading data or clicking the ribbon.
+				//On macOS "Ctrl" is Cmd, the platform's find key; the physical Control key (Meta) is accepted too.
 				Shortcut
 				{
-					sequences:		["Ctrl+F"]
-					onActivated: 	searchBar.startSearching()
+					sequences:		MACOS ? ["Ctrl+F", "Meta+F"] : ["Ctrl+F"]
+					onActivated:
+					{
+						if(hasAnalysis && !focusIsInside(dataPanel.Window.activeFocusItem, dataPanel))
+							searchBar.startSearching()
+						else if(dataPanel.visible)
+							dataPanel.openDataFind()
+					}
+					
+					function focusIsInside(focusItem, container) { for(var item = focusItem; item; item = item.parent) if(item === container) return true; return false }
 				}
 
 				function search(thisText) { if(resultsView) resultsView.findText(thisText); }

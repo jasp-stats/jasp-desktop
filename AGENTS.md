@@ -27,8 +27,9 @@ xvfb-run build/Tests/JASPTest testSyncerStartStopFileSyncing  # single test by n
 ctest -R testDataImport --output-on-failure             # or via ctest
 ```
 
-Test names (use `-functions` on binary to list all). There are TWELVE test executables (the `qt_add_executable` targets in `Tests/CMakeLists.txt`) — verify against ALL of them:
+Test names (use `-functions` on binary to list all). There are THIRTEEN test executables (the `qt_add_executable` targets in `Tests/CMakeLists.txt`) — verify against ALL of them:
 - `JASPTest` — data import + syncer tests (slots in `Tests/testall.{h,cpp}`); also hosts the CLI sync-chain tests (`testCliSyncExportChain*`, `testCliSyncExportWaitsForAnalysesToSettle`), which construct a real `MainWindow` in backendless mode, without QML UI or R engines (set `JASP_TEST_BACKENDLESS=1` / see `_newMainWindowWithExitSpy` in Tests/testall.cpp)
+- `JASPTestEditing` — the data-editing regression suite (slots in `Tests/testediting.{h,cpp}`): drives a real `MainWindow` backendless (like `JASPTest`'s CLI tests) WITH the QML data view, and pins that every editing action becomes visible and survives undo/redo
 - `JASPTestParsedArgs` — command-line argument parsing (depends on `JASPDesktopLib`); PRO-only flags are exercised in both modes via `AppInfo::setProMode`, no PRO build required
 - `JASPTestEngine` — engine integration tests
 - `JASPTestDebugData`, `JASPTestCsvPrev`, `JASPTestDbMigration`, `JASPQuickTest`
@@ -44,8 +45,9 @@ Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails o
 To build and run everything in one go (Linux; on macOS drop `xvfb-run`, `QT_QPA_PLATFORM=offscreen` suffices):
 
 ```bash
-cmake --build build --target JASPEngine JASPTest JASPTestParsedArgs JASPTestEngine JASPTestEngineImages JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext JASPTestBatchResult JASPTestBatchInputsModel JASPTestJsonDiff
+cmake --build build --target JASPEngine JASPTest JASPTestEditing JASPTestParsedArgs JASPTestEngine JASPTestEngineImages JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext JASPTestBatchResult JASPTestBatchInputsModel JASPTestJsonDiff
 xvfb-run build/Tests/JASPTest
+xvfb-run build/Tests/JASPTestEditing
 xvfb-run build/Tests/JASPTestParsedArgs
 xvfb-run build/Tests/JASPTestEngine
 xvfb-run build/Tests/JASPTestEngineImages
@@ -105,6 +107,11 @@ Common → CommonData → QMLComponents → JASPEngine / JASPDesktopLib → JASP
 ## Qt quirks
 
 - Tests use `QApplication` (Widgets-based), need a display. Use `xvfb-run` on Linux; `QT_QPA_PLATFORM=offscreen` on macOS.
+- **A QML MouseArea drag dies when its item is hidden mid-delivery**: hiding (or unparenting) the grabber or an ancestor cancels the mouse grab, and the pooled item coming back does not restore it (`onReleased` never fires either). Anything that runs the full store/rebuild (`DataSetViewBase::calculateCellSizesAndClear` → `storeAllItems`) from inside a press/`onPositionChanged` handler must not touch the items the drag holds — column resize therefore updates layout in place (`resizeColumnLive`) during the drag and only reconciles on release. The same quirk applies to a press that *commits an edit* (commit → `dataChanged` → width change → full rebuild kills the drag it just started): while a press/drag is in flight the width-triggered rebuild defers to the release (`_pressActive`/`_rebuildQueuedForPress`).
+- **QML ids do not resolve across file extraction**: an id used by a file's *outer* document (e.g. a `Shortcut` in DataTableView.qml referencing `dataFindInput` that lives in DataTableViewFind.qml) is an unresolved reference that only throws when the handler runs — never at load, easily untested. When extracting QML into its own file, route through the instantiation id (`dataFindContent.searchNow(...)`), not the inner ids.
+- **A stale SortedData mapping is announced, not served**: between a structure change and its queued re-sort, `mapToSource`/`mapFromSource` serve the storage order, so the proxies above build their row mappings through that window. A rebuild that starts stale must emit the layout signals *even when the permutation came out identical* (the observers need the re-map); only a rebuild from a valid stamp with an unchanged permutation may stay silent (the churn-free scoped edit). `testPlainEditDoesNotChurnTheView` and `testSortedDeliveryOrderMatchesView` guard the two sides.
+- Synthesized drag tests: `QTest::mouseMove` never moves with buttons held; send `QMouseEvent`s via `QCoreApplication::sendEvent` on the `QQuickWindow` instead (note Qt 6.12's ctor argument order: `type, local, global, button, buttons, modifiers`). See `sendWindowMouseEvent` in Tests/testediting.cpp.
+- A fresh worktree build has no `build/Resources` (they are copied only by the `JASP` target's POST_BUILD): run `cmake -E copy_directory Resources build/Resources` before launching test binaries, or they abort with "Could not find *any* qm-files!".
 - `PreferencesModel::prefs()` is still null inside the early `MainWindow` ctor (the model is constructed a few lines later in that same ctor); anything read there must be `this`-free (static `Settings`/static overrides only) — that is how the RPC server reads its host/port.
 - `#ifdef NOT_IGNORING_SYNCHING` — never defined anywhere, dead code.
 - `FileEvent::FileSyncData` — was dead/never existed, now added to enum.

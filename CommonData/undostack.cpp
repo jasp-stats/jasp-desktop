@@ -200,6 +200,11 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 	JASPTIMER_SCOPE(PasteSpreadsheetCommand::PasteSpreadsheetCommand);
 	
 	setText(QObject::tr("Paste values at row '%1' column '%2'").arg(rowName(_row)).arg(columnName(_col)));
+
+	//Sizes before the paste: undo must also take away rows/columns that the paste added (Excel
+	//semantics: undoing a paste that extended the table restores the smaller table).
+	_oldRowCount	= int(dataSet()->rowCount());
+	_oldColCount	= int(dataSet()->columnCount());
 	
 	auto isSelected = [&](int R, int C)
 	{
@@ -223,6 +228,14 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 void PasteSpreadsheetCommand::undo()
 {
 	dataSet()->pasteSpreadsheet(_row, _col, _oldValues, _oldLabels, {}, _oldColNames, _selected);
+
+	//A paste that grew the table shrinks back on undo: the old values are restored into the original
+	//rectangle first (above), so nothing of the old content can be lost with the extra rows/columns.
+	if(int(dataSet()->rowCount()) > _oldRowCount)
+		dataSet()->removeRows(_oldRowCount, dataSet()->rowCount() - _oldRowCount);
+
+	if(int(dataSet()->columnCount()) > _oldColCount)
+		dataSet()->removeColumns(_oldColCount, dataSet()->columnCount() - _oldColCount);
 }
 
 void PasteSpreadsheetCommand::redo()
@@ -668,6 +681,29 @@ void SetRFilterCommand::redo()
 
 	_oldRFilter = _filter->rFilterQ();
 	_filter->setRFilterQ(_newRFilter);
+}
+
+SetFilterSortCommand::SetFilterSortCommand(Filter * filter, const QString & newSortColumn, bool newAscending)
+	: UndoModelCommand(), _filter{filter}, _newSortColumn{newSortColumn}, _newAscending{newAscending}
+{
+	setText(newSortColumn.isEmpty() ? QObject::tr("Remove row sort") : QObject::tr("Sort rows on column '%1'").arg(newSortColumn));
+}
+
+void SetFilterSortCommand::undo()
+{
+	if(_filter)
+		_filter->setSortQ(_oldSortColumn, _oldAscending);
+}
+
+void SetFilterSortCommand::redo()
+{
+	if(!_filter)
+		return;
+
+	_oldSortColumn	= _filter->sortColumnNameQ();
+	_oldAscending	= _filter->sortAscending();
+
+	_filter->setSortQ(_newSortColumn, _newAscending);
 }
 
 CreateComputedColumnCommand::CreateComputedColumnCommand(DataSet * data, const QString &name, columnType colType, computedColumnType codeType)

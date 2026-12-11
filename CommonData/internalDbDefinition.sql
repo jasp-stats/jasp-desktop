@@ -35,6 +35,8 @@ CREATE TABLE Filters (
 	errorMsg		TEXT,
 	invalidated		INT DEFAULT 1,
 	revision		INT DEFAULT 0, 
+	sortColumn		TEXT	NULL,
+	sortDescending	INT		NULL,
 	
 	FOREIGN KEY(dataSet) REFERENCES DataSets(id)
 );
@@ -59,6 +61,7 @@ CREATE TABLE Columns
 	constructorJson		TEXT	NULL, 
 	analysisID			INT		NULL, 
 	emptyValuesJson		TEXT	NULL,
+	displayWidth		INT		NULL,
 	revision			INT		DEFAULT 0, 
 	
 	FOREIGN KEY(dataSet) REFERENCES DataSets(id)

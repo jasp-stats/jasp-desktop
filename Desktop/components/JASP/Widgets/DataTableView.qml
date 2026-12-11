@@ -31,6 +31,53 @@ FocusScope
 	property alias isMainDataViewer:		dataTableView.isMainDataViewer
 	property real calculatedMinimumHeight:	200 * jaspTheme.uiScale + (!computeDataSetPanel.visible ? 0 : computeDataSetPanel.height + jaspTheme.generalAnchorMargin)
 
+	//Find bar: opened with Ctrl+F, searched through the view's find machinery so it walks exactly
+	//the shown cells the user sees. F3/Shift+F3 repeat the last search; while the grid itself has
+	//focus those keys are handled by DataSetViewBase (its ShortcutOverride suppresses these).
+	//Ctrl+F itself lives in MainPage.qml: the results page wants the same key for "Search in results",
+	//and two enabled shortcuts on one key cancel each other out, so that single shortcut decides which
+	//one opens and calls openFind() (through DataPanel.openDataFind) for the data.
+	function openFind() { dataFindBar.openFind() }
+	
+	//Fired when the focus is anywhere outside the grid (there the grid's own key handling owns F3).
+	//The search itself goes through the find content's one funnel, which remembers the text first
+	//so the grid's own F3 (which reads the remembered search) is never behind the field. NB: the
+	//ids of the find controls live in DataTableViewFind.qml and are NOT visible from here - going
+	//through dataFindContent is also what keeps these handlers resolving at all.
+	Shortcut
+	{
+		sequence:		"F3"
+		enabled:		findShortcutsEnabled
+		onActivated:	dataFindContent.searchNow(true)
+	}
+
+	Shortcut
+	{
+		sequence:		"Shift+F3"
+		enabled:		findShortcutsEnabled
+		onActivated:	dataFindContent.searchNow(false)
+	}
+
+	//The data side owns F3/Shift+F3 only while the focus is somewhere inside the data panel (the
+	//grid handles it itself when IT has the focus; the find bar and the variables/filter windows
+	//are the "outside the grid" cases these Shortcuts exist for). On the results page the focus is
+	//outside, and there the results search owns the key - mirroring MainPage.qml's single Ctrl+F
+	//decision that keeps two shortcuts on one key from cancelling each other out. DataPanel binds
+	//this, since the panel is the scope that can see both sides.
+	property bool findShortcutsEnabled: true
+	
+	//Go to row/column: the small input in the status bar. A bare integer (or #N) jumps to that row
+	//number in the current column, any other text to the column by name/title.
+	Shortcut
+	{
+		sequences:		["Ctrl+G"]
+		onActivated:
+		{
+			goToInput.forceActiveFocus()
+			goToInput.selectAll()
+		}
+	}
+
 	Rectangle
 	{
 		color:			jaspTheme.white
@@ -91,7 +138,7 @@ FocusScope
 			anchors.top:			dataStatusBar.bottom
 			anchors.left:			parent.left
 			anchors.right:			parent.right
-			anchors.bottom:			computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
+			anchors.bottom:			dataFindBar.visible ? dataFindBar.top : computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
 
 			itemHorizontalPadding:	8 * jaspTheme.uiScale
 			itemVerticalPadding:	8 * jaspTheme.uiScale
@@ -120,7 +167,9 @@ FocusScope
 					{ text: qsTr("Cut"),			shortcut: qsTr("%1+X").arg(ctrlCmd),										func: function() { dataTableView.view.cut(point) },				icon: "menu-data-cut",		enabled: !isVirtual				},
 					{ text: qsTr("Copy"),			shortcut: qsTr("%1+C").arg(ctrlCmd),										func: function() { dataTableView.view.copy(point) },			icon: "menu-data-copy",		enabled: !isVirtual				},
 					{ text: qsTr("Paste"),			shortcut: qsTr("%1+V").arg(ctrlCmd),										func: function() { dataTableView.view.paste(point)},			icon: "menu-data-paste"										},
-					{ text: qsTr("Clear cells"),	shortcut: qsTr("Del"),														func: function() { dataTableView.view.cellsClear(); },			icon: "menu-cells-clear",	enabled: !isVirtual				},
+					{ text: qsTr("Fill down"),		shortcut: qsTr("%1+D").arg(ctrlCmd),										func: function() { dataTableView.view.fillDown(); },										enabled: !isVirtual				},
+					{ text: qsTr("Fill right"),																					func: function() { dataTableView.view.fillRight(); },										enabled: !isVirtual				},
+					{ text: qsTr("Clear cells"),	shortcut: qsTr("Del"),														func: function() { dataTableView.view.cellsClear(point); },		icon: "menu-cells-clear",	enabled: !isVirtual				},
 					{ text: qsTr("Undo: %1").arg(dataTableView.view.undoText()),	shortcut: qsTr("%1+Z").arg(ctrlCmd),		func: function() { dataTableView.view.undo() },					icon: "menu-undo",			enabled: dataTableView.view.undoText() !== ""	},
 					{ text: qsTr("Redo: %1").arg(dataTableView.view.redoText()),	shortcut: qsTr("%1+Shift+Z").arg(ctrlCmd),	func: function() { dataTableView.view.redo() },					icon: "menu-redo",			enabled: dataTableView.view.redoText() !== ""	},
 				]
@@ -130,7 +179,7 @@ FocusScope
 				{
 					menuModel.push({ text: "---" })
 					if (isCell)
-						menuModel.push({ text: qsTr("Select row"),									func: function() { dataTableView.view.rowSelect(			rowIndex) },					icon: "menu-row-select"				})
+						menuModel.push({ text: qsTr("Select row"),									func: function() { dataTableView.view.select(				rowIndex, -1) },				icon: "menu-row-select"				})
 					menuModel.push(
 						{ text: qsTr("Insert row above"),											func: function() { dataTableView.view.rowInsertBefore(		rowIndex) },					icon: "menu-row-insert-before"		},
 						{ text: qsTr("Insert row below"),											func: function() { dataTableView.view.rowInsertAfter(		rowIndex) },					icon: "menu-row-insert-after"		},
@@ -141,7 +190,7 @@ FocusScope
 				{
 					menuModel.push({ text: "---" });
 					if (isCell)
-						menuModel.push({ text: qsTr("Select column"),								func: function() { dataTableView.view.columnSelect(			columnIndex) },					icon: "menu-column-select"			})
+						menuModel.push({ text: qsTr("Select column"),								func: function() { dataTableView.view.select(				-1, columnIndex) },				icon: "menu-column-select"			})
 					menuModel.push(
 						{ text: qsTr("Delete column"),												func: function() { dataTableView.view.columnsDelete(		columnIndex) },					icon: "menu-column-remove"			},
 						{ text: qsTr("Insert column before"),										func: function() { dataTableView.view.columnInsertBefore(	columnIndex)				},	icon: "menu-column-insert-before"	},
@@ -151,6 +200,9 @@ FocusScope
 						{ text: qsTr("Insert constructor column after"),							func: function() { dataTableView.view.columnInsertAfter(	columnIndex, true, false)	},	icon: "menu-column-insert-after"	},
 						{ text: qsTr("Insert R column before"),										func: function() { dataTableView.view.columnInsertBefore(	columnIndex, true, true)	},	icon: "menu-column-insert-before"	},
 						{ text: qsTr("Insert R column after"),										func: function() { dataTableView.view.columnInsertAfter(	columnIndex, true, true)	},	icon: "menu-column-insert-after"	},
+						{ text:	"---" })
+					menuModel = menuModel.concat(sortMenuEntries(columnIndex))
+					menuModel.push(
 						{ text:	"---" },
 						{ text: qsTr("Reverse values"),												func: function() { dataTableView.view.columnReverseValues(	columnIndex)				},	icon: "menu-column-reverse-values"	},
 						{ text: qsTr("Order labels by values"),										func: function() { dataTableView.view.columnautoSortByValues(	columnIndex)				},	icon: "menu-column-order-by-values"	}
@@ -158,6 +210,29 @@ FocusScope
 
 				 }
 
+				showMenu(fromItem, globalPos, menuModel, qsTr("Context menu"));
+			}
+
+			//The three row-sort entries, with the check-mark on the current state of the filter's sort
+			//spec: shared by the column context menu and the header's sort popup, which must offer
+			//exactly the same options (like the variables list's SortMenuModel/SortMenuButton).
+			function sortMenuEntries(columnIndex)
+			{
+				var state	= dataSetModel.rowSortStateForColumn(columnIndex)
+				var check	= jaspTheme.currentIconPath() + "check-mark.png"
+
+				return	[
+							{ text: qsTr("None"),				func: function() { dataSetModel.clearRowSort() },						iconSource: state === 0 ? check : ""	},
+							{ text: qsTr("Sort by name A-Z"),	func: function() { dataSetModel.sortColumn(columnIndex, true) },		iconSource: state === 1 ? check : ""	},
+							{ text: qsTr("Sort by name Z-A"),	func: function() { dataSetModel.sortColumn(columnIndex, false) },		iconSource: state === 2 ? check : ""	},
+						]
+			}
+
+			//Turns a menuModel (text/func/icon/iconSource/shortcut/enabled entries, "---" separators)
+			//into the parallel arrays CustomMenu.show expects. An empty menuTitle omits the key, which
+			//keeps CustomMenu's own default title - exactly like not passing the key at all.
+			function showMenu(fromItem, globalPos, menuModel, menuTitle)
+			{
 				var menuText		= []
 				var menuShortcuts	= []
 				var menuFunctions	= []
@@ -167,10 +242,12 @@ FocusScope
 				for (var i = 0; i < menuModel.length; i++)
 				{
 					var menu = menuModel[i]
-					
+
 					menuText		.push(!menu.hasOwnProperty("text")		? "???"			: menu["text"]								)
 					menuFunctions	.push(!menu.hasOwnProperty("func")		? function() {} : menu["func"]								)
-					menuIcons		.push(!menu.hasOwnProperty("icon")		? ""			: jaspTheme.iconPath + menu["icon"] + ".svg")
+					//iconSource carries a complete path (e.g. a png like the check-mark); icon is a name inside the theme icon dir (svg)
+					menuIcons		.push( menu.hasOwnProperty("iconSource")? menu["iconSource"]
+											: !menu.hasOwnProperty("icon")	? ""			: jaspTheme.iconPath + menu["icon"] + ".svg")
 					menuShortcuts	.push(!menu.hasOwnProperty("shortcut")	? ""			: menu["shortcut"]							)
 					menuEnabled		.push(!menu.hasOwnProperty("enabled")	? true			: menu["enabled"]							)
 				}
@@ -181,7 +258,6 @@ FocusScope
 					"icons":		menuIcons,
 					"shortcut":		menuShortcuts,
 					"enabled":		menuEnabled,
-					"menuTitle":	qsTr("Context menu"),
 					"functionCall": function (index)
 					{
 						menuFunctions[index]();
@@ -189,99 +265,23 @@ FocusScope
 					}
 				};
 
+				if(menuTitle !== "")
+					props["menuTitle"] = menuTitle;
+
 				var fromItemPos = fromItem.mapFromGlobal(globalPos.x, globalPos.y)
 
 				customMenu.show(fromItem, props, fromItemPos.x, fromItemPos.y);
 			}
 
-			Keys.onPressed: (event) =>
+			//The sort popup: the same three options and check-mark presentation the variables list's
+			//sort menu (SortMenuModel/SortMenuButton) uses, driven from the filter's sort spec.
+			function showSortMenu(fromItem, globalPos, columnIndex)
 			{
-				var controlPressed	= Boolean(event.modifiers & Qt.ControlModifier);
-				var shiftPressed	= Boolean(event.modifiers & Qt.ShiftModifier  );
-
-				switch(event.key)
-				{
-				case Qt.Key_Delete:
-					event.accepted = true;
-					dataTableView.view.cellsClear();
-					break;
-
-				case Qt.Key_A:
-					if(controlPressed)
-					{
-						event.accepted = true;
-						dataTableView.view.selectAll();
-					}
-					break;
-									
-				case Qt.Key_C:
-					if(controlPressed && dataTableView.view.selectionMin.x >= 0 && dataTableView.view.selectionMin.y >= 0)
-					{
-						dataTableView.view.copy();
-						event.accepted = true;
-					}
-					break;
-		
-				case Qt.Key_X:
-					if(controlPressed && dataTableView.view.selectionMin.x >= 0 && dataTableView.view.selectionMin.y >= 0)
-					{
-						dataTableView.view.cut();
-						event.accepted = true;
-					}
-					break;
-		
-				case Qt.Key_V:
-					if(controlPressed && dataTableView.view.selectionMin.x >= 0 && dataTableView.view.selectionMin.y >= 0)
-					{
-						dataTableView.view.paste();
-						event.accepted = true;
-					}
-					break;
-
-				case Qt.Key_Home:
-						event.accepted = true;
-						mainWindowRoot.changeFocusToFileMenu();
-						break;
-									
-				
-				case Qt.Key_PageUp:
-					event.accepted = true;
-					if(shiftPressed)	contentX = Math.max(0, contentX - width)
-					else				contentY = Math.max(0, contentY - height)
-					break;
-								
-				case Qt.Key_PageDown:
-					event.accepted = true; 
-					if(shiftPressed)	contentX = Math.min(contentWidth  - width,  contentX + width)
-					else				contentY = Math.min(contentHeight - height, contentY + height)
-					break;
-				
-				case Qt.Key_Down:
-					event.accepted = true;
-					budgeDown();
-					break;
-				
-				case Qt.Key_Up:
-					event.accepted = true;
-					budgeUp();
-					break;
-				
-				case Qt.Key_Left:
-					event.accepted = true;
-					budgeLeft();
-					break;
-				
-				case Qt.Key_Right:
-					event.accepted = true;
-					budgeRight();
-					break;
-									
-				default:
-					event.accepted = false;
-					break;
-				}
+				showMenu(fromItem, globalPos, sortMenuEntries(columnIndex), "");
 			}
 
+			//Keyboard handling (navigation, editing, clipboard, undo/redo) lives in DataSetViewBase (C++).
+			//The in-cell editor forwards its keys through DataSetViewBase::handleEditKey.
 
 			editDelegate:			DataTableViewEdit {}
 			itemDelegate:			DataTableViewItem {}
@@ -388,12 +388,19 @@ FocusScope
 					{
 						id:						columnFilterInput
 						text:					""
-						placeholderText:		qsTr("Columnfilter")
+						placeholderText:		qsTr("Column filter")
 						font:					jaspTheme.font
 						color:					jaspTheme.textEnabled
 						onTextChanged:			dataSetModel.columnFilter = text
 						height:					rowLayoutStatusBar.height
 						padding:				0
+						
+						hoverEnabled:				true
+						ToolTip.visible:			hovered
+						ToolTip.text:				qsTr("Type part of a column name to show only the columns whose names contain it (case-sensitive)")
+						ToolTip.timeout:			5000
+						ToolTip.delay:				500
+						ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 						
 						background:				Rectangle
 						{
@@ -406,6 +413,73 @@ FocusScope
 						}
 					}
 					
+					//Go to row/column (Ctrl+G): a bare integer (or #N) jumps to that 1-based row number
+					//in the current column, any other text to the column by name/title. Unknown input
+					//briefly marks the field and reverts it.
+					TextField
+					{
+						id:						goToInput
+						placeholderText:		qsTr("Go to")
+						font:					jaspTheme.font
+						color:					jaspTheme.textEnabled
+						height:					rowLayoutStatusBar.height
+						padding:				0
+						
+						hoverEnabled:				true
+						ToolTip.visible:			hovered
+						ToolTip.text:				qsTr("Type a row number or a column name and press Enter to go there (%1)").arg(MACOS ? qsTr("Cmd+G") : qsTr("Ctrl+G"))
+						ToolTip.timeout:			5000
+						ToolTip.delay:				500
+						ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
+						
+						property bool notFound: false
+						
+						background:				Rectangle
+						{
+							color:				jaspTheme.controlBackgroundColor
+							border.color:		goToInput.notFound ? jaspTheme.red : jaspTheme.buttonBorderColor
+							border.width:		1
+							radius:				jaspTheme.borderRadius
+							implicitWidth:		100 * jaspTheme.uiScale
+							implicitHeight:		rowLayoutStatusBar.height
+						}
+						
+						onAccepted:
+						{
+							if(text.trim() === "")
+								return
+							
+							if(dataTableView.view.goTo(text))
+							{
+								text		= ""
+								notFound	= false
+								dataTableView.view.forceActiveFocus()
+							}
+							else
+							{
+								text		= ""
+								notFound	= true
+								goToFeedbackTimer.restart()
+							}
+						}
+						
+						Timer
+						{
+							id:				goToFeedbackTimer
+							interval:		1500
+							onTriggered:	goToInput.notFound = false
+						}
+					}
+					
+					Text
+					{
+						id:						selectionStatsText
+						text:					dataTableView.view.selectionStats
+						visible:				text !== ""
+						font:					jaspTheme.font
+						color:					jaspTheme.textEnabled
+					}
+					
 	
 					//Text
 					//{
@@ -416,6 +490,46 @@ FocusScope
 					//}
 					
 				}
+			}
+		}
+		
+		//The Find bar: a strip directly under the grid, hidden until Ctrl+F (or the find shortcut)
+		//opens it; the grid gets shorter while it is shown. Typing here never reaches the grid's
+		//typing-to-edit. Escape or its close button hides it again: the find-match color goes and the
+		//grid gets the focus back.
+		Rectangle
+		{
+			id:				dataFindBar
+			objectName:		"dataFindBar"
+			visible:		false
+			color:			jaspTheme.grayMuchLighter	//like the status bar above the grid
+			border.color:	jaspTheme.grayLighter
+			border.width:	1
+			height:			dataFindContent.implicitHeight
+			
+			anchors
+			{
+				left:		parent.left
+				right:		parent.right
+				bottom:		computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
+			}
+			
+			property bool showReplace:	false
+			
+			//Replacing writes cells, and cells are only editable in the data (editing) mode
+			onShowReplaceChanged: if(showReplace && !ribbonModel.dataMode) ribbonModel.dataMode = true
+			
+			//The find logic lives in DataTableViewFind.qml: this bar only hosts it and owns what
+			//the rest of the window (and the tests) see - visibility, showReplace and the two entry points.
+			function openFind()	{ dataFindContent.openFind() }	//Ctrl+F (MainPage) and DataPanel.openDataFind come in here
+			function closeFind()	{ dataFindContent.closeFind() }	//the close button and Escape call this inside the content
+			
+			DataTableViewFind
+			{
+				id:				dataFindContent
+				anchors.fill:	parent
+				dataFindBar:	dataFindBar
+				dataTableView:	dataTableView
 			}
 		}
 		

@@ -15,6 +15,11 @@ Rectangle
 		dataTableView.focusAndEdit();
 	}
 
+	function openDataFind()
+	{
+		dataTableView.openFind();
+	}
+
 	color:			jaspTheme.uiBackground
 
 	property int leftHandSpace: 0 //Used to allow splithandler to move out of the screen on the left a bit.
@@ -98,6 +103,18 @@ Rectangle
 			onDoubleClicked:			ribbonModel.showData()
 			isMainDataViewer:			true
 			SplitView.minimumHeight:	calculatedMinimumHeight
+
+			//The data side owns F3/Shift+F3 while the focus is inside this panel; on the results
+			//page (focus outside) the results search owns the key - the same split MainPage.qml's
+			//Ctrl+F decision makes. The panel is the scope that can see both sides, hence the gate
+			//lives here and not in DataTableView.
+			findShortcutsEnabled:
+			{
+				for(var it = dataTableView.Window.activeFocusItem; it; it = it.parentItem)
+					if(it === rootDataset)
+						return true;
+				return false;
+			}
         }
 
 		handle: Rectangle

@@ -100,6 +100,8 @@ public:
 			bool					setNameQ(			const QString	  & name			);
 			void					setTitle(			const std::string & title			);
 			void					setTitleQ(			const QString	  & title			);
+			int						displayWidth()							const;
+			void					setDisplayWidth(	int					width			); ///< User-dragged column width in pixels, <= 0 means auto. Presentation state: persisted but not undoable and never re-runs analyses.
 			void					setHasLabels(		bool				haveLabels		);
 			bool					setRCode(			const std::string & rCode			);
 			bool					setRCodeQ(			const QString	  & rCode			);
@@ -201,6 +203,15 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			std::string				getValue(				size_t row,	bool fancyEmptyValue = false, bool ignoreEmptyValue = false, bool sepas = true, columnType asType = columnType::unknown)	const; ///< Returns the ("original") value. Basically whatever the user would like to see as value. Stored internally as json
 			std::string				getDisplay(				size_t row,	bool fancyEmptyValue = true, bool sepas = true)									const;
 			std::string				getShadow(				size_t row,	bool fancyEmptyValue = true, bool sepas = true)									const;
+			///All raw rows whose DISPLAY matches the search - the strings the user sees (label
+			///displays and the fancy missing marker included, exactly what the model's DisplayRole
+			///serves), in ascending row order. Labeled columns test each label display once and
+			///then answer per row by ints-id (the existing label maps, no new admin); other
+			///columns compare the row's display directly. A scale column whose displays can never
+			///contain the search (a search without digits that is not Inf/-Inf/NaN/the missing
+			///marker) answers empty without touching a single row. The find machinery's per-cell
+			///match lives here, where the data is.
+			intvec					matchingRows(			const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords)	const;
 			std::string				getLabel(				size_t row,	bool fancyEmptyValue = false, bool ignoreEmptyValue = false, bool sepas = true)	const;
 			std::string				getValueIndexNonEmpty(	size_t row,	bool fancyEmptyValue = false, bool ignoreEmptyValue = false, bool sepas = true, columnType asType = columnType::unknown)	const; ///< Returns the ("original") value. Basically whatever the user would like to see as value. Stored internally as json
 			std::string				getDisplayIndexNonEmpty(size_t row,	bool fancyEmptyValue = true, bool sepas = true)									const;
@@ -380,7 +391,8 @@ private:
 									_labelsByDisplay;
 			int						_batchedLabelDepth			= 0,
 									_maxWidthLabel				= -1,
-									_maxWidthValue				= -1;
+									_maxWidthValue				= -1,
+									_displayWidth				= -1;
 	static	bool					_autoSortByValuesByDefault;
 			
 			

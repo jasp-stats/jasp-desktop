@@ -76,7 +76,12 @@ class DataSetViewBase : public QQuickItem
 	Q_PROPERTY(	QPoint					editCoordinates			READ editCoordinates										NOTIFY editCoordinatesChanged		)
 	Q_PROPERTY(	bool					editing					READ editing				WRITE setEditing				NOTIFY editingChanged				)
 	Q_PROPERTY( int						maxColWidth				READ maxColWidth			WRITE setMaxColWidth			NOTIFY maxColWidthChanged			)
-	
+	Q_PROPERTY( int						currentRow				READ currentRow												NOTIFY currentCellChanged			)
+	Q_PROPERTY( int						currentCol				READ currentCol												NOTIFY currentCellChanged			)
+	Q_PROPERTY( QString					selectionStats			READ selectionStats											NOTIFY selectionStatsChanged		)
+	Q_PROPERTY( int						findMatchRow			READ findMatchRow											NOTIFY findMatchChanged				) ///< The cell the find bar found last (-1 = none): colored in every mode, also outside the data (edit) mode where the selection is not drawn
+	Q_PROPERTY( int						findMatchCol			READ findMatchCol											NOTIFY findMatchChanged				)
+
 public:
 
 							DataSetViewBase(QQuickItem *parent = nullptr);
@@ -90,6 +95,12 @@ public:
 	int						itemVerticalPadding()				const	{ return _itemVerticalPadding;		}
 	int						headerHeight()						const	{ return _dataRowsMaxHeight;		}
 	int						rowNumberWidth()					const	{ return _rowNumberMaxWidth;		}
+
+	int						currentRow()						const	{ return _currentRow;				}
+	int						currentCol()						const	{ return _currentCol;				}
+	QString					selectionStats()					const	{ return _selectionStats;			}
+	int						findMatchRow()						const	{ return _findMatchRow;				}
+	int						findMatchCol()						const	{ return _findMatchCol;				}
 
 	double					viewportX()							const	{ return _viewportX;				}
 	double					viewportY()							const	{ return _viewportY;				}
@@ -113,6 +124,12 @@ public:
 	Q_INVOKABLE QQuickItem*	getRowHeader(	int row)					{ return _rowNumberItems.count(row) 	> 0 ? _rowNumberItems[row]->item	: nullptr;	}
 
 	Q_INVOKABLE	bool		clipBoardPasteIsCells()				const;
+
+	///What this view shows (or would show, if the cell were scrolled into the viewport) at (row, col):
+	///the text of an open editor there, else the text a live pooled item shows (read from its context,
+	///so it is the on-screen ground truth even when stale), else exactly what styling a recreation
+	///would set. This is the arbiter for "did my edit become visible in the view".
+	Q_INVOKABLE QString		shownText(			int row, int col)	const;
 	
 	GENERIC_SET_FUNCTION(ViewportX,		_viewportX,		viewportXChanged,	double	)
 	GENERIC_SET_FUNCTION(ViewportY,		_viewportY,		viewportYChanged,	double	)
@@ -181,6 +198,24 @@ signals:
 	void		selectionBudgesRight();	
 	void		editCoordinatesChanged();
 
+	void		currentCellChanged();
+	///Emitted after a find/replace moved the current cell (also via F3/Shift+F3), so the find bar
+	///can refresh its match counter.
+	void		findStateChanged();
+	void		findMatchChanged();
+	///The user invoked a data-editing action while not in the data (editing) mode (a context-menu
+	///entry chosen in the analyses mode, a fill shortcut, ...): ask for the mode switch. QMLComponents
+	///cannot know who owns that mode (the ribbon) - nothing here may depend on Desktop - so the
+	///owner hooks this up when the view is created (MainWindow connects it for the main data
+	///viewer, next to its other ribbon<->view connections). Per action, not per menu-open: a
+	///context menu closes when an entry is chosen anyway, so the switch is invisible to the user.
+	void		dataModeRequested();
+	///Emitted (in content coordinates) whenever a cell should be scrolled into view, e.g. after keyboard navigation.
+	///The Flickable-wrapper in QML listens to this and adjusts contentX/contentY.
+	void		ensureRectVisible(qreal x, qreal y, qreal w, qreal h);
+
+	void		selectionStatsChanged();
+
 	void		maxColWidthChanged();
 	
 public slots:
@@ -215,7 +250,6 @@ public slots:
 
 	    Q_INVOKABLE void        select(						int row, int column,	bool shiftPressed,			bool ctrlCmdPressed);
 	void		selectionClear();
-	void		selectHover(				int row, int column);
 
 	void		columnsAboutToBeInserted(	const QModelIndex &parent, int first, int last);
 	void		columnsAboutToBeRemoved(	const QModelIndex &parent, int first, int last);
@@ -237,7 +271,94 @@ public slots:
 	void		onDataModeChanged(bool dataMode);
 	void		commitLastEdit();
 
+	///Excel-style current-cell navigation. The current cell is the anchor of all keyboard interaction,
+	///separate from the (range) selection and from the edit item.
+	void		setCurrentCell(			int row, int col,	bool extend = false);
+	void		moveCurrentCell(		int dRow, int dCol,	bool extend = false);
+	void		moveCurrentCellWrap(	int direction); ///<Tab/Backtab: move with wrap-around at the row edges
+	void		jumpEdge(				int dRow, int dCol,	bool extend = false); ///<Ctrl+arrows: jump to the edge of the current data region
+	void		pageMoveCurrentCell(	int direction,		bool extend = false);
+	void		startEditingCurrent(); ///<F2 / double-click
+	void		typeIntoCurrentCell(	const QString & text); ///<typing on the current cell starts editing seeded with this text
+	///Key handler for keys arriving from the in-cell editor (focus is with the editor's TextInput, not this item).
+	///Handles commit-and-move (arrows/Enter/Tab), cancel (Escape) and page moves.
+	void		handleEditKey(int key, int modifiers);
+	void		cancelEdit(); ///<Escape: revert the edit (no commit!) and collapse the selection to the current cell
+	void		commitFromEditor(); ///<commit the value currently in the edit item (if any)
+
+	///Find & replace over the shown cells (the filtered rows x shown columns the user sees), walked
+	///in view order. Matching is on the display text (Qt::DisplayRole, so label displays and the
+	///empty-values marker included), case-insensitive unless matchCase. Virtual (blank) rows/columns
+	///are never touched and computed columns are searched but never written.
+	bool		findNext(const QString & searchText, bool matchCase = false, bool wholeWords = false);	///<scan from the cell after the current one, wrapping at the end; moves the current cell to the match
+	bool		findPrev(const QString & searchText, bool matchCase = false, bool wholeWords = false);	///<same, backwards from the cell before the current one
+	bool		replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase = false, bool wholeWords = false);	///<write the replacement through the model's setData (the in-cell editor path) and find the next match
+	int			replaceAll(const QString & searchText, const QString & replaceText, bool matchCase = false, bool wholeWords = false);		///<replace every writable match in the selection when there is one, else the whole shown region, as ONE undo step; returns the number of cells replaced
+	///Match counter for the find bar: "total" = number of matching cells (-1 when the shown region is
+	///too large to count), "current" = 1-based position of the current cell among the matches (0 = not on one).
+	QVariantMap	matchInfo(const QString & searchText, bool matchCase = false, bool wholeWords = false);
+	///The find bar keeps its text/match-case/whole-words here so F3/Shift+F3 can repeat the search from keyPressEvent.
+	void		rememberSearch(const QString & searchText, bool matchCase, bool wholeWords = false);
+	void		clearFindMatch();	///< Drop the find-match color, e.g. when the find bar closes
+
+	///Go-to: a bare integer (or "#<integer>") jumps to that 1-based row number (as shown in the row
+	///header) in the current column, any other text is a column reference resolved case-insensitively
+	///by name first and by title second. Unknown input changes nothing and returns false.
+	bool		goTo(const QString & ref);
+	bool		goToRow(int rowNumber);	///<1-based row number as shown in the row header; keeps the current column
+	int			goToColumnNamed(const QString & ref);	///<jumps (keeping the current row) and returns the view column, -1 when not found
+
+	///Mouse drag range selection: press starts it (anchor set, edit committed), dragging extends
+	///from the anchor, release ends it. Ctrl-click toggles instead of dragging.
+	void		beginDragSelect(		int row, int col,	bool ctrlCmdPressed);
+	void		dragSelect(				int row, int col);
+	void		endDragSelect();
+
+	///The cell delegates forward raw mouse input; all press/drag semantics (plain press = select
+	///+ anchor + draggable, shift = extend from the anchor and keep dragging, ctrl = toggle, no
+	///drag) live here so the QML cannot re-anchor a selection by accident.
+	void		pressCell(				int row, int col,	int modifiers);
+	void		dragCell(				int row, int col,	int modifiers);
+	void		releaseCell();
+
+	///Column resize: the header delegates a drag on their edge handle; the width is only persisted
+	///(through persistColumnWidth) when the drag ends. autoFitColumn drops the override again.
+	void		beginColumnResize(		int column,			double globalX);
+	void		updateColumnResize(		double globalX);
+	void		endColumnResize();
+	void		autoFitColumn(			int column);
+
 protected:
+	void		keyPressEvent(QKeyEvent * event)			override;
+	bool		event(QEvent * event)						override;
+	bool		acceptsKey(int key, int modifiers, const QString & text)	const;
+	void		updateSelectionCache();
+	void		computeSelectionStats();
+
+	///Actions triggered by keyboard shortcuts; DataSetView implements the data-editing ones.
+	virtual void	doCopy()				{}
+	virtual void	doCut()					{}
+	virtual void	doPaste()				{}
+	virtual void	doUndo()				{}
+	virtual void	doRedo()				{}
+	virtual void	clearSelectedCells()	{}
+	virtual void	fillDown()				{}
+	virtual void	fillRight()				{}
+
+	void		finishEdit(bool restoreItem = true);
+	void		ensureCurrentCellVisible();
+	int			lastDataRow()	;
+	int			lastDataColumn()	;
+
+	///Scan the shown cells in view order (row-major) from the cell after (or before) the current
+	///one, wrapping at the ends, and make the first match the current cell.
+	bool		_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward, bool wholeWords = false);
+
+	///Persist a user-dragged column width; DataSetView routes it to the Column (<= 0 = auto again).
+	virtual void	persistColumnWidth(int column, int width) {}
+	///Width-only layout update while a resize drag is in progress (see updateColumnResize): restyles
+	///the live viewport items in place, because the full rebuild would cancel the drag's mouse grab.
+	void			resizeColumnLive(int column);
 	void		calculateCellSizesAndClear(bool clearStorage);
 	void		determineCurrentViewPortIndices();
 	void		storeAllItems() { storeOutOfViewItems(true); }
@@ -334,7 +455,27 @@ protected:
 															_currentViewportRowMax	= -1,
 															_prevEditRow			= -1,
 															_prevEditCol			= -1,
-															_maxColWidth			= -1;
+															_maxColWidth			= -1,
+															_currentRow				= -1,
+															_currentCol				= -1,
+															_selectionAnchorRow		= -1,
+															_selectionAnchorCol		= -1;
+	bool													_cancellingEdit			= false;
+	QPoint													_selectionMinCache		= { -1, -1 },
+															_selectionMaxCache		= { -1, -1 };
+	QString													_selectionStats;
+	bool													_selectionStatsQueued	= false;
+	std::map<int, double>									_colWidthOverrides;					//[col] in-session width overrides, shadowing the persisted ones
+	int														_resizingColumn			= -1;
+	double													_resizeStartGlobalX		= 0,
+															_resizeStartWidth		= 0;
+	bool													_dragSelecting			= false;
+	//A press/drag gesture is in flight (pressCell..releaseCell): while it is, a width-triggered
+	//full relayout must be deferred to the release, because storing (hiding + unparenting) the
+	//pooled items cancels the mouse grab mid-gesture - the press that commits an edit widening its
+	//column would otherwise kill the very drag it started (see resizeColumnLive for the same quirk).
+	bool													_pressActive			= false,
+															_rebuildQueuedForPress	= false;
 	size_t													_linesActualSize		= 0;
 	int64_t													_selectScrollMs			= 0;
 	std::vector<Json::Value>								_copiedColumns;
@@ -345,6 +486,15 @@ protected:
 	QTimer												*	_delayViewportChangedTimer	= nullptr,
 														*	_resetLessTimer				= nullptr;
 	strintmap												_roleNameToRole;
+
+	//The find bar's last search, kept so F3/Shift+F3 can repeat it from keyPressEvent while the
+	//grid has the focus.
+	QString													_findText;
+	bool													_findMatchCase		= false;
+	bool													_findWholeWords		= false;
+	int														_findMatchRow		= -1,
+															_findMatchCol		= -1;
+	void													setFindMatch(int row, int col);
 
 	
 };

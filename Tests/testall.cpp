@@ -43,6 +43,7 @@
 #include "workspace.h"
 #include "undostack.h"
 #include "filter.h"
+#include "sorteddata.h"
 #include "columnencoder.h"
 #include "databridge.h"
 #include "rbridge.h"
@@ -53,12 +54,18 @@
 #include "rsyntax/formulaparser.h"	// emission + re-parse roundtrip
 #include "rsyntax/rsyntax.h"
 #include <limits>
+#include <random>
+#include <QElapsedTimer>
 #include "data/asyncloader.h"
 #include "data/fileevent.h"
 #include "utils.h"
 #include "data/importers/csv/csvparser.h"
 #include "data/datasetloader.h"
 #include "data/expanddataproxymodel.h"
+#include "datasetviewbase.h"
+#include "datasettablemodel.h"
+#include <QKeyEvent>
+#include <QItemSelectionModel>
 #include "archivereader.h"
 #include "datasetprovider.h"
 #include "controls/jaspdoublevalidator.h"
@@ -5638,6 +5645,2441 @@ void TestAll::testDataSetSelectionSurfaceMap()
 			 "the old title is gone from the surface immediately");
 }
 
+//The 5x3 grid both the keyboard-navigation and the mouse-selection tests run on: column 1 has a
+//blank gap in rows 1-2 so the Ctrl+arrow edge-jump has something to jump over, and the mouse test
+//gets the same shape.
+class TinyTableModel : public QAbstractTableModel
+{
+public:
+	int			rowCount(	const QModelIndex & = {})		const	override	{ return 5;	}
+	int			columnCount(const QModelIndex & = {})		const	override	{ return 3;	}
+	QVariant	data(		const QModelIndex & idx, int role = Qt::DisplayRole) const	override
+	{
+		if(role != Qt::DisplayRole)
+			return QVariant();
+
+		static const char * vals[5][3] = {	{ "a",	"1",	"x"	},
+											{ "b",	"",		"y"	},
+											{ "c",	"",		"z"	},
+											{ "d",	"4",	"w"	},
+											{ "e",	"5",	"v"	} };
+		return vals[idx.row()][idx.column()];
+	}
+};
+
+void TestAll::testDataSetViewKeyboardNavigation()
+{
+	TinyTableModel		model;
+	DataSetViewBase		view;
+
+	//No QML engine here, so keep the viewport "invalid" (-1): that skips building pooled delegate
+	//items in viewportChanged and leaves us with the pure navigation state machine to test.
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+
+	view.setModel(&model);
+
+	//setCurrentCell selects exactly that cell and tracks it as current
+	view.setCurrentCell(1, 1);
+	QCOMPARE(view.currentRow(),	1);
+	QCOMPARE(view.currentCol(),	1);
+	QCOMPARE(view.selectionMin(),	QPoint(1, 1));
+	QCOMPARE(view.selectionMax(),	QPoint(1, 1));
+
+	//plain movement
+	view.moveCurrentCell(1, 0);
+	QCOMPARE(view.currentRow(), 2);
+
+	//clamped at the edges
+	view.setCurrentCell(4, 2);
+	view.moveCurrentCell(1, 0);
+	QCOMPARE(view.currentRow(), 4);
+	view.moveCurrentCell(0, 1);
+	QCOMPARE(view.currentCol(), 2);
+
+	//shift extends the range from the anchor
+	view.setCurrentCell(1, 0);
+	view.setCurrentCell(3, 2, true);
+	QCOMPARE(view.selectionMin(), QPoint(0, 1));	//(x=col, y=row)
+	QCOMPARE(view.selectionMax(), QPoint(2, 3));
+
+	//shift+move grows the range from the SAME anchor
+	view.moveCurrentCell(1, 0, true);
+	QCOMPARE(view.selectionMin(), QPoint(0, 1));
+	QCOMPARE(view.selectionMax(), QPoint(2, 4));
+
+	//reversing direction shrinks the range from the anchor (the old bounding-box merge could never do this)
+	view.moveCurrentCell(-1, 0, true);
+	QCOMPARE(view.selectionMax(), QPoint(2, 3));
+	QCOMPARE(view.selectionMin(), QPoint(0, 1));
+
+	//a plain move collapses the range onto the current cell
+	view.moveCurrentCell(0, -1);
+	QCOMPARE(view.selectionMin(), QPoint(1, 3));
+	QCOMPARE(view.selectionMax(), QPoint(1, 3));
+
+	//Tab wraps to the next row, Backtab to the previous one
+	view.setCurrentCell(0, 2);
+	view.moveCurrentCellWrap(1);
+	QCOMPARE(view.currentRow(), 1);
+	QCOMPARE(view.currentCol(), 0);
+	view.moveCurrentCellWrap(-1);
+	QCOMPARE(view.currentRow(), 0);
+	QCOMPARE(view.currentCol(), 2);
+
+	//Ctrl+arrow jumps over blank runs to the edge of the data region
+	view.setCurrentCell(0, 1);
+	view.jumpEdge(1, 0);			//rows 1-2 in column 1 are blank -> land on row 3
+	QCOMPARE(view.currentRow(), 3);
+	view.setCurrentCell(3, 1);
+	view.jumpEdge(1, 0);			//rows 3-4 are filled -> stop at the last one
+	QCOMPARE(view.currentRow(), 4);
+	view.setCurrentCell(4, 1);
+	view.jumpEdge(1, 0);			//nothing but blanks below -> stay put
+	QCOMPARE(view.currentRow(), 4);
+	view.setCurrentCell(1, 1);
+	view.jumpEdge(0, 1);			//(1,2) is filled and column 2 is the last -> stop there
+	QCOMPARE(view.currentCol(), 2);
+
+	//keyPressEvent drives the exact same machinery
+	view.setCurrentCell(0, 0);
+
+	QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+	QApplication::sendEvent(&view, &down);
+	QCOMPARE(view.currentRow(), 1);
+
+	QKeyEvent ctrlDown(QEvent::KeyPress, Qt::Key_Down, Qt::ControlModifier);
+	QApplication::sendEvent(&view, &ctrlDown);
+	QCOMPARE(view.currentRow(), 4);		//(2,0) is filled, so the walk ends at the bottom of the region
+
+	QKeyEvent homeKey(QEvent::KeyPress, Qt::Key_Home, Qt::NoModifier);
+	QApplication::sendEvent(&view, &homeKey);
+	QCOMPARE(view.currentRow(), 4);		//Home keeps the row...
+	QCOMPARE(view.currentCol(), 0);		//...and goes to the first column
+
+	QKeyEvent endKey(QEvent::KeyPress, Qt::Key_End, Qt::NoModifier);
+	QApplication::sendEvent(&view, &endKey);
+	QCOMPARE(view.currentRow(), 4);		//End keeps the row...
+	QCOMPARE(view.currentCol(), 2);		//...and jumps to the edge of the data in it
+
+	//Ctrl+A keeps the ACTIVE cell as the selection anchor (Excel semantics): Shift+Arrow after
+	//Ctrl+A extends from the current cell, not from the top-left corner. Ctrl+A itself does not
+	//move the current cell.
+	//Ctrl+A keeps the ACTIVE cell as the selection anchor (Excel semantics): Shift+Arrow after
+	//Ctrl+A extends from the current cell, not from the top-left corner. Ctrl+A itself does not
+	//move the current cell.
+	view.setCurrentCell(1, 1);
+	QKeyEvent ctrlA(QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier);
+	QApplication::sendEvent(&view, &ctrlA);
+	QCOMPARE(view.currentRow(), 1);		//the active cell did not move
+	QCOMPARE(view.selectionMin(), QPoint(0, 0));
+	QCOMPARE(view.selectionMax(), QPoint(2, 4));	//everything selected
+
+	QKeyEvent shiftRight(QEvent::KeyPress, Qt::Key_Right, Qt::ShiftModifier);
+	QApplication::sendEvent(&view, &shiftRight);
+	QCOMPARE(view.selectionMin(), QPoint(1, 1));	//the anchor is the active cell (col 1, row 1)...
+	QCOMPARE(view.selectionMax(), QPoint(2, 1));	//...and the extension grew to the right of it
+}
+
+void TestAll::testDataSetViewFindWrapsAndRespectsFilters()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//"apple" sits in nom at rows 0 and 4, in nom2 at row 2, and "APPLE" in nom2 at row 1, so the
+	//walk, its wrap-around, the match-case flag and the filters all have something to bite on.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("find.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom,nom2\n"
+				  "1,apple,pear\n"
+				  "2,pear,APPLE\n"
+				  "3,banana,apple\n"
+				  "4,cherry,grape\n"
+				  "5,apple,kiwi\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	//showInactive == false so the filters' row masks actually select rows (the real data view
+	//starts with the "eye open", which bypasses the row filter entirely)
+	DataSetTableModel table(this, false);
+	table.handleDataSetChange(dataSet);
+
+	DataSetViewBase view;
+
+	//No QML engine here, so keep the viewport "invalid" (-1): no delegate items are built
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&table);
+
+	//Case-insensitive by default: from (0,0) the first match in view order is nom row 0
+	view.setCurrentCell(0, 0);
+	QVERIFY(view.findNext("apple"));
+	QCOMPARE(view.currentRow(), 0);
+	QCOMPARE(view.currentCol(), 1);
+
+	//"APPLE" in nom2 matches case-insensitively too
+	QVERIFY(view.findNext("apple"));
+	QCOMPARE(view.currentRow(), 1);
+	QCOMPARE(view.currentCol(), 2);
+
+	//With matchCase the same search skips the uppercase one
+	QVERIFY(view.findNext("apple", true));
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.currentCol(), 2);
+	QVERIFY(view.findNext("apple", true));
+	QCOMPARE(view.currentRow(), 4);
+	QCOMPARE(view.currentCol(), 1);
+
+	//Wrapping at the end lands on the first match again
+	QVERIFY(view.findNext("apple", true));
+	QCOMPARE(view.currentRow(), 0);
+	QCOMPARE(view.currentCol(), 1);
+
+	//findPrev walks backwards and wraps at the top
+	QVERIFY(view.findPrev("apple", true));
+	QCOMPARE(view.currentRow(), 4);
+	QCOMPARE(view.currentCol(), 1);
+
+	//The counter: 4 matching cells case-insensitively, the current one is the 4th in view order
+	QVariantMap info = view.matchInfo("apple");
+	QCOMPARE(info["total"].toInt(), 4);
+	QCOMPARE(info["current"].toInt(), 4);
+
+	//Case-sensitively only 3, and "APPLE" is no longer among them
+	info = view.matchInfo("apple", true);
+	QCOMPARE(info["total"].toInt(), 3);
+	QCOMPARE(info["current"].toInt(), 3);
+
+	//A current cell that is no match reports position 0 without touching the total
+	view.setCurrentCell(3, 0); //"cherry"
+	info = view.matchInfo("apple");
+	QCOMPARE(info["total"].toInt(), 4);
+	QCOMPARE(info["current"].toInt(), 0);
+
+	//An empty search does nothing and nothing is found for a text that is not there
+	QVERIFY(!view.findNext(""));
+	QVERIFY(!view.findNext("zebra"));
+	QVERIFY(!view.findPrev("zebra"));
+	info = view.matchInfo("zebra");
+	QCOMPARE(info["total"].toInt(), 0);
+
+	//The columnfilter hides nom2 entirely: its two matches are not found and the search wraps
+	//within the single shown column instead (nom becomes view column 0)
+	table.setColumnFilter("nom2");
+	QTRY_COMPARE(table.columnCount(), 1);
+	view.setCurrentCell(0, 0);
+	QVERIFY(view.findNext("apple"));
+	QCOMPARE(view.currentRow(), 1);		//nom2 rows 1 and 2 hold APPLE/apple
+	QCOMPARE(view.currentCol(), 0);
+	QVERIFY(view.findNext("apple"));
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.currentCol(), 0);
+	QVERIFY(view.findNext("apple"));	//wrap: the hidden nom matches are skipped
+	QCOMPARE(view.currentRow(), 1);
+	QCOMPARE(view.currentCol(), 0);
+	info = view.matchInfo("apple");
+	QCOMPARE(info["total"].toInt(), 2);
+	table.setColumnFilter("");
+	QTRY_COMPARE(table.columnCount(), 3);
+
+	//Matches in filtered-out rows are not found either: Filter 0 hides the first two rows, so of
+	//the four "apple" cells only the two in rows 2 and 4 remain, at view (0,2) and (2,0)
+	dataSet->addFilter();	//"Filter 0", now shown
+	Filter * filter0 = dataSet->shownFilter();
+	QVERIFY(filter0);
+	filter0->setFilterVector(boolvec{ false, false, true, true, true });	//one entry per row: 5 rows, first two hidden
+	dataSet->refresh();	//the mask changed outside a filter run: let the view re-select the rows
+	QTRY_COMPARE(table.rowCount(), 3);
+
+	view.setCurrentCell(0, 0);
+	QVERIFY(view.findNext("apple"));
+	QCOMPARE(view.currentRow(), 0);
+	QCOMPARE(view.currentCol(), 2);		//orig row 2: num, banana, apple
+	QVERIFY(view.findNext("apple"));
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.currentCol(), 1);		//orig row 4: num, apple, kiwi
+	QVERIFY(view.findNext("apple"));	//wrap within the shown rows only
+	QCOMPARE(view.currentRow(), 0);
+	QCOMPARE(view.currentCol(), 2);
+	info = view.matchInfo("apple");
+	QCOMPARE(info["total"].toInt(), 2);
+	QCOMPARE(info["current"].toInt(), 1);
+}
+
+void TestAll::testDataSetViewReplaceCurrentAndAll()
+{
+	//The find/replace machinery runs on the real dataset chain (the data layer owns the matching),
+	//so this test drives it through the same harness the view uses: an editable nominal column and
+	//a COMPUTED column, which DataSet::flags refuses editability for - engine or no engine. That
+	//gives the "searchable but never writable" contract something real to bite on.
+	{
+		QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("replace.csv");
+	QVERIFY(_writeTextFile(csvPath, "nom\n"
+				  "cat\n"
+				  "mouse\n"
+				  "cat\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNom = dataSet->column(dataSet->getColumnIndex("nom"));
+	QVERIFY(colNom);
+	colNom->setType(columnType::nominal);
+
+	Column * colComp = dataSet->createComputedColumn("comp", columnType::nominal, computedColumnType::rCode);
+	QVERIFY(colComp);
+	//Give the computed column its display strings directly (an engine would normally compute
+	//them; overwriteDataAndType is the write path that also sizes the column to the dataset):
+	//"dog", "cat", "CAT" - the case-insensitive match and the never-write contract.
+	QVERIFY(colComp->overwriteDataAndType({"dog", "cat", "CAT"}, columnType::nominal, true));
+
+	//Cells are only editable in data mode (DataSet::flags)
+	_pkg->workspace()->setShownDataSet(dataSet);
+	_pkg->workspace()->setDataMode(true);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	ExpandDataProxyModel expanded(nullptr);
+	expanded.setSourceModel(&table);
+
+	DataSetViewBase view;
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&expanded);
+
+	const auto nomValue = [&](int row) { return dataSet->data(dataSet->index(row, 0), int(dataPkgRoles::value)).toString(); };
+	const auto compValue = [&](int row) { return dataSet->data(dataSet->index(row, 1), int(dataPkgRoles::value)).toString(); };
+	//Write cell values the way the editor does (DataSet::setData is the one path that handles
+	//labels, revisions and the undo stack correctly for a labeled column)
+	const auto setNom = [&](int row, const QString & value) { QVERIFY(dataSet->setData(dataSet->index(row, 0), value, 0)); };
+
+	//replaceCurrent refuses when the current cell does not match
+	view.setCurrentCell(1, 0); //"mouse"
+	QVERIFY(!view.replaceCurrent("cat", "dog"));
+	QCOMPARE(nomValue(1), QString("mouse"));
+
+	//findNext starts after the current cell: the next "cat" in view order is the (1,1) one, in
+	//the computed column
+	QVERIFY(view.findNext("cat"));
+	QCOMPARE(view.currentRow(), 1);
+	QCOMPARE(view.currentCol(), 1);
+
+	//The non-editable computed column is searched but never written
+	QVERIFY(!view.replaceCurrent("cat", "dog"));
+	QCOMPARE(compValue(1), QString("cat"));
+
+	//Replace the (0,0) match: written through setData, then the next match becomes current
+	view.setCurrentCell(0, 0);
+	QVERIFY(view.replaceCurrent("cat", "dog"));
+	QCOMPARE(nomValue(0), QString("dog"));
+	QCOMPARE(view.currentRow(), 1);		//the next match was at (1,1)
+	QCOMPARE(view.currentCol(), 1);
+
+	//Case-insensitive by default: "CAT" in the editable column is matched and replaced...
+	setNom(0, "CAT");
+	QCOMPARE(nomValue(0), QString("CAT"));
+	view.setCurrentCell(0, 0);
+	QVERIFY(view.replaceCurrent("cat", "dog"));
+	QCOMPARE(nomValue(0), QString("dog"));
+
+	//...and with matchCase the same cell is not even matched
+	setNom(0, "CAT");
+	view.setCurrentCell(0, 0);
+	QVERIFY(!view.replaceCurrent("cat", "dog", true));
+	QCOMPARE(nomValue(0), QString("CAT"));
+
+	//replaceAll replaces every writable match in the shown region: (0,0) and (2,0) - the computed
+	//column is not editable, so its "cat"/"CAT" pair is left alone
+	setNom(0, "cat");
+	QCOMPARE(view.replaceAll("cat", "dog"), 2);
+	QCOMPARE(nomValue(0), QString("dog"));
+	QCOMPARE(nomValue(2), QString("dog"));
+	QCOMPARE(compValue(1), QString("cat"));		//the non-editable column is untouched
+	QCOMPARE(compValue(2), QString("CAT"));		//ditto, even though it matches case-insensitively
+
+	//...and nothing is replaced for a text that is not there
+	QCOMPARE(view.replaceAll("zebra", "dog"), 0);
+	QCOMPARE(view.replaceAll("", "dog"), 0);
+
+	//Whole words only: word borders are WHITESPACE ONLY (cell edges count as whitespace too), so
+	//"3" is not found inside "12.3" - a statistics program reads that as one number - and "cat"
+	//neither inside "concatenate" nor in "cat.". The computed column still holds "cat"/"CAT"
+	//(nothing wrote it: it is not editable), which the case-insensitive search must still find.
+	setNom(0, "12.3");			//(0,0), editable
+	setNom(1, "concatenate");	//(1,0)
+	QVERIFY(colComp->setValue(1, "dog", "dog"));	//(1,1): not a "cat", so the whole-word search skips it
+	setNom(2, "cat cat");		//(2,0)
+	view.setCurrentCell(2, 1);			//the last cell: findNext wraps to (0,0)
+
+	QVERIFY(view.findNext("3"));		//without whole words the 3 inside 12.3 is found
+	QCOMPARE(view.currentRow(), 0);
+	QCOMPARE(view.currentCol(), 0);
+
+	QVERIFY(!view.findNext("3", false, true));	//with whole words 12.3 is one word: nothing matches
+
+	QVERIFY(view.findNext("cat"));		//without whole words: the cat inside "concatenate" is found
+	QCOMPARE(view.currentRow(), 1);
+	QCOMPARE(view.currentCol(), 0);
+
+	QVERIFY(view.findNext("cat", false, true));	//with whole words: the first cat of "cat cat" at (2,0)
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.currentCol(), 0);
+
+	QVERIFY(view.findNext("cat", false, true));	//then (2,1): the whole "CAT", case-insensitively
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.currentCol(), 1);
+
+	//replaceCurrent with whole words only rewrites the whole-word occurrence: the "cat" inside
+	//"concatenate" survives, in the same cell as the match it replaced.
+	setNom(0, "concatenate cat");
+	view.setCurrentCell(0, 0);
+	QVERIFY(view.replaceCurrent("cat", "dog", false, true));
+	QCOMPARE(nomValue(0), QString("concatenate dog"));
+
+	//A cell with only a partial occurrence is refused, like any non-match
+	setNom(0, "concatenate");
+	view.setCurrentCell(0, 0);
+	QVERIFY(!view.replaceCurrent("cat", "dog", false, true));
+	QCOMPARE(nomValue(0), QString("concatenate"));
+
+	//Replace All applies to a real selection (more than the one cell a click always selects),
+	//and to the whole shown region when there is none. A selection that stops short of one of
+	//the matches:
+	setNom(0, "cat");
+	setNom(1, "mouse");
+	setNom(2, "cat");
+	view.setCurrentCell(0, 0);
+	view.select(0, 0, false, false);
+	view.select(1, 0, true, false);					//selection = (0,0)-(1,0)
+
+	QCOMPARE(view.replaceAll("cat", "dog"), 1);		//(0,0) only: (2,0) lies outside the selection
+	QCOMPARE(nomValue(0), QString("dog"));
+	QCOMPARE(nomValue(2), QString("cat"));
+
+	//A single selected cell is just the current cell and does not restrict (Excel semantics):
+	//(2,0) holds no "mouse", yet the whole region is scanned and (1,0) is replaced
+	view.select(2, 0, false, false);
+	QCOMPARE(view.replaceAll("mouse", "fish"), 1);
+	QCOMPARE(nomValue(1), QString("fish"));
+
+	//A disjunct selection replaces exactly its cells: ctrl-toggle (0,0) and (2,0), so (1,0) stays
+	view.selectionClear();
+	setNom(0, "cat");
+	setNom(1, "cat");
+	setNom(2, "cat");
+	view.select(0, 0, false, false);
+	view.select(2, 0, false, true);
+
+	QCOMPARE(view.replaceAll("cat", "dog"), 2);
+	QCOMPARE(nomValue(0), QString("dog"));
+	QCOMPARE(nomValue(1), QString("cat"));			//not selected: untouched
+	QCOMPARE(nomValue(2), QString("dog"));
+
+	//Without a selection the remaining match is replaced again
+	view.selectionClear();
+	QCOMPARE(view.replaceAll("cat", "dog"), 1);
+	QCOMPARE(nomValue(1), QString("dog"));
+	}
+
+	//Now the real thing: replaceAll through the expanded model is ONE undo step over the shown
+	//dataset, and undo restores every cell. A second package within one test: release the
+	//DatabaseInterface singleton the way the per-test cleanup would, so the new package can
+	//create its own.
+	DatabaseInterface::closeInterfaces();
+
+	{
+
+		QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("replaceall.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,apple\n"
+				  "2,pear\n"
+				  "3,apple\n"
+				  "4,APRICOT\n"
+				  "5,apple pie\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+	_pkg->workspace()->setShownDataSet(dataSet); //the expanded model edits through the shown dataset's undo stack
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	Column * colNom = dataSet->column(dataSet->getColumnIndex("nom"));
+	QVERIFY(colNum && colNom);
+	colNum->setType(columnType::scale);
+	colNom->setType(columnType::nominal);
+
+	//Cells are only editable in data mode (DataSet::flags)
+	_pkg->workspace()->setDataMode(true);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	ExpandDataProxyModel expanded(nullptr);
+	expanded.setSourceModel(&table);
+
+	DataSetViewBase expandedView;
+	expandedView.setViewportW(-1);
+	expandedView.setViewportH(-1);
+	expandedView.setModel(&expanded);
+
+	UndoStack * stack = UndoStack::singleton();
+	QVERIFY(stack);
+	const int commandsBefore = stack->count();
+
+	//With only num shown there is nothing to replace: the shown region is what counts
+	table.setColumnFilter("num");
+	QTRY_COMPARE(table.columnCount(), 1);
+	QCOMPARE(expandedView.replaceAll("apple", "pear"), 0);
+
+	//All shown columns again: the three "apple" cells are replaced, "APRICOT" is left alone
+	table.setColumnFilter("");
+	QTRY_COMPARE(table.columnCount(), 2);
+	QCOMPARE(expandedView.replaceAll("apple", "pear"), 3);
+	QCOMPARE(dataSet->data(dataSet->index(0, 1), int(dataPkgRoles::value)).toString(), QString("pear"));
+	QCOMPARE(dataSet->data(dataSet->index(2, 1), int(dataPkgRoles::value)).toString(), QString("pear"));
+	QCOMPARE(dataSet->data(dataSet->index(4, 1), int(dataPkgRoles::value)).toString(), QString("pear pie"));
+	QCOMPARE(dataSet->data(dataSet->index(3, 1), int(dataPkgRoles::value)).toString(), QString("APRICOT"));
+
+	//The whole sweep is exactly one undo command
+	QCOMPARE(stack->count(), commandsBefore + 1);
+
+	//And undo restores everything
+	stack->undo();
+	QCOMPARE(dataSet->data(dataSet->index(0, 1), int(dataPkgRoles::value)).toString(), QString("apple"));
+	QCOMPARE(dataSet->data(dataSet->index(2, 1), int(dataPkgRoles::value)).toString(), QString("apple"));
+	QCOMPARE(dataSet->data(dataSet->index(4, 1), int(dataPkgRoles::value)).toString(), QString("apple pie"));
+	}
+}
+
+void TestAll::testDataSetViewGoToRowAndColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//8 rows so a jump to row 7 has somewhere to go, and "nom" so a column jump can keep a row
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("goto.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,a\n"
+				  "2,b\n"
+				  "3,c\n"
+				  "4,d\n"
+				  "5,e\n"
+				  "6,f\n"
+				  "7,g\n"
+				  "8,h\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	DataSetViewBase view;
+
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&table);
+
+	auto colOf = [&](const QString & name)
+	{
+		for(int c = 0; c < table.columnCount(); c++)
+			if(table.columnName(c) == name)
+				return c;
+		return -1;
+	};
+
+	//a) "#7" and "7" jump to row 7 (1-based, as the row header shows it) keeping the column
+	view.setCurrentCell(2, 1);
+	QVERIFY(view.goTo("#7"));
+	QCOMPARE(view.currentRow(), 6);
+	QCOMPARE(view.currentCol(), 1);
+	QVERIFY(view.goTo("7"));
+	QCOMPARE(view.currentRow(), 6);
+	QCOMPARE(view.currentCol(), 1);
+
+	//b) a column name jump selects that column and keeps the row
+	QVERIFY(view.goTo("nom"));
+	QCOMPARE(view.currentRow(), 6);
+	QCOMPARE(view.currentCol(), colOf("nom"));
+
+	//c) a TITLE that differs from the name resolves too
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setTitle("Number");
+	QVERIFY(view.goTo("Number"));	//the name pass fails ("number" != "num"), the title pass wins
+	QCOMPARE(view.currentRow(), 6);
+	QCOMPARE(view.currentCol(), colOf("num"));
+
+	//d) case-insensitive, both by name and by title
+	QVERIFY(view.goTo("NOM"));
+	QCOMPARE(view.currentCol(), colOf("nom"));
+	QVERIFY(view.goTo("nUmBeR"));
+	QCOMPARE(view.currentCol(), colOf("num"));
+
+	//e) unknown input returns false and changes nothing
+	const int rowBefore = view.currentRow(),
+			  colBefore = view.currentCol();
+
+	QVERIFY(!view.goTo("no_such_column"));
+	QVERIFY(!view.goTo("#999"));
+	QVERIFY(!view.goTo("0"));
+	QVERIFY(!view.goTo("#"));
+	QVERIFY(!view.goTo("   "));
+	QVERIFY(!view.goTo(""));
+	QCOMPARE(view.currentRow(), rowBefore);
+	QCOMPARE(view.currentCol(), colBefore);
+
+	//The direct entries behave the same
+	QVERIFY(view.goToRow(3));
+	QCOMPARE(view.currentRow(), 2);
+	QVERIFY(!view.goToRow(0));
+	QVERIFY(!view.goToRow(9));
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.goToColumnNamed("nom"), colOf("nom"));
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.goToColumnNamed("nope"), -1);
+	QCOMPARE(view.currentCol(), colOf("nom"));
+}
+
+void TestAll::testDataSetTableModelRowSort()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//num: scale with a hole, nom: plain strings, ord: strings whose labels we put in a
+	//deliberately non-alphabetical order (high < low < mid), so label-index and alphanumeric
+	//sorting can never be confused with each other.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("rowsort.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	Column * colNom = dataSet->column(dataSet->getColumnIndex("nom"));
+	Column * colOrd = dataSet->column(dataSet->getColumnIndex("ord"));
+	QVERIFY(colNum && colNom && colOrd);
+
+	colNum->setType(columnType::scale);
+	colNom->setType(columnType::nominal);
+	colOrd->setType(columnType::ordinal);
+	colOrd->labelsOrderBy({"high", "low", "mid"});	//label-index: high=0, low=1, mid=2
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	auto proxyColOf = [&](const QString & name)
+	{
+		for(int c = 0; c < table.columnCount(); c++)
+			if(table.columnName(c) == name)
+				return c;
+		return -1;
+	};
+
+	auto shownValues = [&](int col)
+	{
+		QStringList out;
+		for(int r = 0; r < table.rowCount(); r++)
+			out << table.data(table.index(r, col), int(dataPkgRoles::value)).toString();
+		return out;
+	};
+
+	const QString noSort;
+
+	//Scale, ascending: numbers first, the empty value last
+	table.sortColumn(proxyColOf("num"), true);
+	QCOMPARE(table.rowSortColumnName(), QString("num"));
+	QTRY_COMPARE(shownValues(proxyColOf("num")), (QStringList{ "1", "2", "3", "4", "5", "" }));
+
+	//Scale, descending: reversed, but the empty value STAYS last
+	table.sortColumn(proxyColOf("num"), false);
+	QTRY_COMPARE(shownValues(proxyColOf("num")), (QStringList{ "5", "4", "3", "2", "1", "" }));
+
+	//Nominal: alphanumeric on the label string, empties last
+	table.sortColumn(proxyColOf("nom"), true);
+	QTRY_COMPARE(shownValues(proxyColOf("nom")), (QStringList{ "apple", "apple", "banana", "cherry", "pear", "" }));
+
+	//Ordinal: by label-index (high < low < mid here), NOT alphabetically
+	table.sortColumn(proxyColOf("ord"), true);
+	QTRY_COMPARE(shownValues(proxyColOf("ord")), (QStringList{ "high", "high", "low", "low", "mid", "mid" }));
+
+	//A label reorder changes the ordinal label-index under the sort: the rows must follow
+	colOrd->labelsOrderBy({"mid", "low", "high"});	//label-index now: mid=0, low=1, high=2
+	QTRY_COMPARE(shownValues(proxyColOf("ord")), (QStringList{ "mid", "mid", "low", "low", "high", "high" }));
+
+	//A committed edit re-sorts: the row that holds 1 becomes 9 and must move behind the 5
+	table.sortColumn(proxyColOf("num"), true);
+	QTRY_COMPARE(shownValues(proxyColOf("num")), (QStringList{ "1", "2", "3", "4", "5", "" }));
+	QVERIFY(table.setData(table.index(0, proxyColOf("num")), QVariant("9")));
+	QTRY_COMPARE(shownValues(proxyColOf("num")), (QStringList{ "2", "3", "4", "5", "9", "" }));
+
+	//Clearing returns to the storage order (the "1" was edited to "9" above, so that is its stored value now)
+	table.clearRowSort();
+	QCOMPARE(table.rowSortColumnName(), noSort);
+	QTRY_COMPARE(shownValues(proxyColOf("num")), (QStringList{ "3", "9", "", "2", "5", "4" }));
+
+	//Dormant while the sort column is hidden by the columnfilter, back when it is visible again
+	table.sortColumn(proxyColOf("num"), true);
+	table.setColumnFilter("zzz_nothing_matches_this");
+	QCOMPARE(table.columnCount(), 0);
+	QCOMPARE(table.rowSortColumnName(), QString("num"));	//the wish is kept, only dormant
+	table.setColumnFilter("num");
+	QCOMPARE(table.rowSortStateForColumn(0), 1);
+	QTRY_COMPARE(shownValues(0), (QStringList{ "2", "3", "4", "5", "9", "" }));
+}
+
+void TestAll::testColumnDisplayWidthPersistence()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = _pkg->dataSet();
+	QVERIFY(dataSet);
+	Column * column = dataSet->column(0);
+	QVERIFY(column);
+
+	//Nothing set: auto width
+	QCOMPARE(column->displayWidth(), -1);
+
+	column->setDisplayWidth(123);
+	QCOMPARE(column->displayWidth(), 123);
+
+	//<= 0 is the "auto again" wish, stored as -1
+	column->setDisplayWidth(0);
+	QCOMPARE(column->displayWidth(), -1);
+
+	column->setDisplayWidth(240);
+	QCOMPARE(column->displayWidth(), 240);
+
+	//And the width survives in the database (what a .jasp file stores), like a title does
+	int				readBackWidth	= -1;
+	std::string		nameR, titleR, descrR;
+	columnType		typeR			= columnType::unknown;
+	int				revisionR		= 0;
+	Json::Value		emptyValsR;
+	bool			autoSortR		= false;
+	int				dropLevelsR		= 0;
+	bool			hasLabelsR		= false;
+
+	DatabaseInterface::singleton()->columnGetBasicInfo(column->id(), nameR, titleR, descrR, typeR, revisionR, emptyValsR, autoSortR, dropLevelsR, hasLabelsR, readBackWidth);
+	QCOMPARE(readBackWidth, 240);
+}
+
+void TestAll::testDataSetTitleTakenFromImportedFile()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//The user-facing title of a freshly imported dataset is the file's name without extension,
+	//set by the DataSetLoader::loadPackage funnel every file import passes through. Spaces in
+	//the name are fine; the extension is not part of the title.
+	const QString csvPath = tempDir.filePath("my survey 2024.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n1\n2\n3\n"));
+
+	//Pre-set the delimiter: with a MainWindow connected the csv delimiter dialog would otherwise
+	//deadlock the synchronous import (loadPackage goes through the same path as production).
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+
+	DataSetLoader loader;
+	loader.loadPackage(fq(csvPath), ".csv", [](int){});
+
+	DataSet * dataSet = _pkg->dataSet();
+	QVERIFY(dataSet);
+	QCOMPARE(dataSet->columnCount(), size_t(1));	//sanity: the import itself happened
+	QCOMPARE(dataSet->title(), QString("my survey 2024"));
+
+	//A second import lands in a fresh dataset (the shown one now holds data), which takes its own
+	//file's name - and the first dataset's title is not touched, however it was set.
+	dataSet->setTitle("My precious data");
+
+	const QString csvPath2 = tempDir.filePath("another file.csv");
+	QVERIFY(_writeTextFile(csvPath2, "num\n4\n5\n"));
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');	//loadPackage's scoped guard reset it
+
+	DataSetLoader loader2;
+	loader2.loadPackage(fq(csvPath2), ".csv", [](int){});
+
+	DataSet * second = _pkg->dataSet();
+	QVERIFY(second && second != dataSet);
+	QCOMPARE(second->title(), QString("another file"));		//fresh dataset: takes the file name
+	QCOMPARE(dataSet->title(), QString("My precious data"));	//and the renamed one is untouched
+}
+
+void TestAll::testExpandProxyMappingWithFilterAndSort()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("mapping.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+	_pkg->workspace()->setShownDataSet(dataSet); //the expanded model edits through the shown dataset's undo stack
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	ExpandDataProxyModel expanded(nullptr);
+	expanded.setSourceModel(&table);
+	expanded.setExpandDataSet(true);
+
+	//Without a columnfilter the shown columns are the raw columns
+	QCOMPARE(expanded.columnCount(), 3 + 7); //the blank area is there from the start
+	QCOMPARE(expanded.rowCount(), 6 + 20);
+
+	//1) An edit on shown row 0 with a sort active must land on the raw row that sorts first, not raw row 0
+	table.sortColumn(0, true);
+	QVERIFY(expanded.setData(expanded.index(0, 0), QVariant("42"), 0));
+	QCOMPARE(dataSet->data(dataSet->index(1, 0), int(dataPkgRoles::value)).toString(), QString("42")); //raw row 1 held the "1"
+	QCOMPARE(dataSet->data(dataSet->index(0, 0), int(dataPkgRoles::value)).toString(), QString("3"));  //raw row 0 is untouched
+
+	//2) Removing shown rows with a sort active removes the right raw rows
+	table.sortColumn(0, true);	//re-apply: shown order is now 2,3,4,5,42,empty -> shown row 0 is raw row 3 ("2")
+	expanded.removeRows(0, 1);
+	QCOMPARE(dataSet->rowCount(), 5);
+	for(int r = 0; r < dataSet->rowCount(); r++)	//"2" is gone, "42" survived
+		QVERIFY(dataSet->data(dataSet->index(r, 0), int(dataPkgRoles::value)).toString() != "2");
+
+	//3) With a columnfilter only "ord" is shown: shown column 0 maps to raw column 2. The row
+	//sort keeps applying even while its column is hidden (the wish is kept, no dormancy): the
+	//rows stay in sorted order, and shown row 0 is raw row 0 either way here ("3" is first in
+	//storage AND sorted order after the removal above).
+	table.setColumnFilter("ord");
+	QCOMPARE(table.columnCount(), 1);
+	//The queued re-sort after the removal has landed. Shown column 0 is "ord" now (the columnfilter),
+	//and shown row 1 discriminates the two orders: sorted it is raw row 5 ("mid"), stale storage
+	//order would still show raw row 1 ("high") there.
+	QTRY_COMPARE(expanded.data(expanded.index(1, 0), int(dataPkgRoles::value)).toString(), QString("mid"));
+	QVERIFY(expanded.setData(expanded.index(0, 0), QVariant("mid"), 0));
+	QCOMPARE(dataSet->data(dataSet->index(0, 2), int(dataPkgRoles::value)).toString(), QString("mid"));
+
+	//4) Pasting into the virtual area appends raw rows and lands on the mapped raw column
+	const int rowsBeforePaste = dataSet->rowCount();
+	expanded.pasteSpreadsheet(table.rowCount() + 3, 0, std::vector<std::vector<QString>>{{ "11", "12" }}, {});
+	QCOMPARE(dataSet->rowCount(), rowsBeforePaste + 5); //rows up to the pasted one must exist
+	QCOMPARE(dataSet->data(dataSet->index(rowsBeforePaste + 3, 2), int(dataPkgRoles::value)).toString(), QString("11"));
+	QCOMPARE(dataSet->data(dataSet->index(rowsBeforePaste + 4, 2), int(dataPkgRoles::value)).toString(), QString("12"));
+
+	//5) Inserting a shown row lands at the mapped raw position
+	const int rowsBeforeInsert = dataSet->rowCount();
+	expanded.insertRows(2);
+	QCOMPARE(dataSet->rowCount(), rowsBeforeInsert + 1);
+
+	//6) The blank area grows in chunks when the view needs more of it
+	const int rowsBeforeGrowth = expanded.rowCount();
+	expanded.ensureVirtualAreaAround(rowsBeforeGrowth + 1, 0);
+	QVERIFY(expanded.rowCount() > rowsBeforeGrowth);
+	QVERIFY(expanded.rowCount() >= rowsBeforeGrowth + 2); //the requested row plus its margin exists
+}
+
+void TestAll::testFilterSortPerFilterAndView()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//num: scale with a hole. The default filter shows every row, "Filter 0" only the last four;
+	//each filter carries its own sort (the sort spec lives on the filter, not on the view).
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("filtersortview.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "\n"
+				  "2\n"
+				  "5\n"
+				  "4\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	//showInactive == false: the test wants the filters' row masks to actually select rows (the real
+	//data view starts with the "eye open", which bypasses the row filter entirely)
+	DataSetTableModel table(this, false);
+	table.handleDataSetChange(dataSet);
+
+	auto shownValues = [&table]()
+	{
+		QStringList out;
+		for(int r = 0; r < table.rowCount(); r++)
+			out << table.data(table.index(r, 0), int(dataPkgRoles::value)).toString();
+		return out;
+	};
+
+	//a) The shown (default) filter's sort drives the view and is stored on that filter
+	table.sortColumn(0, true);
+	QCOMPARE(table.rowSortColumnName(), QString("num"));
+	QCOMPARE(dataSet->defaultFilter()->sortColumnNameQ(), QString("num"));
+	QCOMPARE(dataSet->defaultFilter()->sortAscending(), true);
+	QTRY_COMPARE(shownValues(), (QStringList{ "1", "2", "3", "4", "5", "" }));
+
+	//b) A second filter starts out unsorted: switching the shown filter switches the sort with it
+	dataSet->addFilter();	//"Filter 0", now shown
+	Filter * filter0 = dataSet->shownFilter();
+	QVERIFY(filter0 && filter0 != dataSet->defaultFilter());
+	QCOMPARE(table.rowSortColumnName(), QString(""));	//the new filter carries no sort of its own
+
+	filter0->setFilterVector(boolvec{ false, false, true, true, true, true });
+	dataSet->refresh();	//the mask changed outside a filter run: let the view re-select the rows
+	QTRY_COMPARE(shownValues(), (QStringList{ "", "2", "5", "4" }));
+
+	table.sortColumn(0, false);	//descending, on Filter 0 only
+	QCOMPARE(filter0->sortColumnNameQ(), QString("num"));
+	QCOMPARE(filter0->sortAscending(), false);
+	QCOMPARE(dataSet->defaultFilter()->sortAscending(), true);	//the default filter keeps its own sort
+	QTRY_COMPARE(shownValues(), (QStringList{ "5", "4", "2", "" }));
+
+	//and back: the default filter's sort applies again, over all rows
+	dataSet->showFilter(dataSet->defaultFilter());
+	QCOMPARE(table.rowSortColumnName(), QString("num"));
+	QCOMPARE(table.rowSortAscending(), true);
+	QTRY_COMPARE(shownValues(), (QStringList{ "1", "2", "3", "4", "5", "" }));
+}
+
+void TestAll::testFilterSortPersistsThroughDbRoundTrip()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	DataSet * dataSet = ws->shownDataSet();
+	QVERIFY(dataSet);
+
+	//A fresh filter carries no sort at all
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	QCOMPARE(defaultFilter->sortColumnNameQ(), QString(""));
+	QCOMPARE(defaultFilter->sortAscending(), true);
+
+	Filter * named = dataSet->createFilter("SortCarrier", true);
+	QVERIFY(named);
+	named->setSortQ("contNormal", false);	//descending on contNormal
+
+	const int namedId		= named->id(),
+			  dataSetId		= dataSet->id();
+
+	//Raw db level: exactly what a .jasp file stores
+	{
+		std::string rFilter, generatedFilter, constructorJson, constructorR, name, sortColumn;
+		int		revision		= -1;
+		bool	invalidated		= false,
+				sortDescending	= false;
+
+		DatabaseInterface::singleton()->filterLoad(namedId, rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending);
+
+		QCOMPARE(QString::fromStdString(sortColumn), QString("contNormal"));
+		QCOMPARE(sortDescending, true);
+	}
+
+	//Object level: drop the package and reopen the same storage the way opening a .jasp does
+	delete _pkg;
+	_pkg = nullptr;
+
+	Workspace reopen;
+	reopen.dbLoad();
+
+	DataSet * reDataSet = reopen.dataSetById(dataSetId);
+	QVERIFY(reDataSet);
+
+	Filter * reNamed = reDataSet->filter(fq("SortCarrier"));
+	QVERIFY(reNamed);
+	QCOMPARE(reNamed->id(), namedId);
+	QCOMPARE(reNamed->sortColumnNameQ(), QString("contNormal"));
+	QCOMPARE(reNamed->sortAscending(), false);
+
+	//And removing the sort again stores the NULL "no sort"
+	reNamed->setSortQ("", true);
+
+	std::string rFilter, generatedFilter, constructorJson, constructorR, name, sortColumn = "stillSet";
+	int		revision		= -1;
+	bool	invalidated		= false,
+			sortDescending	= true;
+
+	DatabaseInterface::singleton()->filterLoad(namedId, rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending);
+
+	QVERIFY(sortColumn.empty());
+	QCOMPARE(sortDescending, false);
+}
+
+void TestAll::testFilterSortFollowsColumnRename()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("sortrename.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,other\n"
+				  "3,30\n"
+				  "1,20\n"
+				  "2,10\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column	* colNum	= dataSet->column(dataSet->getColumnIndex("num")),
+			* colOther	= dataSet->column(dataSet->getColumnIndex("other"));
+	QVERIFY(colNum && colOther);
+	colNum	->setType(columnType::scale);
+	colOther->setType(columnType::scale);
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(3, true));
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataSetTableModel view(this, false);
+	view.handleDataSetChange(dataSet);
+	view.sortColumn(0, true);	//ascending on num
+
+	auto shownOrder = [&]()
+	{
+		QList<int> order;
+		for(int r = 0; r < view.rowCount(); r++)
+			order << view.mapToDataSet(view.index(r, 0)).row() + 1;
+		return order;
+	};
+
+	auto storedSortColumn = [&]()
+	{
+		std::string rFilter, generatedFilter, constructorJson, constructorR, name, sortColumn;
+		int		revision		= -1;
+		bool	invalidated		= false,
+				sortDescending	= false;
+
+		DatabaseInterface::singleton()->filterLoad(defaultFilter->id(), rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending);
+		return tq(sortColumn);
+	};
+
+	QTRY_COMPARE(shownOrder(), (QList<int>{ 2, 3, 1 }));
+	QCOMPARE(view.rowSortStateForColumn(0), 1);
+
+	//Rename exactly like the column editor does: through the undo stack (-> Column::setNameManually)
+	auto renameColumn = [&](Column * col, const QString & newName)
+	{
+		dataSet->undoStack()->push(new SetColumnPropertyCommand(col, newName, SetColumnPropertyCommand::ColumnProperty::Name));
+	};
+
+	//Renaming the sort column carries the sort along: filter, db, header indicator and row order
+	renameColumn(colNum, "number");
+
+	QCOMPARE(colNum->nameQ(),					QString("number"));
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("number"));
+	QCOMPARE(defaultFilter->sortAscending(),	true);
+	QCOMPARE(storedSortColumn(),				QString("number"));
+	QCOMPARE(view.rowSortStateForColumn(0),		1);
+
+	view.handleDataSetChange(dataSet);	//a reset re-applies the sort: it must still find its column
+	QTRY_COMPARE(shownOrder(), (QList<int>{ 2, 3, 1 }));
+
+	//Undo and redo of the rename take the sort along both ways
+	dataSet->undoStack()->undo();
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("num"));
+	QCOMPARE(storedSortColumn(),				QString("num"));
+	dataSet->undoStack()->redo();
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("number"));
+
+	//Another column taking over the old name does not get the sort
+	renameColumn(colOther, "num");
+
+	QCOMPARE(defaultFilter->sortColumnNameQ(),	QString("number"));
+	QCOMPARE(view.rowSortStateForColumn(0),		1);
+	QCOMPARE(view.rowSortStateForColumn(1),		0);
+
+	view.handleDataSetChange(dataSet);
+	QTRY_COMPARE(shownOrder(), (QList<int>{ 2, 3, 1 }));	//still sorted on number, not on (the new) num: that would be 3, 2, 1
+}
+
+void TestAll::testFilterSortUndo()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//num: scale with a hole, so the undo also proves empties stay last through redo
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("filtersortundo.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "\n"
+				  "2\n"
+				  "5\n"
+				  "4\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	UndoStack * stack = defaultFilter->data()->undoStack();
+	QVERIFY(stack);
+	stack->clear();	//only the sort commands of this test may be on there
+
+	auto shownValues = [&table]()
+	{
+		QStringList out;
+		for(int r = 0; r < table.rowCount(); r++)
+			out << table.data(table.index(r, 0), int(dataPkgRoles::value)).toString();
+		return out;
+	};
+
+	//Ascending, then undo: back to no sort and the storage order
+	table.sortColumn(0, true);
+	QTRY_COMPARE(shownValues(), (QStringList{ "1", "2", "3", "4", "5", "" }));
+
+	stack->undo();
+	QCOMPARE(table.rowSortColumnName(), QString(""));
+	QTRY_COMPARE(shownValues(), (QStringList{ "3", "1", "", "2", "5", "4" }));
+
+	//Redo re-applies the ascending sort
+	stack->redo();
+	QCOMPARE(table.rowSortColumnName(), QString("num"));
+	QCOMPARE(table.rowSortAscending(), true);
+	QTRY_COMPARE(shownValues(), (QStringList{ "1", "2", "3", "4", "5", "" }));
+
+	//A second sort on top: undo returns to the ASCENDING sort, not to "no sort"
+	table.sortColumn(0, false);
+	QTRY_COMPARE(shownValues(), (QStringList{ "5", "4", "3", "2", "1", "" }));
+
+	stack->undo();
+	QCOMPARE(table.rowSortColumnName(), QString("num"));
+	QCOMPARE(table.rowSortAscending(), true);
+	QTRY_COMPARE(shownValues(), (QStringList{ "1", "2", "3", "4", "5", "" }));
+}
+
+void TestAll::testSortedDeliveryOrderMatchesView()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//num: scale with a hole, nom: plain strings, ord: non-alphabetical label order - the delivery
+	//order must match the view for every column type, empties last included.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("sorteddelivery.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	Column * colNom = dataSet->column(dataSet->getColumnIndex("nom"));
+	Column * colOrd = dataSet->column(dataSet->getColumnIndex("ord"));
+	QVERIFY(colNum && colNom && colOrd);
+	colNum->setType(columnType::scale);
+	colNom->setType(columnType::nominal);
+	colOrd->setType(columnType::ordinal);
+	colOrd->labelsOrderBy({ "high", "low", "mid" });	//label-index: high=0, low=1, mid=2
+
+	//The default filter shows everything and sorts ascending on num; the (later non-shown) "Filter 0"
+	//keeps rows 0,1,3,4 (the 3,1,2,5) and sorts them descending on num.
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(6, true));	//materialized, like after a filter run in the engine
+	defaultFilter->setSortQ("num", true);
+
+	dataSet->addFilter();
+	Filter * filter0 = dataSet->shownFilter();
+	QVERIFY(filter0);
+	filter0->setFilterVector(boolvec{ true, true, false, true, true, false });
+	filter0->setSortQ("num", false);
+
+	dataSet->showFilter(defaultFilter);	//the view follows the default filter again
+
+	//showInactive == false: the test wants the filters' row masks to actually select rows
+	DataSetTableModel view(this, false);
+	view.handleDataSetChange(dataSet);
+
+	auto toQList = [](const intvec & rows)
+	{
+		QList<int> out;
+		for(int row : rows)
+			out << row;
+		return out;
+	};
+
+	auto viewRawRows = [&view, &toQList]()
+	{
+		intvec rows;
+		for(int r = 0; r < view.rowCount(); r++)
+			rows.push_back(view.mapToDataSet(view.index(r, 0)).row());
+		return toQList(rows);
+	};
+
+	auto viewValues = [&view](int col)
+	{
+		QStringList out;
+		for(int r = 0; r < view.rowCount(); r++)
+			out << view.data(view.index(r, col), int(dataPkgRoles::value)).toString();
+		return out;
+	};
+
+	auto valuesInDeliveryOrder = [&dataSet](int col, const intvec & order)
+	{
+		QStringList out;
+		for(int rawRow : order)
+			out << dataSet->data(dataSet->index(rawRow, col), int(dataPkgRoles::value)).toString();
+		return out;
+	};
+
+	//1) The shown filter's delivery order is exactly the view order, empties last (raw row 2 holds the empty num)
+	const intvec defaultDelivery = defaultFilter->sortedData()->deliveryRows();
+	QCOMPARE(toQList(defaultDelivery), (QList<int>{ 1, 3, 0, 5, 4, 2 }));	//1,2,3,4,5 then the empty row last
+	QCOMPARE(viewRawRows(), toQList(defaultDelivery));
+	QCOMPARE(int(defaultDelivery.size()), defaultFilter->filteredRowCount());
+
+	for(int col = 0; col < view.columnCount(); col++)	//and per column the delivered values are the view's values
+		QCOMPARE(valuesInDeliveryOrder(col, defaultDelivery), viewValues(col));
+
+	//2) The same invariant for the NON-shown filter: its delivery order is what the view shows once it is made shown
+	const intvec filter0Delivery = filter0->sortedData()->deliveryRows();
+	QCOMPARE(toQList(filter0Delivery), (QList<int>{ 4, 0, 3, 1 }));	//5,3,2,1 descending
+	QCOMPARE(int(filter0Delivery.size()), filter0->filteredRowCount());
+
+	dataSet->showFilter(filter0);
+	QTRY_COMPARE(viewRawRows(), toQList(filter0Delivery));
+
+	//3) A filter without a sort delivers the raw mask order: the engine's unsorted path is unchanged
+	filter0->setSortQ("", true);
+	QCOMPARE(toQList(filter0->sortedData()->deliveryRows()), (QList<int>{ 0, 1, 3, 4 }));
+	QTRY_COMPARE(viewRawRows(), (QList<int>{ 0, 1, 3, 4 }));	//and the view falls back to the mask order too
+}
+
+void TestAll::testSortedDeliveryThroughRBridgeRead()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//The full engine read path: rbridge_readDataSet must deliver the rows of the shown filter in
+	//the order the data view shows them - the R row numbers and every column's values aligned,
+	//empties last - while a filter without a sort keeps the raw mask order.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("sorteddeliveryread.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	Column * colNom = dataSet->column(dataSet->getColumnIndex("nom"));
+	Column * colOrd = dataSet->column(dataSet->getColumnIndex("ord"));
+	QVERIFY(colNum && colNom && colOrd);
+	colNum->setType(columnType::scale);
+	colNom->setType(columnType::nominal);
+	colOrd->setType(columnType::ordinal);
+	colOrd->labelsOrderBy({ "high", "low", "mid" });	//label-index: high=0, low=1, mid=2
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(6, true));	//materialized, like after a filter run in the engine
+	defaultFilter->setSortQ("num", true);				//ascending, empties last
+	_pkg->workspace()->setShownDataSet(dataSet);		//the read obeys the shown dataset's SHOWN filter
+	dataSet->showFilter(defaultFilter);
+
+	DataSetTableModel view(this, false);	//the view the delivery must match
+	view.handleDataSetChange(dataSet);
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	RBridgeColumnType colHeaders[3];
+	colHeaders[0].name = strdup("num");	colHeaders[0].type = int(columnType::scale);
+	colHeaders[1].name = strdup("nom");	colHeaders[1].type = int(columnType::nominal);
+	colHeaders[2].name = strdup("ord");	colHeaders[2].type = int(columnType::ordinal);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked names/columns - the next rbridge test would otherwise dereference them.
+	auto rbridgeCleanup = qScopeGuard([&colHeaders]()
+	{
+		for(int c = 0; c < 3; c++)
+			free(colHeaders[c].name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
+	RBridgeColumn * read = nullptr;
+	try { read = rbridge_readDataSet(colHeaders, 3, true); }
+	catch(const std::exception & e) { QFAIL(qPrintable(QString("rbridge_readDataSet threw: %1").arg(e.what()))); }
+
+	QVERIFY(read);
+	QCOMPARE(read[3].nbRows, size_t(6));	//the extra slot carries the R row numbers
+
+	//The R row numbers are the raw rows in delivery order (1-based), exactly the view order
+	{
+		QList<int> rowNumbers, viewOrder;
+		for(size_t r = 0; r < read[3].nbRows; r++)
+			rowNumbers << read[3].ints[r];
+		for(int r = 0; r < view.rowCount(); r++)
+			viewOrder << view.mapToDataSet(view.index(r, 0)).row() + 1;
+
+		QCOMPARE(rowNumbers, (QList<int>{ 2, 4, 1, 6, 5, 3 }));	//1,2,3,4,5 then the empty row last
+		QCOMPARE(rowNumbers, viewOrder);
+	}
+
+	//Scale: the values follow the same order, NaN for the empty value (which is last)
+	QVERIFY(std::isnan(read[0].doubles[5]));
+	for(int k = 0; k < 5; k++)
+		QVERIFY2(read[0].doubles[k] == k + 1, qPrintable(QString("delivered double %1 is %2").arg(k).arg(read[0].doubles[k])));
+
+	//Nominal/ordinal: the level indices follow the same order and resolve to the view's labels
+	auto labelOf = [](const RBridgeColumn & col, int deliveredRow)
+	{
+		const int level = col.ints[deliveredRow];
+		return level == EmptyValues::missingValueInteger ? QString() : QString(col.labels[level - 1]);	//R levels are 1-based
+	};
+
+	QStringList nomDelivered, ordDelivered, nomView, ordView;
+	for(int k = 0; k < 6; k++)
+	{
+		nomDelivered << labelOf(read[1], k);
+		ordDelivered << labelOf(read[2], k);
+		nomView << view.data(view.index(k, 1), int(dataPkgRoles::value)).toString();
+		ordView << view.data(view.index(k, 2), int(dataPkgRoles::value)).toString();
+	}
+	QCOMPARE(nomDelivered, nomView);
+	QCOMPARE(ordDelivered, ordView);
+
+	//And a filter without a sort keeps the raw mask order: the unsorted path is untouched
+	freeRBridgeColumns();
+	defaultFilter->setSortQ("", true);
+	read = rbridge_readDataSet(colHeaders, 3, true);
+	QVERIFY(read);
+
+	{
+		QList<int> rowNumbers;
+		for(size_t r = 0; r < read[3].nbRows; r++)
+			rowNumbers << read[3].ints[r];
+
+		QCOMPARE(rowNumbers, (QList<int>{ 1, 2, 3, 4, 5, 6 }));
+		QVERIFY(std::isnan(read[0].doubles[2]));	//raw row 3 (1-based) holds the empty num
+	}
+
+	//And editing the sort column re-sorts the DELIVERY too: the cached mapping is stamped against
+	//the dataset revision, so the next read after a committed edit must reflect the new order,
+	//not serve the stale permutation. The view's shown order (what the read must match) comes
+	//from the same SortedData, so the two cannot drift.
+	freeRBridgeColumns();
+	defaultFilter->setSortQ("num", true);
+	QVERIFY(dataSet->setData(dataSet->index(1, 0), "9", Qt::EditRole));	//raw row 1 held the "1": it now sorts last
+
+	read = rbridge_readDataSet(colHeaders, 3, true);
+	QVERIFY(read);
+
+	{
+		QList<int> rowNumbers;
+		for(size_t r = 0; r < read[3].nbRows; r++)
+			rowNumbers << read[3].ints[r];
+
+		QCOMPARE(rowNumbers, (QList<int>{ 4, 1, 6, 5, 2, 3 }));	//2,3,4,5,9 (the edited "1" is now "9" at raw row 1) then the empty row last
+	}
+}
+
+void TestAll::testSortedDeliveryWithLaggingMaskFallsBack()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//A named filter whose mask LAGS the dataset (rows were added, the filter's engine reply has
+	//not landed yet: DataSet::setRowCount resets only the default filter's mask) cannot be
+	//honored by the delivery: dataAsRDoubles/dataAsRLevels expect a rowCount-sized mask, and the
+	//row buffers are sized by filteredRowCount while the sorted delivery would gather every row
+	//beyond the mask's end. The read must fall back to an unfiltered read - exactly what it
+	//always did for a not-yet-computed (empty) mask - instead of writing past its buffers. With
+	//the fallback the delivered rows are still what the view shows: the extended-mask acceptance
+	//shows the beyond-mask rows too, and the sort orders all of them.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("laggingmask.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "2\n"
+				  "5\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	//A named filter with a deliberately SHORT mask: 2 entries for 4 rows. A sort is active on
+	//it, so the sorted delivery would want to run over the accepted rows.
+	dataSet->addFilter();	//"Filter 0", now shown
+	Filter * lagging = dataSet->shownFilter();
+	QVERIFY(lagging && lagging != dataSet->defaultFilter());
+	lagging->setFilterVector(boolvec{ true, true });
+	lagging->setSortQ("num", true);
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(lagging);
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	RBridgeColumnType colHeaders[1];
+	colHeaders[0].name = strdup("num");	colHeaders[0].type = int(columnType::scale);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked name/columns - the next rbridge test would otherwise dereference them.
+	auto rbridgeCleanup = qScopeGuard([&colHeaders]()
+	{
+		free(colHeaders[0].name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
+	RBridgeColumn * read = nullptr;
+	try { read = rbridge_readDataSet(colHeaders, 1, true); }
+	catch(const std::exception & e) { QFAIL(qPrintable(QString("rbridge_readDataSet threw: %1").arg(e.what()))); }
+
+	QVERIFY(read);
+
+	//The lagging mask is not honored: all 4 rows are delivered (the unfiltered fallback), in the
+	//sorted order the view shows - 1, 2, 3, 5 ascending - so the 1-based raw row numbers 2, 3, 1, 4.
+	QCOMPARE(read[1].nbRows, size_t(4));
+	QCOMPARE(QList<int>(read[1].ints, read[1].ints + 4), (QList<int>{ 2, 3, 1, 4 }));
+	QCOMPARE(QList<double>(read[0].doubles, read[0].doubles + 4), (QList<double>{ 1, 2, 3, 5 }));
+}
+
+void TestAll::_sortedDeliveryTimingTest(bool useDebugCsv)
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	const char * colName = useDebugCsv ? "contNormal" : "rnd";
+	DataSet	* dataSet = nullptr;
+
+	if(useDebugCsv)
+		dataSet = _pkg->dataSet();	//debug.csv is already loaded by _newPkgWithDataSet
+	else
+	{
+		//A generated 100k-row dataset with one scale column of random floats; every 1000th row
+		//is empty so the empties-last sorting path is exercised at scale too.
+		constexpr int rows = 100000;
+
+		std::mt19937						rng(42);
+		std::normal_distribution<double>	normal(0.0, 1.0);
+
+		QTemporaryDir tempDir;
+		QVERIFY(tempDir.isValid());
+
+		const QString csvPath = tempDir.filePath("random100k.csv");
+		{
+			QFile csvFile(csvPath);
+			QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+
+			QTextStream out(&csvFile);
+			out << "rnd\n";
+			for(int r = 0; r < rows; r++)
+				out << (r % 1000 == 7 ? "" : QString::number(normal(rng), 'f', 10)) << "\n";
+		}
+
+		dataSet = _pkg->workspace()->createDataSet();
+		QVERIFY(dataSet);
+
+		CSVImporter importer;
+		importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+		QVERIFY2(dataSet->rowCount() == rows, "the generated dataset must hold exactly 100k rows");
+	}
+
+	Column * col = dataSet->column(colName);
+	QVERIFY2(col && col->type() == columnType::scale, qPrintable(QString("%1 must be a typed scale column").arg(colName)));
+
+	//Materialize the shown filter's mask and sort ascending on the column: exactly the delivery
+	//path the engine pays on every read (and thus on every analysis run).
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(dataSet->rowCount(), true));
+	defaultFilter->setSortQ(colName, true);
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	RBridgeColumnType colHeader;
+	colHeader.name = strdup(colName);
+	colHeader.type = int(columnType::scale);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked name/columns - the next rbridge test would otherwise dereference them.
+	auto rbridgeCleanup = qScopeGuard([&colHeader]()
+	{
+		free(colHeader.name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
+	QElapsedTimer timer;
+
+	//1) The delivery order alone: first call (cold: key build + sort) vs repeated calls
+	timer.start();
+	const intvec firstOrder = defaultFilter->sortedData()->deliveryRows();
+	const qint64 firstOrderNs = timer.nsecsElapsed();
+
+	QCOMPARE(int(firstOrder.size()), defaultFilter->filteredRowCount());
+
+	const int orderRepeats = useDebugCsv ? 200 : 20;
+	timer.restart();
+	for(int i = 0; i < orderRepeats; i++)
+		defaultFilter->sortedData()->deliveryRows();
+	const double repeatOrderUs = double(timer.nsecsElapsed()) / double(orderRepeats) / 1000.0;
+	//2) The full engine read entry (what R pays per read/analysis run): first vs repeated
+	timer.restart();
+	RBridgeColumn * read = rbridge_readDataSet(&colHeader, 1, true);
+	const qint64 firstReadNs = timer.nsecsElapsed();
+	QVERIFY(read);
+	QCOMPARE(read[0].nbRows, size_t(defaultFilter->filteredRowCount()));
+
+	//Correctness, not speed: the delivered values must be non-decreasing with the empties (NaN)
+	//at the end, and the R row numbers must be a permutation of the accepted raw rows.
+	{
+		std::set<int> deliveredRows;
+		for(size_t r = 0; r < read[0].nbRows; r++)
+			deliveredRows.insert(read[1].ints[r]);	//the extra slot at index colMax carries the row numbers
+
+		QCOMPARE(int(deliveredRows.size()), int(read[0].nbRows));
+
+		bool	emptiesStarted	= false;
+		double	prev			= -std::numeric_limits<double>::infinity();
+
+		for(size_t r = 0; r < read[0].nbRows; r++)
+		{
+			const double v = read[0].doubles[r];
+
+			if(std::isnan(v))
+			{
+				emptiesStarted = true;
+				continue;
+			}
+
+			QVERIFY2(!emptiesStarted, "a non-empty value after an empty one: empties must sort last");
+			QVERIFY2(v >= prev, qPrintable(QString("delivered doubles not ascending at position %1: %2 < %3").arg(int(r)).arg(v).arg(prev)));
+			prev = v;
+		}
+	}
+
+	freeRBridgeColumns();
+
+	const int readRepeats = useDebugCsv ? 100 : 20;
+	timer.restart();
+	for(int i = 0; i < readRepeats; i++)
+	{
+		read = rbridge_readDataSet(&colHeader, 1, true);
+		QVERIFY(read);
+		freeRBridgeColumns();
+	}
+	const double repeatReadUs = double(timer.nsecsElapsed()) / double(readRepeats) / 1000.0;
+
+	qWarning() << "[timing]" << (useDebugCsv ? "debug.csv" : "random100k")
+			   << "rows:" << dataSet->rowCount()
+			   << "| sortedDeliveryRows first:" << firstOrderNs / 1000.0 << "us"
+			   << "| repeat avg (" << orderRepeats << "):" << repeatOrderUs << "us"
+			   << "| rbridge_readDataSet first:" << firstReadNs / 1000.0 << "us"
+			   << "| repeat avg (" << readRepeats << "):" << repeatReadUs << "us";
+}
+
+void TestAll::testSortedDeliveryTimingDebugDataset()
+{
+	_sortedDeliveryTimingTest(true);
+}
+
+void TestAll::testSortedDeliveryTimingRandom100kRows()
+{
+	_sortedDeliveryTimingTest(false);
+}
+
+void TestAll::testFindTimingDebugDataset()
+{
+	_findTimingTest(true);
+}
+
+void TestAll::testFindTimingRandom100kRows()
+{
+	_findTimingTest(false);
+}
+
+void TestAll::_findTimingTest(bool useDebugCsv)
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = nullptr;
+
+	if(useDebugCsv)
+		dataSet = _pkg->dataSet();	//debug.csv is already loaded by _newPkgWithDataSet
+	else
+	{
+		//100k rows, two columns: "rnd" is scale (per-row display compare - nothing cacheable,
+		//the honest worst case) and "word" is nominal with a three-label set (the label path:
+		//each label display tested once, then one int read + a set lookup per row).
+		constexpr int rows = 100000;
+
+		std::mt19937						rng(42);
+		std::normal_distribution<double>	normal(0.0, 1.0);
+		const QStringList					words { "cat", "dog", "fish" };
+
+		QTemporaryDir tempDir;
+		QVERIFY(tempDir.isValid());
+
+		const QString csvPath = tempDir.filePath("find100k.csv");
+		{
+			QFile csvFile(csvPath);
+			QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+
+			QTextStream out(&csvFile);
+			out << "rnd,word\n";
+			for(int r = 0; r < rows; r++)
+				out << QString::number(normal(rng), 'f', 10) << "," << words[r % words.size()] << "\n";
+		}
+
+		dataSet = _pkg->workspace()->createDataSet();
+		QVERIFY(dataSet);
+
+		CSVImporter importer;
+		importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+		QVERIFY2(dataSet->rowCount() == rows, "the generated dataset must hold exactly 100k rows");
+	}
+
+	Column * colRnd = dataSet->column(dataSet->getColumnIndex(useDebugCsv ? "contNormal" : "rnd"));
+	QVERIFY(colRnd);
+
+	//Show the dataset unfiltered and unsorted: the plain find path
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(dataSet->rowCount(), true));
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	ExpandDataProxyModel expanded(nullptr);
+	expanded.setSourceModel(&table);
+
+	DataSetViewBase view;
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&expanded);
+
+	QElapsedTimer timer;
+
+	//1) The label path (on the generated dataset) or a plain text search on debug.csv
+	view.setCurrentCell(0, useDebugCsv ? 0 : 1);
+	timer.start();
+	const bool foundLabel = view.findNext("dog");
+	const qint64 labelFirstNs = timer.nsecsElapsed();
+
+	if(!useDebugCsv)
+	{
+		QVERIFY(foundLabel);
+		QCOMPARE(view.currentCol(), 1);
+	}
+
+	//2) The scale path: a digit-bearing search hits per-row display compares over every scale cell
+	view.setCurrentCell(0, 0);
+	timer.restart();
+	const QVariantMap info = view.matchInfo("0.");
+	const qint64 scaleNs = timer.nsecsElapsed();
+	QVERIFY2(info["total"].toInt() > 0, "the scale column must hold matches for \"0.\"");
+
+	//3) The repeat: the find bar scans the same search twice per keystroke (findNext + matchInfo)
+	timer.restart();
+	const QVariantMap infoRepeat = view.matchInfo("0.");
+	const qint64 scaleRepeatNs = timer.nsecsElapsed();
+	QCOMPARE(infoRepeat["total"], info["total"]);
+
+	qWarning() << "[timing]" << (useDebugCsv ? "debug.csv" : "find100k")
+			   << "rows:" << dataSet->rowCount()
+			   << "| label-path findNext first:" << labelFirstNs / 1000.0 << "us"
+			   << "| scale matchInfo first:" << scaleNs / 1000.0 << "us"
+			   << "| scale matchInfo repeat:" << scaleRepeatNs / 1000.0 << "us"
+			   << "| scale matches:" << info["total"].toInt();
+}
+
+void TestAll::testSortedWriteBackUnscrambles()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//The write-back counterpart of the sorted delivery: an analysis reads the dataset SORTED
+	//(delivery order), computes a column and writes it back - the values (one per DELIVERED
+	//row) must land on exactly the raw rows they were delivered for, unscrambled over BOTH the
+	//mask and the sort. Filtered-out rows keep their empty value.
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("sortedwriteback.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "\n"			//empty num: would sort last, but its row is filtered out
+				  "2\n"
+				  "5\n"
+				  "4\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	//A fresh column the "analysis" writes into
+	dataSet->insertColumn(dataSet->columnCount());
+	Column * written = dataSet->column(dataSet->columnCount() - 1);
+	QVERIFY(written);
+	written->setName("written");
+	written->setType(columnType::nominal);
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec{ true, true, false, true, true, false });	//raw rows 0,1,3,4 accepted
+	defaultFilter->setSortQ("num", true);			//ascending on num
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	//What a sorted read delivers: the accepted rows (0,1,3,4) in ascending num order 1,2,3,5
+	const intvec delivery = defaultFilter->sortedData()->deliveryRows();
+	QCOMPARE(delivery, (intvec{ 1, 3, 0, 4 }));
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object - the next rbridge test would otherwise dereference it.
+	auto rbridgeCleanup = qScopeGuard([]()
+	{
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
+	//The analysis writes one value per DELIVERED row (the shape of R's data frame after a sorted read)
+	std::vector<std::string> values;
+	for(size_t i = 0; i < delivery.size(); i++)
+		values.push_back("D" + std::to_string(i));
+
+	QVERIFY(bridge.setColumnDataAndType("written", values, columnType::nominal, false));
+
+	//Unscrambled: delivered position i belongs to raw row delivery[i]
+	const int writtenCol = dataSet->getColumnIndex("written");
+
+	for(size_t i = 0; i < delivery.size(); i++)
+		QCOMPARE(dataSet->data(dataSet->index(delivery[i], writtenCol), int(dataPkgRoles::value)).toString(), QString("D%1").arg(int(i)));
+
+	//And the filtered-out rows keep their empty value
+	QCOMPARE(dataSet->data(dataSet->index(2, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
+	QCOMPARE(dataSet->data(dataSet->index(5, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
+}
+
+void TestAll::testSortedWriteBackWithLaggingMaskWritesPositionally()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//The write side of the lagging-mask fallback: when the mask lags the dataset, the READ falls
+	//back to the raw unfiltered order (rbridge_readDataSetImpl), so the WRITE must be positional
+	//too - one value per raw row, exactly as delivered. Scattering over the sorted delivery order
+	//(or the stale mask) would assign values to the wrong rows and wipe the rows beyond it.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("laggingwriteback.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "2\n"
+				  "5\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	dataSet->insertColumn(dataSet->columnCount());
+	Column * written = dataSet->column(dataSet->columnCount() - 1);
+	QVERIFY(written);
+	written->setName("written");
+	written->setType(columnType::nominal);
+
+	//A named filter with a deliberately SHORT mask (2 entries for 4 rows) and a sort on it: the
+	//sorted delivery would want to scatter over its two accepted rows.
+	dataSet->addFilter();	//"Filter 0", now shown
+	Filter * lagging = dataSet->shownFilter();
+	QVERIFY(lagging && lagging != dataSet->defaultFilter());
+	lagging->setFilterVector(boolvec{ true, true });
+	lagging->setSortQ("num", true);
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(lagging);
+
+	//An analysis computes its columns under the filter that was shown when it ran: the write path
+	//asserts the column's computeFilter matches the shown filter, so give it the lagging one.
+	written->setComputeFilter(lagging->name());
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked name/columns - the next rbridge test would otherwise dereference them.
+	RBridgeColumnType colHeaders[1];
+	colHeaders[0].name = strdup("num");	colHeaders[0].type = int(columnType::scale);
+
+	auto rbridgeCleanup = qScopeGuard([&colHeaders]()
+	{
+		free(colHeaders[0].name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
+	//The read: with the lagging mask it falls back to the raw unfiltered order, all 4 rows
+	RBridgeColumn * read = rbridge_readDataSet(colHeaders, 1, true);
+	QVERIFY(read);
+	QCOMPARE(read[0].nbRows, size_t(4));	//the fallback: all rows, raw order
+
+	//The analysis writes one value per DELIVERED row: 4 values for 4 raw rows
+	std::vector<std::string> values;
+	for(size_t i = 0; i < 4; i++)
+		values.push_back("W" + std::to_string(i));
+
+	QVERIFY(bridge.setColumnDataAndType("written", values, columnType::nominal, false));
+
+	//Positional: delivered position i is raw row i - nothing scrambled, nothing wiped
+	const int writtenCol = dataSet->getColumnIndex("written");
+
+	for(size_t row = 0; row < 4; row++)
+		QCOMPARE(dataSet->data(dataSet->index(int(row), writtenCol), int(dataPkgRoles::value)).toString(), QString("W%1").arg(int(row)));
+}
+
+void TestAll::testPlainEditDoesNotChurnTheView()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = _pkg->dataSet();	//debug.csv (loaded by _newPkgWithDataSet)
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(dataSet->rowCount(), true));
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	const int colContNormal = dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+
+	//Cells are only editable in data mode; the mode switch itself resets the model, so the spies
+	//go up afterwards
+	_pkg->workspace()->setDataMode(true);
+	QTest::qWait(10);
+
+	QSignalSpy layoutAboutSpy(&table, &QAbstractItemModel::layoutAboutToBeChanged);
+	QSignalSpy layoutSpy(&table, &QAbstractItemModel::layoutChanged);
+	QSignalSpy resetSpy(&table, &QAbstractItemModel::modelReset);
+	QSignalSpy dataChangedSpy(&table, &QAbstractItemModel::dataChanged);
+
+	//A plain edit announces its scoped dataChanged (the scale path arrives twice through the
+	//proxy chain - the exact per-role contract is pinned by testEditsAnnounceCorrectSignals) and
+	//NOTHING else: the queued re-sort it triggers (labelsReordered fires for every edit, sort or
+	//no sort) must stay silent when the rebuilt permutation is identical - that churn would end
+	//every scoped edit with a full viewport rebuild. The re-sort lands on the next event-loop pass.
+	QVERIFY(table.setData(table.index(0, colContNormal), 42.0, 0));
+	QTest::qWait(10);
+
+	QVERIFY2(dataChangedSpy.count() >= 1, "the edit must announce itself as a dataChanged");
+	QCOMPARE(layoutAboutSpy.count(), 0);
+	QCOMPARE(layoutSpy.count(), 0);
+	QCOMPARE(resetSpy.count(), 0);
+
+	//Under an active sort, an edit that MOVES a row must announce the layout change
+	defaultFilter->setSortQ("contNormal", true);
+	QTest::qWait(10);	//the sort's own (one-time) announcement
+	layoutAboutSpy.clear();
+	layoutSpy.clear();
+
+	QVERIFY(table.setData(table.index(0, colContNormal), 999.0, 0));	//the largest value: view row 0 sinks to the end
+	QTest::qWait(10);
+	QVERIFY2(layoutSpy.count() > 0, "an edit that reorders the rows must reach the view as a layout change");
+
+	//And an edit that moves NO row must stay churn-free: setting the row to the next row's value
+	//leaves the permutation identical (the sort is stable, equal values keep their relative order)
+	layoutAboutSpy.clear();
+	layoutSpy.clear();
+
+	const QVariant nextValue = table.data(table.index(1, colContNormal), int(dataPkgRoles::value));
+	QVERIFY(table.setData(table.index(0, colContNormal), nextValue, 0));
+	QTest::qWait(10);
+
+	QCOMPARE(layoutAboutSpy.count(), 0);
+	QCOMPARE(layoutSpy.count(), 0);
+}
+
+void TestAll::testSelectionStats()
+{
+	class NumModel : public QAbstractTableModel
+	{
+	public:
+		int			rowCount(	const QModelIndex & = {})		const	override	{ return 4;	}
+		int			columnCount(const QModelIndex & = {})		const	override	{ return 2;	}
+		QVariant	data(		const QModelIndex & idx, int role = Qt::DisplayRole) const	override
+		{
+			if(role != Qt::DisplayRole && role != int(dataPkgRoles::value))
+				return QVariant();
+
+			static const char * vals[4][2] = {	{ "1",	"a"	},
+												{ "2",	""	},
+												{ "3",	"5"	},
+												{ "",	"b"	} };
+			return vals[idx.row()][idx.column()];
+		}
+		QHash<int, QByteArray> roleNames() const override
+		{
+			auto roles = QAbstractTableModel::roleNames();
+			roles[int(dataPkgRoles::value)] = "value";
+			return roles;
+		}
+	};
+
+	NumModel model;
+	DataSetViewBase view;
+
+	//No QML engine here, so keep the viewport "invalid" (-1): no delegate items are built
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&model);
+
+	//A single selected cell shows no statistics
+	view.setCurrentCell(0, 0);
+	QTRY_COMPARE(view.selectionStats(), QString(""));
+
+	//A range over the numeric column: 1, 2, 3 and one empty value
+	view.setCurrentCell(3, 0, true);
+	QTRY_VERIFY(view.selectionStats().contains("N: 3"));
+	QVERIFY(view.selectionStats().contains("Missing: 1"));
+	QVERIFY(view.selectionStats().contains("Sum: 6"));
+	QVERIFY(view.selectionStats().contains("Mean: 2"));
+
+	//Deselecting clears the statistics again
+	view.selectionClear();
+	QTRY_COMPARE(view.selectionStats(), QString(""));
+}
+
+void TestAll::testSortWithSelectionSurvives()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("sortselection.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "3,pear\n"
+				  "1,apple\n"
+				  "2,banana\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+	_pkg->workspace()->setShownDataSet(dataSet);
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	ExpandDataProxyModel expanded(this);
+	expanded.setSourceModel(&table);
+	expanded.setExpandDataSet(true);
+
+	//Exactly the state the data view has after any click: a selection model whose current index and
+	//selection are persistent indexes on the expanded model - here including one on a VIRTUAL cell.
+	QItemSelectionModel selection(&expanded);
+	selection.select(expanded.index(1, 1), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Current);
+	selection.setCurrentIndex(expanded.index(10, 2), QItemSelectionModel::Current);
+	QVERIFY(selection.hasSelection());
+
+	//The sort must still announce itself to observers above (the view rebuilds on layout changes)
+	int layoutChanges = 0;
+	QObject::connect(&expanded, &QAbstractItemModel::layoutChanged, [&](){ layoutChanges++; });
+
+	//The real chain: sortColumn -> undo command -> Filter::setSort -> sortChanged -> applyRowSort,
+	//twice, because _writeRowSort applies inside the command's redo AND after it.
+	table.sortColumn(0, true);
+	table.sortColumn(0, true);
+
+	QVERIFY(layoutChanges >= 1);
+	QCOMPARE(expanded.rowCount(), 3 + 20);
+
+	//Data reads still work through the expanded model, in sorted order
+	QCOMPARE(expanded.data(expanded.index(0, 0), int(dataPkgRoles::value)).toString(), QString("1"));
+	QCOMPARE(expanded.data(expanded.index(2, 0), int(dataPkgRoles::value)).toString(), QString("3"));
+
+	//The selection stays position-based across the sort (the virtual current index stays where it was)
+	QCOMPARE(selection.currentIndex().row(), 10);
+
+	//Dormant and revival round: clear and re-sort descending
+	table.clearRowSort();
+	table.sortColumn(0, false);
+	QVERIFY(layoutChanges >= 3);
+	QCOMPARE(expanded.data(expanded.index(0, 0), int(dataPkgRoles::value)).toString(), QString("3"));
+}
+
+void TestAll::testDataSetViewMouseSelection()
+{
+	//5x3 grid, same shape as the navigation test (shared TinyTableModel above)
+	TinyTableModel model;
+	DataSetViewBase view;
+
+	//No QML engine here: keep the viewport "invalid" (-1) so no delegate items are built
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&model);
+
+	//A plain press selects the cell and makes it the drag anchor
+	view.pressCell(1, 0, 0);
+	QCOMPARE(view.selectionMin(), QPoint(0, 1));
+	QCOMPARE(view.selectionMax(), QPoint(0, 1));
+
+	//Dragging extends the range from the anchor
+	view.dragCell(3, 2, 0);
+	QCOMPARE(view.selectionMin(), QPoint(0, 1));
+	QCOMPARE(view.selectionMax(), QPoint(2, 3));
+	view.releaseCell();
+
+	//THE BUG: a shift+press must EXTEND from the anchor, never move it
+	view.pressCell(4, 0, Qt::ShiftModifier);
+	QCOMPARE(view.selectionMin(), QPoint(0, 1));	//the anchor (col 0, row 1) survived
+	QCOMPARE(view.selectionMax(), QPoint(0, 4));	//the range grew back to the pressed cell
+	view.releaseCell();
+
+	//shift+drag keeps extending and shrinking from the SAME anchor
+	view.pressCell(2, 0, Qt::ShiftModifier);
+	QCOMPARE(view.selectionMax(), QPoint(0, 2));
+	view.dragCell(4, 0, Qt::ShiftModifier);
+	QCOMPARE(view.selectionMax(), QPoint(0, 4));
+	view.dragCell(2, 0, Qt::ShiftModifier);
+	QCOMPARE(view.selectionMax(), QPoint(0, 2));
+	view.releaseCell();
+
+	//ctrl+press toggles a cell and never starts or extends a drag
+	view.pressCell(2, 2, Qt::ControlModifier);
+	QCOMPARE(view.selectionMin(), QPoint(0, 1));
+	QCOMPARE(view.selectionMax(), QPoint(2, 2));
+	view.dragCell(3, 3, Qt::ControlModifier);
+	QCOMPARE(view.selectionMax(), QPoint(2, 2));
+	view.releaseCell();
+
+	//a plain press re-anchors onto the pressed cell
+	view.pressCell(0, 0, 0);
+	QCOMPARE(view.selectionMin(), QPoint(0, 0));
+	QCOMPARE(view.selectionMax(), QPoint(0, 0));
+}
+
+void TestAll::testDataSetViewDataChangedUpdatesInPlace()
+{
+	//A model that counts headerData calls. With a bare model every getColumnSize queries it three
+	//times (width override, maxColString, fallback), so a full calculateCellSizes costs ~3 calls per
+	//column + 1 for the row header, while the in-place update path costs only the single width
+	//pre-check in modelDataChanged. Returning a width when `wide` flips the column's auto-size, so
+	//the width-change escape hatch can be exercised too.
+	class CountingHeaderModel : public QAbstractTableModel
+	{
+	public:
+		bool			wide			= false;
+		mutable int		headerDataCalls	= 0;
+
+		int		rowCount(const QModelIndex & = {})		const override	{ return 5; }
+		int		columnCount(const QModelIndex & = {})	const override	{ return 3; }
+
+		QVariant data(const QModelIndex & idx, int role = Qt::DisplayRole) const override
+		{
+			if(role != Qt::DisplayRole)
+				return QVariant();
+
+			return QString::number(idx.row() * 10 + idx.column());
+		}
+
+		QVariant headerData(int, Qt::Orientation, int = Qt::DisplayRole) const override
+		{
+			headerDataCalls++;
+
+			return wide ? QVariant(200) : QVariant();
+		}
+
+		void changeCell(int row, int col, const QVector<int> & roles)
+		{
+			emit dataChanged(index(row, col), index(row, col), roles);
+		}
+	};
+
+	CountingHeaderModel model;
+	DataSetViewBase view;
+
+	view.setVisible(true);		//modelDataChanged bails on invisible views
+	view.setViewportW(-1);		//no items get built without a real viewport (and there is no QML engine here)
+	view.setViewportH(-1);
+	view.setCacheItems(true);	//the data view's mode: this is the path that used to always rebuild
+	view.setModel(&model);
+
+	QCoreApplication::processEvents();	//let the queued visibleChanged->modelWasReset settle before counting
+
+	const int baseline = model.headerDataCalls;
+	QVERIFY(baseline > 0);
+
+	//A DisplayRole change takes the in-place path: only the width pre-check, no full recalculation.
+	model.changeCell(1, 1, { Qt::DisplayRole });
+	QVERIFY2(model.headerDataCalls - baseline <= 3, "a text change on an unchanged column size must not recalculate cell sizes");
+
+	//An unknown role cannot be reflected in place: full recalculation, like it always did.
+	model.changeCell(1, 1, { 666 });
+	QVERIFY(model.headerDataCalls - baseline >= 5);
+
+	//A change that also changes the column's (auto-)size recalculates everything, even though the
+	//role itself would be fine in place: the width must follow the content.
+	const qreal widthBefore = view.width();
+	model.wide = true;
+	model.changeCell(1, 1, { Qt::DisplayRole });
+	QVERIFY(model.headerDataCalls - baseline >= 5);
+	QVERIFY(view.width() > widthBefore);
+
+	//With the new sizes cached the same signal is in place again.
+	const int afterRecalc = model.headerDataCalls;
+	model.changeCell(2, 2, { Qt::DisplayRole });
+	QVERIFY(model.headerDataCalls - afterRecalc <= 3);
+}
+
+void TestAll::testDataSetPlainEditEmitsScopedDataChanged()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//scale: plain values; empty: all missing, so typing into it flips the type (structural)
+	const QString csvPath = tempDir.filePath("scopededit.csv");
+	QVERIFY(_writeTextFile(csvPath, "scale,empty\n"
+				  "1,\n"
+				  "2,\n"
+				  "3,\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+	_pkg->workspace()->setShownDataSet(dataSet);
+
+	Column * colScale = dataSet->column(dataSet->getColumnIndex("scale"));
+	Column * colEmpty = dataSet->column(dataSet->getColumnIndex("empty"));
+	QVERIFY(colScale && colEmpty);
+	colScale->setType(columnType::scale);
+
+	//Auto-sorted columns additionally announce every edit through the pre-existing whole-column
+	//columnRefreshed signal (labelsOrderByValue refreshes the column), which the view handles fine;
+	//turned off here so the assertions below pin exactly the scoped emission.
+	colScale->setAutoSortByValue(false);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	QSignalSpy dataChangedSpy(&table, &QAbstractItemModel::dataChanged);
+	QSignalSpy resetSpy(&table, &QAbstractItemModel::modelReset);
+
+	const int scaleCol = dataSet->getColumnIndex("scale");
+
+	//A plain value edit: scoped dataChanged for exactly that cell, NO reset.
+	const QModelIndex cell = dataSet->index(1, scaleCol);
+	QVERIFY(dataSet->setData(cell, "42", Qt::EditRole));
+	QCOMPARE(dataSet->data(cell).toString(), QString("42"));
+
+	QCOMPARE(dataChangedSpy.count(), 1);
+	QCOMPARE(resetSpy.count(), 0);
+
+	const QModelIndex topLeft		= dataChangedSpy.first().at(0).toModelIndex();
+	const QModelIndex bottomRight	= dataChangedSpy.first().at(1).toModelIndex();
+	QCOMPARE(topLeft.row(),			1);
+	QCOMPARE(topLeft.column(),		scaleCol);
+	QCOMPARE(bottomRight.row(),		1);
+	QCOMPARE(bottomRight.column(),	scaleCol);
+
+	//The roles must include DisplayRole: that is the view's in-place trigger, so the edit updates
+	//the one cell in the view instead of rebuilding anything.
+	const QVariantList roles = dataChangedSpy.first().at(2).toList();
+	QVERIFY(roles.contains(int(Qt::DisplayRole)));
+
+	//And the selection survives the edit: no reset happened, so nothing cleared it (the Excel
+	//behaviour this whole exercise is after).
+	DataSetViewBase view;
+	view.setVisible(true);
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&table);
+	view.pressCell(2, 1, 0);
+	QCOMPARE(view.selectionMin(), QPoint(1, 2));
+	QCOMPARE(view.selectionMax(), QPoint(1, 2));
+
+	QVERIFY(dataSet->setData(dataSet->index(2, scaleCol), "99", Qt::EditRole));
+	QCOMPARE(view.selectionMin(), QPoint(1, 2));
+	QCOMPARE(view.selectionMax(), QPoint(1, 2));
+
+	//A multi-value write (valuesStrList) scopes to the range it wrote.
+	QVERIFY(dataSet->setData(dataSet->index(0, scaleCol), QVariantList{ "10", "20" }, int(dataPkgRoles::valuesStrList)));
+	QCOMPARE(dataChangedSpy.count(), 3);
+	QCOMPARE(resetSpy.count(), 0);
+	QCOMPARE(dataChangedSpy.last().at(0).toModelIndex().row(),			0);
+	QCOMPARE(dataChangedSpy.last().at(1).toModelIndex().row(),			1);
+	QCOMPARE(dataChangedSpy.last().at(1).toModelIndex().column(),		scaleCol);
+
+	//A structural edit (first value into the all-empty column flips its type and adds a label)
+	//keeps the full reset. (The type flip currently announces itself through two resets - the
+	//refresh here plus a second one from the type-flip machinery; tightening that to one is a
+	//possible optimization, not pinned here.)
+	QVERIFY(dataSet->setData(dataSet->index(0, dataSet->getColumnIndex("empty")), "abc", Qt::EditRole));
+	QVERIFY(resetSpy.count() >= 1);
+}
+
+void TestAll::testUndoCommandsLandInDataSet()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("undocommands.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,a\n"
+				  "2,b\n"
+				  "3,c\n"
+				  "4,d\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	UndoStack * stack = dataSet->defaultFilter()->data()->undoStack();
+	QVERIFY(stack);
+	stack->clear();
+
+	//SetDataCommand (the in-cell editor's commit): lands, undo restores
+	stack->pushCommand(new SetDataCommand(dataSet, 1, 0, "42", Qt::EditRole));
+	QCOMPARE(dataSet->data(dataSet->index(1, 0)).toString(), QString("42"));
+	stack->undo();
+	QCOMPARE(dataSet->data(dataSet->index(1, 0)).toString(), QString("2"));
+	stack->redo();
+	QCOMPARE(dataSet->data(dataSet->index(1, 0)).toString(), QString("42"));
+	stack->undo();
+
+	//PasteSpreadsheetCommand (every paste flavour): lands, undo restores
+	const std::vector<std::vector<QString>> block = { { "9", "8" } };
+	stack->pushCommand(new PasteSpreadsheetCommand(dataSet, 0, 0, block, {}, {}, {}));
+	QCOMPARE(dataSet->data(dataSet->index(0, 0)).toString(), QString("9"));
+	QCOMPARE(dataSet->data(dataSet->index(1, 0)).toString(), QString("8"));
+	stack->undo();
+	QCOMPARE(dataSet->data(dataSet->index(0, 0)).toString(), QString("1"));
+	QCOMPARE(dataSet->data(dataSet->index(1, 0)).toString(), QString("2"));
+
+	//RemoveRowsCommand (row deletion): lands, undo restores the row's content
+	stack->pushCommand(new RemoveRowsCommand(dataSet, 2, 1));
+	QCOMPARE(dataSet->rowCount(), 3);
+	QCOMPARE(dataSet->data(dataSet->index(2, 0)).toString(), QString("4"));
+	stack->undo();
+	QCOMPARE(dataSet->rowCount(), 4);
+	QCOMPARE(dataSet->data(dataSet->index(2, 0)).toString(), QString("3"));
+
+	//RemoveColumnsCommand: lands, undo restores the column (name included)
+	stack->pushCommand(new RemoveColumnsCommand(dataSet, 1, 1));
+	QCOMPARE(dataSet->columnCount(), 1);
+	stack->undo();
+	QCOMPARE(dataSet->columnCount(), 2);
+	QCOMPARE(dataSet->getColumnIndex("nom"), 1);
+
+	//A paste that grows the dataset: lands, undo shrinks back
+	stack->pushCommand(new PasteSpreadsheetCommand(dataSet, 4, 0, block, {}, {}, {}));
+	QCOMPARE(dataSet->rowCount(), 6);
+	QCOMPARE(dataSet->data(dataSet->index(5, 0)).toString(), QString("8"));
+	stack->undo();
+	QCOMPARE(dataSet->rowCount(), 4);
+}
+
+void TestAll::testEditsAnnounceCorrectSignals()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("signals.csv");
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,a\n"
+				  "2,b\n"
+				  "3,c\n"
+				  "4,d\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	Column * colNom = dataSet->column(dataSet->getColumnIndex("nom"));
+	QVERIFY(colNum && colNom);
+	colNum->setType(columnType::scale);
+	//Auto-sorted columns announce every edit through the pre-existing whole-column columnRefreshed
+	//(labelsOrderByValue refreshes the column); off here so the counts below pin exactly the
+	//announcement under test.
+	colNum->setAutoSortByValue(false);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	UndoStack * stack = dataSet->defaultFilter()->data()->undoStack();
+	QVERIFY(stack);
+	stack->clear();
+
+	QSignalSpy dataChangedSpy(&table, &QAbstractItemModel::dataChanged);
+	QSignalSpy resetSpy(&table, &QAbstractItemModel::modelReset);
+
+	//1. A plain value edit: exactly one dataChanged covering exactly that cell, with DisplayRole,
+	//   and no reset.
+	QVERIFY(dataSet->setData(dataSet->index(1, 0), "42", Qt::EditRole));
+	QCOMPARE(dataChangedSpy.count(), 1);
+	QCOMPARE(resetSpy.count(), 0);
+	QCOMPARE(dataChangedSpy.first().at(0).toModelIndex().row(),		1);
+	QCOMPARE(dataChangedSpy.first().at(0).toModelIndex().column(),	0);
+	QCOMPARE(dataChangedSpy.first().at(1).toModelIndex().row(),		1);
+	QCOMPARE(dataChangedSpy.first().at(1).toModelIndex().column(),	0);
+	QVERIFY(dataChangedSpy.first().at(2).toList().contains(int(Qt::DisplayRole)));
+
+	//2. A same-size paste: one dataChanged per changed column covering the written rows, no reset.
+	dataChangedSpy.clear();
+	resetSpy.clear();
+	const std::vector<std::vector<QString>> block = { { "9", "8" } };
+	stack->pushCommand(new PasteSpreadsheetCommand(dataSet, 0, 0, block, {}, {}, {}));
+	QCOMPARE(resetSpy.count(), 0);
+	QCOMPARE(dataChangedSpy.count(), 1);
+	QCOMPARE(dataChangedSpy.first().at(0).toModelIndex().row(), 0);
+	QCOMPARE(dataChangedSpy.first().at(1).toModelIndex().row(), 1);
+	QCOMPARE(dataChangedSpy.first().at(1).toModelIndex().column(), 0);
+
+	//3. A paste that grows the dataset: the structure change announces itself through the reset
+	//   (the values themselves ride the dataChanged signals that come with it).
+	dataChangedSpy.clear();
+	resetSpy.clear();
+	stack->pushCommand(new PasteSpreadsheetCommand(dataSet, 4, 0, block, {}, {}, {}));
+	QCOMPARE(resetSpy.count(), 1);	//rows-only growth: exactly one reset, no double-announce
+	QCOMPARE(dataSet->rowCount(), 6);
+
+	//4. An edit in a column with an active label filter: the row mask may change, so this is
+	//   structural and keeps the full reset.
+	Label * labelB = colNom->labelByValue("b");
+	QVERIFY(labelB);
+	labelB->setFilterAllows(false);
+	QVERIFY(colNom->hasLabelFilter());
+
+	dataChangedSpy.clear();
+	resetSpy.clear();
+	QVERIFY(dataSet->setData(dataSet->index(0, 1), "c", Qt::EditRole));
+	QCOMPARE(resetSpy.count(), 1);	//the label-filter structural edit: exactly one reset
+}
+
 void TestAll::testQualifiedColumnRefParseRenderRoundTrip()
 {
 	// the surface grammar - pure parse/render, no workspace. Quoting
@@ -7082,11 +9524,12 @@ void TestAll::testFilterRevisionInvalidatedRoundTrip()
 
 	dbi.filterUpdate(filterId, updatedRFilter, updatedGenerated, updatedConstructor, updatedConstructorR, updatedName, updatedInvalidated);
 
-	std::string rFilter, generatedFilter, constructorJson, constructorR, name;
+	std::string rFilter, generatedFilter, constructorJson, constructorR, name, sortColumn;
 	int		revision		= -1;
 	bool	invalidated		= false;
+	bool	sortDescending	= false;
 
-	dbi.filterLoad(filterId, rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated);
+	dbi.filterLoad(filterId, rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending);
 
 	QCOMPARE(QString::fromStdString(rFilter),			QString::fromStdString(updatedRFilter));
 	QCOMPARE(QString::fromStdString(generatedFilter),	QString::fromStdString(updatedGenerated));
@@ -7095,6 +9538,7 @@ void TestAll::testFilterRevisionInvalidatedRoundTrip()
 	QCOMPARE(QString::fromStdString(name),				QString::fromStdString(updatedName));
 	QCOMPARE(invalidated, updatedInvalidated);
 	QVERIFY2(revision >= 0, "revision must stay an integer revision, not the invalidated flag");
+	QVERIFY2(sortColumn.empty(), "a freshly inserted filter carries no row sort");
 
 	dbi.filterDelete(filterId);
 }

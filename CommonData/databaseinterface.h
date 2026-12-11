@@ -142,7 +142,8 @@ public:
 	void		filterWrite(			int filterId,		const	  boolvec & values);																	///< Overwrites the current filter values, no checks are done on the size. If too few the rest is TRUE nd superfluous bools are ignored.
 	int			filterInsert(			int dataSetId,		const std::string & rFilter = "", const std::string & generatedFilter = "", const std::string & constructorJson = "", const std::string & constructorR = "", const std::string & name = "");		///< Inserts a new Filter row into Filters and creates an empty FilterValues_#id. It returns id
 	void		filterUpdate(			int filterId,		const std::string & rFilter = "", const std::string & generatedFilter = "", const std::string & constructorJson = "", const std::string & constructorR = "", const std::string & name = "", bool   invalidated = false);		///< Updates an existing Filter row in Filters
-	void		filterLoad(				int filterId,			  std::string & rFilter,			std::string & generatedFilter,			  std::string & constructorJson,			std::string & constructorR, int & revision, std::string & name, bool & invalidated);			///< Loads an existing Filter row into arguments
+	void		filterLoad(				int filterId,			  std::string & rFilter,			std::string & generatedFilter,			  std::string & constructorJson,			std::string & constructorR, int & revision, std::string & name, bool & invalidated, std::string & sortColumn, bool & sortDescending);			///< Loads an existing Filter row into arguments
+	void		filterSetSort(			int filterId,		const	  std::string & sortColumn, bool sortDescending);																															///< Stores the row sort of the filter (empty name = no sort, stored as NULL)
 	void		filterClear(			int filterId);																					///< Clears all values in Filter
 	void		filterDelete(			int filterId);
 	int			filterGetDataSetId(		int filterId);
@@ -177,8 +178,9 @@ public:
 	void		columnSetTitle(				int columnId, const std::string &	title);
 	void		columnSetEmptyVals(			int columnId, const std::string &	emptyValsJson);
 	void		columnSetDescription(		int columnId, const std::string &	description);
+	void		columnSetDisplayWidth(		int columnId, int					displayWidth);
 	void		columnSetComputeFilter(		int columnId, const std::string &	computeFilter);
-	void		columnGetBasicInfo(			int columnId,		std::string &	name, std::string & title, std::string & description, columnType & colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels);
+	void		columnGetBasicInfo(			int columnId,		std::string &	name, std::string & title, std::string & description, columnType & colType, int & revision, Json::Value & emptyValuesJson, bool & autoSort, int & dropLevels, bool & hasLabels, int & displayWidth);
 	void		columnSetComputedInfo(		int columnId, int analysisId,  bool   invalidated, computedColumnType   codeType, const	std::string & rCode, const	std::string & error, const	std::string & constructorJson, const std::string & computeFilter);
 	void		columnGetComputedInfo(		int columnId, int &analysisId, bool & invalidated, computedColumnType & codeType,		std::string & rCode,		std::string & error,		Json::Value & constructorJson, std::string & computeFilter);
 	void		columnSetValues(			int columnId, const intvec	  & ints);
