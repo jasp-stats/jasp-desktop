@@ -2169,6 +2169,9 @@ bool DataSetViewBase::event(QEvent * e)
 
 bool DataSetViewBase::acceptsKey(int key, int modifiers, const QString & text) const
 {
+	//The grid-side half of the editor's Keys.onShortcutOverride list (DataTableViewEdit.qml): the same
+	//keys are claimed while the grid has focus, so app-wide shortcuts stay out of the way here too.
+	//Keep the two lists in sync when moving keys (F3 is claimed in both).
 	const bool ctrl = modifiers & Qt::ControlModifier;
 
 	switch(key)
@@ -2308,12 +2311,6 @@ void DataSetViewBase::selectionClear()
 {
 	JASPTIMER_SCOPE(DataSetViewBase::selectClear);
 	_selectionModel->clear();
-}
-
-void DataSetViewBase::selectHover(int row, int col)
-{
-	JASPTIMER_SCOPE(DataSetViewBase::selectHover);
-	pollSelectScroll(row, col);
 }
 
 void DataSetViewBase::updateSelectionCache()

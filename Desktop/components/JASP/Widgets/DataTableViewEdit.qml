@@ -42,10 +42,12 @@ Item
 
 		Accessible.role:		Accessible.EditableText
 		Accessible.focusable:	true
-		Accessible.name:		"Edit cell value"
+		Accessible.name:		qsTr("Edit cell value")
 
 		//While editing, the cell editor owns these keys: application-wide shortcuts (Ctrl+Z, Home -> file menu, ...)
 		//must not fire on top of the text editing. Everything not listed here (Ctrl+S, Ctrl+O, ...) stays with the app.
+		//This list is the editor-side half of DataSetViewBase::acceptsKey (QMLComponents/datasetviewbase.cpp):
+		//the grid claims the same keys while IT has focus, so keep the two lists in sync when moving keys.
 		Keys.onShortcutOverride: (event) =>
 		{
 			switch(event.key)
@@ -62,6 +64,7 @@ Item
 			case Qt.Key_Backtab:
 			case Qt.Key_Escape:
 			case Qt.Key_F2:
+			case Qt.Key_F3:	//find next/prev belongs to the grid and the find bar, never under the open editor
 			case Qt.Key_PageUp:
 			case Qt.Key_PageDown:
 			case Qt.Key_Home:

@@ -91,7 +91,7 @@ Item
 		preventStealing:	ribbonModel.dataMode
 
 		toolTipText:		(itemShadowText !== undefined && itemText !== undefined && itemText !== itemShadowText)
-								? ((itemDelegateText.truncated || itemDelegateLabel.truncated) ? "%1 - %2".arg(itemText).arg(itemShadowText) : "")
+								? ((itemDelegateText.truncated || itemDelegateLabel.truncated) ? qsTr("%1 - %2").arg(itemText).arg(itemShadowText) : "")
 								: (itemDelegateText.truncated ? itemText : "")
 
 		onPressed: (mouse) =>

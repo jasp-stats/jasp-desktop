@@ -39,16 +39,27 @@ FocusScope
 	//one opens and calls openFind() (through DataPanel.openDataFind) for the data.
 	function openFind() { dataFindBar.openFind() }
 	
+	//Fired when the focus is anywhere outside the grid (there the grid's own key handling owns F3).
+	//The text is remembered first so the grid's own F3 (which reads the remembered search) is never
+	//behind the field.
 	Shortcut
 	{
 		sequence:		"F3"
-		onActivated:	if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+		onActivated:
+		{
+			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked)
+			if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+		}
 	}
-	
+
 	Shortcut
 	{
 		sequence:		"Shift+F3"
-		onActivated:	if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
+		onActivated:
+		{
+			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked)
+			if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
+		}
 	}
 	
 	//Go to row/column: the small input in the status bar. A bare integer (or #N) jumps to that row
@@ -185,10 +196,9 @@ FocusScope
 						{ text: qsTr("Insert constructor column after"),							func: function() { dataTableView.view.columnInsertAfter(	columnIndex, true, false)	},	icon: "menu-column-insert-after"	},
 						{ text: qsTr("Insert R column before"),										func: function() { dataTableView.view.columnInsertBefore(	columnIndex, true, true)	},	icon: "menu-column-insert-before"	},
 						{ text: qsTr("Insert R column after"),										func: function() { dataTableView.view.columnInsertAfter(	columnIndex, true, true)	},	icon: "menu-column-insert-after"	},
-						{ text:	"---" },
-						{ text: qsTr("None"),														func: function() { dataSetModel.clearRowSort() },											iconSource: dataSetModel.rowSortStateForColumn(columnIndex) === 0 ? jaspTheme.currentIconPath() + "check-mark.png" : ""	},
-						{ text: qsTr("Sort by name A-Z"),											func: function() { dataSetModel.sortColumn(					columnIndex, true) },			iconSource: dataSetModel.rowSortStateForColumn(columnIndex) === 1 ? jaspTheme.currentIconPath() + "check-mark.png" : ""	},
-						{ text: qsTr("Sort by name Z-A"),											func: function() { dataSetModel.sortColumn(					columnIndex, false) },			iconSource: dataSetModel.rowSortStateForColumn(columnIndex) === 2 ? jaspTheme.currentIconPath() + "check-mark.png" : ""	},
+						{ text:	"---" })
+					menuModel = menuModel.concat(sortMenuEntries(columnIndex))
+					menuModel.push(
 						{ text:	"---" },
 						{ text: qsTr("Reverse values"),												func: function() { dataTableView.view.columnReverseValues(	columnIndex)				},	icon: "menu-column-reverse-values"	},
 						{ text: qsTr("Order labels by values"),										func: function() { dataTableView.view.columnautoSortByValues(	columnIndex)				},	icon: "menu-column-order-by-values"	}
@@ -196,6 +206,29 @@ FocusScope
 
 				 }
 
+				showMenu(fromItem, globalPos, menuModel, qsTr("Context menu"));
+			}
+
+			//The three row-sort entries, with the check-mark on the current state of the filter's sort
+			//spec: shared by the column context menu and the header's sort popup, which must offer
+			//exactly the same options (like the variables list's SortMenuModel/SortMenuButton).
+			function sortMenuEntries(columnIndex)
+			{
+				var state	= dataSetModel.rowSortStateForColumn(columnIndex)
+				var check	= jaspTheme.currentIconPath() + "check-mark.png"
+
+				return	[
+							{ text: qsTr("None"),				func: function() { dataSetModel.clearRowSort() },						iconSource: state === 0 ? check : ""	},
+							{ text: qsTr("Sort by name A-Z"),	func: function() { dataSetModel.sortColumn(columnIndex, true) },		iconSource: state === 1 ? check : ""	},
+							{ text: qsTr("Sort by name Z-A"),	func: function() { dataSetModel.sortColumn(columnIndex, false) },		iconSource: state === 2 ? check : ""	},
+						]
+			}
+
+			//Turns a menuModel (text/func/icon/iconSource/shortcut/enabled entries, "---" separators)
+			//into the parallel arrays CustomMenu.show expects. An empty menuTitle omits the key, which
+			//keeps CustomMenu's own default title - exactly like not passing the key at all.
+			function showMenu(fromItem, globalPos, menuModel, menuTitle)
+			{
 				var menuText		= []
 				var menuShortcuts	= []
 				var menuFunctions	= []
@@ -205,7 +238,7 @@ FocusScope
 				for (var i = 0; i < menuModel.length; i++)
 				{
 					var menu = menuModel[i]
-					
+
 					menuText		.push(!menu.hasOwnProperty("text")		? "???"			: menu["text"]								)
 					menuFunctions	.push(!menu.hasOwnProperty("func")		? function() {} : menu["func"]								)
 					//iconSource carries a complete path (e.g. a png like the check-mark); icon is a name inside the theme icon dir (svg)
@@ -221,13 +254,15 @@ FocusScope
 					"icons":		menuIcons,
 					"shortcut":		menuShortcuts,
 					"enabled":		menuEnabled,
-					"menuTitle":	qsTr("Context menu"),
 					"functionCall": function (index)
 					{
 						menuFunctions[index]();
 						customMenu.hideMenus()
 					}
 				};
+
+				if(menuTitle !== "")
+					props["menuTitle"] = menuTitle;
 
 				var fromItemPos = fromItem.mapFromGlobal(globalPos.x, globalPos.y)
 
@@ -238,42 +273,7 @@ FocusScope
 			//sort menu (SortMenuModel/SortMenuButton) uses, driven from the filter's sort spec.
 			function showSortMenu(fromItem, globalPos, columnIndex)
 			{
-				var state	= dataSetModel.rowSortStateForColumn(columnIndex)
-				var check	= jaspTheme.currentIconPath() + "check-mark.png"
-
-				var menuModel =
-				[
-					{ text: qsTr("None"),				func: function() { dataSetModel.clearRowSort() },						iconSource: state === 0 ? check : ""	},
-					{ text: qsTr("Sort by name A-Z"),	func: function() { dataSetModel.sortColumn(columnIndex, true) },		iconSource: state === 1 ? check : ""	},
-					{ text: qsTr("Sort by name Z-A"),	func: function() { dataSetModel.sortColumn(columnIndex, false) },		iconSource: state === 2 ? check : ""	},
-				]
-
-				var menuText = [], menuIcons = [], menuFunctions = [], menuShortcuts = [], menuEnabled = []
-				for (var i = 0; i < menuModel.length; i++)
-				{
-					menuText		.push(menuModel[i]["text"])
-					menuFunctions	.push(menuModel[i]["func"])
-					menuIcons		.push(menuModel[i]["iconSource"])
-					menuShortcuts	.push("")
-					menuEnabled		.push(true)
-				}
-
-				var props = {
-					"hasIcons":		true,
-					"model":		menuText,
-					"icons":		menuIcons,
-					"shortcut":		menuShortcuts,
-					"enabled":		menuEnabled,
-					"functionCall": function (index)
-					{
-						menuFunctions[index]();
-						customMenu.hideMenus()
-					}
-				};
-
-				var fromItemPos = fromItem.mapFromGlobal(globalPos.x, globalPos.y)
-
-				customMenu.show(fromItem, props, fromItemPos.x, fromItemPos.y);
+				showMenu(fromItem, globalPos, sortMenuEntries(columnIndex), "");
 			}
 
 			//Keyboard handling (navigation, editing, clipboard, undo/redo) lives in DataSetViewBase (C++).
@@ -606,8 +606,10 @@ FocusScope
 							dataFindDebounce.restart()
 						}
 						
-						Keys.onReturnPressed:	(event) => { if(text !== "") dataTableView.view.findNext(text, dataFindCase.checked); event.accepted = true }
-						Keys.onEnterPressed:	(event) => { if(text !== "") dataTableView.view.findNext(text, dataFindCase.checked); event.accepted = true }
+						//Enter searches immediately (no debounce) and remembers the text, so the grid's F3
+						//picks up exactly what was just searched.
+						Keys.onReturnPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
+						Keys.onEnterPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
 					}
 					
 					Text

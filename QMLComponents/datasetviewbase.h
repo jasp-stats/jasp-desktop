@@ -238,7 +238,6 @@ public slots:
 
 	    Q_INVOKABLE void        select(						int row, int column,	bool shiftPressed,			bool ctrlCmdPressed);
 	void		selectionClear();
-	void		selectHover(				int row, int column);
 
 	void		columnsAboutToBeInserted(	const QModelIndex &parent, int first, int last);
 	void		columnsAboutToBeRemoved(	const QModelIndex &parent, int first, int last);
