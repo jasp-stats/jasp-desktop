@@ -87,6 +87,21 @@ public:
 	/// it must outlive that.
 	const intvec	&		deliveryRows();
 
+	///< The raw row per proxy row, over ALL rows in view order (the mask plays no role here;
+	/// consumers pick the rows they show out of this order). Identity when the filter carries no
+	/// (resolvable) sort. The reference is valid until the next REBUILD (a stale stamp does not
+	/// change the content, only a rebuild does), so a synchronous walk that does not touch the
+	/// model can hold it across its whole iteration - the find does exactly that.
+	const intvec	&		rowOrder();
+
+	///< All matches of the search over the given raw columns, as QPoints (x = position in
+	/// rawColumns, y = my proxy row) in VIEW order - the order the model that chains on me
+	/// shows, mask and sort included. The rows are my own proxy rows; the caller owns the
+	/// column choice (it knows its column filter). Synchronous stamp check first, like
+	/// deliveryRows. The per-column matching itself is Column::matchingRows; this applies the
+	/// row order the data view shows to it.
+	std::vector<QPoint>		findMatches(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords, const std::vector<int> & rawColumns);
+
 	///< Synchronous stamp check + rebuild. Emits layoutAboutToBeChanged/layoutChanged when the
 	/// order changed, or when the rebuild started from a stale stamp (observers may have built
 	/// their mappings through the stale window, where mapToSource serves the storage order, so

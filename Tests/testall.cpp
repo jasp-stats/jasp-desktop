@@ -5889,83 +5889,102 @@ void TestAll::testDataSetViewFindWrapsAndRespectsFilters()
 
 void TestAll::testDataSetViewReplaceCurrentAndAll()
 {
-	//A 3x2 grid whose second column behaves like a computed column: searchable, but its flags say
-	//not editable so a replace must never write there.
-	class FindReplaceModel : public QAbstractTableModel
+	//The find/replace machinery runs on the real dataset chain (the data layer owns the matching),
+	//so this test drives it through the same harness the view uses: an editable nominal column and
+	//a COMPUTED column, which DataSet::flags refuses editability for - engine or no engine. That
+	//gives the "searchable but never writable" contract something real to bite on.
 	{
-	public:
-		int			rowCount(	const QModelIndex & = {})		const	override	{ return 3;	}
-		int			columnCount(const QModelIndex & = {})		const	override	{ return 2;	}
-		QVariant	data(		const QModelIndex & idx, int role = Qt::DisplayRole) const	override
-		{
-			return role == Qt::DisplayRole ? _cells[idx.row() * 2 + idx.column()] : QVariant();
-		}
-		bool		setData(	const QModelIndex & idx, const QVariant & value, int role)		override
-		{
-			if(role != 0 && role != Qt::EditRole)
-				return false;
+		QVERIFY(_newPkgWithDataSet());
 
-			_cells[idx.row() * 2 + idx.column()] = value.toString();
-			emit dataChanged(idx, idx);
-			return true;
-		}
-		Qt::ItemFlags flags(const QModelIndex & idx)	const	override
-		{
-			return Qt::ItemIsEnabled | Qt::ItemIsSelectable | (idx.column() == 0 ? Qt::ItemIsEditable : Qt::ItemFlags());
-		}
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
 
-		QStringList	_cells { "cat",		"dog",
-							 "mouse",	"cat",
-							 "cat",		"CAT" };
-	};
+	const QString csvPath = tempDir.filePath("replace.csv");
+	QVERIFY(_writeTextFile(csvPath, "nom\n"
+				  "cat\n"
+				  "mouse\n"
+				  "cat\n"));
 
-	FindReplaceModel	model;
-	DataSetViewBase		view;
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
 
+	Column * colNom = dataSet->column(dataSet->getColumnIndex("nom"));
+	QVERIFY(colNom);
+	colNom->setType(columnType::nominal);
+
+	Column * colComp = dataSet->createComputedColumn("comp", columnType::nominal, computedColumnType::rCode);
+	QVERIFY(colComp);
+	//Give the computed column its display strings directly (an engine would normally compute
+	//them; overwriteDataAndType is the write path that also sizes the column to the dataset):
+	//"dog", "cat", "CAT" - the case-insensitive match and the never-write contract.
+	QVERIFY(colComp->overwriteDataAndType({"dog", "cat", "CAT"}, columnType::nominal, true));
+
+	//Cells are only editable in data mode (DataSet::flags)
+	_pkg->workspace()->setShownDataSet(dataSet);
+	_pkg->workspace()->setDataMode(true);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	ExpandDataProxyModel expanded(nullptr);
+	expanded.setSourceModel(&table);
+
+	DataSetViewBase view;
 	view.setViewportW(-1);
 	view.setViewportH(-1);
-	view.setModel(&model);
+	view.setModel(&expanded);
+
+	const auto nomValue = [&](int row) { return dataSet->data(dataSet->index(row, 0), int(dataPkgRoles::value)).toString(); };
+	const auto compValue = [&](int row) { return dataSet->data(dataSet->index(row, 1), int(dataPkgRoles::value)).toString(); };
+	//Write cell values the way the editor does (DataSet::setData is the one path that handles
+	//labels, revisions and the undo stack correctly for a labeled column)
+	const auto setNom = [&](int row, const QString & value) { QVERIFY(dataSet->setData(dataSet->index(row, 0), value, 0)); };
 
 	//replaceCurrent refuses when the current cell does not match
 	view.setCurrentCell(1, 0); //"mouse"
 	QVERIFY(!view.replaceCurrent("cat", "dog"));
-	QCOMPARE(model._cells[2], QString("mouse"));
+	QCOMPARE(nomValue(1), QString("mouse"));
 
-	//findNext starts after the current cell: the next "cat" in view order is the (1,1) one
+	//findNext starts after the current cell: the next "cat" in view order is the (1,1) one, in
+	//the computed column
 	QVERIFY(view.findNext("cat"));
 	QCOMPARE(view.currentRow(), 1);
 	QCOMPARE(view.currentCol(), 1);
 
-	//The non-editable column is searched but never written
+	//The non-editable computed column is searched but never written
 	QVERIFY(!view.replaceCurrent("cat", "dog"));
-	QCOMPARE(model._cells[3], QString("cat"));
+	QCOMPARE(compValue(1), QString("cat"));
 
 	//Replace the (0,0) match: written through setData, then the next match becomes current
 	view.setCurrentCell(0, 0);
 	QVERIFY(view.replaceCurrent("cat", "dog"));
-	QCOMPARE(model._cells[0], QString("dog"));
+	QCOMPARE(nomValue(0), QString("dog"));
 	QCOMPARE(view.currentRow(), 1);		//the next match was at (1,1)
 	QCOMPARE(view.currentCol(), 1);
 
 	//Case-insensitive by default: "CAT" in the editable column is matched and replaced...
-	model._cells[0] = "CAT";
+	setNom(0, "CAT");
+	QCOMPARE(nomValue(0), QString("CAT"));
 	view.setCurrentCell(0, 0);
 	QVERIFY(view.replaceCurrent("cat", "dog"));
-	QCOMPARE(model._cells[0], QString("dog"));
+	QCOMPARE(nomValue(0), QString("dog"));
 
 	//...and with matchCase the same cell is not even matched
-	model._cells[0] = "CAT";
+	setNom(0, "CAT");
 	view.setCurrentCell(0, 0);
 	QVERIFY(!view.replaceCurrent("cat", "dog", true));
-	QCOMPARE(model._cells[0], QString("CAT"));
+	QCOMPARE(nomValue(0), QString("CAT"));
 
-	//replaceAll replaces every writable match in the shown region: (0,0) and (2,0) — column 1 is
-	//not editable, so its "cat"/"CAT" pair is left alone
+	//replaceAll replaces every writable match in the shown region: (0,0) and (2,0) - the computed
+	//column is not editable, so its "cat"/"CAT" pair is left alone
+	setNom(0, "cat");
 	QCOMPARE(view.replaceAll("cat", "dog"), 2);
-	QCOMPARE(model._cells[0], QString("dog"));
-	QCOMPARE(model._cells[4], QString("dog"));
-	QCOMPARE(model._cells[3], QString("cat"));	//the non-editable column is untouched
-	QCOMPARE(model._cells[5], QString("CAT"));	//ditto, even though it matches case-insensitively
+	QCOMPARE(nomValue(0), QString("dog"));
+	QCOMPARE(nomValue(2), QString("dog"));
+	QCOMPARE(compValue(1), QString("cat"));		//the non-editable column is untouched
+	QCOMPARE(compValue(2), QString("CAT"));		//ditto, even though it matches case-insensitively
 
 	//...and nothing is replaced for a text that is not there
 	QCOMPARE(view.replaceAll("zebra", "dog"), 0);
@@ -5973,12 +5992,12 @@ void TestAll::testDataSetViewReplaceCurrentAndAll()
 
 	//Whole words only: word borders are WHITESPACE ONLY (cell edges count as whitespace too), so
 	//"3" is not found inside "12.3" - a statistics program reads that as one number - and "cat"
-	//neither inside "concatenate" nor in "cat.".
-	model._cells[0] = "12.3";			//(0,0), editable
-	model._cells[2] = "concatenate";	//(1,0)
-	model._cells[3] = "dog";			//(1,1)
-	model._cells[4] = "cat cat";		//(2,0)
-	model._cells[5] = "CAT";			//(2,1)
+	//neither inside "concatenate" nor in "cat.". The computed column still holds "cat"/"CAT"
+	//(nothing wrote it: it is not editable), which the case-insensitive search must still find.
+	setNom(0, "12.3");			//(0,0), editable
+	setNom(1, "concatenate");	//(1,0)
+	QVERIFY(colComp->setValue(1, "dog", "dog"));	//(1,1): not a "cat", so the whole-word search skips it
+	setNom(2, "cat cat");		//(2,0)
 	view.setCurrentCell(2, 1);			//the last cell: findNext wraps to (0,0)
 
 	QVERIFY(view.findNext("3"));		//without whole words the 3 inside 12.3 is found
@@ -6001,60 +6020,65 @@ void TestAll::testDataSetViewReplaceCurrentAndAll()
 
 	//replaceCurrent with whole words only rewrites the whole-word occurrence: the "cat" inside
 	//"concatenate" survives, in the same cell as the match it replaced.
-	model._cells[0] = "concatenate cat";
+	setNom(0, "concatenate cat");
 	view.setCurrentCell(0, 0);
 	QVERIFY(view.replaceCurrent("cat", "dog", false, true));
-	QCOMPARE(model._cells[0], QString("concatenate dog"));
+	QCOMPARE(nomValue(0), QString("concatenate dog"));
 
 	//A cell with only a partial occurrence is refused, like any non-match
-	model._cells[0] = "concatenate";
+	setNom(0, "concatenate");
 	view.setCurrentCell(0, 0);
 	QVERIFY(!view.replaceCurrent("cat", "dog", false, true));
-	QCOMPARE(model._cells[0], QString("concatenate"));
+	QCOMPARE(nomValue(0), QString("concatenate"));
 
 	//Replace All applies to a real selection (more than the one cell a click always selects),
 	//and to the whole shown region when there is none. A selection that stops short of one of
 	//the matches:
-	model._cells[0] = "cat";
-	model._cells[2] = "mouse";
-	model._cells[4] = "cat";
+	setNom(0, "cat");
+	setNom(1, "mouse");
+	setNom(2, "cat");
 	view.setCurrentCell(0, 0);
 	view.select(0, 0, false, false);
 	view.select(1, 0, true, false);					//selection = (0,0)-(1,0)
 
 	QCOMPARE(view.replaceAll("cat", "dog"), 1);		//(0,0) only: (2,0) lies outside the selection
-	QCOMPARE(model._cells[0], QString("dog"));
-	QCOMPARE(model._cells[4], QString("cat"));
+	QCOMPARE(nomValue(0), QString("dog"));
+	QCOMPARE(nomValue(2), QString("cat"));
 
 	//A single selected cell is just the current cell and does not restrict (Excel semantics):
 	//(2,0) holds no "mouse", yet the whole region is scanned and (1,0) is replaced
 	view.select(2, 0, false, false);
 	QCOMPARE(view.replaceAll("mouse", "fish"), 1);
-	QCOMPARE(model._cells[2], QString("fish"));
+	QCOMPARE(nomValue(1), QString("fish"));
 
 	//A disjunct selection replaces exactly its cells: ctrl-toggle (0,0) and (2,0), so (1,0) stays
 	view.selectionClear();
-	model._cells[0] = "cat";
-	model._cells[2] = "cat";
-	model._cells[4] = "cat";
+	setNom(0, "cat");
+	setNom(1, "cat");
+	setNom(2, "cat");
 	view.select(0, 0, false, false);
 	view.select(2, 0, false, true);
 
 	QCOMPARE(view.replaceAll("cat", "dog"), 2);
-	QCOMPARE(model._cells[0], QString("dog"));
-	QCOMPARE(model._cells[2], QString("cat"));		//not selected: untouched
-	QCOMPARE(model._cells[4], QString("dog"));
+	QCOMPARE(nomValue(0), QString("dog"));
+	QCOMPARE(nomValue(1), QString("cat"));			//not selected: untouched
+	QCOMPARE(nomValue(2), QString("dog"));
 
 	//Without a selection the remaining match is replaced again
 	view.selectionClear();
 	QCOMPARE(view.replaceAll("cat", "dog"), 1);
-	QCOMPARE(model._cells[2], QString("dog"));
+	QCOMPARE(nomValue(1), QString("dog"));
+	}
 
 	//Now the real thing: replaceAll through the expanded model is ONE undo step over the shown
-	//dataset, and undo restores every cell.
-	QVERIFY(_newPkgWithDataSet());
+	//dataset, and undo restores every cell. A second package within one test: release the
+	//DatabaseInterface singleton the way the per-test cleanup would, so the new package can
+	//create its own.
+	DatabaseInterface::closeInterfaces();
 
-	QTemporaryDir tempDir;
+	{
+
+		QTemporaryDir tempDir;
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("replaceall.csv");
@@ -6117,6 +6141,7 @@ void TestAll::testDataSetViewReplaceCurrentAndAll()
 	QCOMPARE(dataSet->data(dataSet->index(0, 1), int(dataPkgRoles::value)).toString(), QString("apple"));
 	QCOMPARE(dataSet->data(dataSet->index(2, 1), int(dataPkgRoles::value)).toString(), QString("apple"));
 	QCOMPARE(dataSet->data(dataSet->index(4, 1), int(dataPkgRoles::value)).toString(), QString("apple pie"));
+	}
 }
 
 void TestAll::testDataSetViewGoToRowAndColumn()
@@ -7225,6 +7250,114 @@ void TestAll::testSortedDeliveryTimingDebugDataset()
 void TestAll::testSortedDeliveryTimingRandom100kRows()
 {
 	_sortedDeliveryTimingTest(false);
+}
+
+void TestAll::testFindTimingDebugDataset()
+{
+	_findTimingTest(true);
+}
+
+void TestAll::testFindTimingRandom100kRows()
+{
+	_findTimingTest(false);
+}
+
+void TestAll::_findTimingTest(bool useDebugCsv)
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = nullptr;
+
+	if(useDebugCsv)
+		dataSet = _pkg->dataSet();	//debug.csv is already loaded by _newPkgWithDataSet
+	else
+	{
+		//100k rows, two columns: "rnd" is scale (per-row display compare - nothing cacheable,
+		//the honest worst case) and "word" is nominal with a three-label set (the label path:
+		//each label display tested once, then one int read + a set lookup per row).
+		constexpr int rows = 100000;
+
+		std::mt19937						rng(42);
+		std::normal_distribution<double>	normal(0.0, 1.0);
+		const QStringList					words { "cat", "dog", "fish" };
+
+		QTemporaryDir tempDir;
+		QVERIFY(tempDir.isValid());
+
+		const QString csvPath = tempDir.filePath("find100k.csv");
+		{
+			QFile csvFile(csvPath);
+			QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+
+			QTextStream out(&csvFile);
+			out << "rnd,word\n";
+			for(int r = 0; r < rows; r++)
+				out << QString::number(normal(rng), 'f', 10) << "," << words[r % words.size()] << "\n";
+		}
+
+		dataSet = _pkg->workspace()->createDataSet();
+		QVERIFY(dataSet);
+
+		CSVImporter importer;
+		importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+		QVERIFY2(dataSet->rowCount() == rows, "the generated dataset must hold exactly 100k rows");
+	}
+
+	Column * colRnd = dataSet->column(dataSet->getColumnIndex(useDebugCsv ? "contNormal" : "rnd"));
+	QVERIFY(colRnd);
+
+	//Show the dataset unfiltered and unsorted: the plain find path
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(dataSet->rowCount(), true));
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	ExpandDataProxyModel expanded(nullptr);
+	expanded.setSourceModel(&table);
+
+	DataSetViewBase view;
+	view.setViewportW(-1);
+	view.setViewportH(-1);
+	view.setModel(&expanded);
+
+	QElapsedTimer timer;
+
+	//1) The label path (on the generated dataset) or a plain text search on debug.csv
+	view.setCurrentCell(0, useDebugCsv ? 0 : 1);
+	timer.start();
+	const bool foundLabel = view.findNext("dog");
+	const qint64 labelFirstNs = timer.nsecsElapsed();
+
+	if(!useDebugCsv)
+	{
+		QVERIFY(foundLabel);
+		QCOMPARE(view.currentCol(), 1);
+	}
+
+	//2) The scale path: a digit-bearing search hits per-row display compares over every scale cell
+	view.setCurrentCell(0, 0);
+	timer.restart();
+	const QVariantMap info = view.matchInfo("0.");
+	const qint64 scaleNs = timer.nsecsElapsed();
+	QVERIFY2(info["total"].toInt() > 0, "the scale column must hold matches for \"0.\"");
+
+	//3) The repeat: the find bar scans the same search twice per keystroke (findNext + matchInfo)
+	timer.restart();
+	const QVariantMap infoRepeat = view.matchInfo("0.");
+	const qint64 scaleRepeatNs = timer.nsecsElapsed();
+	QCOMPARE(infoRepeat["total"], info["total"]);
+
+	qWarning() << "[timing]" << (useDebugCsv ? "debug.csv" : "find100k")
+			   << "rows:" << dataSet->rowCount()
+			   << "| label-path findNext first:" << labelFirstNs / 1000.0 << "us"
+			   << "| scale matchInfo first:" << scaleNs / 1000.0 << "us"
+			   << "| scale matchInfo repeat:" << scaleRepeatNs / 1000.0 << "us"
+			   << "| scale matches:" << info["total"].toInt();
 }
 
 void TestAll::testSortedWriteBackUnscrambles()

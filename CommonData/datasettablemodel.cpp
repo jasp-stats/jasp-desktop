@@ -51,6 +51,39 @@ Filter * DataSetTableModel::governingFilter() const
 	return sorted ? sorted->filter() : nullptr;
 }
 
+std::vector<QPoint> DataSetTableModel::findMatches(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords) const
+{
+	SortedData * sorted = qobject_cast<SortedData*>(sourceModel());
+
+	if(!sorted || searchText.isEmpty())
+		return {};
+
+	//The shown columns in view order, as raw columns: the column filter is this model's state,
+	//so this is the one place that knows the mapping.
+	std::vector<int> rawColumns;
+	rawColumns.reserve(size_t(columnCount()));
+
+	for(int shownCol = 0; shownCol < columnCount(); shownCol++)
+		rawColumns.push_back(mapToDataSet(index(0, shownCol)).column());
+
+	//SortedData answers in its own proxy rows, over ALL rows it sorts: map each match up through
+	//this model's row filter - with showInactive (the desktop data view) that is the identity,
+	//and rows a showInactive==false model filters out are simply not shown, so not matched. The
+	//index must carry the match's own (shown) column: a source index in a column this model
+	//filters out would map to nothing even though the row is perfectly visible.
+	std::vector<QPoint> matches;
+
+	for(const QPoint & match : sorted->findMatches(searchText, caseSensitivity, wholeWords, rawColumns))
+	{
+		const QModelIndex mapped = mapFromSource(sorted->index(match.y(), rawColumns[size_t(match.x())]));
+
+		if(mapped.isValid())
+			matches.push_back(QPoint(match.x(), mapped.row()));
+	}
+
+	return matches;
+}
+
 DataSet * DataSetTableModel::dataSetSourceModel() const
 {
 	SortedData * sorted = qobject_cast<SortedData*>(sourceModel());

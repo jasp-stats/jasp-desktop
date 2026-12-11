@@ -644,3 +644,18 @@ QString getIconFilename(columnType colType, varIconType type)
 	
 	return QString("variable-%1%2.svg").arg(columnTypeToQString(colType)).arg(iconType);
 }
+
+bool isWholeWordOccurrence(const QString & cell, int pos, int length)
+{
+	return	(pos == 0 || cell[pos - 1].isSpace()) &&
+			(pos + length >= cell.length() || cell[pos + length].isSpace());
+}
+
+bool containsWholeWordOccurrence(const QString & cell, const QString & searchText, Qt::CaseSensitivity caseSensitivity)
+{
+	for(int pos = cell.indexOf(searchText, 0, caseSensitivity); pos >= 0; pos = cell.indexOf(searchText, pos + 1, caseSensitivity))
+		if(isWholeWordOccurrence(cell, pos, searchText.length()))
+			return true;
+
+	return false;
+}

@@ -75,6 +75,14 @@ public:
 			QString			rowSortColumnName()						const;
 			bool			rowSortAscending()						const;
 
+	///< All matches of the search in the shown columns (this model's column filter), as QPoints
+	///(x = shown column, y = this model's row) in view order - the coordinates the data view
+	///chains on. The per-column matching and the row order live in the data layer
+	///(Column::matchingRows + SortedData::findMatches); this only knows which columns are shown
+	///and maps the rows up through its own row filter (a showInactive model shows all rows, so
+	///there the mapping is the identity).
+	std::vector<QPoint>		findMatches(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords)	const;
+
 	//The full chain DataSet -> SortedData -> this: a QModelIndex in the DataSet coordinates.
 	//Everything that must land on a raw DataSet cell goes through this, mapToSource alone only
 	//reaches the SortedData level.

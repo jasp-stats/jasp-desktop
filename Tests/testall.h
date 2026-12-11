@@ -367,14 +367,23 @@ private slots:
 	// unscrambled over both the mask and the sort. Filtered-out rows keep their empty value.
 	void	testSortedWriteBackUnscrambles();
 
-	// Sorted-delivery timing: how long one sorted read (delivery order + rbridge_readDataSet)
-	// takes on the small debug.csv dataset and on a generated 100k-row random-float dataset,
-	// and what a repeat read costs on top of the first one (the first read builds the sort
-	// mapping once; a repeat read only re-checks the stamps, so the delta shows what the
-	// delivery itself costs an analysis run that changes no data).
-	// Timings are only logged; the assertions check order correctness, not speed.
+	//Sorted-delivery timing: how long one sorted read (delivery order + rbridge_readDataSet)
+	//takes on the small debug.csv dataset and on a generated 100k-row random-float dataset,
+	//and what a repeat read costs on top of the first one (the first read builds the sort
+	//mapping once; a repeat read only re-checks the stamps, so the delta shows what the
+	//delivery itself costs an analysis run that changes no data).
+	//Timings are only logged; the assertions check order correctness, not speed.
 	void	testSortedDeliveryTimingDebugDataset();
 	void	testSortedDeliveryTimingRandom100kRows();
+
+	//Find timing: what one findNext/matchInfo scan costs the data layer on the small debug.csv
+	//dataset and on a generated 100k-row dataset (one scale column: per-row display compare,
+	//nothing cacheable; one nominal column with a tiny label set: the label path - each label
+	//display tested once, then an int read + a set lookup per row). Also logs what a repeat of
+	//the same search costs (the find bar scans twice per keystroke: findNext + matchInfo).
+	//Timings are only logged; the assertions check correctness, not speed.
+	void	testFindTimingDebugDataset();
+	void	testFindTimingRandom100kRows();
 
 	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
 	// ranges, skipping virtual cells, empty for a single cell.
@@ -663,6 +672,7 @@ private:
 	Importer			*	_importer	= nullptr;
 	bool					_newPkgWithDataSet();
 	void					_sortedDeliveryTimingTest(bool useDebugCsv);	///< Shared body of the two sorted-delivery timing tests
+	void					_findTimingTest(bool useDebugCsv);				///< Shared body of the two find timing tests
 	bool					_checkDoSyncFake();
 	static bool				_writeTextFile(const QString & path, const QByteArray & contents);
 	QSignalSpy			*	_newMainWindowWithExitSpy(MainWindow *& mw);

@@ -337,6 +337,52 @@ void SortedData::adoptRows(intvec && rows) const
 	_deliveryRowsScratch . clear();
 }
 
+const intvec & SortedData::rowOrder()
+{
+	ensureSorted();	//synchronous on purpose, like deliveryRows: never serve a stale order
+
+	return _rows;
+}
+
+std::vector<QPoint> SortedData::findMatches(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords, const std::vector<int> & rawColumns)
+{
+	std::vector<QPoint> matches;
+
+	if(rawColumns.empty() || searchText.isEmpty())
+		return matches;
+
+	ensureSorted();	//synchronous on purpose: _rowsInverse must be current before it maps raw -> proxy
+
+	DataSet * dataSet = dataSetSource();
+
+	if(!dataSet)
+		return matches;
+
+	const Columns & columns = dataSet->columns();
+
+	for(size_t colPos = 0; colPos < rawColumns.size(); colPos++)
+	{
+		const int rawCol = rawColumns[colPos];
+
+		if(rawCol < 0 || rawCol >= int(columns.size()))
+			continue;
+
+		//The per-column matching is Column's (its data, its label maps); this applies the row
+		//order: a matching raw row shows up at _rowsInverse[rawRow] in the chaining model.
+		for(int rawRow : columns[size_t(rawCol)]->matchingRows(searchText, caseSensitivity, wholeWords))
+			matches.push_back(QPoint(int(colPos), _rowsInverse[size_t(rawRow)]));
+	}
+
+	//View order: row-major over (proxy row, column position), exactly the order a walk over the
+	//chaining model's cells would visit them in.
+	std::sort(matches.begin(), matches.end(), [](const QPoint & left, const QPoint & right)
+	{
+		return left.y() != right.y() ? left.y() < right.y() : left.x() < right.x();
+	});
+
+	return matches;
+}
+
 const intvec & SortedData::deliveryRows()
 {
 	ensureSorted();	//synchronous on purpose: delivery must never serve a stale order

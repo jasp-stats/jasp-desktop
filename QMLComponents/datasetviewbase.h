@@ -353,7 +353,6 @@ protected:
 	///Scan the shown cells in view order (row-major) from the cell after (or before) the current
 	///one, wrapping at the ends, and make the first match the current cell.
 	bool		_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward, bool wholeWords = false);
-	bool		_cellContains(	int row, int col, const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords = false) const;
 
 	///Persist a user-dragged column width; DataSetView routes it to the Column (<= 0 = auto again).
 	virtual void	persistColumnWidth(int column, int width) {}

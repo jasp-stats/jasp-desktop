@@ -11,6 +11,10 @@
 #include "columnencoder.h"
 #include "sorteddata.h"
 
+#include <algorithm>
+#include <limits>
+#include <unordered_set>
+
 bool Column::_autoSortByValuesByDefault = true;
 
 bool Column::autoSortByValuesByDefault()
@@ -1597,6 +1601,86 @@ std::string Column::getDisplay(size_t row, bool fancyEmptyValue, bool sepas) con
 	return _type == columnType::scale	
 		?	getValue(row, fancyEmptyValue, false, sepas)
 		:	getLabel(row, fancyEmptyValue, false, sepas);
+}
+
+intvec Column::matchingRows(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords) const
+{
+	intvec matches;
+
+	if(searchText.isEmpty() || rowCount() == 0)
+		return matches;
+
+	const auto matchesDisplay = [&](const QString & display)
+	{
+		return	!wholeWords ? display.contains(searchText, caseSensitivity)
+							: containsWholeWordOccurrence(display, searchText, caseSensitivity);
+	};
+
+	if(_type == columnType::scale)
+	{
+		//A scale display is a formatted number, Inf/-Inf/NaN, or the missing marker: a search that
+		//contains no digit and equals none of those can never match - skip without touching a row.
+		//All four strings are computed through the very function the displays themselves use, so
+		//the allowlist is exact rather than guessed.
+		const QString marker	= tq(doubleToDisplayString(EmptyValues::missingValueDouble,		true, false, true));
+		const QString inf		= tq(doubleToDisplayString( std::numeric_limits<double>::infinity(),	true, false, true));
+		const QString nan		= tq(doubleToDisplayString( std::numeric_limits<double>::quiet_NaN(),	true, false, true));
+
+		const bool skipWholeColumn =	!std::any_of(searchText.cbegin(), searchText.cend(), [](QChar c){ return c.isDigit(); })
+									&&	searchText.compare(marker, Qt::CaseInsensitive) != 0
+									&&	searchText.compare(inf,    Qt::CaseInsensitive) != 0
+									&&	searchText.compare(nan,    Qt::CaseInsensitive) != 0;
+
+		if(skipWholeColumn)
+			return matches;
+
+		for(size_t row = 0; row < rowCount(); row++)
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+
+		return matches;
+	}
+
+	if(!_hasLabels)
+	{
+		//A non-scale column without labels displays its raw strings (or formatted doubles)
+		for(size_t row = 0; row < rowCount(); row++)
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+
+		return matches;
+	}
+
+	//Labeled: test each label display ONCE (the word borders live in the display string, so the
+	//whole-word test runs there too), then answer per row by ints-id - one int read and a set
+	//lookup, using the existing label maps.
+	std::unordered_set<int> matchedIds;
+
+	for(const Label * label : _labels)
+		if(label && matchesDisplay(tq(label->getDisplay(true, true))))
+			matchedIds.insert(label->intsId());
+
+	for(size_t row = 0; row < rowCount(); row++)
+	{
+		const int intsId = _ints[row];
+
+		if(intsId == EmptyValues::missingValueInteger)
+		{
+			//An empty cell shows the fancy missing display: compare its actual string. Usually a
+			//handful of rows; a fully-empty column degenerates to this per-row path.
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+		}
+		else if(matchedIds.count(intsId) > 0)
+			matches.push_back(int(row));
+		else if(!labelByIntsId(intsId)) //an orphaned ints entry displays the missing marker
+		{
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+		}
+	}
+
+	return matches;
 }
 
 std::string Column::getShadow(size_t row, bool fancyEmptyValue, bool sepas) const

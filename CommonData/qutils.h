@@ -72,6 +72,14 @@ inline	QList<int>							tql(const std::set<int>						 & from)	{ return QList<int
 		QVariant							jsonToQVariant(const Json::Value & jsonValue);
 		Json::Value							qvariantToJson(const QVariant & varValue);
 
+		//Whole-word matching: an occurrence of searchText is "whole" when it is delimited by
+		//whitespace or the string's edges. Word borders are WHITESPACE ONLY, so "12.3" is one word
+		//("3" is not found inside it - this is a statistics program), and "app" matches neither
+		//"apple" nor "app.banana". The find machinery shares this one definition (the data layer's
+		//Column::matchingRows and the view's whole-word replace).
+		bool								isWholeWordOccurrence(const QString & cell, int pos, int length);
+		bool								containsWholeWordOccurrence(const QString & cell, const QString & searchText, Qt::CaseSensitivity caseSensitivity);
+
 template<typename T> inline		std::vector<T>	fq(QVector<T>		in) { return in.toStdVector();				}
 template<typename T> inline		QVector<T>		tq(std::vector<T>	in) { return QVector<T>::fromStdVector(in); }
 

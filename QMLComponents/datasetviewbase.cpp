@@ -16,6 +16,8 @@
 #include <QAccessible>
 #include "undostack.h"
 #include "dataenums.h"
+#include "datasettablemodel.h"
+#include "sorteddata.h"
 #include <QKeyEvent>
 #include <QTimer>
 #include <QQuickWindow>
@@ -1617,26 +1619,9 @@ void DataSetViewBase::commitFromEditor()
 //degrades to found/not-found instead of stalling the UI on huge datasets).
 static constexpr int64_t matchCountCellsTooMany = 5000000;
 
-//Whole-word matching: an occurrence of searchText is "whole" when it is delimited by whitespace
-//or the cell's edges. Word borders are WHITESPACE ONLY, so "12.3" is one word ("3" is not found
-//inside it - this is a statistics program), and "app" matches neither "apple" nor "app.banana".
-static bool isWholeWordOccurrence(const QString & cell, int pos, int length)
-{
-	return	(pos == 0 || cell[pos - 1].isSpace()) &&
-			(pos + length >= cell.length() || cell[pos + length].isSpace());
-}
-
-static bool containsWholeWordOccurrence(const QString & cell, const QString & searchText, Qt::CaseSensitivity caseSensitivity)
-{
-	for(int pos = cell.indexOf(searchText, 0, caseSensitivity); pos >= 0; pos = cell.indexOf(searchText, pos + 1, caseSensitivity))
-		if(isWholeWordOccurrence(cell, pos, searchText.length()))
-			return true;
-
-	return false;
-}
-
 //Replace only the whole-word occurrences of searchText; partial ones (e.g. the "app" in
-//"pineapple") stay untouched, like the find that found them.
+//"pineapple") stay untouched, like the find that found them. The word-border definition itself
+//lives in qutils (isWholeWordOccurrence), shared with the data layer's Column::matchingRows.
 static QString replaceWholeWordOccurrences(const QString & cell, const QString & searchText, const QString & replaceText, Qt::CaseSensitivity caseSensitivity)
 {
 	QString out;
@@ -1675,56 +1660,91 @@ bool DataSetViewBase::findPrev(const QString & searchText, bool matchCase, bool 
 	return found;
 }
 
+//The find lives on the model that chains on SortedData: walk UP the proxy chain from the view's
+//model until the DataSetTableModel appears. The real data view wraps it in the expanded model;
+//the headless find tests hand it over directly - both must work.
+static DataSetTableModel * chainedTableModel(QAbstractItemModel * model)
+{
+	QAbstractItemModel * level = model;
+
+	for(int hop = 0; hop < 8 && level; hop++)
+	{
+		if(auto * table = qobject_cast<DataSetTableModel*>(level))
+			return table;
+
+		const auto proxy = qobject_cast<QAbstractProxyModel*>(level);
+		level = proxy ? proxy->sourceModel() : nullptr;
+	}
+
+	return nullptr;
+}
+
+//The find machinery asks the data layer for the matches: Column::matchingRows does the
+//per-column matching (its data, its label maps - a labeled column tests each label display once
+//and then answers per row by ints-id), SortedData::findMatches applies the row order the view
+//shows, and DataSetTableModel::findMatches knows the shown columns and maps the rows up. This
+//side only walks the resulting list in view order and moves the current cell. A model that is
+//not the real dataset chain (the synthetic models other unit tests pin their own behaviour with)
+//has no find: findNext answers false.
 bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward, bool wholeWords)
 {
 	if(!_model || searchText.isEmpty())
 		return false;
 
-	const int	rows	= _model->rowCount(),
-				cols	= _model->columnCount();
+	const DataSetTableModel * tableModel = chainedTableModel(_model);
 
-	if(rows <= 0 || cols <= 0)
+	if(!tableModel)
 		return false;
 
-	//Walk the shown cells in view order (row-major), starting after (or before) the current cell and
-	//wrapping around at the ends. With no current cell yet, start at the very beginning (or end).
-	//Like matchInfo's counting, the walk degrades on huge datasets: past matchCountCellsTooMany
-	//visited cells it gives up (and the find bar's "Too many to count" says so) instead of freezing
-	//the GUI thread for seconds per keystroke.
-	const int64_t	total	= int64_t(rows) * cols;
-	int64_t			current	= _currentRow >= 0 && _currentCol >= 0 ? int64_t(_currentRow) * cols + _currentCol : (forward ? -1 : total);
+	const std::vector<QPoint> matches = tableModel->findMatches(searchText, caseSensitivity, wholeWords);
 
-	for(int64_t step = 1; step <= total; step++)
+	if(matches.empty())
+		return false;
+
+	//The first match strictly after (or before) the current cell in view order, wrapping at the
+	//ends - the same visit order the old per-cell walk produced, minus its per-cell proxy hops.
+	//With no current cell yet: the very first (or last) match.
+	const QPoint	current(_currentCol, _currentRow);
+	const auto	afterCurrent	= [&](const QPoint & match)
 	{
-		if(step > matchCountCellsTooMany)
-			return false;
+		return match.y() != current.y() ? match.y() > current.y() : match.x() > current.x();
+	};
+	const auto	beforeCurrent	= [&](const QPoint & match)
+	{
+		return match.y() != current.y() ? match.y() < current.y() : match.x() < current.x();
+	};
 
-		int64_t linear = current + (forward ? step : -step);
-		linear = ((linear % total) + total) % total;
+	const QPoint * found = nullptr;
 
-		const int	row	= int(linear / cols),
-					col	= int(linear % cols);
+	if(forward)
+	{
+		for(const QPoint & match : matches)
+			if((_currentRow < 0 || _currentCol < 0 || afterCurrent(match)) && (!found || match.y() < found->y() || (match.y() == found->y() && match.x() < found->x())))
+				found = &match;
 
-		if(isRowVirtual(row) || isColumnVirtual(col))
-			continue;
+		if(!found && _currentRow >= 0 && _currentCol >= 0)
+			found = &matches.front();	//nothing after the current cell: wrapped around to the first
+	}
+	else
+	{
+		for(auto it = matches.rbegin(); it != matches.rend(); ++it)
+		{
+			const QPoint & match = *it;
 
-		if(!_cellContains(row, col, searchText, caseSensitivity, wholeWords))
-			continue;
+			if((_currentRow < 0 || _currentCol < 0 || beforeCurrent(match)) && (!found || match.y() > found->y() || (match.y() == found->y() && match.x() > found->x())))
+				found = &match;
+		}
 
-		setCurrentCell(row, col); //selects the match and scrolls it into view
-		setFindMatch(row, col);   //and colors it, as the selection is only drawn in the data (edit) mode
-		return true;
+		if(!found && _currentRow >= 0 && _currentCol >= 0)
+			found = &matches.back();	//nothing before the current cell: wrapped around to the last
 	}
 
-	return false;
-}
+	if(!found)
+		return false;
 
-bool DataSetViewBase::_cellContains(int row, int col, const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords) const
-{
-	const QString cell = _model->data(_model->index(row, col), Qt::DisplayRole).toString();
-
-	return	!wholeWords ? cell.contains(searchText, caseSensitivity)
-						: containsWholeWordOccurrence(cell, searchText, caseSensitivity);
+	setCurrentCell(found->y(), found->x()); //selects the match and scrolls it into view
+	setFindMatch(found->y(), found->x());   //and colors it, as the selection is only drawn in the data (edit) mode
+	return true;
 }
 
 bool DataSetViewBase::replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase, bool wholeWords)
@@ -1767,21 +1787,19 @@ int DataSetViewBase::replaceAll(const QString & searchText, const QString & repl
 	if(!_model || searchText.isEmpty())
 		return 0;
 
-	const int	rows	= _model->rowCount(),
-				cols	= _model->columnCount();
+	const Qt::CaseSensitivity			caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
 
-	if(rows <= 0 || cols <= 0)
+	const DataSetTableModel * tableModel = chainedTableModel(_model);
+
+	if(!tableModel)
 		return 0;
 
-	const Qt::CaseSensitivity			caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
-	std::vector<std::pair<int, int>>	matches;
-
-	//Collect first: no writes while scanning (a committed edit re-sorts the rows, queued). With
-	//a REAL selection (more than the single cell every click selects) only the selected cells are
-	//replaced - the user deliberately narrowed the area down, and a whole-region scan would
-	//clobber cells outside it. A single selected cell is just the current cell: restricting to it
-	//would make Replace All near-useless (Excel does the same). Virtual cells contain nothing and
-	//are skipped either way.
+	//The data layer finds the matches (view order, shown columns, real display strings); here the
+	//selection scopes them. With a REAL selection (more than the single cell every click selects)
+	//only the selected cells are replaced - the user deliberately narrowed the area down, and a
+	//whole-region scan would clobber cells outside it. A single selected cell is just the current
+	//cell: restricting to it would make Replace All near-useless (Excel does the same). Virtual
+	//cells contain nothing and are never matched by the scan either way.
 	QItemSelection	selection;
 	bool			multiCellSelection	= false;
 
@@ -1799,28 +1817,11 @@ int DataSetViewBase::replaceAll(const QString & searchText, const QString & repl
 		multiCellSelection = selectedCells > 1;
 	}
 
-	auto collectMatches = [&](int rowFrom, int rowTo, int colFrom, int colTo)
-	{
-		for(int row = rowFrom; row <= rowTo; row++)
-		{
-			if(isRowVirtual(row))
-				continue;
+	std::vector<std::pair<int, int>> matches;
 
-			for(int col = colFrom; col <= colTo; col++)
-			{
-				if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity, wholeWords))
-					continue;
-
-				matches.push_back({row, col});
-			}
-		}
-	};
-
-	if(!multiCellSelection)
-		collectMatches(0, rows - 1, 0, cols - 1);
-	else
-		for(const QItemSelectionRange & range : selection)
-			collectMatches(range.top(), range.bottom(), range.left(), range.right());
+	for(const QPoint & match : tableModel->findMatches(searchText, caseSensitivity, wholeWords))
+		if(!multiCellSelection || selection.contains(_model->index(match.y(), match.x())))
+			matches.push_back({match.y(), match.x()});
 
 	if(matches.empty())
 		return 0;
@@ -1871,40 +1872,29 @@ QVariantMap DataSetViewBase::matchInfo(const QString & searchText, bool matchCas
 	if(!_model || searchText.isEmpty())
 		return info;
 
-	const int	rows	= _model->rowCount(),
-				cols	= _model->columnCount();
+	const DataSetTableModel * tableModel = chainedTableModel(_model);
 
-	if(rows <= 0 || cols <= 0)
+	if(!tableModel)
 		return info;
 
-	if(int64_t(rows) * cols > matchCountCellsTooMany)
+	if(int64_t(tableModel->rowCount()) * tableModel->columnCount() > matchCountCellsTooMany)
 	{
 		info.insert("total", -1); //the find bar degrades to found/not-found
 		return info;
 	}
 
-	const Qt::CaseSensitivity	caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
-	int							total			= 0,
-								current			= 0;
+	const std::vector<QPoint> matches = tableModel->findMatches(searchText, matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive, wholeWords);
 
-	for(int row = 0; row < rows; row++)
-	{
-		if(isRowVirtual(row))
-			continue;
+	info.insert("total", int(matches.size()));
 
-		for(int col = 0; col < cols; col++)
+	//The current cell's 1-based position among the matches (0 = not on one)
+	for(size_t i = 0; i < matches.size(); i++)
+		if(matches[i].y() == _currentRow && matches[i].x() == _currentCol)
 		{
-			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity, wholeWords))
-				continue;
-
-			total++;
-			if(row == _currentRow && col == _currentCol)
-				current = total;
+			info.insert("current", int(i) + 1);
+			break;
 		}
-	}
 
-	info.insert("total",	total);
-	info.insert("current",	current);
 	return info;
 }
 
