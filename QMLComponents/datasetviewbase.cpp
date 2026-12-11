@@ -1579,16 +1579,13 @@ void DataSetViewBase::commitFromEditor()
 //degrades to found/not-found instead of stalling the UI on huge datasets).
 static constexpr int64_t matchCountCellsTooMany = 5000000;
 
-//Whole-word matching: an occurrence of searchText is "whole" when it is delimited by non-word
-//characters (or the cell's edges), i.e. it does not sit inside a longer word. "Word character" is
-//what QString considers one (letter or digit, plus the underscore the regex \b also counts), so
-//"app" does not match "apple", but "app" matches "app, banana" and "app.banana".
+//Whole-word matching: an occurrence of searchText is "whole" when it is delimited by whitespace
+//or the cell's edges. Word borders are WHITESPACE ONLY, so "12.3" is one word ("3" is not found
+//inside it - this is a statistics program), and "app" matches neither "apple" nor "app.banana".
 static bool isWholeWordOccurrence(const QString & cell, int pos, int length)
 {
-	const auto isWordChar = [](const QChar & c) { return c.isLetterOrNumber() || c == '_'; };
-
-	return	(pos == 0 || !isWordChar(cell[pos - 1])) &&
-			(pos + length >= cell.length() || !isWordChar(cell[pos + length]));
+	return	(pos == 0 || cell[pos - 1].isSpace()) &&
+			(pos + length >= cell.length() || cell[pos + length].isSpace());
 }
 
 static bool containsWholeWordOccurrence(const QString & cell, const QString & searchText, Qt::CaseSensitivity caseSensitivity)
@@ -1735,20 +1732,51 @@ int DataSetViewBase::replaceAll(const QString & searchText, const QString & repl
 	const Qt::CaseSensitivity			caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
 	std::vector<std::pair<int, int>>	matches;
 
-	//Collect first: no writes while scanning (a committed edit re-sorts the rows, queued).
-	for(int row = 0; row < rows; row++)
-	{
-		if(isRowVirtual(row))
-			continue;
+	//Collect first: no writes while scanning (a committed edit re-sorts the rows, queued). With
+	//a REAL selection (more than the single cell every click selects) only the selected cells are
+	//replaced - the user deliberately narrowed the area down, and a whole-region scan would
+	//clobber cells outside it. A single selected cell is just the current cell: restricting to it
+	//would make Replace All near-useless (Excel does the same). Virtual cells contain nothing and
+	//are skipped either way.
+	QItemSelection	selection;
+	bool			multiCellSelection	= false;
 
-		for(int col = 0; col < cols; col++)
+	if(_selectionModel && _selectionModel->hasSelection())
+	{
+		selection = _selectionModel->selection();
+
+		int selectedCells = 0;
+		for(const QItemSelectionRange & range : selection)
 		{
-			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity, wholeWords))
+			selectedCells += range.width() * range.height();
+			if(selectedCells > 1)	break;
+		}
+
+		multiCellSelection = selectedCells > 1;
+	}
+
+	auto collectMatches = [&](int rowFrom, int rowTo, int colFrom, int colTo)
+	{
+		for(int row = rowFrom; row <= rowTo; row++)
+		{
+			if(isRowVirtual(row))
 				continue;
 
-			matches.push_back({row, col});
+			for(int col = colFrom; col <= colTo; col++)
+			{
+				if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity, wholeWords))
+					continue;
+
+				matches.push_back({row, col});
+			}
 		}
-	}
+	};
+
+	if(!multiCellSelection)
+		collectMatches(0, rows - 1, 0, cols - 1);
+	else
+		for(const QItemSelectionRange & range : selection)
+			collectMatches(range.top(), range.bottom(), range.left(), range.right());
 
 	if(matches.empty())
 		return 0;

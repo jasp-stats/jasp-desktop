@@ -286,7 +286,7 @@ public slots:
 	bool		findNext(const QString & searchText, bool matchCase = false, bool wholeWords = false);	///<scan from the cell after the current one, wrapping at the end; moves the current cell to the match
 	bool		findPrev(const QString & searchText, bool matchCase = false, bool wholeWords = false);	///<same, backwards from the cell before the current one
 	bool		replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase = false, bool wholeWords = false);	///<write the replacement through the model's setData (the in-cell editor path) and find the next match
-	int			replaceAll(const QString & searchText, const QString & replaceText, bool matchCase = false, bool wholeWords = false);		///<replace every writable match in the shown region as ONE undo step, returns the number of cells replaced
+	int			replaceAll(const QString & searchText, const QString & replaceText, bool matchCase = false, bool wholeWords = false);		///<replace every writable match in the selection when there is one, else the whole shown region, as ONE undo step; returns the number of cells replaced
 	///Match counter for the find bar: "total" = number of matching cells (-1 when the shown region is
 	///too large to count), "current" = 1-based position of the current cell among the matches (0 = not on one).
 	QVariantMap	matchInfo(const QString & searchText, bool matchCase = false, bool wholeWords = false);

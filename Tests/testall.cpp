@@ -5971,27 +5971,33 @@ void TestAll::testDataSetViewReplaceCurrentAndAll()
 	QCOMPARE(view.replaceAll("zebra", "dog"), 0);
 	QCOMPARE(view.replaceAll("", "dog"), 0);
 
-	//Whole words only: an occurrence inside a longer word is not a match, one delimited by
-	//non-word characters (or the cell edges) is - "cat." counts, "concatenate" does not.
-	model._cells[0] = "concatenate";
-	model._cells[2] = "cat.";			//(2,0), editable
-	model._cells[4] = "cat";
+	//Whole words only: word borders are WHITESPACE ONLY (cell edges count as whitespace too), so
+	//"3" is not found inside "12.3" - a statistics program reads that as one number - and "cat"
+	//neither inside "concatenate" nor in "cat.".
+	model._cells[0] = "12.3";			//(0,0), editable
+	model._cells[2] = "concatenate";	//(1,0)
+	model._cells[3] = "dog";			//(1,1)
+	model._cells[4] = "cat cat";		//(2,0)
+	model._cells[5] = "CAT";			//(2,1)
 	view.setCurrentCell(2, 1);			//the last cell: findNext wraps to (0,0)
-	QVERIFY(view.findNext("cat"));		//without whole words the "cat" inside "concatenate" is found
+
+	QVERIFY(view.findNext("3"));		//without whole words the 3 inside 12.3 is found
 	QCOMPARE(view.currentRow(), 0);
 	QCOMPARE(view.currentCol(), 0);
 
-	QVERIFY(view.findNext("cat", false, true));	//with whole words the next whole occurrence is (1,0): "cat" delimited by the period
+	QVERIFY(!view.findNext("3", false, true));	//with whole words 12.3 is one word: nothing matches
+
+	QVERIFY(view.findNext("cat"));		//without whole words: the cat inside "concatenate" is found
 	QCOMPARE(view.currentRow(), 1);
 	QCOMPARE(view.currentCol(), 0);
 
-	QVERIFY(view.findNext("cat", false, true));	//then the plain "cat" at (1,1)
-	QCOMPARE(view.currentRow(), 1);
-	QCOMPARE(view.currentCol(), 1);
-
-	QVERIFY(view.findNext("cat", false, true));	//and the whole "cat" at (2,0) - but never the one inside "concatenate"
+	QVERIFY(view.findNext("cat", false, true));	//with whole words: the first cat of "cat cat" at (2,0)
 	QCOMPARE(view.currentRow(), 2);
 	QCOMPARE(view.currentCol(), 0);
+
+	QVERIFY(view.findNext("cat", false, true));	//then (2,1): the whole "CAT", case-insensitively
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.currentCol(), 1);
 
 	//replaceCurrent with whole words only rewrites the whole-word occurrence: the "cat" inside
 	//"concatenate" survives, in the same cell as the match it replaced.
@@ -6005,6 +6011,44 @@ void TestAll::testDataSetViewReplaceCurrentAndAll()
 	view.setCurrentCell(0, 0);
 	QVERIFY(!view.replaceCurrent("cat", "dog", false, true));
 	QCOMPARE(model._cells[0], QString("concatenate"));
+
+	//Replace All applies to a real selection (more than the one cell a click always selects),
+	//and to the whole shown region when there is none. A selection that stops short of one of
+	//the matches:
+	model._cells[0] = "cat";
+	model._cells[2] = "mouse";
+	model._cells[4] = "cat";
+	view.setCurrentCell(0, 0);
+	view.select(0, 0, false, false);
+	view.select(1, 0, true, false);					//selection = (0,0)-(1,0)
+
+	QCOMPARE(view.replaceAll("cat", "dog"), 1);		//(0,0) only: (2,0) lies outside the selection
+	QCOMPARE(model._cells[0], QString("dog"));
+	QCOMPARE(model._cells[4], QString("cat"));
+
+	//A single selected cell is just the current cell and does not restrict (Excel semantics):
+	//(2,0) holds no "mouse", yet the whole region is scanned and (1,0) is replaced
+	view.select(2, 0, false, false);
+	QCOMPARE(view.replaceAll("mouse", "fish"), 1);
+	QCOMPARE(model._cells[2], QString("fish"));
+
+	//A disjunct selection replaces exactly its cells: ctrl-toggle (0,0) and (2,0), so (1,0) stays
+	view.selectionClear();
+	model._cells[0] = "cat";
+	model._cells[2] = "cat";
+	model._cells[4] = "cat";
+	view.select(0, 0, false, false);
+	view.select(2, 0, false, true);
+
+	QCOMPARE(view.replaceAll("cat", "dog"), 2);
+	QCOMPARE(model._cells[0], QString("dog"));
+	QCOMPARE(model._cells[2], QString("cat"));		//not selected: untouched
+	QCOMPARE(model._cells[4], QString("dog"));
+
+	//Without a selection the remaining match is replaced again
+	view.selectionClear();
+	QCOMPARE(view.replaceAll("cat", "dog"), 1);
+	QCOMPARE(model._cells[2], QString("dog"));
 
 	//Now the real thing: replaceAll through the expanded model is ONE undo step over the shown
 	//dataset, and undo restores every cell.

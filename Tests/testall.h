@@ -302,8 +302,9 @@ private slots:
 	void	testDataSetViewFindWrapsAndRespectsFilters();
 
 	// Replace writes through the model's setData path (the in-cell editor's), never into computed
-	// columns or virtual cells, and replaceAll applies every match in the shown region as ONE
-	// undo step that restores everything.
+	// columns or virtual cells, and replaceAll applies every match as ONE undo step that restores
+	// everything. With a real selection (more than the one cell a click always selects) only the
+	// selected cells are replaced; a single selected cell is just the current cell (Excel semantics).
 	void	testDataSetViewReplaceCurrentAndAll();
 
 	// Go to row/column: a bare integer (or #N) jumps to that 1-based row number (as shown in the
