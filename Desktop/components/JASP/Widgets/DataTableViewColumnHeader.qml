@@ -177,9 +177,6 @@ Rectangle
 			cursorShape:		Qt.PointingHandCursor
 			ToolTip.visible:	containsMouse
 			ToolTip.text:		dataSetModel.rowSortAscending ? qsTr("Sorted ascending, click for the sort options") : qsTr("Sorted descending, click for the sort options")
-			ToolTip.timeout:	3000
-			ToolTip.delay:		500
-			ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 			onClicked: (mouse) => dataTableView.showSortMenu(sortIndicator, mapToGlobal(mouse.x, mouse.y), columnIndex)
 		}
 	}
