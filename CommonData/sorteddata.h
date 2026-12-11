@@ -48,12 +48,13 @@ class DataSet;
 /// view sort and the delivery both went through - so this order is byte-for-byte the order
 /// the data view shows and the order R used to get through the throwaway-proxy path.
 ///
-/// Structure changes (imports, dataset reloads) are handled *lightly* on purpose: they only
-/// mark the mapping stale and queue ONE coalesced rebuild. Emitting a full reset per source
-/// structure event would cascade a reset through every chained proxy per imported column -
-/// against the importer's worker-thread refreshes that live-locks the event loop. While the
-/// mapping is stale, mapToSource/mapFromSource fall back to the storage order, exactly like
-/// the old view fell back to storage order between a structure change and its queued re-sort.
+/// Structure changes (imports, dataset reloads) are handled *lightly* on purpose: they mark the
+/// mapping stale and queue ONE coalesced rebuild - never a rebuild per event, which is what made
+/// a running import (one structure event per column) live-lock against the importer's
+/// worker-thread refreshes. The reset itself IS forwarded per event (it arrives queued on our
+/// thread, so that is safe); the cheap per-event work is the point. While the mapping is stale,
+/// mapToSource/mapFromSource fall back to the storage order, exactly like the old view fell back
+/// to storage order between a structure change and its queued re-sort.
 class SortedData : public QAbstractProxyModel
 {
 	Q_OBJECT
@@ -116,7 +117,7 @@ private:
 	//the dataset's row count the mapping is stale and the storage order is served instead.
 	mutable intvec			_rows;
 	mutable intvec			_rowsInverse;
-	mutable intvec			_deliveryRowsCache;
+	mutable intvec			_deliveryRowsScratch;
 
 	//Per-sort comparison keys, rebuilt with the mapping. The per-type comparison itself lives
 	//in RowSorter so this order is exactly the one the data view shows.

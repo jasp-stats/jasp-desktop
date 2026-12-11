@@ -1014,15 +1014,17 @@ bool Column::overwriteDataAndType(stringvec colData, columnType colType, bool co
 {
 	JASPTIMER_SCOPE(Column::overwriteDataAndType);
 	
-const Filter * shown = data()->shownFilter();
+Filter * shown = data()->shownFilter();
 	assert(shown && shown->name() == computeFilter());
 
 	//The values R hands back are in the order its read delivered them. Computed-column results
-	//come from the unsorted compute environment: raw mask order, which is what the scatter
-	//below does. A column written by an ANALYSIS (computed == false) was read through the shown
+	//come from the unsorted compute environment: raw mask order, which is the scatter below
+	//does. A column written by an ANALYSIS (computed == false) was read through the shown
 	//filter's SortedData: its delivery order - mask AND sort. That order is resolved BEFORE the
 	//first mutation here: the write bumps the revisions, and with them the very order we need
-	//to scatter by.
+	//to scatter by. The CREATING accessor on purpose: even if this process never did a sorted
+	//read (so no SortedData exists yet), writing positionally under an active sort would
+	//silently scramble the values over the rows.
 	intvec deliveryOrder;
 	if(!computed && !shown->sortColumn().empty())
 		if(SortedData * sorted = shown->sortedData())

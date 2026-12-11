@@ -24,11 +24,10 @@ FilteredData::FilteredData(QObject * parent, Filter * filter)
 : QSortFilterProxyModel(parent),
   _filter(filter)
 {
-	setFilterRole(int(dataPkgRoles::filter));
-
 	//The mask is materialized together with the resets that carry it (engine dbLoad -> refresh,
 	//filter swaps), so a dynamic re-filter on every forwarded data change only burns cycles on
-	//big datasets (and Amplifies import storms for no gain).
+	//big datasets (and Amplifies import storms for no gain). filterAcceptsRow is fully overridden
+	//below, so no filter role/key needs setting either.
 	setDynamicSortFilter(false);
 }
 
@@ -60,5 +59,5 @@ bool FilteredData::filterAcceptsRow(int source_row, const QModelIndex & source_p
 					? sorted->mapToSource(sorted->index(source_row, 0)).row()
 					: source_row;
 
-	return filter->filtered().size() <= size_t(rawRow) || filter->filtered()[rawRow];
+	return filter->acceptsRow(size_t(rawRow));
 }

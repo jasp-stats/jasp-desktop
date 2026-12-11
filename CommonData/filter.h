@@ -68,6 +68,12 @@ public:
 	bool						invalidated()		const { return _invalidated;			}
 	const std::string		&	errorMsg()			const { return _errorMsg;				}
 	const std::vector<bool>	&	filtered()			const { return _filtered;				}
+
+	///< The extended-mask row acceptance every consumer of the mask shares: a row beyond the end
+	///< of the mask counts as accepted (the mask lags the dataset until its own engine reply or
+	///< sync lands, e.g. rows added while a named filter is shown). Kept in ONE place on purpose:
+	///< deliveryRows(), rbridge's accepted-rank and FilteredData::filterAcceptsRow must agree.
+	bool						acceptsRow(size_t rawRow)	const { return _filtered.size() <= rawRow || _filtered[rawRow]; }
 	int							filteredRowCount()	const { return _filteredRowCount;		}
 	const std::string		&	sortColumn()		const { return _sortColumn;				}
 	bool						sortAscending()		const { return _sortAscending;			}

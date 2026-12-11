@@ -350,6 +350,12 @@ private slots:
 	// while a filter without a sort keeps the raw mask order byte-for-byte.
 	void	testSortedDeliveryThroughRBridgeRead();
 
+	// A named filter whose mask lags the dataset (rows added, the filter reply not yet in) cannot
+	// be honored by the delivery: the read must fall back to an unfiltered read - like it always
+	// did for a not-yet-computed mask - instead of writing past the row buffers. The delivered
+	// rows are still exactly what the view shows (extended mask + sort).
+	void	testSortedDeliveryWithLaggingMaskFallsBack();
+
 	// The write-back counterpart: an analysis reads SORTED, computes and writes a column - its
 	// values (one per DELIVERED row) must land on exactly the raw rows they were delivered for,
 	// unscrambled over both the mask and the sort. Filtered-out rows keep their empty value.
@@ -357,8 +363,9 @@ private slots:
 
 	// Sorted-delivery timing: how long one sorted read (delivery order + rbridge_readDataSet)
 	// takes on the small debug.csv dataset and on a generated 100k-row random-float dataset,
-	// and how much of that is repeated per read (the sort is currently rebuilt on EVERY read,
-	// so "first" vs "repeat avg" shows exactly what a per-read re-sort costs an analysis run).
+	// and what a repeat read costs on top of the first one (the first read builds the sort
+	// mapping once; a repeat read only re-checks the stamps, so the delta shows what the
+	// delivery itself costs an analysis run that changes no data).
 	// Timings are only logged; the assertions check order correctness, not speed.
 	void	testSortedDeliveryTimingDebugDataset();
 	void	testSortedDeliveryTimingRandom100kRows();

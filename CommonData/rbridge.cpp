@@ -460,21 +460,37 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 	if(rbridge_dataSet == nullptr)
 		return nullptr;
 
-	//The filter vector can be (temporarily) empty when it has not been computed/synced
-	//yet in this engine. That is distinct from a legitimate filter that selects zero rows
-	//(a non-empty, all-false vector): with an *empty* vector dataAsRLevels() returns all
-	//rows while the row-buffers were allocated for filteredRowCount == 0, which crashes
-	//the memcpy below. Fall back to an unfiltered read instead.
-	if (obeyFilter && rbridge_dataSet->rowCount() > 0 && rbridge_dataSet->shownFilter()->filtered().empty())
+	//The filter vector can lag the dataset: empty when it has not been computed/synced yet in
+	//this engine, or shorter than the rows after a growth whose engine reply has not landed
+	//(DataSet::setRowCount resets only the default filter's mask). That is distinct from a
+	//legitimate filter that selects zero rows (a full-size, all-false vector). A lagging mask
+	//cannot be honored: dataAsRDoubles/dataAsRLevels expect the mask to be rowCount-sized or
+	//empty, and the row buffers are sized by filteredRowCount while the delivery would gather
+	//every row beyond the mask's end. Fall back to an unfiltered read instead - which also
+	//keeps the sorted delivery below consistent (deliveryRows() over all rows).
+	if (obeyFilter && rbridge_dataSet->rowCount() > 0 && rbridge_dataSet->shownFilter()->filtered().size() != rbridge_dataSet->rowCount())
 		obeyFilter = false;
+
+	size_t filteredRowCount = obeyFilter ? rbridge_dataSet->shownFilter()->filteredRowCount() : rbridge_dataSet->rowCount();
 
 	//Sorted delivery: when the filter of this read carries a row sort, the rows must reach R in
 	//exactly the order the data view shows them for that filter ("a filter is a dataset view") -
 	//the filter's SortedData owns that order (view and delivery share it). Without a sort nothing
 	//changes: the mask path below runs exactly as it always did.
+	//
+	//The sorted order is only served when it has exactly the row count the buffers below are
+	//sized for: deliveryRows() accepts rows *beyond the end of the mask*, so any mask/dataset
+	//mismatch that somehow still reaches this point (the lagging-mask fallback above catches
+	//the known case) must not run past the buffers - the bounded mask path runs instead.
 	intvec sortedDeliveryOrder;
-	if(obeyFilter && sortedDelivery && rbridge_dataSet->shownFilter())
+	if(sortedDelivery && rbridge_dataSet->shownFilter())
 		sortedDeliveryOrder = rbridge_dataSet->shownFilter()->sortedData()->deliveryRows();
+
+	//NOTE: this runs even when obeyFilter fell back to false above. That is the point: the view
+	//shows all rows (sorted) whenever the mask is empty or lagging, so the delivery must too -
+	//the size gate right below keeps the sorted order only when it matches the row count.
+
+	const bool useSortedDelivery = !sortedDeliveryOrder.empty() && sortedDeliveryOrder.size() == filteredRowCount;
 
 	const Columns & columns = rbridge_dataSet->columns();
 
@@ -484,19 +500,16 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 	datasetColMax = colMax;
 	datasetStatic = static_cast<RBridgeColumn*>(calloc(datasetColMax + 1, sizeof(RBridgeColumn)));
 
-	size_t filteredRowCount = obeyFilter ? rbridge_dataSet->shownFilter()->filteredRowCount() : rbridge_dataSet->rowCount();
-
 	//The mask path gathers the values per accepted row in raw row order, while the sorted delivery
 	//is a permutation of exactly those accepted rows: to reorder the gathered values we need each
 	//raw row's position among the accepted rows.
 	intvec acceptedRank;
-	if(!sortedDeliveryOrder.empty())
+	if(useSortedDelivery)
 	{
-		const boolvec & mask = rbridge_dataSet->shownFilter()->filtered();
 		acceptedRank.resize(rbridge_dataSet->rowCount(), -1);
 
 		for(size_t row = 0, accepted = 0; row < acceptedRank.size(); row++)
-			if(mask.size() <= row || mask[row])
+			if(rbridge_dataSet->shownFilter()->acceptsRow(row))
 				acceptedRank[row] = int(accepted++);
 	}
 
@@ -504,7 +517,7 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 	datasetStatic[colMax].ints		= filteredRowCount == 0 ? nullptr : static_cast<int*>(calloc(filteredRowCount, sizeof(int)));
 	datasetStatic[colMax].nbRows	= filteredRowCount;
 
-	if(!sortedDeliveryOrder.empty())
+	if(useSortedDelivery)
 		for(size_t rowNo = 0; rowNo < sortedDeliveryOrder.size(); rowNo++)
 			datasetStatic[colMax].ints[rowNo] = sortedDeliveryOrder[rowNo] + 1; //R needs 1-based index
 	else
@@ -557,12 +570,19 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 
 			doublevec values = column->dataAsRDoubles(filterToUse);
 
-			if(!sortedDeliveryOrder.empty() && values.size() == sortedDeliveryOrder.size())
+			//Bounded like the row numbers above: a lagging mask makes dataAsRDoubles return all rows
+			//(its filter contract is size == rowCount or empty), which must not run past the buffer.
+			if(useSortedDelivery && values.size() == sortedDeliveryOrder.size())
 				for(size_t delivered = 0; delivered < sortedDeliveryOrder.size(); delivered++)
 					resultCol.doubles[rowNo++] = values[acceptedRank[sortedDeliveryOrder[delivered]]];
 			else
 				for(double value : values)
+				{
+					if(rowNo >= filteredRowCount)
+						break;
+
 					resultCol.doubles[rowNo++] = value;
+				}
 		}
 		else // if (requestedType != ColumnType::scale)
 		{
@@ -572,12 +592,14 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 			
 			intvec vals;
 			stringvec levels = column->dataAsRLevels(vals, filterToUse);
-			
-			if(!sortedDeliveryOrder.empty() && vals.size() == sortedDeliveryOrder.size())
+
+			//Bounded like the doubles path: vals can hold more entries than the buffer was sized for
+			//when the mask lags the dataset.
+			if(useSortedDelivery && vals.size() == sortedDeliveryOrder.size())
 				for(size_t delivered = 0; delivered < sortedDeliveryOrder.size(); delivered++)
 					resultCol.ints[delivered] = vals[acceptedRank[sortedDeliveryOrder[delivered]]];
 			else
-				memcpy(resultCol.ints, vals.data(), vals.size() * sizeof(int));
+				memcpy(resultCol.ints, vals.data(), std::min(vals.size(), filteredRowCount) * sizeof(int));
 			
 			resultCol.labels = rbridge_getLabels(levels, resultCol.nbLabels);
 		}

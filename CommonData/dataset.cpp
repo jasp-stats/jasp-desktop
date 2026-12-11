@@ -840,6 +840,16 @@ void DataSet::dbLoad(int id, std::function<void(float)> progressCallback, Versio
 }
 
 
+void DataSet::announceCellsChanged(const QModelIndex & topLeft, const QModelIndex & bottomRight)
+{
+	emit dataChanged(topLeft, bottomRight,
+					{	Qt::DisplayRole,
+						int(dataPkgRoles::value),
+						int(dataPkgRoles::label),
+						int(dataPkgRoles::shadowDisplay),
+						int(dataPkgRoles::noSepaDisplay) });
+}
+
 void DataSet::upgradeEmptyValsFrom018To019(const Json::Value & emptyVals)
 {
 	//So, 0.18.0, 0.18.1, 0.18.2 jaspfiles cant be loaded in 0.18.3
@@ -1589,17 +1599,13 @@ bool DataSet::setData(const QModelIndex &index, const QVariant &value, int role)
 			}
 			else
 			{
-				//Only this range of cells changed: announce exactly that, with the roles a cell's display
-				//is built from. The row mask did not change, so no filter/lines roles go out (those would
-				//needlessly push the view into a full rebuild).
+				//Only this range of cells changed: announce exactly that (through
+				//announceCellsChanged, the shared display-role bundle). The row mask did not
+				//change, so no filter/lines roles go out (those would needlessly push the view
+				//into a full rebuild).
 				const int	lastRow = std::min(int(index.row()) + int(listVar.size()) - 1, rowCount() - 1);
 
-				emit dataChanged(index, index.sibling(lastRow, index.column()),
-								{	Qt::DisplayRole,
-									int(dataPkgRoles::value),
-									int(dataPkgRoles::label),
-									int(dataPkgRoles::shadowDisplay),
-									int(dataPkgRoles::noSepaDisplay) });
+				announceCellsChanged(index, index.sibling(lastRow, index.column()));
 
 				handleColumnChanged(column);
 				handleLabelsReordered(column);
@@ -2264,12 +2270,7 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 			const int	firstRow	= gotLabels ? 0 : int(row),
 						lastRow		= gotLabels ? int(rowCount()) - 1 : std::min(int(row + rowMax) - 1, int(rowCount()) - 1);
 
-			emit dataChanged(index(firstRow, int(col) + c), index(lastRow, int(col) + c),
-							{	Qt::DisplayRole,
-								int(dataPkgRoles::value),
-								int(dataPkgRoles::label),
-								int(dataPkgRoles::shadowDisplay),
-								int(dataPkgRoles::noSepaDisplay) });
+			announceCellsChanged(index(firstRow, int(col) + c), index(lastRow, int(col) + c));
 		}
 
 		//Columns that (re)named themselves during the paste must restyle the headers too (the header

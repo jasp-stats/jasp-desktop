@@ -6900,6 +6900,75 @@ void TestAll::testSortedDeliveryThroughRBridgeRead()
 	rbridge_setDataBridge(nullptr);
 }
 
+void TestAll::testSortedDeliveryWithLaggingMaskFallsBack()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//A named filter whose mask LAGS the dataset (rows were added, the filter's engine reply has
+	//not landed yet: DataSet::setRowCount resets only the default filter's mask) cannot be
+	//honored by the delivery: dataAsRDoubles/dataAsRLevels expect a rowCount-sized mask, and the
+	//row buffers are sized by filteredRowCount while the sorted delivery would gather every row
+	//beyond the mask's end. The read must fall back to an unfiltered read - exactly what it
+	//always did for a not-yet-computed (empty) mask - instead of writing past its buffers. With
+	//the fallback the delivered rows are still what the view shows: the extended-mask acceptance
+	//shows the beyond-mask rows too, and the sort orders all of them.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("laggingmask.csv");
+	{
+		QFile csvFile(csvPath);
+		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+		csvFile.write("num\n"
+					  "3\n"
+					  "1\n"
+					  "2\n"
+					  "5\n");
+	}
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	//A named filter with a deliberately SHORT mask: 2 entries for 4 rows. A sort is active on
+	//it, so the sorted delivery would want to run over the accepted rows.
+	dataSet->addFilter();	//"Filter 0", now shown
+	Filter * lagging = dataSet->shownFilter();
+	QVERIFY(lagging && lagging != dataSet->defaultFilter());
+	lagging->setFilterVector(boolvec{ true, true });
+	lagging->setSortQ("num", true);
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(lagging);
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	RBridgeColumnType colHeaders[1];
+	colHeaders[0].name = strdup("num");	colHeaders[0].type = int(columnType::scale);
+
+	RBridgeColumn * read = nullptr;
+	try { read = rbridge_readDataSet(colHeaders, 1, true); }
+	catch(const std::exception & e) { QFAIL(qPrintable(QString("rbridge_readDataSet threw: %1").arg(e.what()))); }
+
+	QVERIFY(read);
+
+	//The lagging mask is not honored: all 4 rows are delivered (the unfiltered fallback), in the
+	//sorted order the view shows - 1, 2, 3, 5 ascending - so the 1-based raw row numbers 2, 3, 1, 4.
+	QCOMPARE(read[1].nbRows, size_t(4));
+	QCOMPARE(QList<int>(read[1].ints, read[1].ints + 4), (QList<int>{ 2, 3, 1, 4 }));
+	QCOMPARE(QList<double>(read[0].doubles, read[0].doubles + 4), (QList<double>{ 1, 2, 3, 5 }));
+
+	free(colHeaders[0].name);
+
+	freeRBridgeColumns();
+	rbridge_setDataBridge(nullptr);
+}
+
 void TestAll::_sortedDeliveryTimingTest(bool useDebugCsv)
 {
 	QVERIFY(_newPkgWithDataSet());

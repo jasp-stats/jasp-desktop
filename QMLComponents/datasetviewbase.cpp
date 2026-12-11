@@ -1979,7 +1979,7 @@ void DataSetViewBase::resizeColumnLive(int column)
 	setWidth((_extraColumnItem != nullptr && !expandDataSet() ? _dataRowsMaxHeight + 1 : 0) + _dataWidth);
 
 	if(_extraColumnItem)
-		_extraColumnItem->setX(_dataWidth);
+		_extraColumnItem->setX(_viewportX + _viewportW - extraColumnWidth());	//pinned like everywhere else, not at the content end the drag just grew
 }
 
 void DataSetViewBase::endColumnResize()

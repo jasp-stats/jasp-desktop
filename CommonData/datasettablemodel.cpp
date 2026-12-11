@@ -182,8 +182,8 @@ QString DataSetTableModel::insertColumnSpecial(int column, const QMap<QString, Q
 	if(column >= columnCount())
 		return dataSetSourceModel()->insertColumnSpecial(dataSetSourceModel()->columnCount(), props);
 
-	int sourceColumn = column > columnCount() ? columnCount() : column;
-	sourceColumn = mapToDataSet(index(0, sourceColumn)).column();
+	//column < columnCount() here, so no clamping is needed before the hop to DataSet coordinates.
+	const int sourceColumn = mapToDataSet(index(0, column)).column();
 
 	return dataSetSourceModel()->insertColumnSpecial(sourceColumn == -1 ? dataSetSourceModel()->columnCount() : sourceColumn, props);
 }
@@ -261,6 +261,16 @@ void DataSetTableModel::_writeRowSort(const QString & name, bool ascending)
 
 	if(!filter)
 		return;	//no filter to carry the view state: no sort at all
+
+	//A re-click of the spec that is already set must not push a command: SetFilterSortCommand's
+	//redo would short-circuit and Ctrl+Z would consume a do-nothing step (and drop the clean
+	//state). The rows may still need to move now, though: an edit since the last build.
+	if(filter->sortColumnNameQ() == name && filter->sortAscending() == ascending)
+	{
+		if(SortedData * sorted = qobject_cast<SortedData*>(sourceModel()))
+			sorted->refreshSort();
+		return;
+	}
 
 	UndoStack * stack = filter->data() && filter->data()->undoStack() ? filter->data()->undoStack() : UndoStack::singleton();
 

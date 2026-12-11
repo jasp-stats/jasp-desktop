@@ -318,6 +318,10 @@ public:
 private:
 			void			upgradeEmptyValsFrom018To019(const Json::Value & emptyVals);
 			void			setEmptyValuesJsonOldStuff(	const Json::Value & emptyValues);
+			///< Announce a changed cell rectangle with exactly the roles a cell's display is built
+			///  from - no filter/lines roles, those would needlessly push the view into a full
+			///  rebuild. Used by every scoped edit announcement (setData, pasteSpreadsheet).
+			void			announceCellsChanged(const QModelIndex & topLeft, const QModelIndex & bottomRight);
 			void			columnsApply(intset		columnIndxs, std::function<bool (Column *)>			applyThis);
 			void			columnsApply(stringset	columnNames, std::function<bool (Column *)>			applyThis);
 			void			columnsApply(intset		columnIndxs, std::function<bool (Column *, int)>	applyThis);

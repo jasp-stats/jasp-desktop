@@ -48,7 +48,7 @@ void SortedData::setSourceModel(QAbstractItemModel * sourceModel)
 	_stampValid	= false;
 	_rows		. clear();
 	_rowsInverse	. clear();
-	_deliveryRowsCache . clear();
+	_deliveryRowsScratch . clear();
 	_rowSorter	. clear();
 
 	QAbstractProxyModel::setSourceModel(sourceModel);
@@ -147,10 +147,12 @@ QModelIndex SortedData::mapToSource(const QModelIndex & proxyIndex) const
 	if(proxyIndex.row() < 0 || proxyIndex.row() >= n)
 		return QModelIndex();
 
-	//Mapping not (yet) rebuilt for the current row count (a structure change just landed and
-	//the coalesced rebuild is still queued): serve the storage order, like the old view did
-	//between a structure change and its queued re-sort.
-	if(int(_rows.size()) != n)
+	//Mapping stale or not (yet) rebuilt for the current row count (a structure change just landed
+	//and the coalesced rebuild is still queued): serve the storage order, like the old view did
+	//between a structure change and its queued re-sort. The stamp check is what makes "stale"
+	//precise - a remove+insert burst that lands back on the old row count must not serve the old
+	//permutation (it would read re-used row indices as if they still held their old content).
+	if(!_stampValid || int(_rows.size()) != n)
 		return sourceModel()->index(proxyIndex.row(), proxyIndex.column());
 
 	return sourceModel()->index(_rows[proxyIndex.row()], proxyIndex.column());
@@ -167,7 +169,7 @@ QModelIndex SortedData::mapFromSource(const QModelIndex & sourceIndex) const
 		return QModelIndex();
 
 	//Stale mapping (see mapToSource): the storage order means source row == proxy row.
-	if(int(_rows.size()) != n)
+	if(!_stampValid || int(_rows.size()) != n)
 		return createIndex(sourceIndex.row(), sourceIndex.column());
 
 	return createIndex(_rowsInverse[sourceIndex.row()], sourceIndex.column());
@@ -217,7 +219,7 @@ void SortedData::buildMapping() const
 
 	_rows				. clear();
 	_rowsInverse		. clear();
-	_deliveryRowsCache	. clear();
+	_deliveryRowsScratch	. clear();
 
 	if(!dataSet || dataSet->rowCount() <= 0)
 	{
@@ -269,15 +271,13 @@ const intvec & SortedData::deliveryRows()
 {
 	ensureSorted();	//synchronous on purpose: delivery must never serve a stale order
 
-	_deliveryRowsCache . clear();
-
-	const boolvec & mask = _filter->filtered();
+	_deliveryRowsScratch . clear();
 
 	for(int sourceRow : _rows)
-		if(mask.size() <= size_t(sourceRow) || mask[sourceRow])
-			_deliveryRowsCache.push_back(sourceRow);
+		if(_filter->acceptsRow(size_t(sourceRow)))
+			_deliveryRowsScratch.push_back(sourceRow);
 
-	return _deliveryRowsCache;
+	return _deliveryRowsScratch;
 }
 
 void SortedData::queueReSort()
@@ -368,20 +368,18 @@ void SortedData::onSourceStructureChanged()
 	//and let the coalesced rebuild announce the new state with layoutChanged (while it is
 	//stale, mapToSource/mapFromSource serve the storage order - see there).
 	//
-	//A reset emitted on OUR OWN thread (a real reload, a type-flipping edit) is additionally
-	//forwarded as a reset, like the old direct chain did - views and tests count on it. The
-	//per-column refreshes of a running import arrive from the worker threads instead: they
-	//must NOT cascade a reset each (against the importing workers that stalls the event
-	//loop), the coalesced rebuild covers them.
+	//The reset itself is always forwarded, like the old direct chain did - views and tests count
+	//on it. That is safe for import bursts too: the DataSet's reset arrives here through an
+	//AutoConnection, so the slot runs on OUR thread even when the importer emitted it from a
+	//worker thread (queued delivery), and beginResetModel is legal. What keeps a running import
+	//(one reset per column) cheap is not this handler's cost but that it never rebuilds the
+	//mapping: only a stale-mark plus ONE queued rebuild, shared by the whole burst.
 	_stampValid	= false;
 	_rowSorter	. clear();
-	_deliveryRowsCache . clear();
+	_deliveryRowsScratch . clear();
 
-	if(QThread::currentThread() == thread())
-	{
-		beginResetModel();
-		endResetModel();
-	}
+	beginResetModel();
+	endResetModel();
 
 	queueReSort();
 }
