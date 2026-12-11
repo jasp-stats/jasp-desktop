@@ -203,6 +203,13 @@ signals:
 	///can refresh its match counter.
 	void		findStateChanged();
 	void		findMatchChanged();
+	///The user invoked a data-editing action while not in the data (editing) mode (a context-menu
+	///entry chosen in the analyses mode, a fill shortcut, ...): ask for the mode switch. QMLComponents
+	///cannot know who owns that mode (the ribbon) - nothing here may depend on Desktop - so the
+	///owner hooks this up when the view is created (MainWindow connects it for the main data
+	///viewer, next to its other ribbon<->view connections). Per action, not per menu-open: a
+	///context menu closes when an entry is chosen anyway, so the switch is invisible to the user.
+	void		dataModeRequested();
 	///Emitted (in content coordinates) whenever a cell should be scrolled into view, e.g. after keyboard navigation.
 	///The Flickable-wrapper in QML listens to this and adjusts contentX/contentY.
 	void		ensureRectVisible(qreal x, qreal y, qreal w, qreal h);
@@ -464,6 +471,12 @@ protected:
 	double													_resizeStartGlobalX		= 0,
 															_resizeStartWidth		= 0;
 	bool													_dragSelecting			= false;
+	//A press/drag gesture is in flight (pressCell..releaseCell): while it is, a width-triggered
+	//full relayout must be deferred to the release, because storing (hiding + unparenting) the
+	//pooled items cancels the mouse grab mid-gesture - the press that commits an edit widening its
+	//column would otherwise kill the very drag it started (see resizeColumnLive for the same quirk).
+	bool													_pressActive			= false,
+															_rebuildQueuedForPress	= false;
 	size_t													_linesActualSize		= 0;
 	int64_t													_selectScrollMs			= 0;
 	std::vector<Json::Value>								_copiedColumns;

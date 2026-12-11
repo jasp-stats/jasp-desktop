@@ -947,19 +947,19 @@ void TestEditing::testRightClickCellSelectsAndShowsMenu()
 	QVERIFY2(dataMenuShown(_view->window()),					"Right-clicking a cell must open the data menu");
 }
 
-void TestEditing::testRightClickCellInAnalysisModeSwitchesToDataMode()
+void TestEditing::testRightClickCellInAnalysisModeShowsMenuWithoutSwitchingMode()
 {
-	//Regression, analysis mode: right-clicking a data cell did nothing at all (the broken
-	//mouse.buttons check AND the dataMode gate). Like right-clicking a column header, it must
-	//switch to the data (editing) mode and show the menu there. The mode flip can only run
-	//through onClicked, so this is the end-to-end proof that the right-click now reaches the
-	//cell delegate's handler at all.
 	_loadDebugCsv();
 
 	RibbonModel * ribbon = _mainWindow->findChild<RibbonModel*>();
 	QVERIFY(ribbon != nullptr);
 	ribbon->setDataMode(false);
 	QVERIFY2(!DataSetPackage::pkg()->dataMode(), "Could not switch to analysis mode");
+
+	//testRightClickCellSelectsAndShowsMenu runs right before this one and leaves its context menu
+	//open - and an open menu swallows the click below. Close it and wait for it to be gone.
+	QTest::keyClick(_view->window(), Qt::Key_Escape);
+	QTRY_VERIFY(!dataMenuShown(_view->window()));
 
 	int			row	= -1,
 				col	= -1;
@@ -969,8 +969,29 @@ void TestEditing::testRightClickCellInAnalysisModeSwitchesToDataMode()
 
 	QTest::mouseClick(_view->window(), Qt::RightButton, Qt::NoModifier, center.toPoint());
 
-	QVERIFY2(DataSetPackage::pkg()->dataMode(),	"Right-clicking a cell in analysis mode must switch to the data mode");
-	QVERIFY2(dataMenuShown(_view->window()),	"Right-clicking a cell in analysis mode must open the data menu");
+	QVERIFY2(dataMenuShown(_view->window()),		"Right-clicking a cell in analysis mode must open the data menu");
+	QVERIFY2(!DataSetPackage::pkg()->dataMode(),	"The right-click itself must not switch to the data mode");
+
+	//The missing-value display is user-configurable, so do not hardcode it: take it from a cell
+	//debug.csv ships with missing (debMiss1 has exactly one) and compare the cleared cell to that.
+	const int colDebMiss1 = _dataSet->getColumnIndex("debMiss1");
+	QVERIFY(colDebMiss1 >= 0);
+
+	QString missingDisplay;
+	for(int r = 0; r < _dataSet->rowCount() && missingDisplay.isEmpty(); r++)
+		if(_dataSet->data(_dataSet->index(r, colDebMiss1), int(dataPkgRoles::value)).toString().isEmpty())
+			missingDisplay = _view->shownText(r, colDebMiss1);
+
+	QVERIFY2(!missingDisplay.isEmpty(), "debMiss1 should have a missing cell to calibrate the display from");
+
+	//The action runs on the clicked cell, passed explicitly - exactly what the menu's
+	//"Clear cells" entry hands over. (It must be explicit: the mode switch the action requests
+	//refreshes the model, which wipes any selection, so a selection-driven clear could never act
+	//on the right-clicked cell.)
+	_view->cellsClear(QPoint(col, row));
+
+	QVERIFY2(DataSetPackage::pkg()->dataMode(),							"An action that writes data must request the data mode");
+	QVERIFY2(_view->shownText(row, col) == missingDisplay,				"The cleared cell must show the missing-value display");
 }
 
 void TestEditing::testColumnResizeDragFollowsEveryMoveAndPersists()

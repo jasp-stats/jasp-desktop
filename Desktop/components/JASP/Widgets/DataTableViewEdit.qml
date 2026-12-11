@@ -69,6 +69,8 @@ Item
 			case Qt.Key_PageDown:
 			case Qt.Key_Home:
 			case Qt.Key_End:
+			case Qt.Key_Delete:		//while editing these edit the text: no app shortcut (like clear-cells) may take them
+			case Qt.Key_Backspace:
 				event.accepted = true;
 				break;
 			}

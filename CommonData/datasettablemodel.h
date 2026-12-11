@@ -74,7 +74,6 @@ public:
 	Q_INVOKABLE int			rowSortStateForColumn(int viewColumn)	const;	///< 0 = not sorted, 1 = ascending, 2 = descending
 			QString			rowSortColumnName()						const;
 			bool			rowSortAscending()						const;
-			Filter	*		followedFilter()						const;	///< The filter whose view (mask + sort) this model serves: the owner of the SortedData it chains on
 
 	//The full chain DataSet -> SortedData -> this: a QModelIndex in the DataSet coordinates.
 	//Everything that must land on a raw DataSet cell goes through this, mapToSource alone only
@@ -112,7 +111,7 @@ public slots:
 	void					handleDataSetChange(DataSet * dataSet);
 
 protected:
-			Filter	*		governingFilter()						const	override;	///< the followed filter's mask selects the rows here
+			Filter	*		governingFilter()						const	override;	///< the filter whose view (mask + sort) this model serves: the owner of the SortedData it chains on; its mask selects the rows here
 
 private slots:
 	void					onSourceModelChanged();
@@ -125,7 +124,7 @@ private:
 	QString					_columnFilter;
 	std::vector<bool>		_colTypesShown = {true, true, true };
 
-	QMetaObject::Connection	_followedFilterSortConnection;
+	QMetaObject::Connection	_governingFilterSortConnection;
 
 	std::vector<QMetaObject::Connection>	_connections;
 };

@@ -48,9 +48,14 @@ Rectangle
 
 		onPositionChanged:	(mouseEvent) =>
 							{
-								//Dragging over row headers extends the selection across rows
+								//Dragging over row headers extends the selection across rows, and
+								//scrolls when the drag reaches the viewport edge (no horizontal
+								//scrolling: the mouse is on the header, not over a column)
 								if((mouseEvent.buttons & Qt.LeftButton) && !(mouseEvent.modifiers & Qt.ControlModifier))
+								{
 									dataTableView.view.select(rowIndex, -1, true, false)
+									dataTableView.view.pollSelectScroll(rowIndex, -1)
+								}
 							}
 
 		onClicked: 			(mouseEvent)=>

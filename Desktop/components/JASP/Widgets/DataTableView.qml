@@ -40,27 +40,31 @@ FocusScope
 	function openFind() { dataFindBar.openFind() }
 	
 	//Fired when the focus is anywhere outside the grid (there the grid's own key handling owns F3).
-	//The text is remembered first so the grid's own F3 (which reads the remembered search) is never
-	//behind the field.
+	//The search itself goes through the find content's one funnel, which remembers the text first
+	//so the grid's own F3 (which reads the remembered search) is never behind the field. NB: the
+	//ids of the find controls live in DataTableViewFind.qml and are NOT visible from here - going
+	//through dataFindContent is also what keeps these handlers resolving at all.
 	Shortcut
 	{
 		sequence:		"F3"
-		onActivated:
-		{
-			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
-			if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
-		}
+		enabled:		findShortcutsEnabled
+		onActivated:	dataFindContent.searchNow(true)
 	}
 
 	Shortcut
 	{
 		sequence:		"Shift+F3"
-		onActivated:
-		{
-			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
-			if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
-		}
+		enabled:		findShortcutsEnabled
+		onActivated:	dataFindContent.searchNow(false)
 	}
+
+	//The data side owns F3/Shift+F3 only while the focus is somewhere inside the data panel (the
+	//grid handles it itself when IT has the focus; the find bar and the variables/filter windows
+	//are the "outside the grid" cases these Shortcuts exist for). On the results page the focus is
+	//outside, and there the results search owns the key - mirroring MainPage.qml's single Ctrl+F
+	//decision that keeps two shortcuts on one key from cancelling each other out. DataPanel binds
+	//this, since the panel is the scope that can see both sides.
+	property bool findShortcutsEnabled: true
 	
 	//Go to row/column: the small input in the status bar. A bare integer (or #N) jumps to that row
 	//number in the current column, any other text to the column by name/title.
@@ -165,7 +169,7 @@ FocusScope
 					{ text: qsTr("Paste"),			shortcut: qsTr("%1+V").arg(ctrlCmd),										func: function() { dataTableView.view.paste(point)},			icon: "menu-data-paste"										},
 					{ text: qsTr("Fill down"),		shortcut: qsTr("%1+D").arg(ctrlCmd),										func: function() { dataTableView.view.fillDown(); },										enabled: !isVirtual				},
 					{ text: qsTr("Fill right"),																					func: function() { dataTableView.view.fillRight(); },										enabled: !isVirtual				},
-					{ text: qsTr("Clear cells"),	shortcut: qsTr("Del"),														func: function() { dataTableView.view.cellsClear(); },			icon: "menu-cells-clear",	enabled: !isVirtual				},
+					{ text: qsTr("Clear cells"),	shortcut: qsTr("Del"),														func: function() { dataTableView.view.cellsClear(point); },		icon: "menu-cells-clear",	enabled: !isVirtual				},
 					{ text: qsTr("Undo: %1").arg(dataTableView.view.undoText()),	shortcut: qsTr("%1+Z").arg(ctrlCmd),		func: function() { dataTableView.view.undo() },					icon: "menu-undo",			enabled: dataTableView.view.undoText() !== ""	},
 					{ text: qsTr("Redo: %1").arg(dataTableView.view.redoText()),	shortcut: qsTr("%1+Shift+Z").arg(ctrlCmd),	func: function() { dataTableView.view.redo() },					icon: "menu-redo",			enabled: dataTableView.view.redoText() !== ""	},
 				]

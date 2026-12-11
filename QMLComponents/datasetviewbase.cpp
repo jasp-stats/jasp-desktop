@@ -18,6 +18,7 @@
 #include "dataenums.h"
 #include <QKeyEvent>
 #include <QTimer>
+#include <QQuickWindow>
 #include <QLocale>
 #include <algorithm>
 #include <utility>
@@ -101,7 +102,10 @@ void DataSetViewBase::setModel(QAbstractItemModel * model)
 
 		//A direct modelReset means the source dataset itself changed (or was reloaded): column indexes
 		//no longer refer to the columns the in-session width overrides were dragged on. Row/col inserts
-		//go through the resetLessTimer instead and must keep them.
+		//go through the resetLessTimer instead and must keep them. NB: the selection is NOT cleared
+		//here - a refresh() also resets (mode switch, filter switch), and a mode switch happens
+		//INSIDE an action that is about to use the selection (dataModeRequested). The dataset swap
+		//clears it instead - see DataSetView's shownDataSetChanged connection.
 		connect(model,				&QAbstractItemModel::modelReset,				this, [this](){ _colWidthOverrides.clear(); }		);
 
 		connect(model,				&QAbstractItemModel::columnsAboutToBeInserted,	this, &DataSetViewBase::columnsAboutToBeInserted	);
@@ -224,11 +228,11 @@ void DataSetViewBase::modelDataChanged(const QModelIndex &topLeft, const QModelI
 	if(!isVisible())
 		return;
 	
-	const int	colMin = std::max(0,						topLeft.column()),
-				rowMin = std::max(0,						topLeft.row()),
-				rowMax = std::min(_model->rowCount(),		bottomRight.row());
+	const int	colMin = std::max(0,							topLeft.column()),
+				rowMin = std::max(0,							topLeft.row()),
+				rowMax = std::min(_model->rowCount() - 1,		bottomRight.row());	//bottomRight is inclusive
 
-	int		colMax = std::min(_model->columnCount(),	bottomRight.column());
+	int		colMax = std::min(_model->columnCount() - 1,	bottomRight.column());
 
 	//A dataChanged can arrive for columns the view does not know yet: the model grew columns, but
 	//the queued columnsInserted handling has not rebuilt the cell sizes yet (a new column's
@@ -260,7 +264,16 @@ void DataSetViewBase::modelDataChanged(const QModelIndex &topLeft, const QModelI
 								|| roles.contains(getRole("selected"));
 
 	if (widthChanged || !updatesInPlace)
-		calculateCellSizes();
+	{
+		//While a press/drag is in flight, storing (hiding + unparenting) the pooled items would
+		//cancel the mouse grab mid-gesture: a press that commits an edit widening its column would
+		//kill the very drag it started (the AGENTS.md hidden-grabber quirk; resizeColumnLive works
+		//around it the same way). Defer the rebuild to the release instead.
+		if(_pressActive)
+			_rebuildQueuedForPress = true;
+		else
+			calculateCellSizes();
+	}
 	else
 	{
 		//Both the per-cell caches and the live items only ever cover the viewport, so iterate over
@@ -304,6 +317,17 @@ void DataSetViewBase::modelAboutToBeReset()
 {
 	_storedLineFlags.clear();
 	_storedDisplayText.clear();
+
+	//A reset rebuilds everything anyway, and it ends any press/drag gesture implicitly: drop the
+	//deferred-rebuild bookkeeping with it.
+	_pressActive			= false;
+	_rebuildQueuedForPress	= false;
+
+	//The indices are about to shift under everything that points at a cell: an open editor would
+	//be re-anchored at the shifted coordinates by the rebuild (and a commit from it would then
+	//write into another row). Commit & close it now, while the indices are still the ones it was
+	//opened on. Also reached for layout changes (a re-sort).
+	clearEdit();
 
 	//Also reached for layout changes (a re-sort): the match's row/column index would point at another cell
 	clearFindMatch();
@@ -1107,7 +1131,7 @@ void DataSetViewBase::updateExtraColumnItem()
 	connect(_extraColumnItem, &QQuickItem::widthChanged, this, &DataSetViewBase::setExtraColumnX, Qt::UniqueConnection);
 }
 
-void DataSetViewBase::destroyEditItem(bool createItem)
+void DataSetViewBase::destroyEditItem(bool restoreItem)
 {
 	if(!_editItemContextual)
 	{
@@ -1128,7 +1152,7 @@ void DataSetViewBase::destroyEditItem(bool createItem)
 	delete _editItemContextual;
 	_editItemContextual				= nullptr;
 
-	if(createItem && !(_prevEditRow == -1 || _prevEditCol == -1))
+	if(restoreItem && !(_prevEditRow == -1 || _prevEditCol == -1))
 	{
 		Log::log() << "Restoring text item for old edit item at " << _prevEditRow << ", " << _prevEditCol << std::endl;
 		QQuickItem * item = createTextItem(_prevEditRow, _prevEditCol);
@@ -1255,14 +1279,16 @@ void DataSetViewBase::pollSelectScroll(int row, int col)
 
 
 	int		minMouseCol = col == -1 ? _currentViewportColMin :	col - b,
-			maxMouseCol = col == -1 ? _currentViewportColMin :	col + b,
+			maxMouseCol = col == -1 ? _currentViewportColMax :	col + b,
 			minMouseRow = row == -1 ? _currentViewportRowMin :	row - b,
-			maxMouseRow = row == -1 ? _currentViewportRowMin :	row + b;
+			maxMouseRow = row == -1 ? _currentViewportRowMax :	row + b;
 
-	bool	maybeBudgeLeft	= minMouseCol <= 	_currentViewportColMin + _viewportMargin,
-			maybeBudgeRight	= maxMouseCol >		_currentViewportColMax - _viewportMargin,
-			maybeBudgeUp	= minMouseRow < 	_currentViewportRowMin + _viewportMargin,
-			maybeBudgeDown	= maxMouseRow >=	_currentViewportRowMax - _viewportMargin;
+	//A -1 dimension means "the mouse is not over that axis" (a row- or column-header drag): no
+	//scrolling along it, the mouse position says nothing about where the user wants to go there.
+	bool	maybeBudgeLeft	= col != -1 && minMouseCol <= 	_currentViewportColMin + _viewportMargin,
+			maybeBudgeRight	= col != -1 && maxMouseCol >	_currentViewportColMax - _viewportMargin,
+			maybeBudgeUp	= row != -1 && minMouseRow < 	_currentViewportRowMin + _viewportMargin,
+			maybeBudgeDown	= row != -1 && maxMouseRow >=	_currentViewportRowMax - _viewportMargin;
 
 			maybeBudgeLeft	= maybeBudgeLeft	&& (_currentViewportColMin > 0						|| 0						<	col);
 			maybeBudgeUp	= maybeBudgeUp		&& (_currentViewportRowMin > 0						|| 0						<	row);
@@ -1295,8 +1321,12 @@ void DataSetViewBase::selectAll()
 {
 	JASPTIMER_SCOPE(DataSetViewBase::selectAll);
 	clearEdit();
-	_selectionAnchorRow	= 0;
-	_selectionAnchorCol	= 0;
+
+	//Excel keeps the active cell as the anchor: Shift+Arrow after Ctrl+A extends from it, not from
+	//the top-left corner (Ctrl+A does not move the current cell itself).
+	_selectionAnchorRow	= std::max(_currentRow, 0);
+	_selectionAnchorCol	= std::max(_currentCol, 0);
+
 	_selectionModel->select(QItemSelection(_model->index(0, 0), _model->index(_model->rowCount()-1, _model->columnCount()-1)), QItemSelectionModel::Current | QItemSelectionModel::ClearAndSelect);
 }
 
@@ -1307,6 +1337,14 @@ void DataSetViewBase::setCurrentCell(int row, int col, bool extend)
 
 	row = std::clamp(row, 0, _model->rowCount()		- 1);
 	col = std::clamp(col, 0, _model->columnCount()	- 1);
+
+	//Navigation commits & closes an open editor, exactly like select() does - except when the
+	//navigation lands on the very cell being edited (a find wrapping back to it), which must not
+	//kill the edit in progress under the user's hands. Without this, a find/go-to would leave the
+	//editor open on a cell that is no longer the current one, and the grid would swallow every
+	//key while _editing is true (keyPressEvent) - a wedged keyboard until a cell is clicked.
+	if(row != _prevEditRow || col != _prevEditCol)
+		clearEdit();
 
 	bool moved = row != _currentRow || col != _currentCol;
 	_currentRow	= row;
@@ -1650,11 +1688,17 @@ bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSens
 
 	//Walk the shown cells in view order (row-major), starting after (or before) the current cell and
 	//wrapping around at the ends. With no current cell yet, start at the very beginning (or end).
+	//Like matchInfo's counting, the walk degrades on huge datasets: past matchCountCellsTooMany
+	//visited cells it gives up (and the find bar's "Too many to count" says so) instead of freezing
+	//the GUI thread for seconds per keystroke.
 	const int64_t	total	= int64_t(rows) * cols;
 	int64_t			current	= _currentRow >= 0 && _currentCol >= 0 ? int64_t(_currentRow) * cols + _currentCol : (forward ? -1 : total);
 
 	for(int64_t step = 1; step <= total; step++)
 	{
+		if(step > matchCountCellsTooMany)
+			return false;
+
 		int64_t linear = current + (forward ? step : -step);
 		linear = ((linear % total) + total) % total;
 
@@ -1976,6 +2020,16 @@ void DataSetViewBase::endDragSelect()
 
 void DataSetViewBase::pressCell(int row, int col, int modifiers)
 {
+	//A press that never saw its release (a grab that died some other way) leaves a queued rebuild
+	//behind: run it before starting the new gesture, so it cannot land in the middle of this one.
+	if(_rebuildQueuedForPress)
+	{
+		_rebuildQueuedForPress	= false;
+		calculateCellSizes();
+	}
+
+	_pressActive = true;
+
 	const bool ctrl		= modifiers & Qt::ControlModifier;
 	const bool shift	= modifiers & Qt::ShiftModifier;
 
@@ -2005,7 +2059,17 @@ void DataSetViewBase::dragCell(int row, int col, int modifiers)
 
 void DataSetViewBase::releaseCell()
 {
+	_pressActive = false;
+
 	endDragSelect();
+
+	//The gesture is over: a relayout that was deferred because it would have hidden the grabber
+	//(a committed edit widening its column, typically) is safe to run now.
+	if(_rebuildQueuedForPress)
+	{
+		_rebuildQueuedForPress	= false;
+		calculateCellSizes();
+	}
 }
 
 void DataSetViewBase::beginColumnResize(int column, double globalX)
@@ -2023,7 +2087,8 @@ void DataSetViewBase::updateColumnResize(double globalX)
 	if(_resizingColumn < 0)
 		return;
 
-	const double minWidth = 32; //enough to still read a value and grab the handle again
+	//Scaled like every other size in this view: a 32px minimum is unreadable at 200% uiScale.
+	const double minWidth = 32 * PreferencesModelBase::preferences()->uiScale();
 
 	double newWidth = std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX));
 
@@ -2100,7 +2165,9 @@ void DataSetViewBase::endColumnResize()
 	auto overrideWidth = _colWidthOverrides.find(column);
 	if(overrideWidth != _colWidthOverrides.end())
 	{
-		persistColumnWidth(column, int(overrideWidth->second));
+		//The override is a double from the drag; the stored width is an int, so round (not truncate)
+		//to the nearest pixel the user actually saw.
+		persistColumnWidth(column, qRound(overrideWidth->second));
 
 		//Reconcile the viewport after the drag: a fast drag can have moved the right edge past the
 		//laid-out items and the in-drag updates deliberately do not maintain viewport membership.
@@ -2117,8 +2184,13 @@ void DataSetViewBase::autoFitColumn(int column)
 		return;
 
 	_colWidthOverrides.erase(column);
-	calculateCellSizes();
+
+	//Persist first: when the column actually had a stored width, this recalculates through
+	//headerDataChanged. The explicit recalc below covers the case where it did not (stored width
+	//already "auto", so setDisplayWidth early-returns silently) - the override is dropped either
+	//way, so the sizes must be recomputed. The overlap is one idempotent recalc.
 	persistColumnWidth(column, -1);
+	calculateCellSizes();
 }
 
 void DataSetViewBase::finishEdit(bool restoreItem)
@@ -2166,8 +2238,24 @@ void DataSetViewBase::keyPressEvent(QKeyEvent * event)
 {
 	if(_editing) //Focus is with the in-cell editor, which forwards through handleEditKey
 	{
-		event->accept();
-		return;
+		//...unless it is a zombie: an editor whose item lost the active focus (a click on the find
+		//bar commits it through editingFinished without closing it) forwards nothing, and
+		//swallowing every key here would wedge the keyboard until a cell is clicked. Close it and
+		//handle this key as a grid key.
+		QQuickItem	* editItem		= _editItemContextual ? _editItemContextual->item : nullptr;
+		QQuickItem	* focusItem		= window() ? window()->activeFocusItem() : nullptr;
+		bool		 editorFocused	= false;
+
+		for(QQuickItem * it = focusItem; it && !editorFocused; it = it->parentItem())
+			editorFocused = it == editItem;
+
+		if(editorFocused)
+		{
+			event->accept();
+			return;
+		}
+
+		finishEdit(true);
 	}
 
 	const int						key		= event->key();
@@ -2418,6 +2506,9 @@ void DataSetViewBase::selectionClear()
 {
 	JASPTIMER_SCOPE(DataSetViewBase::selectClear);
 	_selectionModel->clear();
+
+	//clear() on an empty selection emits no selectionChanged, so keep the cache honest here
+	updateSelectionCache();
 }
 
 void DataSetViewBase::updateSelectionCache()

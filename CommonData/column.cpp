@@ -342,7 +342,11 @@ void Column::setDisplayWidth(int width)
 		return;
 
 	_displayWidth = width;
-	db().columnSetDisplayWidth(_id, _displayWidth);
+
+	//Never touch the DB while a batched import is still writing: the other db-writing mutators
+	//guard on this, and a syncer-driven setDisplayWidth must not interleave with one.
+	if(!_data->writeBatchedToDB())
+		db().columnSetDisplayWidth(_id, _displayWidth);
 
 	if(data())
 	{
@@ -1042,26 +1046,46 @@ Filter * shown = data()->shownFilter();
 		fallbackFilter = boolvec(static_cast<size_t>(rowCount()), true);
 		filtered = &fallbackFilter;
 	}
-	
+
+	//Mirror the gates rbridge_readDataSetImpl applies when it decides to serve the sorted order:
+	//the mask must match the row count and the delivery order must fill exactly the row count the
+	//read's buffers were sized for. When the mask lags the dataset (rows added, the filter reply
+	//not in yet) the read fell back to the raw unfiltered order - scattering colData over the
+	//sorted delivery order would assign values to the wrong rows and wipe the rows beyond it
+	//(and the mask path would do the same through the stale mask). In that state the values must
+	//be written back positionally, one per raw row, exactly as they were delivered.
+	const size_t	rowsCount			= size_t(data()->rowCount());
+	const bool		maskMatchesRows		= filtered->size() == rowsCount;
+	const size_t	filteredRowCount	= maskMatchesRows && shown ? size_t(shown->filteredRowCount()) : rowsCount;
+	const bool		useDeliveryOrder	= maskMatchesRows
+										&& !deliveryOrder.empty()
+										&& deliveryOrder.size() == filteredRowCount;
+
 	stringvec		newData;
 
-	if(!deliveryOrder.empty())
+	if(useDeliveryOrder)
 	{
 		//Unscramble: delivered position i holds the value for raw row deliveryOrder[i]; the rows
 		//the filter does not accept keep their empty value.
-		newData	. assign(data()->rowCount(), "");
+		newData	. assign(rowsCount, "");
 
 		const size_t shared = std::min(deliveryOrder.size(), colData.size());
 
 		for(size_t i = 0; i < shared; i++)
 			newData[deliveryOrder[i]] = colData[i];
 	}
-	else
+	else if(maskMatchesRows)
 	{
 		newData	. reserve(filtered->size());
 
 		for(size_t iFilter=0, iData=0; iFilter < filtered->size() && iData < colData.size(); iFilter++)
 			newData.push_back((*filtered)[iFilter] ? colData[iData++] : "");
+	}
+	else
+	{
+		//Lagging mask: the read served all rows in storage order, so write them back in storage
+		//order too (positionally); the resize below pads/trims to the row count as before.
+		newData = std::move(colData);
 	}
 
 	colData = newData;

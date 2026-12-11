@@ -179,16 +179,22 @@ bool SortedData::stampsMatch() const
 {
 	DataSet * dataSet = dataSetSource();
 
-	if(!dataSet || !_stampValid)
-		return false;
+	return dataSet && _stampValid && _stamp == currentStamp();
+}
 
-	Column * sortColumn = dataSet->column(_filter->sortColumn());
+SortedData::Stamp SortedData::currentStamp() const
+{
+	Stamp		stamp;
+	DataSet	*	dataSet		= dataSetSource();
+	Column	*	sortColumn	= dataSet ? dataSet->column(_filter->sortColumn()) : nullptr;
 
-	return	_stampRevision		== dataSet->nestedRevision()
-		&&	_stampSortColumn	== _filter->sortColumn()
-		&&	_stampAscending		== _filter->sortAscending()
-		&&	_stampRowCount		== int(dataSet->rowCount())
-		&&	_stampColumnType	== (sortColumn ? sortColumn->type() : columnType::unknown);
+	stamp.revision		= dataSet ? dataSet->nestedRevision() : -1;
+	stamp.sortColumn	= _filter->sortColumn();
+	stamp.ascending		= _filter->sortAscending();
+	stamp.rowCount		= dataSet ? int(dataSet->rowCount()) : -1;
+	stamp.type			= sortColumn ? sortColumn->type() : columnType::unknown;
+
+	return stamp;
 }
 
 bool SortedData::ensureSorted() const
@@ -196,44 +202,103 @@ bool SortedData::ensureSorted() const
 	if(stampsMatch())
 		return false;
 
-	buildMapping();
-	return true;
+	intvec		rows;
+	DataSet	*	dataSet		= dataSetSource();
+	const bool	haveRows	= dataSet && buildRows(rows) > 0;
+
+	if(!haveRows)
+	{
+		//Nothing to sort (no dataset or no rows): the mapping stays empty and the stamp invalid,
+		//so every read serves the storage order - which is trivially the order of zero rows.
+		const bool changed = !_rows.empty();
+
+		_rows		. clear();
+		_rowsInverse. clear();
+		_stampValid	= false;
+
+		return changed;
+	}
+
+	//A stale stamp does not have to mean a moved row: the common case is a plain cell edit, which
+	//bumps a revision and queues a re-sort even when the order came out identical. Only a changed
+	//permutation counts as a change (and only that may cost the inverse rebuild).
+	const bool changed = rows != _rows;
+
+	if(changed)
+		adoptRows(std::move(rows));
+
+	_stamp		= currentStamp();
+	_stampValid	= true;
+
+	return changed;
 }
 
 bool SortedData::refreshSort()
 {
-	//Coordinate-stable proxy: row r stays row r, only the source row behind it changes, so no
-	//persistent-index remapping is needed between the two signals - observers re-resolve
-	//through the (freshly rebuilt) mapping.
-	if(!ensureSorted())
+	//Was the mapping stale when we came in? Then the proxies above us may have built their row
+	//mappings through the stale window, where mapToSource serves the storage order - they need
+	//the layout signals to re-map even when the rebuild reproduces the identical permutation
+	//(the queueReSort that follows every structure change lands exactly there). Only a rebuild
+	//from a *valid* stamp with an unchanged permutation may stay silent: that is the plain
+	//cell edit, whose scoped dataChanged already updated the one cell - emitting layout signals
+	//for it would end it with a full viewport rebuild in the data view.
+	const bool wasStale = !_stampValid;
+
+	if(!wasStale && stampsMatch())
 		return false;
 
+	intvec		rows;
+	DataSet	*	dataSet		= dataSetSource();
+	const bool	haveRows	= dataSet && buildRows(rows) > 0;
+
+	_stamp		= currentStamp();
+	_stampValid	= haveRows;
+
+	if(!haveRows)
+	{
+		if(_rows.empty() && !wasStale)
+			return false;
+
+		emit layoutAboutToBeChanged();
+		_rows		. clear();
+		_rowsInverse. clear();
+		emit layoutChanged();
+		return true;
+	}
+
+	const bool changed = rows != _rows;
+
+	if(!changed && !wasStale)
+		return false;
+
+	//Coordinate-stable proxy: row r stays row r, only the source row behind it changes, so no
+	//persistent-index remapping is needed between the two signals - observers re-resolve
+	//through the (freshly swapped-in) mapping. The mapping is swapped in between the two
+	//signals, like Qt expects.
 	emit layoutAboutToBeChanged();
+	adoptRows(std::move(rows));
 	emit layoutChanged();
 	return true;
 }
 
-void SortedData::buildMapping() const
+int SortedData::buildRows(intvec & rows) const
 {
-	DataSet * dataSet = dataSetSource();
+	rows.clear();
 
-	_rows				. clear();
-	_rowsInverse		. clear();
-	_deliveryRowsScratch	. clear();
+	DataSet * dataSet = dataSetSource();
 
 	if(!dataSet || dataSet->rowCount() <= 0)
 	{
-		_stampValid = false;
-		return;
+		_rowSorter.clear();	//no (resolvable) sort: keep the storage order
+		return 0;
 	}
 
 	const int n = int(dataSet->rowCount());
 
-	_rows		. resize(n);
-	_rowsInverse. resize(n);
+	rows.resize(n);
 
 	for(int i = 0; i < n; i++)
-		_rows[i] = i;
+		rows[i] = i;
 
 	Column * sortColumn = dataSet->column(_filter->sortColumn());
 
@@ -248,7 +313,7 @@ void SortedData::buildMapping() const
 		//Qt implements descending order by swapping the arguments of lessThan
 		//(QSortFilterProxyModelGreaterThan): the sort must be called exactly like that, or
 		//this order is not the order the live view sort used to produce.
-		std::stable_sort(_rows.begin(), _rows.end(), [this, descending](int left, int right)
+		std::stable_sort(rows.begin(), rows.end(), [this, descending](int left, int right)
 		{
 			return descending ? _rowSorter.lessThan(right, left, true) : _rowSorter.lessThan(left, right, false);
 		});
@@ -256,15 +321,20 @@ void SortedData::buildMapping() const
 	else
 		_rowSorter.clear();	//no (resolvable) sort: keep the storage order
 
+	return n;
+}
+
+void SortedData::adoptRows(intvec && rows) const
+{
+	const int n = int(rows.size());
+
+	_rows		= std::move(rows);
+	_rowsInverse. resize(n);
+
 	for(int proxyRow = 0; proxyRow < n; proxyRow++)
 		_rowsInverse[_rows[proxyRow]] = proxyRow;
 
-	_stampRevision		= dataSet->nestedRevision();
-	_stampSortColumn	= _filter->sortColumn();
-	_stampAscending		= _filter->sortAscending();
-	_stampRowCount		= n;
-	_stampColumnType	= sortColumn ? sortColumn->type() : columnType::unknown;
-	_stampValid			= true;
+	_deliveryRowsScratch . clear();
 }
 
 const intvec & SortedData::deliveryRows()
@@ -318,6 +388,22 @@ void SortedData::onSourceDataChanged(const QModelIndex & topLeft, const QModelIn
 		}
 		else
 		{
+			//Collect the proxy rows and merge runs on the SORTED list: an ascending sort keeps a
+			//contiguous source range contiguous, but a descending one reverses it, and merging the
+			//raw walk order would degenerate to one signal per row.
+			std::vector<int> proxyRows;
+			proxyRows.reserve(size_t(bottomRight.row() - topLeft.row() + 1));
+
+			for(int sourceRow = topLeft.row(); sourceRow <= bottomRight.row(); sourceRow++)
+			{
+				const int proxyRow = mapFromSource(sourceModel()->index(sourceRow, topLeft.column())).row();
+
+				if(proxyRow >= 0)	//outside the current mapping: nothing to announce for it
+					proxyRows.push_back(proxyRow);
+			}
+
+			std::sort(proxyRows.begin(), proxyRows.end());
+
 			int runStart = -1,
 				runEnd	= -1;
 
@@ -329,13 +415,8 @@ void SortedData::onSourceDataChanged(const QModelIndex & topLeft, const QModelIn
 				runStart = -1;
 			};
 
-			for(int sourceRow = topLeft.row(); sourceRow <= bottomRight.row(); sourceRow++)
+			for(int proxyRow : proxyRows)
 			{
-				const int proxyRow = mapFromSource(sourceModel()->index(sourceRow, topLeft.column())).row();
-
-				if(proxyRow < 0)	//outside the current mapping: nothing to announce for it
-					continue;
-
 				if(runStart >= 0 && proxyRow == runEnd + 1)
 					runEnd = proxyRow;
 				else

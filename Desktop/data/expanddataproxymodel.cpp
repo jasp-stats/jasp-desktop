@@ -37,6 +37,13 @@ void ExpandDataProxyModel::onCurrentUndoStackChanged()
 
 void ExpandDataProxyModel::setSourceModel(QAbstractItemModel * newSourceModel)
 {
+	//Disconnect the previous source's forwarding first: setSourceModel can run more than once on
+	//one view (QML rebinding, page re-creation), and the lambdas below would otherwise accumulate.
+	for(QMetaObject::Connection & connection : _sourceConnections)
+		if(connection)
+			disconnect(connection);
+	_sourceConnections.clear();
+
 	//A new source means a new (or reloaded) dataset: the grown blank area resets to its floor.
 	_extraRows = EXTRA_ROWS;
 	_extraCols = EXTRA_COLS;
@@ -54,14 +61,14 @@ void ExpandDataProxyModel::setSourceModel(QAbstractItemModel * newSourceModel)
 
 	if (QIdentityProxyModel::sourceModel())
 	{
-		connect(QIdentityProxyModel::sourceModel(), &QAbstractItemModel::layoutAboutToBeChanged, this, [this](const QList<QPersistentModelIndex> & parents, QAbstractItemModel::LayoutChangeHint hint)
+		_sourceConnections.push_back(connect(QIdentityProxyModel::sourceModel(), &QAbstractItemModel::layoutAboutToBeChanged, this, [this](const QList<QPersistentModelIndex> & parents, QAbstractItemModel::LayoutChangeHint hint)
 		{
 			emit layoutAboutToBeChanged(parents, hint);
-		});
-		connect(QIdentityProxyModel::sourceModel(), &QAbstractItemModel::layoutChanged, this, [this](const QList<QPersistentModelIndex> & parents, QAbstractItemModel::LayoutChangeHint hint)
+		}));
+		_sourceConnections.push_back(connect(QIdentityProxyModel::sourceModel(), &QAbstractItemModel::layoutChanged, this, [this](const QList<QPersistentModelIndex> & parents, QAbstractItemModel::LayoutChangeHint hint)
 		{
 			emit layoutChanged(parents, hint);
-		});
+		}));
 	}
 }
 

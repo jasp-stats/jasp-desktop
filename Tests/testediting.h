@@ -105,9 +105,14 @@ private slots:
 	//the right-click must select an unselected cell.
 	void testRightClickCellSelectsAndShowsMenu();
 
-	//Regression: in analysis mode a right-click on a cell did nothing; like the column header it
-	//must switch to the data (editing) mode and show the menu there.
-	void testRightClickCellInAnalysisModeSwitchesToDataMode();
+	//Regression, analysis mode: right-clicking a data cell did nothing at all (the broken
+	//mouse.buttons check AND the dataMode gate). The right-click itself must NOT switch to the
+	//data (editing) mode anymore - the menu opens in whatever mode is showing, and only an entry
+	//that writes data asks for the mode, per action, through DataSetViewBase::dataModeRequested
+	//(MainWindow hooks it up to the ribbon; the switch runs synchronously inside the action, so
+	//the action then simply runs). The old flip ran through onClicked, so this is also the
+	//end-to-end proof that the right-click reaches the cell delegate's handler at all.
+	void testRightClickCellInAnalysisModeShowsMenuWithoutSwitchingMode();
 
 	//Regression: dragging a column header's resize handle grew the column only by the very first
 	//move event (the mid-drag rebuild canceled the mouse grab) and the release never persisted the

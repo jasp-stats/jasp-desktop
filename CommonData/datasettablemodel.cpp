@@ -24,6 +24,8 @@
 #include "filter.h"
 #include "undostack.h"
 
+#include <QTimer>
+
 DataSetTableModel::DataSetTableModel(QObject * parent, bool showInactive)
 : FilteredData(parent, nullptr)
 {
@@ -41,16 +43,12 @@ DataSetTableModel::DataSetTableModel(QObject * parent, bool showInactive)
 
 Filter * DataSetTableModel::governingFilter() const
 {
-	//The followed filter is the owner of the SortedData we chain on: its mask (via
-	//FilteredData::filterAcceptsRow) and its sort spec are what this view shows.
+	//The filter whose view (mask + sort) this model serves: the owner of the SortedData we
+	//chain on - its mask (via FilteredData::filterAcceptsRow) and its sort spec are what this
+	//view shows. One name for the one concept: this is also the FilteredData interface override.
 	SortedData * sorted = qobject_cast<SortedData*>(sourceModel());
 
 	return sorted ? sorted->filter() : nullptr;
-}
-
-Filter * DataSetTableModel::followedFilter() const
-{
-	return governingFilter();
 }
 
 DataSet * DataSetTableModel::dataSetSourceModel() const
@@ -95,9 +93,23 @@ void DataSetTableModel::onSourceModelChanged()
 	_connections.push_back(connect(dataSet,	&DataSet::shownFilterChanged,				this, &DataSetTableModel::onShownFilterChanged				));
 	_connections.push_back(connect(dataSet,	&DataSet::filterRemoved,					this, [this](Filter * removed)
 	{
-		//only the filter we follow matters: its SortedData dies with it, so re-follow the shown one
-		if(removed && removed == followedFilter())
-			setSourceModel(dataSetSourceModel()->shownFilter()->sortedData());
+		//only the filter we follow matters: its SortedData dies with it, so re-follow the shown one.
+		//Deferred on purpose: DataSet::removeFilter emits filterRemoved BEFORE it reassigns
+		//_shownFilter, so shownFilter() still *is* the doomed filter here - re-anchoring onto it
+		//would follow its dying SortedData. One event-loop turn later removeFilter has fully
+		//finished (shownFilterChanged fired and swapped the source already when the shown filter
+		//changed), so this only catches the case where the swap has not happened for us.
+		if(!removed || removed != governingFilter())
+			return;
+
+		QTimer::singleShot(0, this, [this]()
+		{
+			DataSet * dataSet = dataSetSourceModel();
+			Filter	* shown	  = dataSet ? dataSet->shownFilter() : nullptr;
+
+			if(shown && shown != governingFilter())
+				setSourceModel(shown->sortedData());
+		});
 	}));
 }
 
@@ -237,7 +249,10 @@ void DataSetTableModel::toggleColType(int i, bool doubleClick)
 
 void DataSetTableModel::sortColumn(int viewColumn, bool ascending)
 {
-	const QString name = viewColumn >= 0 && viewColumn < columnCount() && rowCount() > 0
+	//The sort SPEC is per-filter state, not per-visible-row: it must be settable even when the
+	//current filter matches nothing (clearRowSort works on the same state) - the order applies
+	//once rows show up again.
+	const QString name = viewColumn >= 0 && viewColumn < columnCount()
 						? columnName(viewColumn)
 						: QString();
 
@@ -257,7 +272,7 @@ void DataSetTableModel::clearRowSort()
 
 void DataSetTableModel::_writeRowSort(const QString & name, bool ascending)
 {
-	Filter * filter = followedFilter();
+	Filter * filter = governingFilter();
 
 	if(!filter)
 		return;	//no filter to carry the view state: no sort at all
@@ -289,14 +304,14 @@ void DataSetTableModel::_writeRowSort(const QString & name, bool ascending)
 
 QString DataSetTableModel::rowSortColumnName() const
 {
-	Filter * filter = followedFilter();
+	Filter * filter = governingFilter();
 
 	return filter ? filter->sortColumnNameQ() : QString();
 }
 
 bool DataSetTableModel::rowSortAscending() const
 {
-	Filter * filter = followedFilter();
+	Filter * filter = governingFilter();
 
 	return filter ? filter->sortAscending() : true;
 }
@@ -325,12 +340,12 @@ void DataSetTableModel::setShowInactive(bool showInactive)
 
 void DataSetTableModel::_connectFollowedFilter()
 {
-	if(_followedFilterSortConnection)
-		disconnect(_followedFilterSortConnection);
+	if(_governingFilterSortConnection)
+		disconnect(_governingFilterSortConnection);
 
-	Filter * filter = followedFilter();
+	Filter * filter = governingFilter();
 
 	//the sort spec itself is applied by SortedData; the view only needs to know when the
 	//indicator (which column, which direction) must be redrawn
-	_followedFilterSortConnection = filter ? connect(filter, &Filter::sortChanged, this, &DataSetTableModel::rowSortChanged) : QMetaObject::Connection();
+	_governingFilterSortConnection = filter ? connect(filter, &Filter::sortChanged, this, &DataSetTableModel::rowSortChanged) : QMetaObject::Connection();
 }

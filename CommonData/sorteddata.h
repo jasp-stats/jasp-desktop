@@ -82,15 +82,41 @@ public:
 	///< The raw row indices of the dataset this filter accepts (its mask), in the order this
 	/// sort defines them - what the data view shows is what R gets delivered. Runs a
 	/// *synchronous* stamp check first: delivery must never serve a stale order, even when no
-	/// signal got around to scheduling the desktop's re-sort yet.
+	/// signal got around to scheduling the desktop's re-sort yet. The reference is only valid
+	/// until the next deliveryRows() call (it is refilled from scratch each time); copy it if
+	/// it must outlive that.
 	const intvec	&		deliveryRows();
 
 	///< Synchronous stamp check + rebuild. Emits layoutAboutToBeChanged/layoutChanged when the
-	/// order changed; returns whether it did. This is the view-facing path (the desktop model
-	/// calls it after the filter's sort spec changed); the delivery path uses deliveryRows().
+	/// order changed, or when the rebuild started from a stale stamp (observers may have built
+	/// their mappings through the stale window, where mapToSource serves the storage order, so
+	/// they must re-map even for an identical permutation). Returns whether it did. This is the
+	/// view-facing path (the desktop model calls it after the filter's sort spec changed); the
+	/// delivery path uses deliveryRows().
 			bool			refreshSort();
 
 private:
+	///< What the mapping was built from: one struct instead of seven loose fields, so the
+	/// invalidation story is a single comparison. All mutation happens on the owning thread.
+	struct Stamp
+	{
+		int					revision	= -1;
+		std::string			sortColumn;
+		bool				ascending	= true;
+		int					rowCount	= -1;
+		columnType			type		= columnType::unknown;
+
+		bool operator==(const Stamp & other) const
+		{
+			return	revision	== other.revision
+				&&	sortColumn	== other.sortColumn
+				&&	ascending	== other.ascending
+				&&	rowCount	== other.rowCount
+				&&	type		== other.type;
+		}
+		bool operator!=(const Stamp & other) const { return !(*this == other); }
+	};
+
 	///< Stamps vs current state: whether the cached mapping may still be served. The stamp is
 	/// the dataset's nestedRevision (dataset + columns + labels + filters revisions: covers
 	/// data edits, label reorders, type changes, mask updates and the sort spec itself),
@@ -98,11 +124,14 @@ private:
 			bool			stampsMatch()	const;
 
 	///< Synchronous stamp check + rebuild, *without* any signal emission. Returns whether the
-	/// mapping was rebuilt. Used by the delivery path (inside a read, where emitting layout
-	/// signals would be re-entrant nonsense) and by refreshSort().
+	/// order changed (a stale stamp whose rebuild reproduces the identical permutation changes
+	/// nothing and answers false). Used by the delivery path (inside a read, where emitting
+	/// layout signals would be re-entrant nonsense).
 			bool			ensureSorted()	const;
 
-			void			buildMapping()	const;	///< (Re)build _rows from the RowSorter keys + the sort spec
+			int				buildRows(intvec & rows)	const;	///< Build the row order the current sort spec defines into `rows` (also (re)builds _rowSorter); returns the row count, 0 when there is nothing to sort
+			void			adoptRows(intvec && rows)	const;	///< Swap a freshly built row order in: (re)builds _rowsInverse and drops the delivery scratch
+			Stamp			currentStamp()				const;	///< What the dataset + the filter's sort spec say right now
 			void			queueReSort();			///< Queued re-sort for the view: a data change must not move rows mid-delivery
 			void			processQueuedReSort();
 			void			onSourceDataChanged(const QModelIndex & topLeft, const QModelIndex & bottomRight, const QVector<int> & roles);
@@ -123,14 +152,9 @@ private:
 	//in RowSorter so this order is exactly the one the data view shows.
 	mutable RowSorter		_rowSorter;
 
-	//The stamp: what the mapping was built from. mutable because the check runs from const
-	//access paths; all mutation happens on the owning thread.
+	//The stamp: what the mapping was built from.
+	mutable Stamp			_stamp;
 	mutable bool			_stampValid		= false;
-	mutable int				_stampRevision	= -1;
-	mutable std::string		_stampSortColumn;
-	mutable bool			_stampAscending	= true;
-	mutable int				_stampRowCount	= -1;
-	mutable columnType		_stampColumnType= columnType::unknown;
 
 	bool					_reSortQueued	= false;
 	std::vector<QMetaObject::Connection>	_sourceConnections;

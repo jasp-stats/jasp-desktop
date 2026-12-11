@@ -975,9 +975,18 @@ void MainWindow::loadQML()
 	connect(_ribbonModel, &RibbonModel::dataInsertRowAfter,				DataSetView::mainDataViewer(),	&DataSetView::rowInsertAfter);
 	connect(_ribbonModel, &RibbonModel::dataRemoveColumn,				DataSetView::mainDataViewer(),	&DataSetView::columnsDeleteSelected);
 	connect(_ribbonModel, &RibbonModel::dataRemoveRow,					DataSetView::mainDataViewer(),	&DataSetView::rowsDeleteSelected);
-	connect(_ribbonModel, &RibbonModel::cellsClear,						DataSetView::mainDataViewer(),	&DataSetView::cellsClear);
+	connect(_ribbonModel, &RibbonModel::cellsClear,						DataSetView::mainDataViewer(),	[view = DataSetView::mainDataViewer()](){ view->cellsClear(); });
 	connect(_ribbonModel, &RibbonModel::dataUndo,						DataSetView::mainDataViewer(),	&DataSetView::undo);
 	connect(_ribbonModel, &RibbonModel::dataRedo,						DataSetView::mainDataViewer(),	&DataSetView::redo);
+
+	//The reverse direction: an editing action invoked while the analyses mode is showing (a
+	//context-menu entry, the fill shortcuts, ...) asks for the data (editing) mode, which the
+	//ribbon owns. AutoConnection = direct (same thread), so the switch completes synchronously
+	//inside the emitting action, which then runs with editability and the virtual area in place.
+	connect(DataSetView::mainDataViewer(), &DataSetViewBase::dataModeRequested, this, [this]()
+	{
+		_ribbonModel->setDataMode(true);
+	});
 	connect(this,		  &MainWindow::resizeData,						DataSetView::mainDataViewer(),	&DataSetView::resizeData);
 	connect(_ribbonModel, &RibbonModel::showNewData,					this,							&MainWindow::showNewData);
 	connect(_ribbonModel, &RibbonModel::addNewDataSet,					this,							&MainWindow::addNewDataSet);

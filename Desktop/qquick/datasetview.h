@@ -54,7 +54,7 @@ public slots:
 	void		rowInsertAfter(				int row = -1);
 	void		rowsDelete(					int row);
 	void		rowsDeleteSelected();
-	void		cellsClear();
+	void		cellsClear(QPoint where = QPoint(-1,-1));
 
 	void		fillDown()				override;
 	void		fillRight()				override;
@@ -80,6 +80,19 @@ public slots:
 protected:
 	void		_copy(QPoint where, bool clear);
 	void		setRolenames()								override;
+
+	///The clip + roles both fills share: clip the selection to the real (non-virtual) data so a
+	///fill never silently grows the dataset, and answer whether anything is left to fill.
+	///`fillByColumn` says which dimension must span more than one cell (down needs rows, right
+	///needs columns); on success topLeft/bottomRight are the clipped rectangle and the two roles
+	///are filled in.
+	bool		_gatherFill(QPoint & topLeft, QPoint & bottomRight, int & valueRole, int & labelRole, bool fillByColumn);
+
+	///An editing action about to run while not in the data (editing) mode: ask for the mode
+	///switch through dataModeRequested, then let the action run - there is no block. The
+	///switch is synchronous (the ribbon is connected directly, same thread), so by the time the
+	///action continues, the mode - and with it the editability and the virtual area - is set.
+	void		requestEditMode();
 
 	//Keyboard-triggered actions (see DataSetViewBase::keyPressEvent)
 	void		doCopy()				override	{ copy();		}

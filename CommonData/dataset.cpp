@@ -2255,7 +2255,9 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 	{
 		emit labelFilterChanged();
 		refresh();
-		runFilters(tq(changed.size() > 0 ? changed[0] : ""));
+		//The filters re-run through the datasetChanged emitted above: Filter::datasetChanged
+		//invalidates every filter that uses ANY of the changed columns (and reacts to the row
+		//count change), so a per-column runFilters here would only be narrower.
 	}
 	else if(rowMax > 0 && colMax > 0)
 	{

@@ -7,6 +7,8 @@ import JASP.Controls		as JaspControls
 //controls to their right (while shown), and the two window buttons pinned all the way to the
 //right. It does not know where the bar sits; everything that touches the bar itself (its
 //visibility, showReplace) or the grid goes through the dataFindBar / dataTableView properties.
+//NB: deliberately no focus: true here - making this (initially invisible) item the FocusScope's
+//focus holder is a latent surprise; every entry point forceActiveFocus()es the input explicitly.
 Item
 {
 	id:					dataFindContent
@@ -16,8 +18,6 @@ Item
 
 	implicitWidth:		dataFindRows.implicitWidth	+ 2 * jaspTheme.generalAnchorMargin
 	implicitHeight:		dataFindRows.implicitHeight	+ 2 * jaspTheme.generalAnchorMargin
-
-	focus:				true
 	Keys.onEscapePressed: (event) => { dataFindBar.closeFind(); event.accepted = true }
 
 	function openFind()
@@ -36,16 +36,44 @@ Item
 		dataTableView.view.forceActiveFocus()
 	}
 
-	//Debounced on typing: remember the search (for F3/Shift+F3 in the grid) and jump to the
-	//first match from the current cell. The counter refreshes through findStateChanged.
+	//Debounced on typing: jump to the first match from the current cell. The counter refreshes
+	//through findStateChanged.
 	function applySearch()
 	{
-		dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
-
 		if(dataFindInput.text !== "")
 			dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 		else
 			updateMatchCount()
+	}
+
+	//The one search funnel for every entry point (typing debounce, Enter in either field, the
+	//grid's F3/Shift+F3 Shortcuts): remember the search first, so the grid's own F3 - which reads
+	//the remembered search - is never behind the field, then walk the matches.
+	function searchNow(forward)
+	{
+		var searchText	= dataFindInput.text,
+			matchCase	= dataFindCase.checked,
+			wholeWords	= dataFindWholeWords.checked;
+
+		dataTableView.view.rememberSearch(searchText, matchCase, wholeWords)
+
+		if(searchText === "")
+		{
+			updateMatchCount()
+			return
+		}
+
+		if(forward)	dataTableView.view.findNext(searchText, matchCase, wholeWords)
+		else		dataTableView.view.findPrev(searchText, matchCase, wholeWords)
+	}
+
+	//Replace writes through the view's replaceCurrent (the in-cell editor's path) and reports the
+	//outcome: a silent no-op (the current cell simply not matching the search) read as "the button
+	//is broken", so say what happened instead.
+	function doReplace()
+	{
+		var replaced = dataTableView.view.replaceCurrent(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked, dataFindWholeWords.checked)
+		replaceReportText.text = replaced ? qsTr("Replaced") : qsTr("Current cell does not match")
 	}
 
 	function updateMatchCount()
@@ -110,10 +138,9 @@ Item
 				dataFindDebounce.restart()
 			}
 
-			//Enter searches immediately (no debounce) and remembers the text, so the grid's F3
-			//picks up exactly what was just searched.
-			Keys.onReturnPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked, dataFindWholeWords.checked); dataTableView.view.findNext(text, dataFindCase.checked, dataFindWholeWords.checked); } event.accepted = true }
-			Keys.onEnterPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked, dataFindWholeWords.checked); dataTableView.view.findNext(text, dataFindCase.checked, dataFindWholeWords.checked); } event.accepted = true }
+			//Enter searches immediately (no debounce) through the one search funnel
+			Keys.onReturnPressed:	(event) => { if(text !== "") searchNow(true);  event.accepted = true }
+			Keys.onEnterPressed:	(event) => { if(text !== "") searchNow(true);  event.accepted = true }
 		}
 
 		Text
@@ -186,8 +213,8 @@ Item
 				implicitHeight:		24 * jaspTheme.uiScale
 			}
 
-			Keys.onReturnPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked, dataFindWholeWords.checked); event.accepted = true }
-			Keys.onEnterPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked, dataFindWholeWords.checked); event.accepted = true }
+			Keys.onReturnPressed:	(event) => { if(text !== "") dataFindContent.doReplace(); event.accepted = true }
+			Keys.onEnterPressed:	(event) => { if(text !== "") dataFindContent.doReplace(); event.accepted = true }
 		}
 
 		JaspControls.RectangularButton
@@ -196,7 +223,7 @@ Item
 			visible:	dataFindBar.showReplace
 			text:		qsTr("Replace")
 			toolTip:	qsTr("Replace in the current cell and find the next match")
-			onClicked:	dataTableView.view.replaceCurrent(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked, dataFindWholeWords.checked)
+			onClicked:	dataFindContent.doReplace()
 		}
 
 		JaspControls.RectangularButton
@@ -229,7 +256,7 @@ Item
 		{
 			id:			dataFindReplaceToggle
 			objectName:	"dataFindReplaceToggle"
-			iconSource:	jaspTheme.iconPath + "replace.png" // Icon made by Valueinvestor from https://www.flaticon.com/free-icon/replace_5953676
+			iconSource:	jaspTheme.currentIconPath() + "replace.png" // Icon made by Valueinvestor from https://www.flaticon.com/free-icon/replace_5953676
 			toolTip:	dataFindBar.showReplace ? qsTr("Hide replace") : qsTr("Show replace (switches to the data editing mode)")
 			onClicked:	dataFindBar.showReplace = !dataFindBar.showReplace
 		}

@@ -87,6 +87,11 @@ private:
 	void						removeRuns(bool isRows, const std::vector<std::pair<int,int>>& shownGroups);
 
 	QMetaObject::Connection		_undoChangedCon;
+
+	//The layout-signal forwarding set up in setSourceModel: stored and disconnected on the next
+	//call, so a source swap never leaves lambdas firing on (or duplicating for) the old source -
+	//the same discipline SortedData::_sourceConnections and DataSetTableModel::_connections follow.
+	std::vector<QMetaObject::Connection>	_sourceConnections;
 };
 
 #endif // EXPANDDATAPROXYMODEL_H

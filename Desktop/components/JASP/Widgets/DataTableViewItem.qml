@@ -123,10 +123,9 @@ Item
 			//cell editor, never on the cell itself.)
 			if(mouse.button === Qt.RightButton)
 			{
-				//Like the column header: right-clicking data takes you to the data (editing) mode
-				if(!ribbonModel.dataMode)
-					ribbonModel.dataMode = true
-
+				//No upfront mode switch here: the menu opens in whatever mode is showing, and an
+				//entry that writes data asks for the data (editing) mode itself, per action, through
+				//DataSetViewBase::dataModeRequested (the ribbon is hooked up to it in MainWindow).
 				//The press never selects in analysis mode (selection is a data-mode affair), so
 				//select the clicked cell now for the menu's cut/copy/fill to act on. When the cell
 				//is already in the selection the selection survives, exactly like Excel.
