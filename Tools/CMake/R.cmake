@@ -50,11 +50,13 @@ else()
 
     if(APPLE)
 		set(R_BINARY_ARCH "x86_64")
+		set(R_BINARY_MACOS_OS "big-sur")
 		if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
 			set(R_BINARY_ARCH "arm64")
+			set(R_BINARY_MACOS_OS "sonoma")
 		endif()
 		
-		set(R_BINARY_REPOSITORY		"${R_REPOSITORY}/bin/macosx/big-sur-${R_BINARY_ARCH}/base/")
+		set(R_BINARY_REPOSITORY		"${R_REPOSITORY}/bin/macosx/${R_BINARY_MACOS_OS}-${R_BINARY_ARCH}/base/")
         set(XQUARTZ_REPOSITORY		"https://github.com/XQuartz/XQuartz/releases/download/XQuartz-${XQUARTZ_VERSION}/")
 		set(R_BINARY_TYPE			"mac.binary.${R_BINARY_ARCH}")
     elseif(WINDOWS)
@@ -119,6 +121,10 @@ set(AVAILABLE_R_VERSIONS
 	  "R-4.5.2-x86_64"
 	  "R-4.5.2-arm64"
 	  "R-4.5.2-win"
+  "R-4.6.2"
+	  "R-4.6.2-x86_64"
+	  "R-4.6.2-arm64"
+	  "R-4.6.2-win"
 )
 
 set(R_BINARY_HASHES
@@ -190,25 +196,29 @@ set(R_BINARY_HASHES
   "5384a1b3458a28030fc043e64c113e3af40f4c58"
   "0db802faf0e544168794a6d648c73a48c2b51a5d"
   "612d85a0913dda78d95acf21a63489bc3b68352a"
-  #4.5.2
+  # 4.5.2
   "0184504a11da63b26cc31f91a812e5456d523e0e"
   "0184504a11da63b26cc31f91a812e5456d523e0e"
   "1cc0b3d78bc3b3857c6bf3128a9d414b130d938e"
-  #R-4.6.0-win: hash updated to the current CRAN /old/4.6.0 installer
   "dbd1c09b4cc8b551ebe5daa703f2ef32b8fbc491"
+  # 4.6.2
+  "a93eca903bb78fcfe67d851e24e0b83e54112db0"
+  "a93eca903bb78fcfe67d851e24e0b83e54112db0"
+  "89f81b9fb203e5f713d74804aa03e729ae414a0b"
+  "249c2cf38720b42ca9eff595024b95bbfbac102a"
 )
 
 
 list(APPEND CMAKE_MESSAGE_CONTEXT R)
 
 # dont forget check and upgrande Rtools version if major_minor version changed.
-# NOTE: Windows module bundles (Modules/remote-bundles.json) are built
-# against R 4.5.2 (see the R-4-5-2 tags on jasp-stats-modules releases).
+# NOTE: Windows module bundles (Modules/remote-bundles.json) must be built
+# against R 4.6.2 (see the R-4-6-2 tags on jasp-stats-modules releases).
 # The build must use the same R minor version or the bundled packages
 # fail to load ("LoadLibrary failure: The specified procedure could not
 # be found" on rlang.dll etc.).
-set(R_VERSION "4.5.2")
-set(R_VERSION_MAJOR_MINOR "4.5")
+set(R_VERSION "4.6.2")
+set(R_VERSION_MAJOR_MINOR "4.6")
 set(CURRENT_R_VERSION ${R_VERSION_MAJOR_MINOR})
 
 if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
@@ -678,7 +688,11 @@ elseif(WIN32)
 
     set(R_VERSION_NAME "R-${R_VERSION}-win")
     set(R_PACKAGE_NAME "${R_VERSION_NAME}.exe")
-    set(R_DOWNLOAD_URL "${R_BINARY_REPOSITORY}old/${R_VERSION}/${R_PACKAGE_NAME}")
+    if(JASP_STATIC_IS_DOWN_AGAIN)
+      set(R_DOWNLOAD_URL "${R_BINARY_REPOSITORY}old/${R_VERSION}/${R_PACKAGE_NAME}")
+    else()
+      set(R_DOWNLOAD_URL "${R_BINARY_REPOSITORY}${R_PACKAGE_NAME}")
+    endif()
 
     list(
       FIND
@@ -1004,9 +1018,9 @@ if(WIN32)
   message(STATUS "Downloading `jags`")
   fetchcontent_declare(
     jags_win
-    URL "https://static.jasp-stats.org/development/JAGS-4.3.1-Windows.zip"
+    URL "https://static.jasp-stats.org/development/JAGS-5.0.3-Windows.zip"
     URL_HASH
-      SHA256=4b168ddcc29a22c02e5c8dd61e3240ec8f940fee239b1563f63fc5b0bea60796
+      SHA256=7f1802beae3a6185e29550bad1aed05e566a07d5e53daec300c16a5d7efc3e37
   )
 
   fetchcontent_makeavailable(jags_win)
@@ -1041,9 +1055,9 @@ elseif(APPLE)
 
     fetchcontent_declare(
       jags
-      URL "http://static.jasp-stats.org/JAGS-4.3.1.tar.gz"
+      URL "https://static.jasp-stats.org/development/JAGS-5.0.3.tar.gz"
       URL_HASH
-        SHA256=f9258355b5e9eb13bd33c5fa720f0cbebacea7d0a4a42b71b0fb14501ee14229
+        SHA256=008af6ef47bc0e4407fc038f25f77dcb8c2fc561f93cd566f0a7411eab5f00a2
     )
 
     message(CHECK_START "Downloading 'jags'")
