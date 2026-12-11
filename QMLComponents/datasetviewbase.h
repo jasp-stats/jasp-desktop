@@ -283,15 +283,15 @@ public slots:
 	///in view order. Matching is on the display text (Qt::DisplayRole, so label displays and the
 	///empty-values marker included), case-insensitive unless matchCase. Virtual (blank) rows/columns
 	///are never touched and computed columns are searched but never written.
-	bool		findNext(const QString & searchText, bool matchCase = false);	///<scan from the cell after the current one, wrapping at the end; moves the current cell to the match
-	bool		findPrev(const QString & searchText, bool matchCase = false);	///<same, backwards from the cell before the current one
-	bool		replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase = false);	///<write the replacement through the model's setData (the in-cell editor path) and find the next match
-	int			replaceAll(const QString & searchText, const QString & replaceText, bool matchCase = false);		///<replace every writable match in the shown region as ONE undo step, returns the number of cells replaced
+	bool		findNext(const QString & searchText, bool matchCase = false, bool wholeWords = false);	///<scan from the cell after the current one, wrapping at the end; moves the current cell to the match
+	bool		findPrev(const QString & searchText, bool matchCase = false, bool wholeWords = false);	///<same, backwards from the cell before the current one
+	bool		replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase = false, bool wholeWords = false);	///<write the replacement through the model's setData (the in-cell editor path) and find the next match
+	int			replaceAll(const QString & searchText, const QString & replaceText, bool matchCase = false, bool wholeWords = false);		///<replace every writable match in the shown region as ONE undo step, returns the number of cells replaced
 	///Match counter for the find bar: "total" = number of matching cells (-1 when the shown region is
 	///too large to count), "current" = 1-based position of the current cell among the matches (0 = not on one).
-	QVariantMap	matchInfo(const QString & searchText, bool matchCase = false);
-	///The find bar keeps its text/match-case here so F3/Shift+F3 can repeat the search from keyPressEvent.
-	void		rememberSearch(const QString & searchText, bool matchCase);
+	QVariantMap	matchInfo(const QString & searchText, bool matchCase = false, bool wholeWords = false);
+	///The find bar keeps its text/match-case/whole-words here so F3/Shift+F3 can repeat the search from keyPressEvent.
+	void		rememberSearch(const QString & searchText, bool matchCase, bool wholeWords = false);
 	void		clearFindMatch();	///< Drop the find-match color, e.g. when the find bar closes
 
 	///Go-to: a bare integer (or "#<integer>") jumps to that 1-based row number (as shown in the row
@@ -345,8 +345,8 @@ protected:
 
 	///Scan the shown cells in view order (row-major) from the cell after (or before) the current
 	///one, wrapping at the ends, and make the first match the current cell.
-	bool		_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward);
-	bool		_cellContains(	int row, int col, const QString & searchText, Qt::CaseSensitivity caseSensitivity) const;
+	bool		_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward, bool wholeWords = false);
+	bool		_cellContains(	int row, int col, const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords = false) const;
 
 	///Persist a user-dragged column width; DataSetView routes it to the Column (<= 0 = auto again).
 	virtual void	persistColumnWidth(int column, int width) {}
@@ -479,6 +479,7 @@ protected:
 	//grid has the focus.
 	QString													_findText;
 	bool													_findMatchCase		= false;
+	bool													_findWholeWords		= false;
 	int														_findMatchRow		= -1,
 															_findMatchCol		= -1;
 	void													setFindMatch(int row, int col);

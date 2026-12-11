@@ -47,8 +47,8 @@ FocusScope
 		sequence:		"F3"
 		onActivated:
 		{
-			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked)
-			if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
+			if(dataFindInput.text !== "") dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 		}
 	}
 
@@ -57,8 +57,8 @@ FocusScope
 		sequence:		"Shift+F3"
 		onActivated:
 		{
-			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked)
-			if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
+			dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
+			if(dataFindInput.text !== "") dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 		}
 	}
 	
@@ -535,10 +535,10 @@ FocusScope
 			//first match from the current cell. The counter refreshes through findStateChanged.
 			function applySearch()
 			{
-				dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked)
-				
+				dataTableView.view.rememberSearch(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
+
 				if(dataFindInput.text !== "")
-					dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+					dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 				else
 					updateMatchCount()
 			}
@@ -548,7 +548,7 @@ FocusScope
 				if(!visible)
 					return
 				
-				var info = dataTableView.view.matchInfo(dataFindInput.text, dataFindCase.checked)
+				var info = dataTableView.view.matchInfo(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 				
 				if(dataFindInput.text === "")	matchCountText.text = ""
 				else if(info.total === 0)		matchCountText.text = qsTr("Not found")
@@ -621,8 +621,8 @@ FocusScope
 							
 							//Enter searches immediately (no debounce) and remembers the text, so the grid's F3
 							//picks up exactly what was just searched.
-							Keys.onReturnPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
-							Keys.onEnterPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked); dataTableView.view.findNext(text, dataFindCase.checked); } event.accepted = true }
+							Keys.onReturnPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked, dataFindWholeWords.checked); dataTableView.view.findNext(text, dataFindCase.checked, dataFindWholeWords.checked); } event.accepted = true }
+							Keys.onEnterPressed:	(event) => { if(text !== "") { dataTableView.view.rememberSearch(text, dataFindCase.checked, dataFindWholeWords.checked); dataTableView.view.findNext(text, dataFindCase.checked, dataFindWholeWords.checked); } event.accepted = true }
 						}
 						
 						Text
@@ -640,21 +640,33 @@ FocusScope
 						{
 							iconSource:	jaspTheme.currentIconPath() + "arrow-up.png"
 							toolTip:	qsTr("Find previous (Shift+F3)")
-							onClicked:	dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked)
+							onClicked:	dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 						}
 						
 						JaspControls.RectangularButton
 						{
 							iconSource:	jaspTheme.currentIconPath() + "arrow-down.png"
 							toolTip:	qsTr("Find next (F3)")
-							onClicked:	dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked)
+							onClicked:	dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 						}
 						
 						JaspControls.CheckBox
 						{
 							id:					dataFindCase
 							text:				qsTr("Match case")
-							
+
+							onCheckedChanged:
+							{
+								replaceReportText.text = ""
+								dataFindDebounce.restart()
+							}
+						}
+
+						JaspControls.CheckBox
+						{
+							id:					dataFindWholeWords
+							text:				qsTr("Whole words only")
+
 							onCheckedChanged:
 							{
 								replaceReportText.text = ""
@@ -709,15 +721,15 @@ FocusScope
 								implicitHeight:		24 * jaspTheme.uiScale
 							}
 							
-							Keys.onReturnPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
-							Keys.onEnterPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked); event.accepted = true }
+							Keys.onReturnPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked, dataFindWholeWords.checked); event.accepted = true }
+							Keys.onEnterPressed:	(event) => { dataTableView.view.replaceCurrent(dataFindInput.text, text, dataFindCase.checked, dataFindWholeWords.checked); event.accepted = true }
 						}
 						
 						JaspControls.RectangularButton
 						{
 							text:		qsTr("Replace")
 							toolTip:	qsTr("Replace in the current cell and find the next match")
-							onClicked:	dataTableView.view.replaceCurrent(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
+							onClicked:	dataTableView.view.replaceCurrent(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 						}
 						
 						JaspControls.RectangularButton
@@ -726,7 +738,7 @@ FocusScope
 							toolTip:	qsTr("Replace every match in the shown data as one undoable step")
 							onClicked:
 							{
-								var replaced = dataTableView.view.replaceAll(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked)
+								var replaced = dataTableView.view.replaceAll(dataFindInput.text, dataReplaceInput.text, dataFindCase.checked, dataFindWholeWords.checked)
 								replaceReportText.text = replaced > 0 ? qsTr("Replaced %1").arg(replaced) : qsTr("Nothing replaced")
 							}
 						}

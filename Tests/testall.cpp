@@ -5971,6 +5971,41 @@ void TestAll::testDataSetViewReplaceCurrentAndAll()
 	QCOMPARE(view.replaceAll("zebra", "dog"), 0);
 	QCOMPARE(view.replaceAll("", "dog"), 0);
 
+	//Whole words only: an occurrence inside a longer word is not a match, one delimited by
+	//non-word characters (or the cell edges) is - "cat." counts, "concatenate" does not.
+	model._cells[0] = "concatenate";
+	model._cells[2] = "cat.";			//(2,0), editable
+	model._cells[4] = "cat";
+	view.setCurrentCell(2, 1);			//the last cell: findNext wraps to (0,0)
+	QVERIFY(view.findNext("cat"));		//without whole words the "cat" inside "concatenate" is found
+	QCOMPARE(view.currentRow(), 0);
+	QCOMPARE(view.currentCol(), 0);
+
+	QVERIFY(view.findNext("cat", false, true));	//with whole words the next whole occurrence is (1,0): "cat" delimited by the period
+	QCOMPARE(view.currentRow(), 1);
+	QCOMPARE(view.currentCol(), 0);
+
+	QVERIFY(view.findNext("cat", false, true));	//then the plain "cat" at (1,1)
+	QCOMPARE(view.currentRow(), 1);
+	QCOMPARE(view.currentCol(), 1);
+
+	QVERIFY(view.findNext("cat", false, true));	//and the whole "cat" at (2,0) - but never the one inside "concatenate"
+	QCOMPARE(view.currentRow(), 2);
+	QCOMPARE(view.currentCol(), 0);
+
+	//replaceCurrent with whole words only rewrites the whole-word occurrence: the "cat" inside
+	//"concatenate" survives, in the same cell as the match it replaced.
+	model._cells[0] = "concatenate cat";
+	view.setCurrentCell(0, 0);
+	QVERIFY(view.replaceCurrent("cat", "dog", false, true));
+	QCOMPARE(model._cells[0], QString("concatenate dog"));
+
+	//A cell with only a partial occurrence is refused, like any non-match
+	model._cells[0] = "concatenate";
+	view.setCurrentCell(0, 0);
+	QVERIFY(!view.replaceCurrent("cat", "dog", false, true));
+	QCOMPARE(model._cells[0], QString("concatenate"));
+
 	//Now the real thing: replaceAll through the expanded model is ONE undo step over the shown
 	//dataset, and undo restores every cell.
 	QVERIFY(_newPkgWithDataSet());

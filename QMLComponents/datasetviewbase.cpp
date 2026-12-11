@@ -1579,21 +1579,68 @@ void DataSetViewBase::commitFromEditor()
 //degrades to found/not-found instead of stalling the UI on huge datasets).
 static constexpr int64_t matchCountCellsTooMany = 5000000;
 
-bool DataSetViewBase::findNext(const QString & searchText, bool matchCase)
+//Whole-word matching: an occurrence of searchText is "whole" when it is delimited by non-word
+//characters (or the cell's edges), i.e. it does not sit inside a longer word. "Word character" is
+//what QString considers one (letter or digit, plus the underscore the regex \b also counts), so
+//"app" does not match "apple", but "app" matches "app, banana" and "app.banana".
+static bool isWholeWordOccurrence(const QString & cell, int pos, int length)
 {
-	bool found = _findInShownCells(searchText, matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive, true);
+	const auto isWordChar = [](const QChar & c) { return c.isLetterOrNumber() || c == '_'; };
+
+	return	(pos == 0 || !isWordChar(cell[pos - 1])) &&
+			(pos + length >= cell.length() || !isWordChar(cell[pos + length]));
+}
+
+static bool containsWholeWordOccurrence(const QString & cell, const QString & searchText, Qt::CaseSensitivity caseSensitivity)
+{
+	for(int pos = cell.indexOf(searchText, 0, caseSensitivity); pos >= 0; pos = cell.indexOf(searchText, pos + 1, caseSensitivity))
+		if(isWholeWordOccurrence(cell, pos, searchText.length()))
+			return true;
+
+	return false;
+}
+
+//Replace only the whole-word occurrences of searchText; partial ones (e.g. the "app" in
+//"pineapple") stay untouched, like the find that found them.
+static QString replaceWholeWordOccurrences(const QString & cell, const QString & searchText, const QString & replaceText, Qt::CaseSensitivity caseSensitivity)
+{
+	QString out;
+	int from = 0;
+
+	for(int pos = cell.indexOf(searchText, from, caseSensitivity); pos >= 0; )
+	{
+		const int end = pos + searchText.length();
+
+		if(isWholeWordOccurrence(cell, pos, searchText.length()))
+		{
+			out += cell.mid(from, pos - from);
+			out += replaceText;
+			from = end;
+			pos = cell.indexOf(searchText, from, caseSensitivity);
+		}
+		else
+			pos = cell.indexOf(searchText, pos + 1, caseSensitivity);
+	}
+
+	out += cell.mid(from);
+	return out;
+}
+
+bool DataSetViewBase::findNext(const QString & searchText, bool matchCase, bool wholeWords)
+{
+	bool found = _findInShownCells(searchText, matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive, true, wholeWords);
 	emit findStateChanged();
 	return found;
 }
 
-bool DataSetViewBase::findPrev(const QString & searchText, bool matchCase)
+bool DataSetViewBase::findPrev(const QString & searchText, bool matchCase, bool wholeWords)
 {
-	bool found = _findInShownCells(searchText, matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive, false);
+	bool found = _findInShownCells(searchText, matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive, false, wholeWords);
 	emit findStateChanged();
 	return found;
 }
 
-bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward)
+bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool forward, bool wholeWords)
 {
 	if(!_model || searchText.isEmpty())
 		return false;
@@ -1620,7 +1667,7 @@ bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSens
 		if(isRowVirtual(row) || isColumnVirtual(col))
 			continue;
 
-		if(!_cellContains(row, col, searchText, caseSensitivity))
+		if(!_cellContains(row, col, searchText, caseSensitivity, wholeWords))
 			continue;
 
 		setCurrentCell(row, col); //selects the match and scrolls it into view
@@ -1631,12 +1678,15 @@ bool DataSetViewBase::_findInShownCells(const QString & searchText, Qt::CaseSens
 	return false;
 }
 
-bool DataSetViewBase::_cellContains(int row, int col, const QString & searchText, Qt::CaseSensitivity caseSensitivity) const
+bool DataSetViewBase::_cellContains(int row, int col, const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords) const
 {
-	return _model->data(_model->index(row, col), Qt::DisplayRole).toString().contains(searchText, caseSensitivity);
+	const QString cell = _model->data(_model->index(row, col), Qt::DisplayRole).toString();
+
+	return	!wholeWords ? cell.contains(searchText, caseSensitivity)
+						: containsWholeWordOccurrence(cell, searchText, caseSensitivity);
 }
 
-bool DataSetViewBase::replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase)
+bool DataSetViewBase::replaceCurrent(const QString & searchText, const QString & replaceText, bool matchCase, bool wholeWords)
 {
 	if(!_model || searchText.isEmpty() || _currentRow < 0 || _currentCol < 0)
 		return false;
@@ -1653,18 +1703,25 @@ bool DataSetViewBase::replaceCurrent(const QString & searchText, const QString &
 	const Qt::CaseSensitivity	caseSensitivity	= matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
 	QString						cell			= _model->data(currentIndex, Qt::DisplayRole).toString();
 
-	if(!cell.contains(searchText, caseSensitivity))
+	const bool matches = wholeWords ? containsWholeWordOccurrence(cell, searchText, caseSensitivity)
+									: cell.contains(searchText, caseSensitivity);
+
+	if(!matches)
 		return false;
 
 	//The exact write path the in-cell editor uses (setData with role 0), so undo/redo and the
 	//manual-edit tracking all apply. A string into a scale column flips it, like any manual edit.
-	_model->setData(currentIndex, cell.replace(searchText, replaceText, caseSensitivity), 0);
+	//With whole words on, occurrences inside longer words in the same cell survive the replace.
+	const QString replacement = wholeWords ? replaceWholeWordOccurrences(cell, searchText, replaceText, caseSensitivity)
+											: cell.replace(searchText, replaceText, caseSensitivity);
 
-	findNext(searchText, matchCase);
+	_model->setData(currentIndex, replacement, 0);
+
+	findNext(searchText, matchCase, wholeWords);
 	return true;
 }
 
-int DataSetViewBase::replaceAll(const QString & searchText, const QString & replaceText, bool matchCase)
+int DataSetViewBase::replaceAll(const QString & searchText, const QString & replaceText, bool matchCase, bool wholeWords)
 {
 	if(!_model || searchText.isEmpty())
 		return 0;
@@ -1686,7 +1743,7 @@ int DataSetViewBase::replaceAll(const QString & searchText, const QString & repl
 
 		for(int col = 0; col < cols; col++)
 		{
-			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity))
+			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity, wholeWords))
 				continue;
 
 			matches.push_back({row, col});
@@ -1716,9 +1773,8 @@ int DataSetViewBase::replaceAll(const QString & searchText, const QString & repl
 			continue;
 
 		QString	cell		= _model->data(modelIndex, Qt::DisplayRole).toString();
-		QString	replacement	= cell;
-
-		replacement.replace(searchText, replaceText, caseSensitivity);
+		QString	replacement	= wholeWords ? replaceWholeWordOccurrences(cell, searchText, replaceText, caseSensitivity)
+										 : QString(cell).replace(searchText, replaceText, caseSensitivity);
 
 		if(replacement == cell)
 			continue;
@@ -1734,7 +1790,7 @@ int DataSetViewBase::replaceAll(const QString & searchText, const QString & repl
 	return replaced;
 }
 
-QVariantMap DataSetViewBase::matchInfo(const QString & searchText, bool matchCase)
+QVariantMap DataSetViewBase::matchInfo(const QString & searchText, bool matchCase, bool wholeWords)
 {
 	QVariantMap info;
 	info.insert("total",	0);
@@ -1766,7 +1822,7 @@ QVariantMap DataSetViewBase::matchInfo(const QString & searchText, bool matchCas
 
 		for(int col = 0; col < cols; col++)
 		{
-			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity))
+			if(isColumnVirtual(col) || !_cellContains(row, col, searchText, caseSensitivity, wholeWords))
 				continue;
 
 			total++;
@@ -1780,10 +1836,11 @@ QVariantMap DataSetViewBase::matchInfo(const QString & searchText, bool matchCas
 	return info;
 }
 
-void DataSetViewBase::rememberSearch(const QString & searchText, bool matchCase)
+void DataSetViewBase::rememberSearch(const QString & searchText, bool matchCase, bool wholeWords)
 {
-	_findText		= searchText;
-	_findMatchCase	= matchCase;
+	_findText			= searchText;
+	_findMatchCase		= matchCase;
+	_findWholeWords		= wholeWords;
 
 	if(searchText.isEmpty())
 		clearFindMatch();
@@ -2139,8 +2196,8 @@ void DataSetViewBase::keyPressEvent(QKeyEvent * event)
 
 	case Qt::Key_F3:
 		//Repeat the find bar's last search (empty = nothing to repeat)
-		if(shift)	findPrev(_findText, _findMatchCase);
-		else		findNext(_findText, _findMatchCase);
+		if(shift)	findPrev(_findText, _findMatchCase, _findWholeWords);
+		else		findNext(_findText, _findMatchCase, _findWholeWords);
 		break;
 
 	case Qt::Key_Escape:
