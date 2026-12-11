@@ -1271,11 +1271,27 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 	const double findOnlyHeight = findBar->height();
 	QVERIFY(findOnlyHeight > 0);
 
+	//The replace controls sit to the RIGHT of the find controls on the same line: showing them
+	//makes no extra line, so the bar keeps exactly its height (and the grid keeps its bottom).
+	QQuickItem * replaceInput = nullptr;
+	std::function<void(QQuickItem *)> findReplaceInput = [&](QQuickItem * item)
+	{
+		if(!replaceInput && item->property("placeholderText").toString() == "Replace with")
+			replaceInput = item;
+
+		for(QQuickItem * child : item->childItems())
+			findReplaceInput(child);
+	};
+	findReplaceInput(findBar);
+	QVERIFY(replaceInput);
+
 	QVERIFY(findBar->setProperty("showReplace", true));
-	QTRY_VERIFY(findBar->height() > findOnlyHeight);
+	QTRY_VERIFY(replaceInput->isVisible());
 	QTRY_VERIFY(barFits());
+	QCOMPARE(findBar->height(), findOnlyHeight);	//no extra line: the bar did not grow
 	QVERIFY(findBar->setProperty("showReplace", false));
-	QTRY_COMPARE(findBar->height(), findOnlyHeight);
+	QTRY_VERIFY(!replaceInput->isVisible());
+	QCOMPARE(findBar->height(), findOnlyHeight);
 
 	//The close button hides it and drops the find-match color
 	QVERIFY(_view->findNext("3", false));
@@ -1285,9 +1301,10 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 			   * replaceToggle	= findBar->findChild<QQuickItem*>("dataFindReplaceToggle");
 	QVERIFY2(closeButton && replaceToggle, "The Find bar has no close or replace button");
 
-	//The close button is the variables window's (collapse icon), right after the replace button and as
-	//tall as the buttons in that row
+	//The close button is the variables window's collapse chevron, flipped over because the bar
+	//hangs under the grid, pinned to the right of the replace toggle and as tall as it
 	QVERIFY(closeButton->property("iconSource").toString().endsWith("collapse.png"));
+	QCOMPARE(closeButton->rotation(), 180.0);
 	QVERIFY(replaceToggle->property("iconSource").toString().endsWith("replace.png"));
 	QCOMPARE(closeButton->parentItem(), replaceToggle->parentItem());
 	QVERIFY(closeButton->x() > replaceToggle->x());

@@ -321,6 +321,11 @@ private slots:
 	// a migration for older files) and round-tripped through dbLoad, <= 0 meaning auto width.
 	void	testColumnDisplayWidthPersistence();
 
+	// A freshly imported dataset carries the name of the file it came from as its user-facing
+	// title ("my survey 2024" from "my survey 2024.csv"), through the same DataSetLoader::loadPackage
+	// funnel every file import passes. A dataset that already has a title keeps it.
+	void	testDataSetTitleTakenFromImportedFile();
+
 	// The shown->raw index mapping of ExpandDataProxyModel is load-bearing for every edit: with
 	// sorting and columnfiltering active, setData/removeRows/insertRows/pasteSpreadsheet through
 	// the expanded model must land on exactly the right raw DataSet cells, and pasting into the

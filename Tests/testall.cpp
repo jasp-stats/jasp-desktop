@@ -6302,6 +6302,49 @@ void TestAll::testColumnDisplayWidthPersistence()
 	QCOMPARE(readBackWidth, 240);
 }
 
+void TestAll::testDataSetTitleTakenFromImportedFile()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//The user-facing title of a freshly imported dataset is the file's name without extension,
+	//set by the DataSetLoader::loadPackage funnel every file import passes through. Spaces in
+	//the name are fine; the extension is not part of the title.
+	const QString csvPath = tempDir.filePath("my survey 2024.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n1\n2\n3\n"));
+
+	//Pre-set the delimiter: with a MainWindow connected the csv delimiter dialog would otherwise
+	//deadlock the synchronous import (loadPackage goes through the same path as production).
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+
+	DataSetLoader loader;
+	loader.loadPackage(fq(csvPath), ".csv", [](int){});
+
+	DataSet * dataSet = _pkg->dataSet();
+	QVERIFY(dataSet);
+	QCOMPARE(dataSet->columnCount(), size_t(1));	//sanity: the import itself happened
+	QCOMPARE(dataSet->title(), QString("my survey 2024"));
+
+	//A second import lands in a fresh dataset (the shown one now holds data), which takes its own
+	//file's name - and the first dataset's title is not touched, however it was set.
+	dataSet->setTitle("My precious data");
+
+	const QString csvPath2 = tempDir.filePath("another file.csv");
+	QVERIFY(_writeTextFile(csvPath2, "num\n4\n5\n"));
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');	//loadPackage's scoped guard reset it
+
+	DataSetLoader loader2;
+	loader2.loadPackage(fq(csvPath2), ".csv", [](int){});
+
+	DataSet * second = _pkg->dataSet();
+	QVERIFY(second && second != dataSet);
+	QCOMPARE(second->title(), QString("another file"));		//fresh dataset: takes the file name
+	QCOMPARE(dataSet->title(), QString("My precious data"));	//and the renamed one is untouched
+}
+
 void TestAll::testExpandProxyMappingWithFilterAndSort()
 {
 	QVERIFY(_newPkgWithDataSet());

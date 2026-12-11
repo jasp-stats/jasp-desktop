@@ -97,6 +97,13 @@ void DataSetLoader::loadPackage(const string &locator, const string &extension, 
 		DataSet * dataSet = DataSetPackage::pkg()->createDataSet();
 		importer->loadDataSet(locator, dataSet, progress);
 
+		//A freshly imported dataset takes its user-facing title from the file it came from
+		//("survey 2024" from "survey 2024.csv"). Database imports have no file to name themselves
+		//after and stay untitled; a .jasp file's datasets carry their own titles and never reach
+		//this importer path at all.
+		if(dataSet)
+			dataSet->setTitle(QFileInfo(tq(locator)).completeBaseName());
+
 		//Remember what the csv preview chose, so that synchronising the data later reads the file the same way again
 		const char						delimiter	= communicator->knownCsvDelimiter();
 		const std::optional<QLocale>	locale		= communicator->knownImportLocale();
