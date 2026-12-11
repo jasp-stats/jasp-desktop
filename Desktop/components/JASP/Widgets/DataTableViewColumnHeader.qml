@@ -259,7 +259,7 @@ Rectangle
 		{
 			if(columnIndex >= 0 && mouseEvent.button === Qt.RightButton)
 			{
-				ribbonModel.dataMode = true
+				//ribbonModel.dataMode = true
 				dataTableView.showPopupMenu(parent, mapToGlobal(mouseEvent.x, mouseEvent.y), -1, columnIndex)
 			}
 		}
