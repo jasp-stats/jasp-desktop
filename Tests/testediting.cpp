@@ -1010,6 +1010,12 @@ void TestEditing::testCtrlFOpensDataFindBar()
 		return QTest::qWaitFor([&]() { return findBar->isVisible(); }, 1000);
 	};
 
+	//The Ctrl+F shortcut lives in MainPage.qml with the default Qt.WindowShortcut context: it only
+	//fires while the window is *active*. Under xvfb no window manager activates anything, so the
+	//window must be activated explicitly (on a real desktop the user's window always is).
+	window->requestActivate();
+	QVERIFY2(QTest::qWaitFor([&]() { return window->isActive(); }, 1000), "The window did not become active");
+
 	auto clickACell = [&]() -> bool
 	{
 		int		row = -1, col = -1;
