@@ -266,25 +266,21 @@ endif()
 set(GITHUB_PAT     "" CACHE STRING "GitHub Personal Access Token to use during building")
 set(GITHUB_PAT_DEF "" CACHE STRING "GitHub Personal Access Token to use in released version as default")
 
-
 message(CHECK_START "Looking if GITHUB_PAT is set as an environment variable.")
-set(GITHUB_PAT      $ENV{GITHUB_PAT})
+if(NOT "$ENV{GITHUB_PAT}" STREQUAL "")
+  set(GITHUB_PAT "$ENV{GITHUB_PAT}")
+  message(CHECK_PASS "found")
+else()
+  message(CHECK_FAIL "not found")
+endif()
 
 message(CHECK_START "Looking if GITHUB_PAT_DEF is set as an environment variable.")
-set(GITHUB_PAT_DEF      $ENV{GITHUB_PAT_DEF})
-
-if(GITHUB_PAT_DEF STREQUAL "")
+if(NOT "$ENV{GITHUB_PAT_DEF}" STREQUAL "")
+  set(GITHUB_PAT_DEF "$ENV{GITHUB_PAT_DEF}")
+  message(CHECK_PASS "found")
+else()
   message(CHECK_FAIL "not found")
-  set(GITHUB_PAT_DEF ${GITHUB_PAT})
-  message(
-    WARNING
-      "Your GITHUB_PAT is used as the default PAT for any JASP build with this config, if this is inteded as released software you will want to set GITHUB_PAT_DEF to something else than your personal PAT!"
-  )
 endif()
-message(CHECK_PASS "found")
-
-message(STATUS "GITHUB_PAT:     ${GITHUB_PAT}")
-message(STATUS "GITHUB_PAT_DEF: ${GITHUB_PAT_DEF}")
 
 if(CCACHE_EXECUTABLE
    AND USE_CCACHE
