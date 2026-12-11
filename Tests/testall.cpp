@@ -3219,6 +3219,105 @@ void TestAll::testConstructorJsonCrossDatasetPatching()
 	QCOMPARE(gammaChild["filterName"].asString(), std::string("MyFilterRenamed"));
 }
 
+void TestAll::testRecipeParamsPatchedOnChurn()
+{
+	//Recipe params ({recipe, params}) carry the same bare/stamped split as constructor trees, so
+	//a column churn, a dataset retitle and a filter rename in an input dataset must reach them
+	//exactly like they reach the constructor's Column nodes (they used to be missed entirely).
+	QVERIFY(_newPkgWithDataSet());
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	CSVImporter importer;
+	const std::string csvPath = fq(_testLibrary().absoluteFilePath("csv/debug.csv"));
+
+	DataSet * alpha = ws->createDataSet();
+	QVERIFY(alpha);
+	importer.loadDataSet(csvPath, alpha, [](int){});
+	alpha->setTitle("Alpha");
+
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(csvPath, beta, [](int){});
+	beta->setTitle("Beta");
+	beta->setDataSetType(computedDataSetType::longToWide);
+	QVERIFY(beta->setDefaultInputFilterId(alpha->defaultFilter()->id()));
+
+	Filter * named = alpha->createFilter("MyFilter", true);
+	QVERIFY(named);
+
+	Json::StreamWriterBuilder compact;
+	compact["indentation"] = "";
+
+	auto columnRef = [](const std::string & name, const std::string & stamp = "", const std::string & filterStamp = "")
+	{
+		Json::Value ref;
+		ref["columnName"] = name;
+		if(!stamp.empty())		ref["dataSetTitle"]	= stamp;
+		if(!filterStamp.empty())ref["filterName"]	= filterStamp;
+		return ref;
+	};
+
+	auto setRecipe = [&](const std::string & filterStamp = "")
+	{
+		Json::Value params;
+		params["idColumns"]			= Json::Value(Json::arrayValue);
+		params["idColumns"].append(columnRef("contNormal"));							//bare: the run's own input
+		params["conditionColumns"]	= Json::Value(Json::arrayValue);
+		params["conditionColumns"].append(columnRef("contBinom", fq(alpha->title()), filterStamp));	//stamped at Alpha (by its current title)
+		params["measureColumns"]	= Json::Value(Json::arrayValue);
+		params["measureColumns"].append(columnRef("contExpon"));
+
+		Json::Value recipe;
+		recipe["recipe"]	= "longToWide";
+		recipe["params"]	= params;
+		beta->setConstructorJson(Json::writeString(compact, recipe));
+	};
+
+	auto refName = [](const std::string & constructorJson, const std::string & key, int index) -> std::string
+	{
+		Json::Value json;
+		if(!Json::Reader().parse(constructorJson, json) || !json["params"][key].isArray() || !json["params"][key][index].isObject())
+			return "<gone>";
+		return json["params"][key][index]["columnName"].asString();
+	};
+	auto refStamp = [](const std::string & constructorJson, const std::string & key, int index) -> std::string
+	{
+		Json::Value json;
+		if(!Json::Reader().parse(constructorJson, json) || !json["params"][key].isArray() || !json["params"][key][index].isObject())
+			return "<gone>";
+		return json["params"][key][index]["dataSetTitle"].asString();
+	};
+
+	// --- a column rename in Alpha reaches Beta's bare entries, not the Alpha-stamped one ---
+	setRecipe();
+	ws->patchConstructorJsonsForColumnChurn(alpha, { { "contNormal", "contNormalRenamed" } }, {});
+
+	QCOMPARE(refName(beta->constructorJson(), "idColumns", 0),			std::string("contNormalRenamed"));
+	QCOMPARE(refName(beta->constructorJson(), "conditionColumns", 0),	std::string("contBinom"));	//stamped at Alpha: untouched
+	QCOMPARE(refName(beta->constructorJson(), "measureColumns", 0),		std::string("contExpon"));
+
+	// --- a column removal in Alpha drops the bare entry (the generator then fails loudly) ---
+	ws->patchConstructorJsonsForColumnChurn(alpha, {}, { "contNormalRenamed" });
+
+	QCOMPARE(refName(beta->constructorJson(), "idColumns", 0), std::string("<gone>"));	//array emptied
+	QCOMPARE(refName(beta->constructorJson(), "conditionColumns", 0), std::string("contBinom"));
+
+	// --- a retitle of Alpha rewrites the stamps ---
+	setRecipe();
+	alpha->setTitle("Alpha2");
+
+	QCOMPARE(refStamp(beta->constructorJson(), "conditionColumns", 0), std::string("Alpha2"));
+
+	// --- a filter rename rewrites the filter stamps of its dataset's entries ---
+	setRecipe("MyFilter");
+	named->setName("MyFilterRenamed");
+
+	Json::Value json;
+	QVERIFY(Json::Reader().parse(beta->constructorJson(), json));
+	QCOMPARE(json["params"]["conditionColumns"][0]["filterName"].asString(), std::string("MyFilterRenamed"));
+}
+
 void TestAll::testUndoColumnDropLevels()
 {
 	QVERIFY(_newPkgWithDataSet());
@@ -3617,8 +3716,8 @@ void TestAll::testLocaleDateParsingRoundTrip()
 	QVERIFY(ColumnUtils::getDateValue(displayed, back, false));
 	QCOMPARE(back, 19737.0);
 
-	//datetime: whole minutes only, the short format has no seconds
-	const double epoch = 1705314600.0;	//2024-01-15T10:30:00Z
+	//datetime: whole seconds now (the display format carries them, so the round trip keeps them)
+	const double epoch = 1705314630.0;	//2024-01-15T10:30:30Z
 	const std::string displayedDt = ColumnUtils::dateToString(epoch, true, "", false);
 	double backDt = 0;
 	QVERIFY(ColumnUtils::getDateValue(displayedDt, backDt, true));
@@ -4567,6 +4666,161 @@ void TestAll::testStorageMarkersFollowRowOps()
 	QCOMPARE(dates->markers().size(), size_t(4));
 	QCOMPARE(dates->markers()[2], ValueMarker::Plain);
 	QCOMPARE(dates->markers()[3], ValueMarker::Plain);
+}
+
+///Storage v2 + undo: SetColumnPropertyCommand snapshots the column through serialize() and
+///restores it on undo (as do the remove-column and copy/paste commands). A date->datetime flip
+///deliberately leaves the Days markers in place (interpretation at read), so the snapshot must
+///carry them: flattening them to Plain would make the datetime column read its day-numbers as
+///epoch-seconds, and every date jumps to 1970-01-01 05:28.
+void TestAll::testUndoKeepsCrossUnitMarkers()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	UndoStack::setCurrent(ds->undoStack());
+
+	Column * col = ds->createColumn("undoMarkers", columnType::date);
+	QVERIFY(col);
+	col->setRowCount(ds->rowCount());
+	QVERIFY(col->setValue(0, 19737.0, "", false));										//a date column stamps Days on its numbers
+	QVERIFY(col->setValue(1, 1715507655.0, std::string(), ValueMarker::Seconds));		//a deliberate cross-unit cell
+
+	QCOMPARE(col->changeType(columnType::datetime), columnTypeChangeResult::changed);
+	QCOMPARE(col->markers()[0], ValueMarker::Days);										//the flip keeps the unit
+	QCOMPARE(col->markers()[1], ValueMarker::Seconds);
+
+	doublevec delivered = col->dataAsRDoubles({});
+	QCOMPARE(delivered[0], 19737.0 * 86400.0);	//Days marker under datetime: midnight-that-day (UTC, no timezone set)
+	QCOMPARE(delivered[1], 1715507655.0);		//Seconds marker stays seconds
+
+	//A SetColumnPropertyCommand-based edit (the variable window's currency field) snapshots the
+	//column and restores it on undo:
+	ds->undoStack()->pushCommand(new SetColumnPropertyCommand(col, "EUR", SetColumnPropertyCommand::ColumnProperty::CurrencyCode));
+	QCOMPARE(col->currencyCode(), std::string("EUR"));
+
+	ds->undoStack()->undo();
+	QCOMPARE(col->currencyCode(), std::string(""));
+
+	//The cells and their markers must be exactly what they were:
+	QCOMPARE(col->markers()[0], ValueMarker::Days);
+	QCOMPARE(col->markers()[1], ValueMarker::Seconds);
+	QCOMPARE(col->dbls()[0], 19737.0);
+	QCOMPARE(col->dbls()[1], 1715507655.0);
+
+	delivered = col->dataAsRDoubles({});
+	QCOMPARE(delivered[0], 19737.0 * 86400.0);	//without the fix this reads 19737 as epoch-seconds: 1970-01-01T05:28:57
+	QCOMPARE(delivered[1], 1715507655.0);
+}
+
+///Storage v2 on labels: a label's numeric original carries the unit it was written in (the
+///label-side sibling of the value-storage marker), so a date->datetime flip interprets a labeled
+///column exactly like an unlabeled one. Labels loaded from files that predate the marker read as
+///Plain: the target type's default unit, i.e. the pre-marker behaviour.
+void TestAll::testLabeledColumnsCarryMarkers()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	DatabaseInterface * db = DatabaseInterface::singleton();
+	QVERIFY(db);
+
+	Column * dated = ds->createColumn("labeledMarkers", columnType::date);
+	QVERIFY(dated);
+	dated->setRowCount(3);	//only the rows this test drives
+
+	//The labels, created directly so their markers are observable: a numeric original derives the
+	//column's unit at creation (date -> Days), a text original stays Plain and parses lazily.
+	const int daysIntsId	= dated->labelsAdd(std::string("19737"), std::string("19737"));
+	const int textIntsId	= dated->labelsAdd(std::string("2024-01-16"));
+	QVERIFY(daysIntsId != -1 && textIntsId != -1);
+
+	//Labeled storage, then wire two rows to the labels (what the label editor does):
+	dated->setHasLabels(true);
+	QVERIFY(dated->hasLabels());
+	QVERIFY(dated->setValue(0, daysIntsId, false));
+	QVERIFY(dated->setValue(1, textIntsId, false));
+
+	QCOMPARE(dated->labelByIntsId(daysIntsId)->marker(),	ValueMarker::Days);
+	QCOMPARE(dated->labelByIntsId(textIntsId)->marker(),	ValueMarker::Plain);
+
+	QCOMPARE(tq(dated->getDisplay(0)), QString("2024-01-15"));	//Days original under a date column
+	QCOMPARE(tq(dated->getDisplay(1)), QString("2024-01-16"));	//text original parses lazily
+
+	QCOMPARE(dated->changeType(columnType::datetime), columnTypeChangeResult::changed);
+
+	//THE fix: the Days label now reads as midnight-that-day (UTC, no timezone set), exactly like
+	//an unlabeled Days cell would - previously the number was delivered raw and read as seconds:
+	QCOMPARE(tq(dated->getDisplay(0)), QString("2024-01-15 00:00:00"));
+	doublevec delivered = dated->dataAsRDoubles({});
+	QCOMPARE(delivered[0], 19737.0 * 86400.0);
+	QCOMPARE(delivered[1], 19738.0 * 86400.0);	//the text label parses lazily as a datetime: midnight
+	QVERIFY(std::isnan(delivered[2]));			//the unwired row stays missing
+
+	//And through the label-index views (Label::getValue), which must show what the grid shows:
+	QCOMPARE(tq(dated->labelByIntsId(daysIntsId)->getValue()), QString("2024-01-15 00:00:00"));
+	QCOMPARE(tq(dated->labelByIntsId(textIntsId)->getValue()), QString("2024-01-16 00:00:00"));
+
+	//The undo/copy snapshot carries the markers (Label::serialize):
+	QCOMPARE(dated->labelByIntsId(daysIntsId)->serialize()["marker"].asInt(),	int(ValueMarker::Days));
+	QCOMPARE(dated->labelByIntsId(textIntsId)->serialize()["marker"].asInt(),	int(ValueMarker::Plain));
+
+	//And a DB round-trip persists them:
+	dated->dbUpdateValues();
+	db->labelsWrite(dated);
+	dated->dbLoad(dated->id());
+	QCOMPARE(dated->labelByIntsId(daysIntsId)->marker(), ValueMarker::Days);
+	QCOMPARE(dated->labelByIntsId(textIntsId)->marker(), ValueMarker::Plain);
+	delivered = dated->dataAsRDoubles({});
+	QCOMPARE(delivered[0], 19737.0 * 86400.0);
+}
+
+///S5: the QTimeZone resolution must come from one source - zone-less ("") and unknown ids read as
+///UTC everywhere (display, parse, cross-unit interpretation, the id handed to R). Before,
+///_interpretCellAsType did not validate the id while display/parse fell back to UTC: a typo made
+///cross-unit cells go *missing* while same-unit cells kept displaying.
+void TestAll::testTimezoneResolutionIsOneSource()
+{
+	const auto localeGuard = interfaceLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+
+	QCOMPARE(tq(QColumnUtils::timeZoneIdFor("")),					QString(""));
+	QCOMPARE(tq(QColumnUtils::timeZoneIdFor("Europe/Amsterdam")),	QString("Europe/Amsterdam"));
+	QCOMPARE(tq(QColumnUtils::timeZoneIdFor("Not/AZone")),			QString("UTC"));
+
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds && ds->columnCount() > 1);
+
+	Column * utc	= ds->column(0);
+	Column * broken	= ds->column(1);
+	for(Column * col : { utc, broken })
+	{
+		col->setType(columnType::datetime);
+		col->setRowCount(3);
+	}
+	broken->setTimezone("Not/AZone");
+
+	//Same-unit reads display identically (the invalid zone falls back to UTC):
+	QVERIFY(utc->setValue(0, 1715507655.0, std::string(), ValueMarker::Seconds, false));
+	QVERIFY(broken->setValue(0, 1715507655.0, std::string(), ValueMarker::Seconds, false));
+	QCOMPARE(tq(broken->getDisplay(0)), tq(utc->getDisplay(0)));
+
+	//Cross-unit reads survive too (they used to go missing under an invalid zone):
+	QVERIFY(utc->setValue(1, 19737.0, std::string(), ValueMarker::Days, false));
+	QVERIFY(broken->setValue(1, 19737.0, std::string(), ValueMarker::Days, false));
+	const doublevec utcDelivered	= utc->dataAsRDoubles({});
+	const doublevec brokenDelivered	= broken->dataAsRDoubles({});
+	QCOMPARE(brokenDelivered[1], utcDelivered[1]);
+	QCOMPARE(brokenDelivered[1], 19737.0 * 86400.0);
+
+	//A half-hour zone resolves through the same source (midnight Kolkata = 18:30 UTC the day before):
+	Column * kolkata = ds->createColumn("kolkataZone", columnType::datetime);
+	QVERIFY(kolkata);
+	kolkata->setRowCount(3);
+	kolkata->setTimezone("Asia/Kolkata");
+	QVERIFY(kolkata->setValue(0, 19737.0, std::string(), ValueMarker::Days, false));
+	const doublevec kolkataDelivered = kolkata->dataAsRDoubles({});
+	QCOMPARE(kolkataDelivered[0], 19737.0 * 86400.0 - 5.5 * 3600.0);
 }
 
 ///REPRO (Issue 8): after Column::setCurrencyCode (or setTimezone) the data editor kept showing

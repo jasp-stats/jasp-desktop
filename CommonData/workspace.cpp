@@ -1726,10 +1726,13 @@ void Workspace::patchConstructorJsonsForColumnChurn(DataSet * churned, const str
 		//computed datasets: their constructor's BARE nodes are the input dataset's columns.
 		if(ds->isComputed())
 		{
-			const std::string patched = JsonUtilities::replaceColumnNamesInScriptJSONStr(ds->constructorJson(), renamed, churnedTitle, ds->defaultInputDataSet() == churned);
-			const std::string afterRemove = removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, ds->defaultInputDataSet() == churned);
-			if(afterRemove != ds->constructorJson())
-				ds->setConstructorJson(afterRemove);
+			const bool bare = ds->defaultInputDataSet() == churned;
+			const std::string patched		= JsonUtilities::replaceColumnNamesInScriptJSONStr(ds->constructorJson(), renamed, churnedTitle, bare);
+			const std::string afterRemove	= removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, bare);
+			//recipe params ({recipe, params}) carry the same bare/stamped split as Column nodes:
+			const std::string afterRecipe	= JsonUtilities::replaceColumnNamesInRecipeJSONStr(afterRemove, renamed, removedSet, churnedTitle, bare);
+			if(afterRecipe != ds->constructorJson())
+				ds->setConstructorJson(afterRecipe);
 		}
 
 		//filters: a filter constructor's BARE nodes are its own dataset's columns.
@@ -1772,8 +1775,10 @@ void Workspace::patchConstructorJsonsForDataSetRetitle(DataSet * retitled, const
 		if(ds->isComputed())
 		{
 			const std::string patched = JsonUtilities::replaceDataSetNameInScriptJSONStr(ds->constructorJson(), oldTitle, newTitle);
-			if(patched != ds->constructorJson())
-				ds->setConstructorJson(patched);
+			//recipe params carry stamped dataSetTitles too:
+			const std::string afterRecipe = JsonUtilities::replaceDataSetNameInRecipeJSONStr(patched, oldTitle, newTitle);
+			if(afterRecipe != ds->constructorJson())
+				ds->setConstructorJson(afterRecipe);
 		}
 
 		for(Filter * filter : ds->filters())
@@ -1812,8 +1817,10 @@ void Workspace::patchConstructorJsonsForFilterRename(Filter * renamedFilter, con
 		if(ds->isComputed())
 		{
 			const std::string patched = JsonUtilities::replaceFilterNameInScriptJSONStr(ds->constructorJson(), ownerTitle, oldFilterName, renamedFilter->name());
-			if(patched != ds->constructorJson())
-				ds->setConstructorJson(patched);
+			//recipe params carry stamped filterNames too:
+			const std::string afterRecipe = JsonUtilities::replaceFilterNameInRecipeJSONStr(patched, ownerTitle, oldFilterName, renamedFilter->name());
+			if(afterRecipe != ds->constructorJson())
+				ds->setConstructorJson(afterRecipe);
 		}
 
 		for(Filter * filter : ds->filters())

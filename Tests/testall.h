@@ -157,6 +157,7 @@ private slots:
 	void	testComputedDataSetCycleDetection();
 
 	void	testConstructorJsonCrossDatasetPatching();
+	void	testRecipeParamsPatchedOnChurn();
 
 	// Undo regression: the drop-levels command stores its old value as the enum name so undo/redo
 	// (which restore via dropLevelsTypeFromQString) do not throw missingEnumVal.
@@ -187,6 +188,9 @@ private slots:
 	void	testStoragePromotionCrystallizesStrings();		// quoted strings in date/datetime/currency columns promote on load
 	void	testStorageQuotedNumberStringReadsAsDouble();	// the locale-change scenario: a quoted "1.5" loads as the double 1.5
 	void	testStorageMarkersFollowRowOps();				// insert/delete/setRowCount keep the parallel marker vector aligned
+	void	testUndoKeepsCrossUnitMarkers();				// undo/copy snapshots carry the markers (a flattened Days marker reads as seconds -> 1970)
+	void	testLabeledColumnsCarryMarkers();				// labels' numeric originals carry their unit too (the label-side marker), flips included
+	void	testTimezoneResolutionIsOneSource();			// empty/unknown timezone ids read as UTC on every path (one resolver)
 
 	// Repro tests for the user-reported currency/date/datetime regressions - all fixed in this
 	// PR: these pin the fixes as regression guards.

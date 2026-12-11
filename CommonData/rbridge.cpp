@@ -23,6 +23,7 @@
 #include "appinfo.h"
 #include "tempfiles.h"
 #include "log.h"
+#include "qutils.h"
 #include "timers.h"
 #include "r_functionwhitelist.h"
 #include "otoolstuff.h"
@@ -609,8 +610,10 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 			resultCol.isDate	= rbridge_nativeDelivery && requestedType == columnType::date;
 			resultCol.isDatetime= rbridge_nativeDelivery && requestedType == columnType::datetime;
 			//Only the datetime delivery consumes the timezone ("" means UTC on the R side), so
-			//the plain numeric cases do not pay for the copy.
-			resultCol.timezone	= resultCol.isDatetime ? strdup(column->timezone().c_str()) : nullptr;
+			//the plain numeric cases do not pay for the copy. The id is normalized (see
+			//QColumnUtils::timeZoneIdFor): an unknown id becomes "UTC", what every desktop read
+			//path resolves it to as well.
+			resultCol.timezone	= resultCol.isDatetime ? strdup(QColumnUtils::timeZoneIdFor(column->timezone()).c_str()) : nullptr;
 
 			doublevec values = column->dataAsRDoubles(filterToUse);
 
@@ -823,7 +826,7 @@ extern "C" RBridgeColumnDescription* STDCALL rbridge_readDataSetDescription(RBri
 		resultCol.isOrdinal = requestedType == columnType::ordinal;
 		resultCol.isDate	= doublesRequest && requestedType == columnType::date;
 		resultCol.isDatetime= doublesRequest && requestedType == columnType::datetime;
-		resultCol.timezone	= resultCol.isDatetime ? strdup(column->timezone().c_str()) : nullptr;
+		resultCol.timezone	= resultCol.isDatetime ? strdup(QColumnUtils::timeZoneIdFor(column->timezone()).c_str()) : nullptr;
 		resultCol.labels 	= rbridge_getLabels(column->labels(), resultCol.nbLabels);
 	}
 

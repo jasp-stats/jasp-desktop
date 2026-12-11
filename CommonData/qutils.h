@@ -28,6 +28,7 @@
 #include <QVector>
 #include <QRegularExpression>
 #include <QMap>
+#include <QTimeZone>
 #include <QDir>
 #include <map>
 #include <set>
@@ -135,6 +136,14 @@ public:
 	static QString				doubleToStringMaxPrec(	double dbl, bool sepas = true);
 	static QString				currencyString(			double money, const QString &symbol = QString());
 	static QString				getTypeFriendly(columnType colType);
+
+	/// The one QTimeZone resolver (S5): empty (zone-less) ids and unknown ids read as UTC -
+	/// everywhere (display, parse, cross-unit interpretation), so an invalid id behaves the same
+	/// on every read path. Unknown ids log once.
+	static QTimeZone				timeZoneFor(const std::string & timezoneId);
+	/// The string-level twin of timeZoneFor: "" stays "" (zone-less = UTC), an unknown id becomes
+	/// "UTC" (what every consumer reads it as), a valid id passes through unchanged.
+	static std::string				timeZoneIdFor(const std::string & timezoneId);
 	
     static void					setOmitGroupSeparatorOnQLocale(QLocale & locale);
 	///The defaultCurrencySymbol is what QColumnUtils::currencyString uses when the caller hands it no symbol, i.e. the currency chosen in the preferences

@@ -46,6 +46,21 @@ public:
 	static std::string				replaceFilterNameInScriptJSONStr(	const	std::string & jsonStr,	const std::string & dataSetName,		const std::string & oldFilterName,	const std::string & newFilterName);
 	static void						replaceFilterNameInScriptJSONRef(			Json::Value & json,		const std::string & dataSetName,		const std::string & oldFilterName,	const std::string & newFilterName);
 
+	// --- dataset-recipe JSON (constructorJson {"recipe", "params"}) patching that respects the
+	// outward stamp --- a recipe's ColumnRef entries ({columnName, dataSetTitle?, filterName?,
+	// columnType?}) match BARE (no dataSetTitle; the run's own input slice) when `bareToo`, or
+	// when their dataSetTitle stamp equals `dataSetName`. Removed entries are dropped from their
+	// array, so the recipe's own generator validation fails loudly once the params are
+	// incomplete (e.g. zero id columns, measure groups of unequal size).
+
+	static std::string				replaceColumnNamesInRecipeJSONStr(	const	std::string & jsonStr,	const strstrmap & changeNameColumns,	const stringset & removedColumns,	const std::string & dataSetName, bool bareToo);
+
+	///< stamped recipe entries carry the dataset's TITLE: rewrite them everywhere.
+	static std::string				replaceDataSetNameInRecipeJSONStr(	const	std::string & jsonStr,	const std::string & oldDataSetName,	const std::string & newDataSetName);
+
+	///< stamped recipe entries reference named filters BY NAME: rewrite them everywhere.
+	static std::string				replaceFilterNameInRecipeJSONStr(	const	std::string & jsonStr,	const std::string & dataSetName,	const std::string & oldFilterName,	const std::string & newFilterName);
+
 	static stringvec				jsonStringArrayToVec(const Json::Value & jsonStrings);
 	static stringset				jsonStringArrayToSet(const Json::Value & jsonStrings);
 

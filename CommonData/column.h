@@ -7,6 +7,7 @@
 #include "columnutils.h"
 #include "utils.h"
 #include <list>
+#include <optional>
 #include "emptyvalues.h"
 #include <cmath>
 
@@ -195,6 +196,12 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 						const std::string	*	text	= nullptr;	///< points into the column's _strs, valid while the column lives and is not resized
 					};
 			Cell					cell(				size_t row)										const; ///< the tri-array read the new code should go through
+
+			//Storage v2's shared read-engine, public because Label renders through it too (the
+			//label-index views must show exactly what the data grid shows):
+			bool					_parseStoredStringForType(const std::string & raw, columnType newType, double & parsed, ColumnUtils::toDoubleF readNumbersAs = nullptr) const; ///< one shared parse-engine call for the target type; readNumbersAs reads an amount the way the importing file wrote it
+			double					_interpretCellAsType(double number, ValueMarker marker, columnType asType) const; ///< storage v2 (interpretation at read): what a stored cell means when the column is read as `asType` - cross-unit marked cells convert in the column's timezone, nothing is rewritten
+			ValueMarker				_defaultMarkerForType()						const; ///< the marker rows of this column's value storage (and labels' numeric originals) are written with (Days/Seconds for date/datetime, Plain otherwise)
 			
 			void					labelsClear(bool doIncRevision=true);
 			int						labelsAdd(			int					display);
@@ -202,9 +209,9 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			int						labelsAdd(			const std::string & display);
 			int						labelsAdd(			const std::string &	display, const std::string & value);
 			int						labelsAdd(			const std::string & display, const std::string & description, const Json::Value & originalValue);
-			int						labelsAdd(			int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1);
+			int						labelsAdd(			int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1, std::optional<ValueMarker> marker = std::nullopt); ///< marker nullopt = derive it from the original (numeric originals of a date/datetime column carry that column's unit); an explicit value is for deserialize paths
 			void					labelsRemove(		int labelIndex);
-			int						labelsSet(int lbId,	int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1);
+			int						labelsSet(int lbId,	int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1, ValueMarker marker = ValueMarker::Plain);
 			void					labelsRemoveByIntsId(	intset valuesToRemove, bool updateOrder = true);
 			void					labelsShrinkOnlyToSize( size_t highestToKeep);
 			
@@ -350,11 +357,8 @@ protected:
 			std::string				_getLabelDisplayStringByValue(int key, bool ignoreEmptyValue = false) const;
 			columnTypeChangeResult	_changeColumnToNominalOrOrdinal(enum columnType newColumnType);
 			columnTypeChangeResult	_changeColumnToScale();
-			bool					_parseStoredStringForType(const std::string & raw, columnType newType, double & parsed, ColumnUtils::toDoubleF readNumbersAs = nullptr) const; ///< one shared parse-engine call for the target type; readNumbersAs reads an amount the way the importing file wrote it
-			double					_interpretCellAsType(double number, ValueMarker marker, columnType asType) const; ///< storage v2 (interpretation at read): what a stored cell means when the column is read as `asType` - cross-unit marked cells convert in the column's timezone, nothing is rewritten
 			void					_convertVectorIntToDouble(intvec & intValues, doublevec & doubleValues);
 			void					_resetLabelValueMap();
-			ValueMarker				_defaultMarkerForType()						const; ///< the marker rows of this column's value storage are written with (Days/Seconds for date/datetime, Plain otherwise)
 			void					_promoteStoredStringsAfterLoad();			///< storage v2: quoted strings in currency/date/datetime columns crystallize into their canonical number after a DB load (in memory only; the next write stores the marked form)
 
 			int						_labelMapIt(Label *label);

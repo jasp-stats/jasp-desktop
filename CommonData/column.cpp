@@ -459,6 +459,11 @@ void Column::setTimezone(const std::string &timezone)
 	if(_timezone == timezone)
 		return;
 
+	//A typo in an IANA id would silently read as UTC everywhere (see QColumnUtils::timeZoneFor):
+	//tell the user once here, rather than letting their wall-clock timestamps shift unnoticed.
+	if(!timezone.empty())
+		QColumnUtils::timeZoneFor(timezone);	//logs when the id is unknown
+
 	_timezone = timezone;
 	db().columnSetTimezone(_id, _timezone);
 	incRevision();
@@ -835,7 +840,7 @@ double Column::_interpretCellAsType(double number, ValueMarker marker, columnTyp
 		//date = days since 1970-01-01 -> datetime = seconds since 1970-01-01 UTC: the day becomes
 		//midnight *in the column's timezone*, so 2024-01-15 in Europe/Amsterdam lands on
 		//2024-01-14T23:00Z.
-		const QTimeZone zone = _timezone.empty() ? QTimeZone::utc() : QTimeZone(QByteArray(_timezone.c_str(), int(_timezone.length())));
+		const QTimeZone zone = QColumnUtils::timeZoneFor(_timezone);
 		const QDateTime midnight(QDate(1970, 1, 1).addDays(int(std::llround(number))), QTime(0, 0), zone);
 		return midnight.isValid() ? double(midnight.toSecsSinceEpoch()) : EmptyValues::missingValueDouble;
 	}
@@ -845,7 +850,7 @@ double Column::_interpretCellAsType(double number, ValueMarker marker, columnTyp
 		//datetime = seconds since 1970-01-01 UTC -> date = days since 1970-01-01: the timestamp is
 		//shifted into the column's timezone *first* and truncated there, so 2024-01-16T00:30 in
 		//Europe/Amsterdam (23:30 UTC on the 15th) becomes the 16th.
-		const QTimeZone zone = _timezone.empty() ? QTimeZone::utc() : QTimeZone(QByteArray(_timezone.c_str(), int(_timezone.length())));
+		const QTimeZone zone = QColumnUtils::timeZoneFor(_timezone);
 		const QDateTime stamp = QDateTime::fromSecsSinceEpoch(int64_t(std::floor(number)), zone);
 		return stamp.isValid() ? double(stamp.date().toJulianDay() - 2440588) : EmptyValues::missingValueDouble;
 	}
@@ -1045,7 +1050,15 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 			}
 
 			//The width is that of the value as the data shows it, and a number written the way C does is shown written differently
-			_maxWidthValue = std::max(_maxWidthValue, int(stringUtils::approximateVisualLength(isDouble && !useLocale ? doubleToDisplayString(valueDbl) : valueStr)));
+			size_t width = stringUtils::approximateVisualLength(isDouble && !useLocale ? doubleToDisplayString(valueDbl) : valueStr);
+
+			//A type-aware parse converted this row: the display renders through the type (with
+			//seconds and separators), which can be wider than the raw file text was - and a later
+			//sync (same type: setType early-returns) does not re-measure
+			if(isDouble && parseAsType != columnType::unknown && parseAsType != columnType::scale && !isEmptyValue(valueDbl))
+				width = std::max(width, stringUtils::approximateVisualLength(doubleToDisplayString(valueDbl, true, true, true, parseAsType)));
+
+			_maxWidthValue = std::max(_maxWidthValue, int(width));
 
 			bool rowChanged = setValue(i, valueDbl, isDouble ? "" : valueStr, false);
 			if(rowChanged && aChange)
@@ -1532,7 +1545,7 @@ int Column::_labelMapIt(Label * label)
 	return label->intsId();
 }
 
-int Column::labelsAdd(int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order, int id)
+int Column::labelsAdd(int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order, int id, std::optional<ValueMarker> marker)
 {
 	JASPTIMER_SCOPE(Column::labelsAdd lotsa arg);
 
@@ -1543,7 +1556,13 @@ int Column::labelsAdd(int value, const std::string & display, bool filterAllows,
 	if(_labelByValDis.count(valDisplay))
 		return _labelByValDis.at(valDisplay)->intsId();
 
-	Label * label = new Label(this, display, value, filterAllows, description, originalValue, order, id);
+	//Storage v2: a numeric original carries the column's unit as of its creation (text originals
+	//keep Plain and parse lazily at read). Deserialize paths hand in the persisted marker instead.
+	double originalDouble = EmptyValues::missingValueDouble;
+	ColumnUtils::getDoubleValue(oriString, originalDouble);
+	const ValueMarker markerValue = marker ? *marker : (std::isnan(originalDouble) ? ValueMarker::Plain : _defaultMarkerForType());
+
+	Label * label = new Label(this, display, value, filterAllows, description, originalValue, order, id, markerValue);
 	_labels.push_back(label);
 
 	if(hasLabelFilter())
@@ -1576,7 +1595,7 @@ void Column::labelsRemove(int labelIndex)
 	incRevision();
 }
 
-int Column::labelsSet(int labelIndex, int value, const std::string &display, bool filterAllows, const std::string &description, const Json::Value &originalValue, int order, int id)
+int Column::labelsSet(int labelIndex, int value, const std::string &display, bool filterAllows, const std::string &description, const Json::Value &originalValue, int order, int id, ValueMarker marker)
 {
 	JASPTIMER_SCOPE(Column::labelsSet);
 	assert(_hasLabels);
@@ -1585,7 +1604,7 @@ int Column::labelsSet(int labelIndex, int value, const std::string &display, boo
 	if(_labels.size() > labelIndex)
 	{
 		label = _labels[labelIndex];
-		label->setInformation(this, id, order, display, value, filterAllows, description, originalValue);
+		label->setInformation(this, id, order, display, value, filterAllows, description, originalValue, marker);
 	}
 	else
 	{
@@ -1595,7 +1614,7 @@ int Column::labelsSet(int labelIndex, int value, const std::string &display, boo
 		if(_labels.size() < labelIndex+1)
 			_labels			. resize(labelIndex+1);
 
-		_labels[labelIndex]	= new Label(this, display, value, filterAllows, description, originalValue, order, id);
+		_labels[labelIndex]	= new Label(this, display, value, filterAllows, description, originalValue, order, id, marker);
 		label				= _labels[labelIndex];
 	}
 
@@ -1914,16 +1933,17 @@ std::string Column::getValue(size_t row, bool fancyEmptyValue, bool ignoreEmptyV
 						//number never materialized (its original is text, e.g. after a
 						//nominal -> currency/date/datetime flip) parses lazily as `asType`, with
 						//the column's metadata. Nothing is rewritten, failures stay missing.
-						double dbl = label->originalValueAsDouble();
-						
+						//A numeric original is interpreted per its marker (the label-side unit).
+						double dbl = _interpretCellAsType(label->originalValueAsDouble(), label->marker(), asType);
+
 						if(std::isnan(dbl))
 						{
 							const std::string raw = label->originalValueAsString(false, true);
-							
+
 							if(!raw.empty() && !isEmptyValue(raw))
 								_parseStoredStringForType(raw, asType, dbl);
 						}
-						
+
 						return doubleToDisplayString(dbl, fancyEmptyValue, ignoreEmptyValue, sepas, asType);
 					}
 					return label->originalValueAsString(fancyEmptyValue, ignoreEmptyValue);
@@ -2266,12 +2286,13 @@ doublevec Column::dataAsRDoubles(const boolvec &filter) const
 			
 			if(l && !l->isEmptyValue())
 			{
-				value = l->originalValueAsDouble();
-				
-				//Storage v2 (interpretation at read): a label whose canonical number
-				//never materialized (its original is text, e.g. after a
-				//nominal -> currency/date/datetime flip) parses lazily as this column's type.
-				//Nothing is rewritten, failures land as missing (NA), never dropped.
+				//Storage v2 (interpretation at read): a numeric original is interpreted per its
+				//marker (the label-side unit), and a label whose canonical number never
+				//materialized (its original is text, e.g. after a nominal -> currency/date/datetime
+				//flip) parses lazily as this column's type. Nothing is rewritten, failures land as
+				//missing (NA), never dropped.
+				value = _interpretCellAsType(l->originalValueAsDouble(), l->marker(), _type);
+
 				if(std::isnan(value))
 				{
 					const std::string raw = l->originalValueAsString(false, true);
@@ -3435,12 +3456,20 @@ Json::Value Column::serialize() const
 	for (const std::string & str : _strs)
 		jsonStrs.append(str);
 
+	//Storage v2: the markers ride along. A date->datetime flip deliberately leaves Days markers
+	//in the column (interpretation at read), so an undo/copy snapshot that dropped them would
+	//make every cell read as the target type's default unit (days -> 1970 seconds).
+	Json::Value jsonMarkers(Json::arrayValue);
+	for (ValueMarker marker : _markers)
+		jsonMarkers.append(int(marker));
+
 	json["customEmptyValues"]	= _emptyValues->toJson();
 
 	json["labels"]				= serializeLabels();
 	json["strs"]				= jsonStrs;
 	json["dbls"]				= jsonDbls;
 	json["ints"]				= jsonInts;
+	json["markers"]				= jsonMarkers;
 
 	return json;
 }
@@ -3505,15 +3534,21 @@ void Column::deserializeLabelsForCopy(const Json::Value & labels)
 
 	if (labels.isArray())
 		for (const Json::Value& labelJson : labels)
+		{
+			//Storage v2: the snapshot carries each label's unit (see Label::serialize)
+			const int storedMarker = labelJson.isMember("marker") ? labelJson["marker"].asInt() : int(ValueMarker::Plain);
+
 			labelsAdd(
-						labelJson["intsId"]			.asInt(), 
-						labelJson["label"]			.asString(), 
-						labelJson["filterAllows"]	.asBool(), 
-						labelJson["description"]	.asString(), 
-						labelJson["originalValue"], 
-						labelJson["order"]			.asInt(), 
-						-1
+						labelJson["intsId"]			.asInt(),
+						labelJson["label"]			.asString(),
+						labelJson["filterAllows"]	.asBool(),
+						labelJson["description"]	.asString(),
+						labelJson["originalValue"],
+						labelJson["order"]			.asInt(),
+						-1,
+						storedMarker >= int(ValueMarker::Plain) && storedMarker <= int(ValueMarker::Seconds) ? ValueMarker(storedMarker) : ValueMarker::Plain
 			);
+		}
 	
 	endBatchedLabelsDB();
 }
@@ -3540,13 +3575,22 @@ void Column::deserializeLabelsForRevert(const Json::Value & labels)
 			if(_labelByIntsIdMap.count(intsId))
 			{
 				Label * label = _labelByIntsIdMap[intsId];
-				
+
 				label->setOrder(			order						);
 				label->setLabel(			labelStr					);
 				label->setDescription(		description					);
 				label->setFilterAllows(		filterAllow					);
 				label->setOriginalValue(	labelJson["originalValue"]	);
-				
+
+				//Storage v2: the revert snapshot carries the label's unit; setOriginalValue
+				//re-derived it, but the snapshot knows better what it was
+				if(labelJson.isMember("marker"))
+				{
+					const int storedMarker = labelJson["marker"].asInt();
+					if(storedMarker >= int(ValueMarker::Plain) && storedMarker <= int(ValueMarker::Seconds))
+						label->setMarker(ValueMarker(storedMarker));
+				}
+
 				//updatedLbls.insert(intsId);
 			}
 			else
@@ -3612,9 +3656,22 @@ void Column::deserialize(const Json::Value &json)
 	for (const Json::Value& dblJson : json["dbls"])
 		_dbls[i++] = dblJson.asDouble();
 
-	//The serialized doubles carry no marker (storage v2 keeps that DB-side): they value-initialize
-	//to Plain, and an unmarked double of a date/datetime column reads as that type's default unit.
+	//Storage v2: the markers ride along (see serialize). Snapshots from before this field
+	//existed have none: they value-initialize to Plain, and an unmarked double of a date/datetime
+	//column reads as that type's default unit - exactly what the pre-marker behaviour was.
 	_markers.assign(json["dbls"].size(), ValueMarker::Plain);
+
+	if(json.isMember("markers"))
+	{
+		i=0;
+		for (const Json::Value& markerJson : json["markers"])
+		{
+			const int marker = markerJson.asInt();
+			if(i < _markers.size() && marker >= int(ValueMarker::Plain) && marker <= int(ValueMarker::Seconds))
+				_markers[i] = ValueMarker(marker);
+			i++;
+		}
+	}
 	
 	i=0;
 	_strs.resize(json["strs"].size());
@@ -3827,6 +3884,13 @@ bool Column::initFromLookups(const std::string & newName, size_t rows, const std
 		for(size_t row = 0; row < _markers.size(); row++)
 			if(!std::isnan(_dbls[row]) && _markers[row] == ValueMarker::Plain)
 				_markers[row] = _defaultMarkerForType();
+
+	//And the same for labels created while the type was still unknown: a numeric original of a
+	//date/datetime column carries that column's unit (text originals keep Plain and parse lazily).
+	//The batched write at the end of initFromLookups persists it.
+	for(Label * label : _labels)
+		if(!std::isnan(label->originalValueAsDouble()) && label->marker() == ValueMarker::Plain)
+			label->setMarker(_defaultMarkerForType());
 
 	if((suggestedType == columnType::ordinal || suggestedType == columnType::nominal) && suggestedType == type() && !_hasLabels)
 	{

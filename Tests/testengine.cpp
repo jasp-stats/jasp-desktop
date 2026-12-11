@@ -1664,8 +1664,8 @@ void TestEngine::testDateDatetimeNativeDelivery()
 		//explicitly (the engine only loads jaspBase's namespace lazily for jaspBase::: calls).
 		const QString attached = evalR("suppressPackageStartupMessages(library(jaspBase)); 'attached'", true);
 		if(!attached.contains("attached"))
-			QSKIP("jaspBase is not available to the engine. Install Engine/jaspBase into the engine's "
-				  "R library path (build/Modules/Tools/R_cpp_includes_library) to run this test.");
+			QSKIP(qPrintable("jaspBase is not available to the engine (library(jaspBase) returned '" + attached
+							+ "'). Install Engine/jaspBase into the engine's R library path (build/Modules/Tools/R_cpp_includes_library) to run this test."));
 
 		//A date column requested as itself arrives as a real Date vector, and its values are the
 		//days since 1970-01-01 they are stored as - no conversion, no origin fiddling. Like any

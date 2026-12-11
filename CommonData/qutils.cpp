@@ -23,6 +23,7 @@
 #include <QDirIterator>
 #include <QDateTime>
 #include <QTimeZone>
+#include <set>
 #include "log.h"
 #include "appinfo.h"
 #include "simplecrypt.h"
@@ -502,6 +503,33 @@ QString QColumnUtils::currencyString(double money, const QString &symbol)
 	return tq(ColumnUtils::currencyString(money, fq(symbol)));
 }
 
+QTimeZone QColumnUtils::timeZoneFor(const std::string & timezoneId)
+{
+	if(timezoneId.empty())
+		return QTimeZone::utc();
+
+	const QTimeZone tz(QByteArray(timezoneId.c_str(), int(timezoneId.length())));
+
+	if(tz.isValid())
+		return tz;
+
+	//An id the IANA database does not know (a typo, "GMT+2"): every consumer reads UTC, so the
+	//column behaves consistently. Log once per id: display calls this per render.
+	static std::set<std::string> logged;
+	if(logged.insert(timezoneId).second)
+		Log::log() << "Unknown timezone id '" << timezoneId << "': reading as UTC everywhere." << std::endl;
+
+	return QTimeZone::utc();
+}
+
+std::string QColumnUtils::timeZoneIdFor(const std::string & timezoneId)
+{
+	if(timezoneId.empty())
+		return "";
+
+	return timeZoneFor(timezoneId).id().toStdString();
+}
+
 QString QColumnUtils::decimalPoint()
 {
 	return tq(ColumnUtils::decimalPoint());
@@ -557,6 +585,31 @@ static ColumnUtils::toIntF stringToIntFor(const QLocale & locale)
 	};
 }
 
+///The datetime display formats the read/write hooks agree on: the interface locale's short
+///datetime format, widened to a four-digit year ("unambiguity beats shortness", so display ->
+///parse round-trips) and - with `withSeconds` - with seconds added: the short format has none,
+///and their loss through a display round trip (CSV export -> import, and the undo of a cell
+///edit, which round-trips the display string) silently truncated timestamps.
+static QString wideDateTimeFormat(const QLocale & loc, bool withSeconds)
+{
+	const QString	dateTimeFmt	= loc.dateTimeFormat(QLocale::ShortFormat);
+	QString			wide		= dateTimeFmt.contains("yyyy") ? dateTimeFmt : QString(dateTimeFmt).replace("yy", "yyyy");
+
+	if(withSeconds && !wide.contains("ss"))
+	{
+		//seconds ride right behind the minutes, colon-joined (lowercase m is minutes in Qt
+		//formats, uppercase M is months, so the first "mm"/"m" is the minute token of the time
+		//part; whatever separator the locale puts before its am/pm designator stays put)
+		const int minutes	= wide.indexOf("mm");
+		const int insertAt	= minutes >= 0 ? minutes + 2 : wide.indexOf("m") + 1;
+
+		if(insertAt > 0)
+			wide.insert(insertAt, ":ss");
+	}
+
+	return wide;
+}
+
 void QColumnUtils::setCallbacksAndDefaultLocale(const QLocale & locale, bool useThousandSeps, const QString & defaultCurrencySymbol)
 {
 	QLocale::setDefault(locale);
@@ -604,17 +657,17 @@ void QColumnUtils::setCallbacksAndDefaultLocale(const QLocale & locale, bool use
 
 		//The short format often renders a two-digit year ("15.01.24"), which Qt's own locale parser
 		//then reads back in the wrong century - unambiguity beats shortness: widen yy to yyyy on
-		//display so display -> parse (CSV export -> import) round-trips exactly.
+		//display so display -> parse (CSV export -> import) round-trips exactly. Seconds are added
+		//for the same reason (see wideDateTimeFormat).
 		const QString	dateFmt		= loc.dateFormat(QLocale::ShortFormat);
 		const QString	wideDateFmt	= dateFmt.contains("yyyy") ? dateFmt : QString(dateFmt).replace("yy", "yyyy");
-		const QString	dateTimeFmt	= loc.dateTimeFormat(QLocale::ShortFormat);
-		const QString	wideDateTimeFmt = dateTimeFmt.contains("yyyy") ? dateTimeFmt : QString(dateTimeFmt).replace("yy", "yyyy");
+		const QString	wideDateTimeFmt = wideDateTimeFormat(loc, true);
 
 		if(isDatetime)
 		{
-			QTimeZone tz(QByteArray(timezoneId.c_str(), int(timezoneId.length())));
-			if(timezoneId.empty() || !tz.isValid())
-				tz = QTimeZone::utc();
+			//The one zone resolver (see timeZoneFor): empty and unknown ids read as UTC, exactly
+			//like every other consumer of the column's timezone.
+			const QTimeZone tz = QColumnUtils::timeZoneFor(timezoneId);
 
 			const QDateTime dt = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(value), tz);
 			return dt.isValid() ? fq(loc.toString(dt, wideDateTimeFmt)) : "";
@@ -643,8 +696,6 @@ void QColumnUtils::setCallbacksAndDefaultLocale(const QLocale & locale, bool use
 			const QLocale loc(locale);
 			const QString	dateFmt		= loc.dateFormat(QLocale::ShortFormat);
 			const QString	dateFmt4	= dateFmt.contains("yyyy") ? dateFmt : QString(dateFmt).replace("yy", "yyyy");
-			const QString	dateTimeFmt	= loc.dateTimeFormat(QLocale::ShortFormat);
-			const QString	dateTimeFmt4 = dateTimeFmt.contains("yyyy") ? dateTimeFmt : QString(dateTimeFmt).replace("yy", "yyyy");
 
 			QDate	parsedDate;
 			QTime	parsedTime(0, 0);
@@ -663,11 +714,14 @@ void QColumnUtils::setCallbacksAndDefaultLocale(const QLocale & locale, bool use
 				if(parsed.isValid())	{ parsedDate = parsed.date(); parsedTime = parsed.time(); haveDate = true; }
 			};
 
-			if(isDatetime)	{ tryDateTime(dateTimeFmt); tryDateTime(dateTimeFmt4); }
+			//The datetime formats in the order they were written: the interface's own short
+			//format (what users type), the four-digit widening (older JASP exports), and the
+			//seconds-carrying one (current exports, see wideDateTimeFormat).
+			if(isDatetime)	{ tryDateTime(loc.dateTimeFormat(QLocale::ShortFormat)); tryDateTime(wideDateTimeFormat(loc, false)); tryDateTime(wideDateTimeFormat(loc, true)); }
 			tryDate(dateFmt);
 			tryDate(dateFmt4);
-			tryDateTime(dateTimeFmt);		//a datetime string into a date column keeps its date part
-			tryDateTime(dateTimeFmt4);
+			tryDateTime(loc.dateTimeFormat(QLocale::ShortFormat));	//a datetime string into a date column keeps its date part
+			tryDateTime(wideDateTimeFormat(loc, false));
 
 			if(!haveDate)
 				return false;
@@ -677,8 +731,9 @@ void QColumnUtils::setCallbacksAndDefaultLocale(const QLocale & locale, bool use
 
 		if(dt.timeSpec() == Qt::LocalTime)	//zone-less: interpret in the column's zone, or UTC
 		{
-			QTimeZone zone(QByteArray(timezoneId.c_str(), int(timezoneId.length())));
-			dt = (!timezoneId.empty() && zone.isValid()) ? QDateTime(dt.date(), dt.time(), zone) : QDateTime(dt.date(), dt.time(), Qt::UTC);
+			//The one zone resolver (see timeZoneFor): empty and unknown ids read as UTC.
+			const QTimeZone zone = QColumnUtils::timeZoneFor(timezoneId);
+			dt = QDateTime(dt.date(), dt.time(), zone);
 		}
 
 		out = isDatetime ? double(dt.toSecsSinceEpoch()) : double(dt.date().toJulianDay() - 2440588);

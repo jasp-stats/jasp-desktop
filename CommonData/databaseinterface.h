@@ -204,10 +204,10 @@ public:
 
 	//Labels
 	void		labelsClear(			int columnId);
-	int			labelAdd(				int columnId,	int value, const std::string & label, bool filterAllows, const	std::string & description = "", const	std::string & originalValueJson = "");
-	void		labelSet(		int id,	int columnId,	int value, const std::string & label, bool filterAllows, const	std::string & description = "", const	std::string & originalValueJson = "", bool userAdded = false);
+	int			labelAdd(				int columnId,	int value, const std::string & label, bool filterAllows, const	std::string & description = "", const	std::string & originalValueJson = "", int marker = 0);
+	void		labelSet(		int id,	int columnId,	int value, const std::string & label, bool filterAllows, const	std::string & description = "", const	std::string & originalValueJson = "", bool userAdded = false, int marker = 0);
 	void		labelDelete(	int id);
-	void		labelLoad(		int id,	int & columnId,	int & value,	 std::string & label, bool & filterAllows,		std::string & description,				std::string & originalValueJson,	int & order, bool & userAdded);
+	void		labelLoad(		int id,	int & columnId,	int & value,	 std::string & label, bool & filterAllows,		std::string & description,				std::string & originalValueJson,	int & order, bool & userAdded, int & marker);
 	void		labelSetOrder(	int id, int order);
 	bool		labelExists(	int	columnId, int intsId);
 	intset		labelsExisting(	int columnId);

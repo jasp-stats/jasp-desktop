@@ -70,18 +70,19 @@ CREATE TABLE Columns
 	FOREIGN KEY(dataSet) REFERENCES DataSets(id)
 );
 
-CREATE TABLE Labels		
-( 
-	id					INTEGER PRIMARY KEY, 
-	columnId			INT, 
-	value				INT, 
-	ordering			INT, 
+CREATE TABLE Labels
+(
+	id					INTEGER PRIMARY KEY,
+	columnId			INT,
+	value				INT,
+	ordering			INT,
 	filterAllows		INT,
 	userAdded			INT DEFAULT 0,
-	label				TEXT, 
-	originalValueJson	TEXT, 
-	description			TEXT, 
-	
+	label				TEXT,
+	originalValueJson	TEXT,
+	description			TEXT,
+	marker				INT DEFAULT 0,
+
 	FOREIGN KEY(columnId) REFERENCES Columns(id)
 );
 

@@ -335,6 +335,13 @@ void DatabaseInterface::_upgradeDBStatements(Version originalVersion)
 	if(!tableHasColumn("Columns", "timezone"))
 		runStatements("ALTER TABLE Columns ADD COLUMN timezone TEXT NULL;");
 
+	//Storage v2: a label's numeric original carries the unit it was written in (the label-side
+	//sibling of the value-storage marker), so a later type flip interprets it like the cells do.
+	//Like the block above this is deliberately NOT version-gated: old files simply have DEFAULT 0
+	//(Plain), which reads exactly the way it always did.
+	if(!tableHasColumn("Labels", "marker"))
+		runStatements("ALTER TABLE Labels ADD COLUMN marker INT DEFAULT 0;");
+
 	//Storage v2: cells become self-describing. A database that predates this (no
 	//user_version stamp) is *read* in legacy mode - markers ignored, a legacy string "#123#" is
 	//the string it always was - and re-encoded once after the full workspace load (see
@@ -2041,11 +2048,11 @@ intset DatabaseInterface::labelsExisting(int columnId)
 	return ints;
 }
 
-int DatabaseInterface::labelAdd(int columnId, int value, const std::string & label, bool filterAllows, const	std::string & description, const std::string & originalValueJson)
+int DatabaseInterface::labelAdd(int columnId, int value, const std::string & label, bool filterAllows, const	std::string & description, const std::string & originalValueJson, int marker)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::labelAdd);
-	return runStatementsId("INSERT INTO Labels (columnId, value, label, filterAllows, description, originalValueJson) "
-						   "VALUES (?, ?, ?, ?, ?, ?) RETURNING rowid;", [&](sqlite3_stmt *stmt)
+	return runStatementsId("INSERT INTO Labels (columnId, value, label, filterAllows, description, originalValueJson, marker) "
+						   "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING rowid;", [&](sqlite3_stmt *stmt)
 	{
 		sqlite3_bind_int( stmt,	1, columnId);
 		sqlite3_bind_int( stmt,	2, value);
@@ -2053,13 +2060,14 @@ int DatabaseInterface::labelAdd(int columnId, int value, const std::string & lab
 		sqlite3_bind_int( stmt,	4, filterAllows);
 		sqlite3_bind_text(stmt, 5, description.c_str(),			description.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 6, originalValueJson.c_str(),	originalValueJson.length(),	SQLITE_TRANSIENT);
+		sqlite3_bind_int( stmt,	7, marker);
 	});
 }
 
-void DatabaseInterface::labelSet(int id, int columnId, int value, const std::string & label, bool filterAllows, const	std::string & description, const std::string & originalValueJson, bool userAdded)
+void DatabaseInterface::labelSet(int id, int columnId, int value, const std::string & label, bool filterAllows, const	std::string & description, const std::string & originalValueJson, bool userAdded, int marker)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::labelSet);
-	runStatements("UPDATE Labels SET columnId=?, value=?, label=?, filterAllows=?, description=?, originalValueJson=?, userAdded=? "
+	runStatements("UPDATE Labels SET columnId=?, value=?, label=?, filterAllows=?, description=?, originalValueJson=?, userAdded=?, marker=? "
 						   "WHERE id = ?;", [&](sqlite3_stmt *stmt)
 	{
 		sqlite3_bind_int( stmt,	1, columnId);
@@ -2069,7 +2077,8 @@ void DatabaseInterface::labelSet(int id, int columnId, int value, const std::str
 		sqlite3_bind_text(stmt, 5, description.c_str(),			description.length(),			SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 6, originalValueJson.c_str(),	originalValueJson.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_int( stmt,	7, userAdded);
-		sqlite3_bind_int( stmt,	8, id);
+		sqlite3_bind_int( stmt,	8, marker);
+		sqlite3_bind_int( stmt,	9, id);
 	});
 }
 
@@ -2082,7 +2091,7 @@ void DatabaseInterface::labelDelete(int id)
 	});
 }
 
-void DatabaseInterface::labelLoad(int id, int & columnId, int & value, std::string & label, bool & filterAllows, std::string & description, std::string & originalValueJson, int & order, bool & userAdded)
+void DatabaseInterface::labelLoad(int id, int & columnId, int & value, std::string & label, bool & filterAllows, std::string & description, std::string & originalValueJson, int & order, bool & userAdded, int & marker)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::labelLoad);
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
@@ -2094,7 +2103,7 @@ void DatabaseInterface::labelLoad(int id, int & columnId, int & value, std::stri
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 8);
+		assert(colCount == 9);
 
 					columnId			= sqlite3_column_int(stmt,			0);
 					value				= sqlite3_column_int(stmt,			1);
@@ -2104,10 +2113,11 @@ void DatabaseInterface::labelLoad(int id, int & columnId, int & value, std::stri
 					description			= _wrap_sqlite3_column_text(stmt,	5);
 					originalValueJson	= _wrap_sqlite3_column_text(stmt,	6);
 					userAdded			= sqlite3_column_int(stmt,			7);
+					marker				= sqlite3_column_int(stmt,			8);
 
 	};
 
-	runStatements("SELECT columnId, value, label, ordering, filterAllows, description, originalValueJson, userAdded FROM Labels WHERE id = ?;", prepare, processRow);
+	runStatements("SELECT columnId, value, label, ordering, filterAllows, description, originalValueJson, userAdded, marker FROM Labels WHERE id = ?;", prepare, processRow);
 }
 
 void DatabaseInterface::labelsSetOrder(const intintmap & orderPerDbId)
@@ -2176,7 +2186,7 @@ void DatabaseInterface::labelsLoad(Column * column)
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 7);
+		assert(colCount == 8);
 
 		int			id						= sqlite3_column_int(stmt,			0);
 		int			value					= sqlite3_column_int(stmt,			1);
@@ -2185,18 +2195,19 @@ void DatabaseInterface::labelsLoad(Column * column)
 		bool		filterAllows			= sqlite3_column_int(stmt,			4);
 		std::string	description				= _wrap_sqlite3_column_text(stmt,	5);
 		std::string	originalValueJsonStr	= _wrap_sqlite3_column_text(stmt,	6);
-		
+		int			marker					= sqlite3_column_int(stmt,			7);
+
 		Json::Value originalValueJson;
-		
+
 		reader.parse(originalValueJsonStr, originalValueJson);
 
 		if (originalValueJson.isNull() && !originalValueJsonStr.empty())
 			originalValueJson = originalValueJsonStr; // For backward compatibility: in some JASP files the originalValueJson is not a json string but just the original string.
 
-		column->labelsSet(labelsSize++,	value, label, filterAllows, description, originalValueJson, order, id);
+		column->labelsSet(labelsSize++,	value, label, filterAllows, description, originalValueJson, order, id, ValueMarker(marker));
 	};
 
-	runStatements("SELECT id, value, label, ordering, filterAllows, description, originalValueJson FROM Labels WHERE columnId = ? ORDER BY ordering;", prepare, processRow);
+	runStatements("SELECT id, value, label, ordering, filterAllows, description, originalValueJson, marker FROM Labels WHERE columnId = ? ORDER BY ordering;", prepare, processRow);
 
 	column->labelsShrinkOnlyToSize(labelsSize);
 	 
@@ -2215,7 +2226,7 @@ void DatabaseInterface::labelsLoad(const Columns &columns)//, std::function<void
 	intintmap				labelsPerCol;
 	std::stringstream		statement;
 	
-	statement << "SELECT id, value, label, ordering, filterAllows, description, originalValueJson, columnId FROM Labels WHERE columnId IN (";
+	statement << "SELECT id, value, label, ordering, filterAllows, description, originalValueJson, marker, columnId FROM Labels WHERE columnId IN (";
 	
 	for(Column * column : columns)
 	{
@@ -2243,7 +2254,7 @@ void DatabaseInterface::labelsLoad(const Columns &columns)//, std::function<void
 	{
 		int colCount = sqlite3_column_count(stmt);
 
-		assert(colCount == 8);
+		assert(colCount == 9);
 
 		int			id						= sqlite3_column_int(stmt,			0);
 		int			value					= sqlite3_column_int(stmt,			1);
@@ -2252,7 +2263,8 @@ void DatabaseInterface::labelsLoad(const Columns &columns)//, std::function<void
 		bool		filterAllows			= sqlite3_column_int(stmt,			4);
 		std::string	description				= _wrap_sqlite3_column_text(stmt,	5);
 		std::string	originalValueJsonStr	= _wrap_sqlite3_column_text(stmt,	6);
-		int			columnId				= sqlite3_column_int(stmt,			7);
+		int			marker					= sqlite3_column_int(stmt,			7);
+		int			columnId				= sqlite3_column_int(stmt,			8);
 		
 		Json::Value originalValueJson;
 		
@@ -2278,7 +2290,7 @@ void DatabaseInterface::labelsLoad(const Columns &columns)//, std::function<void
 			//	<< "')\n";
 			//Log::log() << str.str() << std::flush;
 
-			localColMap.at(columnId)->labelsSet(labelsPerCol[columnId]++,	value, label, filterAllows, description, originalValueJson, order, id);
+			localColMap.at(columnId)->labelsSet(labelsPerCol[columnId]++,	value, label, filterAllows, description, originalValueJson, order, id, ValueMarker(marker));
 		}
 	};
 
@@ -2318,20 +2330,21 @@ void DatabaseInterface::labelsWrite(Column *column)
 			sqlite3_bind_text(stmt, 5, label->description().c_str(),	label->description().length(),		SQLITE_TRANSIENT);
 			sqlite3_bind_text(stmt, 6, origValJson.c_str(),				origValJson.length(),				SQLITE_TRANSIENT);
 			sqlite3_bind_int( stmt,	7, label->order());
+			sqlite3_bind_int( stmt,	8, int(label->marker()));
 		};
-	
+
 		std::function<void(size_t,size_t, sqlite3_stmt*)> processRow = [&](size_t row, size_t rep, sqlite3_stmt * stmt)
 		{
 			assert(sqlite3_column_count(stmt) == 1);
-	
+
 			Label * label = *labelIter;
 
 			label->setDbId(sqlite3_column_int(stmt, 0));
-	
+
 			labelIter++;
 		};
-		
-		_runStatementsRepeatedly("INSERT INTO Labels (columnId, value, label, filterAllows, description, originalValueJson, ordering) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id;", [&](bindParametersType ** bindParams, size_t)
+
+		_runStatementsRepeatedly("INSERT INTO Labels (columnId, value, label, filterAllows, description, originalValueJson, ordering, marker) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;", [&](bindParametersType ** bindParams, size_t)
 			{
 				(*bindParams) = &_bindParams;
 				

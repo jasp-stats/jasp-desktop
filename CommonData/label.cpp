@@ -9,10 +9,10 @@
 
 const int Label::NO_LABEL			= -1; 
 
-Label::Label(Column * column, const std::string &label, int value, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order, int id)
+Label::Label(Column * column, const std::string &label, int value, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order, int id, ValueMarker marker)
 : DataSetBaseNode(dataSetBaseNodeType::label, column), _column(column)
 {
-	setInformation(column, id, order, label, value, filterAllows, description, originalValue);
+	setInformation(column, id, order, label, value, filterAllows, description, originalValue, marker);
 
 	if(id == -1)	dbCreate();
 	else			_dbId = id;
@@ -39,7 +39,7 @@ void Label::dbCreate()
 		return;
 	
 	assert(_dbId == -1);
-	_dbId = db().labelAdd(_column->id(), _intsId, _label, _filterAllows, _description, _originalValue.toStyledString());
+	_dbId = db().labelAdd(_column->id(), _intsId, _label, _filterAllows, _description, _originalValue.toStyledString(), int(_marker));
 }
 
 void Label::dbLoad(int labelId)
@@ -53,13 +53,17 @@ void Label::dbLoad(int labelId)
 		_dbId = labelId;
 
 	int columnId;
+	int marker = int(ValueMarker::Plain);
 
 	std::string origValJsonStr;
-	db().labelLoad(labelId, columnId, _intsId, _label, _filterAllows, _description, origValJsonStr, _order, _userAdded);
+	db().labelLoad(labelId, columnId, _intsId, _label, _filterAllows, _description, origValJsonStr, _order, _userAdded, marker);
 
 	Json::Value originalValue = Json::nullValue;
 	Json::Reader().parse(origValJsonStr, originalValue);
 	_setOriginalValue(originalValue);
+
+	//after _setOriginalValue: the DB's marker wins over the derivation (see setInformation)
+	_marker = marker >= int(ValueMarker::Plain) && marker <= int(ValueMarker::Seconds) ? ValueMarker(marker) : ValueMarker::Plain;
 }
 
 void Label::dbUpdate()
@@ -73,16 +77,18 @@ void Label::dbUpdate()
 		dbCreate();
 	else
 	{
-		db().labelSet(_dbId, _column->id(), _intsId, _label, _filterAllows, _description, _originalValue.toStyledString(), _userAdded);
+		db().labelSet(_dbId, _column->id(), _intsId, _label, _filterAllows, _description, _originalValue.toStyledString(), _userAdded, int(_marker));
 		_column->incRevision();
 	}
 }
 
-void Label::setInformation(Column * column, int id, int order, const std::string &label, int value, bool filterAllows, const std::string & description, const Json::Value & originalValue)
+void Label::setInformation(Column * column, int id, int order, const std::string &label, int value, bool filterAllows, const std::string & description, const Json::Value & originalValue, ValueMarker marker)
 {
 	assert(_column == column);
 
 	_setOriginalValue(originalValue);
+
+	_marker = marker;	//after _setOriginalValue: an explicit marker (from the DB or a copy) wins over the derivation
 
 	_intsId			= value;
 	_filterAllows	= filterAllows;
@@ -122,6 +128,8 @@ Json::Value Label::serialize(bool forCompare) const
 	json["filterAllows"]	= _filterAllows;
 	json["description"]		= _description;
 	json["originalValue"]	= !forCompare ? _originalValue : originalValueAsString();
+	if(!forCompare)
+		json["marker"]		= int(_marker);	//storage v2: the unit of a numeric original must survive undo/copy snapshots; like Column::jsonForCompare's currencyCode/timezone, it is deliberately not part of the compared shape
 
 	return json;
 }
@@ -161,11 +169,16 @@ bool Label::setLabel(const std::string & label)
 void Label::_setOriginalValue(const Json::Value & originalValue)
 {
 	_originalValue			= originalValue;
-	
+
 	if(_originalValue.toStyledString() == "null\n")
 		_originalValue		= ""; //NaN gets converted into null by json cause the format sucks
-		
+
 	ColumnUtils::getDoubleValue(originalValueAsString(false, true), _dblValue);
+
+	//Storage v2: a numeric original carries the column's unit as it was when the value was
+	//written (the label-side sibling of the value-storage marker). Load sites (setInformation,
+	//dbLoad) overwrite this with the persisted marker afterwards; user edits re-derive it here.
+	_marker = std::isnan(_dblValue) ? ValueMarker::Plain : _column->_defaultMarkerForType();
 }
 
 
@@ -375,11 +388,26 @@ std::string Label::getValue(bool fancyEmptyValue, bool ignoreEmptyValue, bool se
 {
 	if(asType == columnType::unknown)
 		asType = _column->type();
-	
-	if (columnTypeIsNumeric(asType))
-		return _column->doubleToDisplayString(originalValueAsDouble(), fancyEmptyValue, ignoreEmptyValue, sepas, asType);
 
-	return originalValueAsString(fancyEmptyValue, ignoreEmptyValue);	
+	if (columnTypeIsNumeric(asType))
+	{
+		//Storage v2 (interpretation at read), exactly like the column's own value read: a numeric
+		//original is interpreted per its marker, a text original parses lazily as the target
+		//type. The label-index views must render what the data grid renders.
+		double dbl = _column->_interpretCellAsType(originalValueAsDouble(), _marker, asType);
+
+		if(std::isnan(dbl))
+		{
+			const std::string raw = originalValueAsString(false, true);
+
+			if(!raw.empty() && !_column->isEmptyValue(raw))
+				_column->_parseStoredStringForType(raw, asType, dbl);
+		}
+
+		return _column->doubleToDisplayString(dbl, fancyEmptyValue, ignoreEmptyValue, sepas, asType);
+	}
+
+	return originalValueAsString(fancyEmptyValue, ignoreEmptyValue);
 }
 
 std::string Label::getLabel(bool ignoreEmptyValue) const
