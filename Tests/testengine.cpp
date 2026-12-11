@@ -596,6 +596,9 @@ void TestEngine::testReloadNeverReportsEmptyColumnNames()
 	DatabaseInterface::singleton()->dataSetIncRevision(_data->id());
 	_data->checkForUpdates();
 
+	//Without this the loop below would silently pass when no datasetChanged is emitted at all.
+	QVERIFY2(dsChangedSpy.count() >= 1, "The reload emitted no datasetChanged: nothing was checked");
+
 	for(int i = 0; i < dsChangedSpy.count(); i++)
 	{
 		const QVariantList	args	= dsChangedSpy.at(i);

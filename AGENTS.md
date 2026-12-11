@@ -27,8 +27,9 @@ xvfb-run build/Tests/JASPTest testSyncerStartStopFileSyncing  # single test by n
 ctest -R testDataImport --output-on-failure             # or via ctest
 ```
 
-Test names (use `-functions` on binary to list all). There are TWELVE test executables (the `qt_add_executable` targets in `Tests/CMakeLists.txt`) — verify against ALL of them:
+Test names (use `-functions` on binary to list all). There are THIRTEEN test executables (the `qt_add_executable` targets in `Tests/CMakeLists.txt`) — verify against ALL of them:
 - `JASPTest` — data import + syncer tests (slots in `Tests/testall.{h,cpp}`); also hosts the CLI sync-chain tests (`testCliSyncExportChain*`, `testCliSyncExportWaitsForAnalysesToSettle`), which construct a real `MainWindow` in backendless mode, without QML UI or R engines (set `JASP_TEST_BACKENDLESS=1` / see `_newMainWindowWithExitSpy` in Tests/testall.cpp)
+- `JASPTestEditing` — the data-editing regression suite (slots in `Tests/testediting.{h,cpp}`): drives a real `MainWindow` backendless (like `JASPTest`'s CLI tests) WITH the QML data view, and pins that every editing action becomes visible and survives undo/redo
 - `JASPTestParsedArgs` — command-line argument parsing (depends on `JASPDesktopLib`); PRO-only flags are exercised in both modes via `AppInfo::setProMode`, no PRO build required
 - `JASPTestEngine` — engine integration tests
 - `JASPTestDebugData`, `JASPTestCsvPrev`, `JASPTestDbMigration`, `JASPQuickTest`
@@ -44,8 +45,9 @@ Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails o
 To build and run everything in one go (Linux; on macOS drop `xvfb-run`, `QT_QPA_PLATFORM=offscreen` suffices):
 
 ```bash
-cmake --build build --target JASPEngine JASPTest JASPTestParsedArgs JASPTestEngine JASPTestEngineImages JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext JASPTestBatchResult JASPTestBatchInputsModel JASPTestJsonDiff
+cmake --build build --target JASPEngine JASPTest JASPTestEditing JASPTestParsedArgs JASPTestEngine JASPTestEngineImages JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext JASPTestBatchResult JASPTestBatchInputsModel JASPTestJsonDiff
 xvfb-run build/Tests/JASPTest
+xvfb-run build/Tests/JASPTestEditing
 xvfb-run build/Tests/JASPTestParsedArgs
 xvfb-run build/Tests/JASPTestEngine
 xvfb-run build/Tests/JASPTestEngineImages

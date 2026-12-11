@@ -29,6 +29,12 @@ private slots:
 	//undoing it restores the old value in the view as well.
 	void testCellEditBecomesVisible();
 
+	//The in-cell editor round trip through REAL keys: F2 opens the editor on the current cell,
+	//typing goes into it, Return commits-and-moves-down (an undoable edit like any other), and
+	//Escape cancels without writing. The suites otherwise commit through setData directly - this
+	//pins the editor's own key contract.
+	void testCellEditorKeysCommitAndCancel();
+
 	//THE reported bug: a paste whose rectangle fits entirely inside the existing data used to emit
 	//no model signal at all, so the view kept showing the old values until some unrelated reset.
 	void testSameSizePasteBecomesVisible();

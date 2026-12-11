@@ -5640,28 +5640,30 @@ void TestAll::testDataSetSelectionSurfaceMap()
 			 "the old title is gone from the surface immediately");
 }
 
+//The 5x3 grid both the keyboard-navigation and the mouse-selection tests run on: column 1 has a
+//blank gap in rows 1-2 so the Ctrl+arrow edge-jump has something to jump over, and the mouse test
+//gets the same shape.
+class TinyTableModel : public QAbstractTableModel
+{
+public:
+	int			rowCount(	const QModelIndex & = {})		const	override	{ return 5;	}
+	int			columnCount(const QModelIndex & = {})		const	override	{ return 3;	}
+	QVariant	data(		const QModelIndex & idx, int role = Qt::DisplayRole) const	override
+	{
+		if(role != Qt::DisplayRole)
+			return QVariant();
+
+		static const char * vals[5][3] = {	{ "a",	"1",	"x"	},
+											{ "b",	"",		"y"	},
+											{ "c",	"",		"z"	},
+											{ "d",	"4",	"w"	},
+											{ "e",	"5",	"v"	} };
+		return vals[idx.row()][idx.column()];
+	}
+};
+
 void TestAll::testDataSetViewKeyboardNavigation()
 {
-	//5x3 grid; column 1 has a blank gap in rows 1-2 so the Ctrl+arrow edge-jump has something to jump over
-	class TinyTableModel : public QAbstractTableModel
-	{
-	public:
-		int			rowCount(	const QModelIndex & = {})		const	override	{ return 5;	}
-		int			columnCount(const QModelIndex & = {})		const	override	{ return 3;	}
-		QVariant	data(		const QModelIndex & idx, int role = Qt::DisplayRole) const	override
-		{
-			if(role != Qt::DisplayRole)
-				return QVariant();
-
-			static const char * vals[5][3] = {	{ "a",	"1",	"x"	},
-												{ "b",	"",		"y"	},
-												{ "c",	"",		"z"	},
-												{ "d",	"4",	"w"	},
-												{ "e",	"5",	"v"	} };
-			return vals[idx.row()][idx.column()];
-		}
-	};
-
 	TinyTableModel		model;
 	DataSetViewBase		view;
 
@@ -5766,16 +5768,12 @@ void TestAll::testDataSetViewFindWrapsAndRespectsFilters()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("find.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom,nom2\n"
-					  "1,apple,pear\n"
-					  "2,pear,APPLE\n"
-					  "3,banana,apple\n"
-					  "4,cherry,grape\n"
-					  "5,apple,kiwi\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom,nom2\n"
+				  "1,apple,pear\n"
+				  "2,pear,APPLE\n"
+				  "3,banana,apple\n"
+				  "4,cherry,grape\n"
+				  "5,apple,kiwi\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -5870,7 +5868,7 @@ void TestAll::testDataSetViewFindWrapsAndRespectsFilters()
 	dataSet->addFilter();	//"Filter 0", now shown
 	Filter * filter0 = dataSet->shownFilter();
 	QVERIFY(filter0);
-	filter0->setFilterVector(boolvec{ false, false, true, true, true, true });
+	filter0->setFilterVector(boolvec{ false, false, true, true, true });	//one entry per row: 5 rows, first two hidden
 	dataSet->refresh();	//the mask changed outside a filter run: let the view re-select the rows
 	QTRY_COMPARE(table.rowCount(), 3);
 
@@ -5981,16 +5979,12 @@ void TestAll::testDataSetViewReplaceCurrentAndAll()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("replaceall.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom\n"
-					  "1,apple\n"
-					  "2,pear\n"
-					  "3,apple\n"
-					  "4,APRICOT\n"
-					  "5,apple pie\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,apple\n"
+				  "2,pear\n"
+				  "3,apple\n"
+				  "4,APRICOT\n"
+				  "5,apple pie\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6055,19 +6049,15 @@ void TestAll::testDataSetViewGoToRowAndColumn()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("goto.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom\n"
-					  "1,a\n"
-					  "2,b\n"
-					  "3,c\n"
-					  "4,d\n"
-					  "5,e\n"
-					  "6,f\n"
-					  "7,g\n"
-					  "8,h\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,a\n"
+				  "2,b\n"
+				  "3,c\n"
+				  "4,d\n"
+				  "5,e\n"
+				  "6,f\n"
+				  "7,g\n"
+				  "8,h\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6155,17 +6145,13 @@ void TestAll::testDataSetTableModelRowSort()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("rowsort.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom,ord\n"
-					  "3,pear,low\n"
-					  "1,apple,high\n"
-					  ",banana,mid\n"
-					  "2,apple,low\n"
-					  "5,,high\n"
-					  "4,cherry,mid\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6289,17 +6275,13 @@ void TestAll::testExpandProxyMappingWithFilterAndSort()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("mapping.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom,ord\n"
-					  "3,pear,low\n"
-					  "1,apple,high\n"
-					  ",banana,mid\n"
-					  "2,apple,low\n"
-					  "5,,high\n"
-					  "4,cherry,mid\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6341,7 +6323,10 @@ void TestAll::testExpandProxyMappingWithFilterAndSort()
 	//storage AND sorted order after the removal above).
 	table.setColumnFilter("ord");
 	QCOMPARE(table.columnCount(), 1);
-	QTest::qWait(10);	//the queued re-sort after the removal has landed
+	//The queued re-sort after the removal has landed. Shown column 0 is "ord" now (the columnfilter),
+	//and shown row 1 discriminates the two orders: sorted it is raw row 5 ("mid"), stale storage
+	//order would still show raw row 1 ("high") there.
+	QTRY_COMPARE(expanded.data(expanded.index(1, 0), int(dataPkgRoles::value)).toString(), QString("mid"));
 	QVERIFY(expanded.setData(expanded.index(0, 0), QVariant("mid"), 0));
 	QCOMPARE(dataSet->data(dataSet->index(0, 2), int(dataPkgRoles::value)).toString(), QString("mid"));
 
@@ -6374,17 +6359,13 @@ void TestAll::testFilterSortPerFilterAndView()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("filtersortview.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num\n"
-					  "3\n"
-					  "1\n"
-					  "\n"
-					  "2\n"
-					  "5\n"
-					  "4\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "\n"
+				  "2\n"
+				  "5\n"
+				  "4\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6512,14 +6493,10 @@ void TestAll::testFilterSortFollowsColumnRename()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("sortrename.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,other\n"
-					  "3,30\n"
-					  "1,20\n"
-					  "2,10\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,other\n"
+				  "3,30\n"
+				  "1,20\n"
+				  "2,10\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6609,17 +6586,13 @@ void TestAll::testFilterSortUndo()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("filtersortundo.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num\n"
-					  "3\n"
-					  "1\n"
-					  "\n"
-					  "2\n"
-					  "5\n"
-					  "4\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "\n"
+				  "2\n"
+				  "5\n"
+				  "4\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6681,17 +6654,13 @@ void TestAll::testSortedDeliveryOrderMatchesView()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("sorteddelivery.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom,ord\n"
-					  "3,pear,low\n"
-					  "1,apple,high\n"
-					  ",banana,mid\n"
-					  "2,apple,low\n"
-					  "5,,high\n"
-					  "4,cherry,mid\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6792,17 +6761,13 @@ void TestAll::testSortedDeliveryThroughRBridgeRead()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("sorteddeliveryread.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom,ord\n"
-					  "3,pear,low\n"
-					  "1,apple,high\n"
-					  ",banana,mid\n"
-					  "2,apple,low\n"
-					  "5,,high\n"
-					  "4,cherry,mid\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom,ord\n"
+				  "3,pear,low\n"
+				  "1,apple,high\n"
+				  ",banana,mid\n"
+				  "2,apple,low\n"
+				  "5,,high\n"
+				  "4,cherry,mid\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6835,6 +6800,16 @@ void TestAll::testSortedDeliveryThroughRBridgeRead()
 	colHeaders[0].name = strdup("num");	colHeaders[0].type = int(columnType::scale);
 	colHeaders[1].name = strdup("nom");	colHeaders[1].type = int(columnType::nominal);
 	colHeaders[2].name = strdup("ord");	colHeaders[2].type = int(columnType::ordinal);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked names/columns - the next rbridge test would otherwise dereference them.
+	auto rbridgeCleanup = qScopeGuard([&colHeaders]()
+	{
+		for(int c = 0; c < 3; c++)
+			free(colHeaders[c].name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
 
 	RBridgeColumn * read = nullptr;
 	try { read = rbridge_readDataSet(colHeaders, 3, true); }
@@ -6893,11 +6868,24 @@ void TestAll::testSortedDeliveryThroughRBridgeRead()
 		QVERIFY(std::isnan(read[0].doubles[2]));	//raw row 3 (1-based) holds the empty num
 	}
 
-	for(int c = 0; c < 3; c++)
-		free(colHeaders[c].name);
-
+	//And editing the sort column re-sorts the DELIVERY too: the cached mapping is stamped against
+	//the dataset revision, so the next read after a committed edit must reflect the new order,
+	//not serve the stale permutation. The view's shown order (what the read must match) comes
+	//from the same SortedData, so the two cannot drift.
 	freeRBridgeColumns();
-	rbridge_setDataBridge(nullptr);
+	defaultFilter->setSortQ("num", true);
+	QVERIFY(dataSet->setData(dataSet->index(1, 0), "9", Qt::EditRole));	//raw row 1 held the "1": it now sorts last
+
+	read = rbridge_readDataSet(colHeaders, 3, true);
+	QVERIFY(read);
+
+	{
+		QList<int> rowNumbers;
+		for(size_t r = 0; r < read[3].nbRows; r++)
+			rowNumbers << read[3].ints[r];
+
+		QCOMPARE(rowNumbers, (QList<int>{ 4, 1, 6, 5, 2, 3 }));	//2,3,4,5,9 (the edited "1" is now "9" at raw row 1) then the empty row last
+	}
 }
 
 void TestAll::testSortedDeliveryWithLaggingMaskFallsBack()
@@ -6916,15 +6904,11 @@ void TestAll::testSortedDeliveryWithLaggingMaskFallsBack()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("laggingmask.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num\n"
-					  "3\n"
-					  "1\n"
-					  "2\n"
-					  "5\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "2\n"
+				  "5\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -6951,6 +6935,15 @@ void TestAll::testSortedDeliveryWithLaggingMaskFallsBack()
 	RBridgeColumnType colHeaders[1];
 	colHeaders[0].name = strdup("num");	colHeaders[0].type = int(columnType::scale);
 
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked name/columns - the next rbridge test would otherwise dereference them.
+	auto rbridgeCleanup = qScopeGuard([&colHeaders]()
+	{
+		free(colHeaders[0].name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
 	RBridgeColumn * read = nullptr;
 	try { read = rbridge_readDataSet(colHeaders, 1, true); }
 	catch(const std::exception & e) { QFAIL(qPrintable(QString("rbridge_readDataSet threw: %1").arg(e.what()))); }
@@ -6962,11 +6955,6 @@ void TestAll::testSortedDeliveryWithLaggingMaskFallsBack()
 	QCOMPARE(read[1].nbRows, size_t(4));
 	QCOMPARE(QList<int>(read[1].ints, read[1].ints + 4), (QList<int>{ 2, 3, 1, 4 }));
 	QCOMPARE(QList<double>(read[0].doubles, read[0].doubles + 4), (QList<double>{ 1, 2, 3, 5 }));
-
-	free(colHeaders[0].name);
-
-	freeRBridgeColumns();
-	rbridge_setDataBridge(nullptr);
 }
 
 void TestAll::_sortedDeliveryTimingTest(bool useDebugCsv)
@@ -7028,6 +7016,15 @@ void TestAll::_sortedDeliveryTimingTest(bool useDebugCsv)
 	RBridgeColumnType colHeader;
 	colHeader.name = strdup(colName);
 	colHeader.type = int(columnType::scale);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked name/columns - the next rbridge test would otherwise dereference them.
+	auto rbridgeCleanup = qScopeGuard([&colHeader]()
+	{
+		free(colHeader.name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
 
 	QElapsedTimer timer;
 
@@ -7096,10 +7093,6 @@ void TestAll::_sortedDeliveryTimingTest(bool useDebugCsv)
 			   << "| repeat avg (" << orderRepeats << "):" << repeatOrderUs << "us"
 			   << "| rbridge_readDataSet first:" << firstReadNs / 1000.0 << "us"
 			   << "| repeat avg (" << readRepeats << "):" << repeatReadUs << "us";
-
-	free(colHeader.name);
-	freeRBridgeColumns();
-	rbridge_setDataBridge(nullptr);
 }
 
 void TestAll::testSortedDeliveryTimingDebugDataset()
@@ -7125,17 +7118,13 @@ void TestAll::testSortedWriteBackUnscrambles()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("sortedwriteback.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num\n"
-					  "3\n"
-					  "1\n"
-					  "\n"			//empty num: would sort last, but its row is filtered out
-					  "2\n"
-					  "5\n"
-					  "4\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "\n"			//empty num: would sort last, but its row is filtered out
+				  "2\n"
+				  "5\n"
+				  "4\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -7167,6 +7156,14 @@ void TestAll::testSortedWriteBackUnscrambles()
 	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
 	rbridge_setDataBridge(&bridge);
 
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object - the next rbridge test would otherwise dereference it.
+	auto rbridgeCleanup = qScopeGuard([]()
+	{
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
 	//The analysis writes one value per DELIVERED row (the shape of R's data frame after a sorted read)
 	std::vector<std::string> values;
 	for(size_t i = 0; i < delivery.size(); i++)
@@ -7183,8 +7180,6 @@ void TestAll::testSortedWriteBackUnscrambles()
 	//And the filtered-out rows keep their empty value
 	QCOMPARE(dataSet->data(dataSet->index(2, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
 	QCOMPARE(dataSet->data(dataSet->index(5, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
-
-	rbridge_setDataBridge(nullptr);
 }
 
 void TestAll::testSelectionStats()
@@ -7245,14 +7240,10 @@ void TestAll::testSortWithSelectionSurvives()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("sortselection.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom\n"
-					  "3,pear\n"
-					  "1,apple\n"
-					  "2,banana\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "3,pear\n"
+				  "1,apple\n"
+				  "2,banana\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -7306,26 +7297,7 @@ void TestAll::testSortWithSelectionSurvives()
 
 void TestAll::testDataSetViewMouseSelection()
 {
-	//5x3 grid, same shape as the navigation test
-	class TinyTableModel : public QAbstractTableModel
-	{
-	public:
-		int			rowCount(	const QModelIndex & = {})		const	override	{ return 5;	}
-		int			columnCount(const QModelIndex & = {})		const	override	{ return 3;	}
-		QVariant	data(		const QModelIndex & idx, int role = Qt::DisplayRole) const	override
-		{
-			if(role != Qt::DisplayRole)
-				return QVariant();
-
-			static const char * vals[5][3] = {	{ "a",	"1",	"x"	},
-												{ "b",	"",		"y"	},
-												{ "c",	"",		"z"	},
-												{ "d",	"4",	"w"	},
-												{ "e",	"5",	"v"	} };
-			return vals[idx.row()][idx.column()];
-		}
-	};
-
+	//5x3 grid, same shape as the navigation test (shared TinyTableModel above)
 	TinyTableModel model;
 	DataSetViewBase view;
 
@@ -7456,14 +7428,10 @@ void TestAll::testDataSetPlainEditEmitsScopedDataChanged()
 
 	//scale: plain values; empty: all missing, so typing into it flips the type (structural)
 	const QString csvPath = tempDir.filePath("scopededit.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("scale,empty\n"
-					  "1,\n"
-					  "2,\n"
-					  "3,\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "scale,empty\n"
+				  "1,\n"
+				  "2,\n"
+				  "3,\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -7533,7 +7501,9 @@ void TestAll::testDataSetPlainEditEmitsScopedDataChanged()
 	QCOMPARE(dataChangedSpy.last().at(1).toModelIndex().column(),		scaleCol);
 
 	//A structural edit (first value into the all-empty column flips its type and adds a label)
-	//keeps the full reset.
+	//keeps the full reset. (The type flip currently announces itself through two resets - the
+	//refresh here plus a second one from the type-flip machinery; tightening that to one is a
+	//possible optimization, not pinned here.)
 	QVERIFY(dataSet->setData(dataSet->index(0, dataSet->getColumnIndex("empty")), "abc", Qt::EditRole));
 	QVERIFY(resetSpy.count() >= 1);
 }
@@ -7546,15 +7516,11 @@ void TestAll::testUndoCommandsLandInDataSet()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("undocommands.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom\n"
-					  "1,a\n"
-					  "2,b\n"
-					  "3,c\n"
-					  "4,d\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,a\n"
+				  "2,b\n"
+				  "3,c\n"
+				  "4,d\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -7618,15 +7584,11 @@ void TestAll::testEditsAnnounceCorrectSignals()
 	QVERIFY(tempDir.isValid());
 
 	const QString csvPath = tempDir.filePath("signals.csv");
-	{
-		QFile csvFile(csvPath);
-		QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
-		csvFile.write("num,nom\n"
-					  "1,a\n"
-					  "2,b\n"
-					  "3,c\n"
-					  "4,d\n");
-	}
+	QVERIFY(_writeTextFile(csvPath, "num,nom\n"
+				  "1,a\n"
+				  "2,b\n"
+				  "3,c\n"
+				  "4,d\n"));
 
 	CSVImporter importer;
 	DataSet * dataSet = _pkg->workspace()->createDataSet();
@@ -7679,7 +7641,7 @@ void TestAll::testEditsAnnounceCorrectSignals()
 	dataChangedSpy.clear();
 	resetSpy.clear();
 	stack->pushCommand(new PasteSpreadsheetCommand(dataSet, 4, 0, block, {}, {}, {}));
-	QVERIFY(resetSpy.count() >= 1);
+	QCOMPARE(resetSpy.count(), 1);	//rows-only growth: exactly one reset, no double-announce
 	QCOMPARE(dataSet->rowCount(), 6);
 
 	//4. An edit in a column with an active label filter: the row mask may change, so this is
@@ -7692,7 +7654,7 @@ void TestAll::testEditsAnnounceCorrectSignals()
 	dataChangedSpy.clear();
 	resetSpy.clear();
 	QVERIFY(dataSet->setData(dataSet->index(0, 1), "c", Qt::EditRole));
-	QVERIFY(resetSpy.count() >= 1);
+	QCOMPARE(resetSpy.count(), 1);	//the label-filter structural edit: exactly one reset
 }
 
 void TestAll::testQualifiedColumnRefParseRenderRoundTrip()

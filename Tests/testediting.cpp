@@ -81,10 +81,10 @@ void TestEditing::cleanupTestCase()
 
 void TestEditing::_loadDebugCsv()
 {
-	UndoStack::singleton()->clear(); //fresh undo history per test
-
 	//Load a dataset the way production does: into the package owned by MainWindow, mark it as the
 	//shown dataset and then notify the UI (newDataLoaded -> MainWindow::populateUIfromDataSet).
+	//The new dataset carries its own fresh (empty) undo stack, which setShownDataSet makes current,
+	//so every test starts with clean undo history without touching any other stack.
 	DataSet * dataSet = DataSetPackage::pkg()->createDataSet();
 	QVERIFY(dataSet != nullptr);
 
@@ -232,6 +232,62 @@ void TestEditing::testCellEditBecomesVisible()
 	QCOMPARE(_view->shownText(0, colFacGender), QString("m"));
 	expanded->undo();
 	QCOMPARE(_view->shownText(2, colContNormal), QString("1.576301642"));
+}
+
+void TestEditing::testCellEditorKeysCommitAndCancel()
+{
+	_loadDebugCsv();
+
+	const int maxCol = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(maxCol >= 0);
+
+	//Click a real cell so the grid owns the keyboard, then open the in-cell editor with F2
+	QQuickWindow * window = _view->window();
+	int row = -1, col = -1;
+	QPointF center;
+	QVERIFY2(findStableCell(_view, _dataSet->rowCount() - 1, maxCol, row, col, center), "no stable cell found");
+
+	sendWindowMouseEvent(window, QEvent::MouseButtonPress,	center, Qt::LeftButton, Qt::LeftButton);
+	sendWindowMouseEvent(window, QEvent::MouseButtonRelease, center, Qt::NoButton,	Qt::LeftButton);
+	QCOMPARE(_view->currentRow(), row);
+	QCOMPARE(_view->currentCol(), col);
+
+	const QString wasShown	= _view->shownText(row, col);
+	const QString wasData	= _dataSet->data(_dataSet->index(row, col)).toString();
+
+	QTest::keyClick(window, Qt::Key_F2);
+	QTRY_VERIFY(_view->editing());
+
+	//Typing goes into the editor; F2 edits IN PLACE with the caret at the end of the existing
+	//content (Excel semantics), so the typed digits land after what was there. Return commits
+	//and moves down one cell.
+	QTest::keyClick(window, Qt::Key_4);
+	QTest::keyClick(window, Qt::Key_2);
+	QTest::keyClick(window, Qt::Key_Return);
+	QVERIFY2(!_view->editing(), "the editor did not close on Return");
+	QCOMPARE(_view->currentRow(), row + 1);
+	QCOMPARE(_dataSet->data(_dataSet->index(row, col)).toString(), wasData + "42");
+	QCOMPARE(_view->shownText(row, col), wasData + "42");
+
+	//...and it was an undoable edit, like every commit
+	expandedModelOf(_view)->undo();
+	QCOMPARE(_view->shownText(row, col), wasShown);
+	QCOMPARE(_dataSet->data(_dataSet->index(row, col)).toString(), wasData);
+
+	//Escape cancels: what was typed is gone, the cell keeps its value, the current cell stays
+	QTest::keyClick(window, Qt::Key_F2);
+	QTRY_VERIFY(_view->editing());
+	const int cancelRow = _view->currentRow(), cancelCol = _view->currentCol();
+	const QString beforeEscape = _dataSet->data(_dataSet->index(cancelRow, cancelCol)).toString();
+	QTest::keyClick(window, Qt::Key_9);
+	QTest::keyClick(window, Qt::Key_9);
+	QTest::keyClick(window, Qt::Key_9);
+	QTest::keyClick(window, Qt::Key_Escape);
+	QVERIFY2(!_view->editing(), "the editor did not close on Escape");
+	QCOMPARE(_view->currentRow(), cancelRow);
+	QCOMPARE(_view->currentCol(), cancelCol);
+	QCOMPARE(_dataSet->data(_dataSet->index(cancelRow, cancelCol)).toString(), beforeEscape);
+	QCOMPARE(_view->shownText(cancelRow, cancelCol), beforeEscape);
 }
 
 void TestEditing::testSameSizePasteBecomesVisible()
