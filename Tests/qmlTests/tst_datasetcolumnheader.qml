@@ -182,9 +182,10 @@ TestCase
 		headerHolder = null;
 	}
 
-	//EXPECTED TO FAIL until the MouseArea anchors to something in its own scope again (e.g.
-	//colIconArea.right, like headerTextItem does): the nephew anchor to colIcon.right is ignored,
-	//so the MouseArea has no geometry and the double-click is dead everywhere on the header.
+	//Fixed in this PR: the MouseArea anchors to colIconArea.right (a legal sibling anchor), like
+	//headerTextItem does. If this fails again, the nephew anchor to colIcon.right crept back in:
+	//QML silently ignores it, the MouseArea gets no geometry and the double-click is dead
+	//everywhere on the header.
 	function test_doubleclick_mousearea_has_geometry()
 	{
 		var header = theHeader();
@@ -201,7 +202,6 @@ TestCase
 
 	//Same repro through the user-visible effect: a double-click on the header body must toggle
 	//columnModel.visible. With zero width the event never reaches the MouseArea.
-	//EXPECTED TO FAIL for the same reason as test_doubleclick_mousearea_has_geometry.
 	function test_doubleclick_toggles_variable_window()
 	{
 		var header = theHeader();

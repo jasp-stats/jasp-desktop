@@ -166,8 +166,8 @@ void DatabaseInterface::upgradeDBFromVersion(Version originalVersion)
 	//rather than in the file's version number: release builds and development builds of this branch
 	//both stamp jaspVersion 1.0.0, so the manifest cannot tell a pre-marker database from an
 	//already-re-encoded one - the stamp travels inside the sqlite file and is exact. The reader
-	//honors the flag until the one-time re-encode (Workspace::upgradeLegacyStorageCells) has
-	//re-encoded every loaded column, after which the database is stamped and read normally.
+	//honors the flag until the one-time re-encode is done: Workspace::dbLoad re-encodes every
+	//loaded column after its first (legacy) read and stamps the database via storageCellsUpgraded.
 	_legacyCellReading = _storageVersion() < 2;
 
 	if(_legacyCellReading)
@@ -181,9 +181,9 @@ int DatabaseInterface::_storageVersion()
 	return runStatementsId("PRAGMA user_version;");
 }
 
-/// The one-time re-encode of a legacy database is done (Workspace::upgradeLegacyStorageCells wrote
-/// every loaded column back through the storage-v2 writer): stamp the database as v2 and read
-/// markers normally from now on.
+/// The one-time re-encode of a legacy database is done (Workspace::dbLoad wrote every loaded
+/// column back through the storage-v2 writer): stamp the database as v2 and read markers
+/// normally from now on.
 void DatabaseInterface::storageCellsUpgraded()
 {
 	runStatements("PRAGMA user_version = 2;");

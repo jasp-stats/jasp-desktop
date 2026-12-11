@@ -4576,8 +4576,9 @@ void TestAll::testStorageMarkersFollowRowOps()
 ///(DataSetViewBase::modelHeaderDataChanged). setCurrencyCode/setTimezone announced none of that
 ///on the DataSet (the Column's own reset reaches nothing, data()->refresh(false) emits a bare
 ///reset, and the width caches were not recomputed although the rendered strings change shape).
-///EXPECTED TO FAIL until the metadata path announces the change like a cell edit does
-///(dataChanged covering the cells, headerDataChanged, recomputed widths).
+///Fixed in this PR: setCurrencyCode/setTimezone now recompute the width caches, refresh and
+///announce through emitColumnChanged (dataChanged with DisplayRole + headerDataChanged).
+///The test pins that fix as a regression guard.
 void TestAll::testMetadataChangeRepaintsCells()
 {
 	//The interface locale hooks make doubleToDisplayString render currency/timezone-aware, just
@@ -4757,7 +4758,7 @@ void TestAll::testCurrencySymbolDoesNotStealSharedCodes()
 ///DataSet::headerData() has no case for it, so the header context property is always an invalid
 ///QVariant and the symbol never shows in the header (the glyph even turns "on" because
 ///`undefined !== ""` holds in QML, showing an empty Text).
-///EXPECTED TO FAIL until headerData serves the role.
+///Fixed in this PR (headerData serves the role, "" for non-currency columns): regression guard.
 void TestAll::testHeaderDataReturnsCurrencySymbol()
 {
 	QVERIFY(_newPkgWithDataSet());
@@ -4791,7 +4792,9 @@ void TestAll::testHeaderDataReturnsCurrencySymbol()
 ///So every currency column without a (known) code - a manually picked currency type, ODS currency
 ///columns, SPSS custom currencies CCA-CCE, a detected code the symbol map does not know (CNY!) -
 ///shows the code where the symbol should be.
-///EXPECTED TO FAIL until an empty/unknown code stops being handed to toCurrencyString as "".
+///Fixed in this PR: an empty/unknown code no longer reaches toCurrencyString as "" - the
+///currency callback falls back to the default-currency symbol, or the interface locale's own.
+///Regression guard.
 void TestAll::testCurrencyCellShowsSymbolNotCode()
 {
 	const auto localeGuard = interfaceLocale(QLocale(QLocale::German, QLocale::Germany));
@@ -4837,7 +4840,7 @@ void TestAll::testCurrencyCellShowsSymbolNotCode()
 ///role (dataset.cpp ~1657) derives the column width from them. After a type switch the displayed
 ///strings change shape (a date renders "2024-01-15", not "19737"), so the width must be
 ///recomputed - the data editor keeps showing the old, too narrow width today.
-///EXPECTED TO FAIL until setType (or changeType) recomputes the width caches.
+///Fixed in this PR: setType recomputes the width caches (_recomputeWidthCaches). Regression guard.
 void TestAll::testColumnTypeSwitchRecomputesColumnWidth()
 {
 	QVERIFY(_newPkgWithDataSet());
@@ -4875,7 +4878,8 @@ void TestAll::testColumnTypeSwitchRecomputesColumnWidth()
 ///testColumnTypeSwitchRecomputesColumnWidth). So a CSV-imported date/datetime column is sized
 ///over its raw stored numbers ("19737", 5 characters) instead of its formatted display
 ///("2024-01-15", 10 characters).
-///EXPECTED TO FAIL until the width is (re)measured with the type formatting applied.
+///Fixed in this PR: the width is measured over the value as its type shows it (the type-aware
+///parse in setValues runs before the measuring). Regression guard.
 void TestAll::testCsvImportTypedColumnsWidthFitsDisplay()
 {
 	if(_pkg)		delete _pkg;

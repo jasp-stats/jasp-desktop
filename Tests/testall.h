@@ -188,12 +188,12 @@ private slots:
 	void	testStorageQuotedNumberStringReadsAsDouble();	// the locale-change scenario: a quoted "1.5" loads as the double 1.5
 	void	testStorageMarkersFollowRowOps();				// insert/delete/setRowCount keep the parallel marker vector aligned
 
-	// Repro tests for the user-reported currency/date/datetime regressions (expected failures
-	// are marked in the comments on their implementations):
-	void	testHeaderDataReturnsCurrencySymbol();			// Issue 2: EXPECTED TO FAIL
+	// Repro tests for the user-reported currency/date/datetime regressions - all fixed in this
+	// PR: these pin the fixes as regression guards.
+	void	testHeaderDataReturnsCurrencySymbol();			// Issue 2
 	void	testCurrencyCellShowsSymbolNotCode();			// Issue 3
-	void	testColumnTypeSwitchRecomputesColumnWidth();	// Issue 4: EXPECTED TO FAIL
-	void	testCsvImportTypedColumnsWidthFitsDisplay();	// Issue 5: EXPECTED TO FAIL
+	void	testColumnTypeSwitchRecomputesColumnWidth();	// Issue 4
+	void	testCsvImportTypedColumnsWidthFitsDisplay();	// Issue 5
 
 	// Issue 8 (stale cells): after Column::setCurrencyCode/setTimezone the data editor kept
 	// rendering the old values until the user scrolled. The test pins the signal the view needs:

@@ -3,8 +3,11 @@
 #include "enumutilities.h"
 
 /// Appending new values to this enum is fine, but never insert/reorder existing ones:
-/// the ColumnEncoder mint assigns tokens in this order and the positional icon table
-/// (QColumnUtils::getColumnTypesWithIcons) is indexed by these values.
+/// the positional icon table (QColumnUtils::getColumnTypesWithIcons) is indexed by these values,
+/// and the ColumnEncoder mint assigns its tokens in this order. NB: every appended variant shifts
+/// all later columns' minted token indices - persisted result tokens keep decoding because the
+/// legacy decoder pins the RELEASED variant triple (ColumnEncoder::LEGACY_TYPED_VARIANTS), so a
+/// release that appends must pin its own triple the same way.
 DECLARE_ENUM(columnType,				unknown = 0, scale = 1, ordinal = 2, nominal = 3, nominalText = 4,
 										currency = 5, date = 6, datetime = 7);
 DECLARE_ENUM(columnTypeChangeResult,	changed, cannotConvertStringValueToInteger, cannotConvertStringValueToDouble, cannotConvertDoubleValueToInteger, generatedFromAnalysis, unknownError);
