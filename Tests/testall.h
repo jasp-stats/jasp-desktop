@@ -367,6 +367,11 @@ private slots:
 	// unscrambled over both the mask and the sort. Filtered-out rows keep their empty value.
 	void	testSortedWriteBackUnscrambles();
 
+	// The write side of the lagging-mask fallback: with the mask lagging the dataset the READ
+	// falls back to the raw unfiltered order, so the WRITE must be positional too - one value
+	// per raw row, nothing scrambled over the stale mask or the sort, nothing wiped.
+	void	testSortedWriteBackWithLaggingMaskWritesPositionally();
+
 	//Sorted-delivery timing: how long one sorted read (delivery order + rbridge_readDataSet)
 	//takes on the small debug.csv dataset and on a generated 100k-row random-float dataset,
 	//and what a repeat read costs on top of the first one (the first read builds the sort
@@ -388,6 +393,14 @@ private slots:
 	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
 	// ranges, skipping virtual cells, empty for a single cell.
 	void	testSelectionStats();
+
+	// A plain single-cell edit announces exactly one scoped dataChanged and NOTHING else: the
+	// queued re-sort it triggers (labelsReordered, sort or no sort) must not end in
+	// layoutAboutToBeChanged/layoutChanged when the rebuilt permutation is identical - that
+	// churn would end every scoped edit with a full viewport rebuild. Under an active sort an
+	// edit that DOES move rows must still announce the layout change, and one that moves no row
+	// (stable sort, equal value) must not.
+	void	testPlainEditDoesNotChurnTheView();
 
 	// Reproduction of the macOS crash on sorting: any selection (the view always has one after a
 	// click) made the first-ever layout change on the stack (the row sort) crash inside

@@ -73,9 +73,10 @@ void RowSorter::build(const Column * column, int rowCount)
 
 		for(int row = 0; row < rowCount; row++)
 		{
-			//getLabel hands back EmptyValues::displayString() for empty rows when an NA-label is set
-			//(e.g. "."), which would sort as a normal string - so emptiness comes from getValue (which
-			//reliably yields "" for any empty value) and empty rows get the "" sentinel.
+			//Two lookups per row on purpose: emptiness comes from getValue (which reliably yields
+			//"" for any empty value, while getLabel hands back EmptyValues::displayString() for
+			//empty rows when an NA-label is set - e.g. "." - which would sort as a normal string),
+			//and the sort key comes from getLabel. The empty rows get the "" sentinel.
 			const bool empty = column->getValue(size_t(row), false, false, false).empty();
 			_labels[row] = empty ? QString() : tq(column->getLabel(size_t(row), false, true));
 		}

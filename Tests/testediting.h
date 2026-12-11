@@ -137,6 +137,13 @@ private slots:
 	// waits at its end.
 	void testFindReopensWithoutSelectingTheText();
 
+	// A find while a cell editor is open must commit & close it (navigation commits, like select()
+	// does). A find that leaves the editor open on a cell that is no longer the current one wedges
+	// the keyboard: keyPressEvent swallows every key while _editing is true, until a cell is
+	// clicked. The editor's text was already committed when the focus moved away; the find just
+	// has to close the zombie.
+	void testFindClosesAnOpenEditorAndKeepsTheKeyboardAlive();
+
 	// Opening the Replace row from the analysis mode switches to the data mode, where cells are editable.
 	void testReplaceSwitchesToDataMode();
 

@@ -1390,6 +1390,36 @@ void TestEditing::testFindReopensWithoutSelectingTheText()
 }
 
 
+void TestEditing::testFindClosesAnOpenEditorAndKeepsTheKeyboardAlive()
+{
+	_loadDebugCsv();
+
+	//Open the editor on a cell (the F2 path), then find. The editor's text was committed when
+	//the focus moved away, but the editor itself used to stay open on the old cell - and the
+	//grid then swallowed every key while _editing was true, until a cell was clicked.
+	_view->setCurrentCell(1, 1);
+	_view->startEditingCurrent();
+	QVERIFY(_view->editing());
+
+	QQuickItem * findBar = findDataFindBar(_view->window());
+	QVERIFY(findBar);
+	auto closeFindBar = qScopeGuard([&]() { findBar->setVisible(false); });
+
+	QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+	QTRY_VERIFY(findBar->isVisible());
+
+	//The find (what Enter in the find field does): navigation commits & closes the editor
+	QVERIFY(_view->findNext("1"));
+	QVERIFY2(!_view->editing(), "a find must close an open cell editor (navigation commits)");
+
+	//The keyboard is alive again: with the grid focused (a click on the grid background does
+	//this), Down must reach the navigation instead of being swallowed by the zombie edit
+	_view->forceActiveFocus();
+	const int rowBefore = _view->currentRow();
+	QTest::keyClick(_view->window(), Qt::Key_Down);
+	QCOMPARE(_view->currentRow(), rowBefore + 1);
+}
+
 void TestEditing::testReplaceSwitchesToDataMode()
 {
 	_loadDebugCsv();

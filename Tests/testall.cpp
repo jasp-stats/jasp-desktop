@@ -5756,6 +5756,24 @@ void TestAll::testDataSetViewKeyboardNavigation()
 	QApplication::sendEvent(&view, &endKey);
 	QCOMPARE(view.currentRow(), 4);		//End keeps the row...
 	QCOMPARE(view.currentCol(), 2);		//...and jumps to the edge of the data in it
+
+	//Ctrl+A keeps the ACTIVE cell as the selection anchor (Excel semantics): Shift+Arrow after
+	//Ctrl+A extends from the current cell, not from the top-left corner. Ctrl+A itself does not
+	//move the current cell.
+	//Ctrl+A keeps the ACTIVE cell as the selection anchor (Excel semantics): Shift+Arrow after
+	//Ctrl+A extends from the current cell, not from the top-left corner. Ctrl+A itself does not
+	//move the current cell.
+	view.setCurrentCell(1, 1);
+	QKeyEvent ctrlA(QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier);
+	QApplication::sendEvent(&view, &ctrlA);
+	QCOMPARE(view.currentRow(), 1);		//the active cell did not move
+	QCOMPARE(view.selectionMin(), QPoint(0, 0));
+	QCOMPARE(view.selectionMax(), QPoint(2, 4));	//everything selected
+
+	QKeyEvent shiftRight(QEvent::KeyPress, Qt::Key_Right, Qt::ShiftModifier);
+	QApplication::sendEvent(&view, &shiftRight);
+	QCOMPARE(view.selectionMin(), QPoint(1, 1));	//the anchor is the active cell (col 1, row 1)...
+	QCOMPARE(view.selectionMax(), QPoint(2, 1));	//...and the extension grew to the right of it
 }
 
 void TestAll::testDataSetViewFindWrapsAndRespectsFilters()
@@ -7435,6 +7453,151 @@ void TestAll::testSortedWriteBackUnscrambles()
 	//And the filtered-out rows keep their empty value
 	QCOMPARE(dataSet->data(dataSet->index(2, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
 	QCOMPARE(dataSet->data(dataSet->index(5, writtenCol), int(dataPkgRoles::value)).toString(), QString(""));
+}
+
+void TestAll::testSortedWriteBackWithLaggingMaskWritesPositionally()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	//The write side of the lagging-mask fallback: when the mask lags the dataset, the READ falls
+	//back to the raw unfiltered order (rbridge_readDataSetImpl), so the WRITE must be positional
+	//too - one value per raw row, exactly as delivered. Scattering over the sorted delivery order
+	//(or the stale mask) would assign values to the wrong rows and wipe the rows beyond it.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("laggingwriteback.csv");
+	QVERIFY(_writeTextFile(csvPath, "num\n"
+				  "3\n"
+				  "1\n"
+				  "2\n"
+				  "5\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
+
+	Column * colNum = dataSet->column(dataSet->getColumnIndex("num"));
+	QVERIFY(colNum);
+	colNum->setType(columnType::scale);
+
+	dataSet->insertColumn(dataSet->columnCount());
+	Column * written = dataSet->column(dataSet->columnCount() - 1);
+	QVERIFY(written);
+	written->setName("written");
+	written->setType(columnType::nominal);
+
+	//A named filter with a deliberately SHORT mask (2 entries for 4 rows) and a sort on it: the
+	//sorted delivery would want to scatter over its two accepted rows.
+	dataSet->addFilter();	//"Filter 0", now shown
+	Filter * lagging = dataSet->shownFilter();
+	QVERIFY(lagging && lagging != dataSet->defaultFilter());
+	lagging->setFilterVector(boolvec{ true, true });
+	lagging->setSortQ("num", true);
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(lagging);
+
+	//An analysis computes its columns under the filter that was shown when it ran: the write path
+	//asserts the column's computeFilter matches the shown filter, so give it the lagging one.
+	written->setComputeFilter(lagging->name());
+
+	DataBridge bridge(ProcessInfo::currentPID());	//borrows the workspace singleton, like the engine process does
+	rbridge_setDataBridge(&bridge);
+
+	//On ANY exit (a failed assertion included): no global bridge pointing at this dead stack
+	//object, no leaked name/columns - the next rbridge test would otherwise dereference them.
+	RBridgeColumnType colHeaders[1];
+	colHeaders[0].name = strdup("num");	colHeaders[0].type = int(columnType::scale);
+
+	auto rbridgeCleanup = qScopeGuard([&colHeaders]()
+	{
+		free(colHeaders[0].name);
+		freeRBridgeColumns();
+		rbridge_setDataBridge(nullptr);
+	});
+
+	//The read: with the lagging mask it falls back to the raw unfiltered order, all 4 rows
+	RBridgeColumn * read = rbridge_readDataSet(colHeaders, 1, true);
+	QVERIFY(read);
+	QCOMPARE(read[0].nbRows, size_t(4));	//the fallback: all rows, raw order
+
+	//The analysis writes one value per DELIVERED row: 4 values for 4 raw rows
+	std::vector<std::string> values;
+	for(size_t i = 0; i < 4; i++)
+		values.push_back("W" + std::to_string(i));
+
+	QVERIFY(bridge.setColumnDataAndType("written", values, columnType::nominal, false));
+
+	//Positional: delivered position i is raw row i - nothing scrambled, nothing wiped
+	const int writtenCol = dataSet->getColumnIndex("written");
+
+	for(size_t row = 0; row < 4; row++)
+		QCOMPARE(dataSet->data(dataSet->index(int(row), writtenCol), int(dataPkgRoles::value)).toString(), QString("W%1").arg(int(row)));
+}
+
+void TestAll::testPlainEditDoesNotChurnTheView()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = _pkg->dataSet();	//debug.csv (loaded by _newPkgWithDataSet)
+
+	Filter * defaultFilter = dataSet->defaultFilter();
+	QVERIFY(defaultFilter);
+	defaultFilter->setFilterVector(boolvec(dataSet->rowCount(), true));
+	_pkg->workspace()->setShownDataSet(dataSet);
+	dataSet->showFilter(defaultFilter);
+
+	DataSetTableModel table(this);
+	table.handleDataSetChange(dataSet);
+
+	const int colContNormal = dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+
+	//Cells are only editable in data mode; the mode switch itself resets the model, so the spies
+	//go up afterwards
+	_pkg->workspace()->setDataMode(true);
+	QTest::qWait(10);
+
+	QSignalSpy layoutAboutSpy(&table, &QAbstractItemModel::layoutAboutToBeChanged);
+	QSignalSpy layoutSpy(&table, &QAbstractItemModel::layoutChanged);
+	QSignalSpy resetSpy(&table, &QAbstractItemModel::modelReset);
+	QSignalSpy dataChangedSpy(&table, &QAbstractItemModel::dataChanged);
+
+	//A plain edit announces its scoped dataChanged (the scale path arrives twice through the
+	//proxy chain - the exact per-role contract is pinned by testEditsAnnounceCorrectSignals) and
+	//NOTHING else: the queued re-sort it triggers (labelsReordered fires for every edit, sort or
+	//no sort) must stay silent when the rebuilt permutation is identical - that churn would end
+	//every scoped edit with a full viewport rebuild. The re-sort lands on the next event-loop pass.
+	QVERIFY(table.setData(table.index(0, colContNormal), 42.0, 0));
+	QTest::qWait(10);
+
+	QVERIFY2(dataChangedSpy.count() >= 1, "the edit must announce itself as a dataChanged");
+	QCOMPARE(layoutAboutSpy.count(), 0);
+	QCOMPARE(layoutSpy.count(), 0);
+	QCOMPARE(resetSpy.count(), 0);
+
+	//Under an active sort, an edit that MOVES a row must announce the layout change
+	defaultFilter->setSortQ("contNormal", true);
+	QTest::qWait(10);	//the sort's own (one-time) announcement
+	layoutAboutSpy.clear();
+	layoutSpy.clear();
+
+	QVERIFY(table.setData(table.index(0, colContNormal), 999.0, 0));	//the largest value: view row 0 sinks to the end
+	QTest::qWait(10);
+	QVERIFY2(layoutSpy.count() > 0, "an edit that reorders the rows must reach the view as a layout change");
+
+	//And an edit that moves NO row must stay churn-free: setting the row to the next row's value
+	//leaves the permutation identical (the sort is stable, equal values keep their relative order)
+	layoutAboutSpy.clear();
+	layoutSpy.clear();
+
+	const QVariant nextValue = table.data(table.index(1, colContNormal), int(dataPkgRoles::value));
+	QVERIFY(table.setData(table.index(0, colContNormal), nextValue, 0));
+	QTest::qWait(10);
+
+	QCOMPARE(layoutAboutSpy.count(), 0);
+	QCOMPARE(layoutSpy.count(), 0);
 }
 
 void TestAll::testSelectionStats()
