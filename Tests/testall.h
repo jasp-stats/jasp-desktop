@@ -88,6 +88,7 @@ private slots:
 	void	testCsvSyncTextAndNumbersStayApart();
 	void	testCsvImportTypedColumns();
 	void	testCsvSyncTypedColumns();
+	void	testCsvMultibyteAcrossPageBoundary();
 	void	testFailedLoadOrSyncForgetsCsvChoices();
 	void	testOdsImportLocale();
 	void	testMinitabImportLocale();

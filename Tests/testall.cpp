@@ -102,6 +102,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <fstream>
 #include <QJsonObject>
 #include <QEventLoop>
 #include <QTimer>
@@ -1795,6 +1796,59 @@ void TestAll::testCsvSyncTextAndNumbersStayApart()
 	QCOMPARE(number, 1234.56);
 	QVERIFY(!_pkg->dataSet()->column("becomesText")		->numberAt(0, number));
 	QCOMPARE(_pkg->dataSet()->column("becomesText")->strs()[0], std::string("1,234.56")); //Still a scale column, which shows text as missing
+}
+
+///The CSV reader validates its 32KB raw pages fill-by-fill: a multi-byte character split across
+///a page boundary used to lose its continuation bytes (they start the next fill looking like
+///stray continuation bytes and were "repaired" into dots). A currency column whose € happened to
+///sit on such a boundary then failed detection (one unparseable amount is enough) and the cell
+///text was silently corrupted. The validation now trusts continuation bytes whose lead byte was
+///validated at the end of the previous fill.
+void TestAll::testCsvMultibyteAcrossPageBoundary()
+{
+	const std::string csvPath = TempFiles::createSpecific("csvboundary", "boundary.csv");
+
+	//Lay out the file so the lead byte of a € lands exactly on the last byte of the first 32KB
+	//raw page (offset 32767): its continuation bytes then start the second fill.
+	const size_t euroOffset = 32768 - 1;
+
+	std::string csv = "Amount,Group\n";
+	while(csv.size() + 10 + 6 <= euroOffset)	csv += "\xE2\x82\xAC" "1.00,x\n";	//whole rows while they fit
+	csv += "\xE2\x82\xAC" "1.00,";													//a last partial row...
+	csv += std::string(euroOffset - csv.size(), 'p');								//...padded so the next byte is at euroOffset
+	csv += "\n\xE2\x82\xAC" "4869.78,x\n";											//the boundary row: lead byte at euroOffset
+	for(int i = 0; i < 50; i++)					csv += "\xE2\x82\xAC" "2.50,y\n";	//more rows across the boundary
+
+	{
+		std::ofstream out(csvPath, std::ios::binary);
+		out.write(csv.data(), std::streamsize(csv.size()));
+	}
+
+	const size_t boundaryRow = std::count(csv.begin(), csv.begin() + euroOffset, '\n');	//0-based row index of the boundary row (minus header)
+
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	_pkg		= new DataSetPackage(this);
+	_importer	= new CSVImporter(false);
+
+	_importer->loadDataSet(fq(tq(csvPath)), _pkg->createDataSet(), [](int){});
+
+	DataSet * data = _pkg->dataSet();
+	QVERIFY2(data && data->columnCount() == 2, "the import should give the two columns");
+
+	Column * amount = data->column("Amount");
+	QVERIFY(amount);
+
+	//With the old reader the boundary cell's € became dots, that amount no longer parsed, and
+	//the whole column fell back to nominal:
+	QCOMPARE(amount->type(),			columnType::currency);
+	QCOMPARE(amount->currencyCode(),	std::string("EUR"));
+
+	//And the boundary cell itself holds the right amount:
+	double value = EmptyValues::missingValueDouble;
+	QVERIFY2(amount->numberAt(boundaryRow, value) && std::abs(value - 4869.78) < 1e-9,
+			qPrintable(tq("the boundary cell read back as " + amount->getValue(boundaryRow) + ", not 4869.78")));
 }
 
 ///The import detects what every column is from the file's own content (see ImportColumn::getColumnType): a date column
