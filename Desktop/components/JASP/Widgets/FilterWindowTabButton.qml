@@ -45,7 +45,7 @@ Item
 	
 	MouseArea
 	{
-		cursorShape:			Qt.IBeamCursor
+		cursorShape:			showTextField ? Qt.IBeamCursor : Qt.PointingHandCursor
 		anchors.fill:			textFieldLoader
 		acceptedButtons:		Qt.NoButton
 		z:						1000
