@@ -112,11 +112,11 @@ static const char * pkgMapFindPackagePatch = R"RCODE(
 })()
 )RCODE";
 
-void SendFunctionForJaspresults(const char * msg) 
+void SendFunctionForJaspresults(const char * msg)
 {
 	Json::Reader	parser;
 	Json::Value		json;
-	
+
 	if(parser.parse(msg, json))
 		Engine::theEngine()->sendString(json); 
 	else
@@ -262,7 +262,6 @@ void Engine::beIdle(bool newlyIdle)
 
 		if(lastCheckTime != -1 && lastCheckTime + 15 < Utils::currentSeconds() && _engineState == engineState::idle)
 		{
-			//Re-entrancy guard: only do the background reload while the engine is truly idle. beIdle()
 			//is normally only reached from the idle case, but this defends against any future caller
 			//invoking it while a request is mid-flight (loadingData/analysis/...), which would otherwise
 			//reload the shared DB underneath an in-progress, desktop-orchestrated operation.
@@ -1093,7 +1092,23 @@ void Engine::runAnalysis()
 
 			// jsonReader->parse(_analysisResultsString.c_str(), _analysisResultsString.c_str() + _analysisResultsString.length(), &_analysisResults, &err);
 
-			Json::Reader().parse(_analysisResultsString, _analysisResults, false);
+			if(!Json::Reader().parse(_analysisResultsString, _analysisResults, false))
+			{
+				//The module call failed without a structured reply (e.g. the "error!" marker from a
+				//runJaspResults that returned a non-string, which happens when the loaded jaspBase
+				//lost its inside-JASP flag to a module-bundle replacement). Without a reply the
+				//desktop waits forever and its scheduler re-dispatches on every engine idle-reload,
+				//wedging the whole engine queue: always answer, even if only with a fatalError.
+				Log::log() << "Engine::runAnalysis: the module call did not return valid JSON ('" << _analysisResultsString.substr(0, 200) << "'), reporting a fatalError to the desktop." << std::endl;
+
+				_analysisResults								= Json::Value(Json::objectValue);
+				_analysisResults["status"]						= analysisResultStatusToString(analysisResultStatus::fatalError);
+				_analysisResults["results"]						= Json::Value(Json::objectValue);
+				_analysisResults["results"]["error"]			= 1;
+				_analysisResults["results"]["errorMessage"]		= "The analysis failed without a recoverable error message (the module call returned: " + _analysisResultsString.substr(0, 200) + ").";
+
+				sendAnalysisResults();
+			}
 
 			_engineState	= engineState::idle;
 			_analysisStatus = Status::empty;

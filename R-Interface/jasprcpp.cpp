@@ -407,6 +407,24 @@ const char* STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, 
 
 	_setJaspResultsInfo(analysisID, analysisRevision, developerMode);
 
+	//A module (re)install or load can replace the loaded jaspBase with the module bundle's own
+	//copy, and everything the engine set up during init lives in C++ statics *per loaded DLL*:
+	//the inside-JASP flag, the send/poll/log callbacks, the column funcs, all of it reset to
+	//defaults in whichever copy runs now. A stale flag makes runJaspResults return the
+	//jaspResults object instead of a JSON string, and a null send-func makes its send() a
+	//silent no-op - the engine then drops the analysis' results entirely and the desktop waits
+	//forever. Re-assert the whole callback set for the live instance (the XPtrs themselves sit
+	//in the global env and point at stable engine functions, so rebinding is all that is needed).
+	if (_insideJASP)
+	{
+		jaspRCPP_parseEvalQNT("jaspBase:::setColumnFuncs(		.setColumnDataAsScalePtr, .setColumnDataAsOrdinalPtr, .setColumnDataAsNominalPtr, .getColumnType, .getColumnAnalysisId, .getColumnOriginalIndex, .createColumn, .deleteColumn, .getColumnExists, .encodeColName, .decodeColName, .shouldEncodeColName, .shouldDecodeColName)");
+		jaspRCPP_parseEvalQNT("jaspBase:::setJaspLogFunction(	.logString					)");
+		jaspRCPP_parseEvalQNT("jaspBase:::setSendFunc(			.sendToDesktopFunction)");
+		jaspRCPP_parseEvalQNT("jaspBase:::setPollMessagesFunc(	.pollMessagesFunction)");
+		jaspRCPP_parseEvalQNT("jaspBase:::setBaseCitation(		.baseCitation)");
+		jaspRCPP_parseEvalQNT("jaspBase:::setInsideJasp()");
+	}
+
 	static std::string str;
 
 	try
