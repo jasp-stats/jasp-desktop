@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libminizip-dev \
     libfreexl-dev \
     libboost-dev libboost-filesystem-dev libboost-system-dev libboost-date-time-dev libboost-timer-dev libboost-chrono-dev \
-    librdata-dev jags \
+    librdata-dev libblas-dev liblapack-dev \
     libnss3-dev libnspr4-dev libxcomposite-dev libxdamage-dev libxrandr-dev libxtst-dev libxi-dev libasound2-dev libxkbfile-dev libxcb-icccm4-dev libxcb-shape0-dev libxcb-keysyms1-dev \
     libjsoncpp25 libjsoncpp-dev libxcb-xkb1 \
     r-base \
@@ -39,9 +39,12 @@ RUN set -eux; \
     curl -fsSL https://cloud.r-project.org/bin/linux/ubuntu/marutter_pubkey.asc | gpg --dearmor -o /etc/apt/trusted.gpg.d/cran.gpg; \
     apt-get update && apt-get install -y --no-install-recommends r-base r-base-dev && rm -rf /var/lib/apt/lists/*
 
-# 3) JAGS (use distro for convenience; can be replaced by source build later)
-RUN apt-get update && apt-get install -y --no-install-recommends jags \
-    && rm -rf /var/lib/apt/lists/*
+# 3) JAGS 5.0.3 from source (Ubuntu 24.04 apt only ships JAGS 4.3.x)
+RUN set -eux; \
+    curl -fsSL https://static.jasp-stats.org/development/JAGS-5.0.3.tar.gz -o /tmp/JAGS-5.0.3.tar.gz; \
+    tar -xzf /tmp/JAGS-5.0.3.tar.gz -C /tmp; \
+    cd /tmp/JAGS-5.0.3 && ./configure && make -j$(nproc) && make install && ldconfig; \
+    rm -rf /tmp/JAGS-5.0.3 /tmp/JAGS-5.0.3.tar.gz
 
 # 4) Python + pip tooling for aqtinstall (Qt online installer alternative)
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip python3-venv && rm -rf /var/lib/apt/lists/*

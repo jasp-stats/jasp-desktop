@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
        GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-       JASP_R_VERSION: '4.5.2'
+       JASP_R_VERSION: '4.6.2'
   
     steps:
       - uses: actions/checkout@v3
@@ -57,7 +57,11 @@ jobs:
             sudo apt install -y gfortran build-essential flex libssl-dev libgl1-mesa-dev libsqlite3-dev
             sudo apt install -y libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff-dev libjpeg-dev #required by some r packgaes
             sudo apt install -y libglpk-dev libcurl4-openssl-dev libmpfr-dev libfontconfig1-dev libcairo2-dev netcdf-bin #required by some r packages
-            sudo apt install -y jags
+            sudo apt install -y bison libblas-dev liblapack-dev
+            curl -fsSL https://static.jasp-stats.org/development/JAGS-5.0.3.tar.gz -o /tmp/JAGS-5.0.3.tar.gz
+            tar -xzf /tmp/JAGS-5.0.3.tar.gz -C /tmp
+            (cd /tmp/JAGS-5.0.3 && ./configure && make -j$(nproc) && sudo make install && sudo ldconfig)
+            rm -rf /tmp/JAGS-5.0.3 /tmp/JAGS-5.0.3.tar.gz
             sudo apt install -y libminizip-dev # required by freexl
             sudo apt install -y automake libtool # to build librdata
             # to solve qt missing so files.

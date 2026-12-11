@@ -348,7 +348,7 @@ else()
       )
 
       # Changing the `R_HOME/opt/jags/lib` prefix
-      # This only applies on .so inside the /opt/jags/lib/JAGS/modules-4/
+      # This only applies on .so inside the /opt/jags/lib/JAGS/modules-5/
       execute_process(
         # COMMAND_ECHO STDOUT
         ERROR_QUIET OUTPUT_QUIET
