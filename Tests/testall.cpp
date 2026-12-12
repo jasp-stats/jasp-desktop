@@ -4943,9 +4943,13 @@ void TestAll::testMetadataChangeRepaintsCells()
 
 	//The dataviewer does not read the DataSet directly: it reads the DataSetTableModel proxy
 	//(mainwindow.cpp setContextProperty("dataSetModel", _datasetTableModel)). Whatever the view
-	//needs must survive that hop, so watch the proxy too.
+	//needs must survive that hop, so watch the proxy too. Since the data-editing rework the proxy
+	//chains through the shown filter's SortedData (DataSet -> SortedData -> DataSetTableModel,
+	//see DataSetTableModel::handleDataSetChange): a raw DataSet source leaves dataSetSourceModel()
+	//null, filterAcceptsColumn false, and the proxy would drop everything.
 	DataSetTableModel proxy(nullptr);
-	proxy.setSourceModel(ds);
+	proxy.setSourceModel(ds->shownFilter()->sortedData());
+	proxy.handleDataSetChange(ds);
 	int proxyDisplayChanges = 0;
 	QObject::connect(&proxy, &QAbstractItemModel::dataChanged, &proxy, [&](const QModelIndex &, const QModelIndex &, const QVector<int> &roles)
 	{
@@ -8436,8 +8440,9 @@ void TestAll::testColumnDisplayWidthPersistence()
 	bool			autoSortR		= false;
 	int				dropLevelsR		= 0;
 	bool			hasLabelsR		= false;
+	std::string		currencyCodeR, timezoneR;	//the merged columnGetBasicInfo also reads the storage-v2 metadata; irrelevant here
 
-	DatabaseInterface::singleton()->columnGetBasicInfo(column->id(), nameR, titleR, descrR, typeR, revisionR, emptyValsR, autoSortR, dropLevelsR, hasLabelsR, readBackWidth);
+	DatabaseInterface::singleton()->columnGetBasicInfo(column->id(), nameR, titleR, descrR, typeR, revisionR, emptyValsR, autoSortR, dropLevelsR, hasLabelsR, readBackWidth, currencyCodeR, timezoneR);
 	QCOMPARE(readBackWidth, 240);
 }
 
