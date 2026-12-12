@@ -222,7 +222,16 @@ set(R_VERSION_MAJOR_MINOR "4.6")
 set(CURRENT_R_VERSION ${R_VERSION_MAJOR_MINOR})
 
 if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}-arm64")
+  # Starting with R 4.6 the arm64 packages no longer suffix the framework's
+  # version directory with the architecture (R.framework/Versions/4.6 instead
+  # of R.framework/Versions/4.6-arm64). R 4.6 arm64 requires macOS 14+ and is
+  # built arm64-only. The x86_64 packages (e.g., 4.6-x86_64) and all older
+  # arm64 packages (e.g., 4.5-arm64) keep using the suffix.
+  if(R_VERSION_MAJOR_MINOR VERSION_GREATER_EQUAL "4.6")
+    set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}")
+  else()
+    set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}-arm64")
+  endif()
 else()
   set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}-x86_64")
 endif()
@@ -1069,9 +1078,14 @@ elseif(APPLE)
       message(CHECK_PASS "successful.")
 
       set(JAGS_F77_FLAG "F77=${FORTRAN_EXECUTABLE}")
+      # JAGS 5.x compiles its .f90 sources (e.g., blas.f90, lapack.f90) with
+      # FC/FCFLAGS, which autotools does not derive from F77. Without it the
+      # libtool FC rule runs with an empty compiler and the build fails.
       set(JAGS_CFLAGS
           "-g -O2 -arch ${CMAKE_OSX_ARCHITECTURES} -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}"
       )
+      set(JAGS_FC_FLAG "FC=${FORTRAN_EXECUTABLE}")
+      set(JAGS_FCFLAGS_FLAG "FCFLAGS=${JAGS_CFLAGS}")
       set(JAGS_EXTRA_FLAGS_1 "--with-sysroot=${CMAKE_OSX_SYSROOT}")
       set(JAGS_EXTRA_FLAGS_2 "--target=${CONFIGURE_HOST_FLAG}")
       set(JAGS_CXXFLAGS "${JAGS_CFLAGS}")
@@ -1082,7 +1096,8 @@ elseif(APPLE)
         OUTPUT ${jags_VERSION_H_PATH}
         COMMAND
           export CFLAGS=${READSTAT_CFLAGS} && export
-          CXXFLAGS=${READSTAT_CXXFLAGS} && ${JAGS_F77_FLAG} ./configure
+          CXXFLAGS=${READSTAT_CXXFLAGS} && ${JAGS_F77_FLAG}
+          ${JAGS_FC_FLAG} ${JAGS_FCFLAGS_FLAG} ./configure
           --disable-dependency-tracking --prefix=${jags_HOME}
           ${JAGS_EXTRA_FLAGS_1} ${JAGS_EXTRA_FLAGS_2}
         COMMAND ${MAKE}
