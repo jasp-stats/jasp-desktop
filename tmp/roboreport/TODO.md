@@ -1,4 +1,4 @@
-# RoboReport — What's Left to Implement
+# Autostat Report — What's Left to Implement
 
 ## Status Legend
 
@@ -10,13 +10,13 @@
 
 ## Foundation (DONE)
 
-- [x] **R package `jaspRoboReport`** (`Engine/jaspRoboReport/`)
-  - RPC client (`rr_call`, all 13 tool wrappers)
-  - Results adapter (`rr_results`, RDS reading + jaspBase wrapper stripping)
-  - Pipeline helpers (`rr_get_options`, `rr_create_and_run`)
-  - Utilities (`rr_select`, `rr_get`)
+- [x] **R package `jaspAutostatReport`** (`Engine/jaspRoboReport/`)
+  - RPC client (`ar_call`, all 13 tool wrappers)
+  - Results adapter (`ar_results`, RDS reading + jaspBase wrapper stripping)
+  - Pipeline helpers (`ar_get_options`, `ar_create_and_run`)
+  - Utilities (`ar_select`, `ar_get`)
   - Formatting (`fmt_p`, `fmt_ci`, `fmt_effect_size`, `fmt_stat`, `fmt_mean_sd`)
-  - Entry point (`run_script`, script contract: `roboreport_main(analysisId)`)
+  - Entry point (`run_script`, script contract: `autostatreport_main(analysisId)`)
 
 - [x] **jaspBase fixes** (`/home/sp42/jaspBase`)
   - Key-based naming in `toRObject()` (not localized titles)
@@ -25,16 +25,16 @@
 
 - [x] **JASP desktop** — `ProcessHelper` sets `JASP_RESULTS_RDS=1` for engines
   (RDS saving on; `JASP_RDS_STRIP` is no longer set, so the RDS is saved
-  unstripped — `rr_results()` handles both forms)
+  unstripped — `ar_results()` handles both forms)
 
-- [x] **First script** — `Resources/roboreport/jaspTTests/TTestIndependent.R`
+- [x] **First script** — `Resources/autostatreport/jaspTTests/TTestIndependent.R`
   - Full pipeline: read options → plan → create sibling → extract → build → compose
   - Assumption-driven test selection (normality → Mann-Whitney, etc.)
   - Effect size analysis with practical significance interpretation
 
 ---
 
-## Phase 4: C++ RoboReportManager + QML Button  ✅ DONE
+## Phase 4: C++ AutostatReportManager + QML Button  ✅ DONE
 
 Goal: clicking a button on an analysis fires the R script for that
 analysis type via the existing RCmdEngine, end to end.
@@ -57,21 +57,21 @@ analysis type via the existing RCmdEngine, end to end.
 
 **No CMake changes needed.** `Desktop/CMakeLists.txt:35-36` uses
 `file(GLOB_RECURSE ...)` over `*.h`/`*.cpp`, so a new
-`Desktop/roboreport/` dir is picked up automatically. `Resources/` is
+`Desktop/autostatreport/` dir is picked up automatically. `Resources/` is
 copied wholesale by the post-build `copy_directory` step (L77-84), so
 scripts deploy automatically too.
 
-### 4a. `RoboReportManager` singleton  ✅
+### 4a. `AutostatReportManager` singleton  ✅
 
-**Location:** `Desktop/roboreport/roboreportmanager.{h,cpp}`
+**Location:** `Desktop/autostatreport/autostatreportmanager.{h,cpp}`
 
 Public surface (mirrors IMPLEMENTATION.md §3.1):
 ```cpp
-class RoboReportManager : public QObject
+class AutostatReportManager : public QObject
 {
     Q_OBJECT
 public:
-    static RoboReportManager* manager();          // null-safe
+    static AutostatReportManager* manager();          // null-safe
     static void init(QObject* parent = nullptr);  // idempotent
     static void runForAnalysis(int analysisId);   // null-safe entry point
     static bool hasScript(const std::string& module, const std::string& analysis);
@@ -80,20 +80,20 @@ signals:
     void scriptOutput(int analysisId, const QString& line);
     void scriptFinished(int analysisId, bool success, const QString& errorMsg);
 private:
-    explicit RoboReportManager(QObject* parent);
+    explicit AutostatReportManager(QObject* parent);
     void _runForAnalysis(int analysisId);
     QString _resolveScriptPath(const std::string& module, const std::string& analysis) const;
     void _ensureEngine();     // lazy createRCmdEngine + signal wiring
     void _ensureRpcServer();  // start _rpcServer if not listening
     EngineRepresentation* _engine = nullptr;
-    static RoboReportManager* _singleton;
+    static AutostatReportManager* _singleton;
 };
 ```
 
 **`_runForAnalysis` flow:**
 1. Resolve `Analysis*` via `Analyses::analyses()->get(id)`. Null → log + return.
 2. `_resolveScriptPath(a->module(), a->name())` → `QFile::exists()` check.
-   No script → log "no RoboReport script for <module>::<name>" + return.
+   No script → log "no Autostat Report script for <module>::<name>" + return.
 3. `_ensureEngine()` — `EngineSync::singleton()->createRCmdEngine()`; connect
    `rCodeReturned` / `rCodeReturnedLog` once.
 4. `_ensureRpcServer()` — if `!MainWindow::singleton()->rpcServerListening()`
@@ -102,13 +102,13 @@ private:
 6. Build typed R wrapper string:
    ```r
    tryCatch(
-     jaspRoboReport::run_script(
+     jaspAutostatReport::run_script(
        path       = "<abs path>",
        analysisId = <id>L,
        rpcHost    = "127.0.0.1",
        rpcPort    = <port>L
      ),
-     error = function(e) cat("ROBOREPORT_ERROR:", conditionMessage(e), "\n")
+     error = function(e) cat("AUTOSTATREPORT_ERROR:", conditionMessage(e), "\n")
    )
    ```
    Path escaping: wrap in single quotes, escape embedded single quotes.
@@ -116,7 +116,7 @@ private:
 8. `emit scriptStarted(id);` Output streams via the connected signals;
    `rCodeReturned` (with `hasError`) drives `scriptFinished`.
 
-**Script path convention:** `Resources/roboreport/<module>/<AnalysisName>.R`,
+**Script path convention:** `Resources/autostatreport/<module>/<AnalysisName>.R`,
 resolved relative to the app's resource directory (same mechanism the
 post-build copy uses). Add a small helper if JASP already exposes the
 resources root; otherwise reuse `QStandardPaths` / app dir.
@@ -132,15 +132,15 @@ inside `Row { id: buttons }` beside `annotateButton` (~L415).
 
 ```qml
 MenuButton {
-    id:             roboreportButton
+    id:             autostatreportButton
     width:          height
-    iconSource:     jaspTheme.iconPath + "/roboreport.svg"
+    iconSource:     jaspTheme.iconPath + "/autostatreport.svg"
     enabled:        expanderButton.expanded
-                   && RoboReportManager.hasScript(formParent.myAnalysis.module,
+                   && AutostatReportManager.hasScript(formParent.myAnalysis.module,
                                                    formParent.myAnalysis.analysisName)
     visible:        myForm ? !myForm.isAnnotated : false
-    onClicked:      mainWindow.roboreportAnalysis(formParent.myAnalysis.id)
-    toolTip:        qsTr("Generate a RoboReport")
+    onClicked:      mainWindow.autostatreportAnalysis(formParent.myAnalysis.id)
+    toolTip:        qsTr("Generate an Autostat Report")
     radius:         height
     opacity:        editButton.opacity
 }
@@ -157,19 +157,19 @@ Two changes:
 
 1. `Desktop/mainwindow.cpp` after `AgentStateTracker::init();` (L196):
    ```cpp
-   RoboReportManager::init(this);
+   AutostatReportManager::init(this);
    ```
 
 2. `Desktop/mainwindow.h` beside `annotateAnalysis()` (L202):
    ```cpp
-   Q_INVOKABLE void roboreportAnalysis(int id) { RoboReportManager::runForAnalysis(id); }
+   Q_INVOKABLE void autostatreportAnalysis(int id) { AutostatReportManager::runForAnalysis(id); }
    ```
 
-3. Include `roboreport/roboreportmanager.h` in `mainwindow.cpp`.
+3. Include `autostatreport/autostatreportmanager.h` in `mainwindow.cpp`.
 
 ### 4d. Icon  ✅
 
-`roboreport.svg` in both `QMLComponents/icons/lightTheme/` and
+`autostatreport.svg` in both `QMLComponents/icons/lightTheme/` and
 `QMLComponents/icons/darkTheme/`. Blue circular background with a
 document + text lines + mini bar chart. Auto-registered via
 `file(GLOB_RECURSE ICONS_RESOURCE_FILES ... "icons/*")` in
@@ -180,11 +180,11 @@ document + text lines + mini bar chart. Auto-registered via
 End-to-end smoke test once 4a–4d land:
 1. Build JASP.
 2. Load a dataset, run an Independent Samples T-Test.
-3. Click the RoboReport button.
+3. Click the Autostat Report button.
 4. Expect: a sibling analysis appears with the composed report
    (markdown + referenced tables), per `TTestIndependent.R`.
 5. Watch `rCodeReturnedLog` / log panel for the R script output and any
-   `ROBOREPORT_ERROR:` line.
+   `AUTOSTATREPORT_ERROR:` line.
 
 If it fails, the failure mode is observable in the R output stream — no
 silent disappearance.
@@ -194,14 +194,14 @@ silent disappearance.
 ## Phase 5: Polish
 
 ### Error handling UX  [ ]
-- When `rr_call()` throws, the script aborts; the wrapper's `tryCatch`
-  emits `ROBOREPORT_ERROR:<msg>` so C++ can detect it.
+- When `ar_call()` throws, the script aborts; the wrapper's `tryCatch`
+  emits `AUTOSTATREPORT_ERROR:<msg>` so C++ can detect it.
 - C++ should parse for that sentinel on `rCodeReturned` and surface a
   friendly message (toast or failed-state annotation).
-- Consider a "RoboReport failed: <error>" annotation instead of silence.
+- Consider an "Autostat Report failed: <error>" annotation instead of silence.
 
 ### Script discovery / manifest  [ ]
-- Convention: `Resources/roboreport/<module>/<AnalysisName>.R`
+- Convention: `Resources/autostatreport/<module>/<AnalysisName>.R`
 - `hasScript()` = `QFile::exists()` on the convention path. Sufficient
   for now; revisit a manifest JSON only if discovery becomes a feature.
 
@@ -210,7 +210,7 @@ silent disappearance.
   message during long scripts. Defer until happy path works.
 
 ### Sibling title  [ ]
-- Ideally titled "RoboReport: <original title>".
+- Ideally titled "Autostat Report: <original title>".
 - Options: (a) add an `analysis_setTitle` RPC method (small C++ addition
   to `analyses.cpp`), or (b) set via the form mechanism. (a) is cleaner.
 
@@ -235,8 +235,8 @@ Priority order (each follows `SCRIPT_GUIDE.md`):
 
 ## Open Questions
 
-1. **Sibling visibility after RoboReport runs.** Currently stays in the
-   workspace titled "<Original> (AI)". Hide it? Rename to "RoboReport: …"?
+1. **Sibling visibility after Autostat Report runs.** Currently stays in the
+   workspace titled "<Original> (AI)". Hide it? Rename to "Autostat Report: …"?
    → Decide alongside sibling-title work (Phase 5).
 
 2. **Multiple siblings per run.** Current contract is one sibling per run.
@@ -244,12 +244,12 @@ Priority order (each follows `SCRIPT_GUIDE.md`):
    RPC supports it (`analysis_create` can be called N times). Defer until
    a script actually needs it.
 
-3. **Re-running RoboReport.** Press the button again → update existing
+3. **Re-running Autostat Report.** Press the button again → update existing
    report, or create a new one? Needs tracking of which sibling belongs
    to which source analysis. Defer.
 
-4. **`jaspRoboReport` distribution.** ✅ DONE — Installed into its own
-   R library (`JASP_ROBOREPORT_LIBRARY`) via `install-tools.R.in`,
+4. **`jaspAutostatReport` distribution.** ✅ DONE — Installed into its own
+   R library (`JASP_AUTOSTATREPORT_LIBRARY`) via `install-tools.R.in`,
    following the `jaspModuleBundleManager` pattern. A `renv.lock`
    captures httr2 + jsonlite + glue + transitive deps. The library is
    added to `R_LIBS` in `processhelper.cpp` so the RCmdEngine finds it

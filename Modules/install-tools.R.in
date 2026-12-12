@@ -2,7 +2,7 @@
 #
 
 JASP_MODULE_BUNDLE_MANAGER_LIBRARY 	<- "@JASP_MODULE_BUNDLE_MANAGER_LIBRARY@"
-JASP_ROBOREPORT_LIBRARY            	<- "@JASP_ROBOREPORT_LIBRARY@"
+JASP_AUTOSTATREPORT_LIBRARY        	<- "@JASP_AUTOSTATREPORT_LIBRARY@"
 RENV_LIBRARY               		    <- "@RENV_LIBRARY@"
 R_CPP_INCLUDES_LIBRARY              <- "@R_CPP_INCLUDES_LIBRARY@"
 
@@ -14,7 +14,7 @@ mkdir <- function(paths) {
     if (!dir.exists(path))
       dir.create(path, recursive = TRUE)
 }
-mkdir(c(R_CPP_INCLUDES_LIBRARY, JASP_MODULE_BUNDLE_MANAGER_LIBRARY, JASP_ROBOREPORT_LIBRARY))
+mkdir(c(R_CPP_INCLUDES_LIBRARY, JASP_MODULE_BUNDLE_MANAGER_LIBRARY, JASP_AUTOSTATREPORT_LIBRARY))
 
 .libPaths(RENV_LIBRARY)
 options(repos = c(CRAN = "https://packagemanager.posit.co/cran/latest"))
@@ -44,20 +44,21 @@ install.packages(
     type  = "source"
 )
 
-cat("restoring jaspRoboReport deps\n")
+# The R package jaspAutostatReport lives in the git submodule Engine/jaspRoboReport (its repository name)
+cat("restoring jaspAutostatReport deps\n")
 
 renv::restore(
     lockfile = file.path("@PROJECT_SOURCE_DIR@", "Engine", "jaspRoboReport", "renv.lock"),
-    library  = JASP_ROBOREPORT_LIBRARY,
+    library  = JASP_AUTOSTATREPORT_LIBRARY,
     clean    = TRUE,
     prompt   = FALSE
 )
 
-cat("installing jaspRoboReport\n")
+cat("installing jaspAutostatReport\n")
 
 install.packages(
     file.path("@PROJECT_SOURCE_DIR@", "Engine", "jaspRoboReport"),
-    lib   = JASP_ROBOREPORT_LIBRARY,
+    lib   = JASP_AUTOSTATREPORT_LIBRARY,
     repos = NULL,
     type  = "source"
 )

@@ -1,11 +1,11 @@
-# RoboReport — Implementation Plan
+# Autostat Report — Implementation Plan
 
 > Deterministic R scripts that drive the JASP RPC toolset to generate
 > annotated reports. Same tools as the AI agent, no LLM in the loop.
 
 ## 1. Goal
 
-When the user clicks a **RoboReport** button on an analysis, JASP runs a
+When the user clicks an **Autostat Report** button on an analysis, JASP runs a
 deterministic, human-authored R script specialized for that analysis type.
 The script:
 
@@ -23,9 +23,9 @@ This is exactly what the AI agent does — minus the AI.
 
 ```mermaid
 flowchart TD
-    U[User clicks RoboReport button] --> QML
-    QML[mainWindow.roboreportAnalysis id] --> MGR
-    MGR[RoboReportManager singleton] --> RESOLVE
+    U[User clicks Autostat Report button] --> QML
+    QML[mainWindow.autostatreportAnalysis id] --> MGR
+    MGR[AutostatReportManager singleton] --> RESOLVE
     RESOLVE[Resolve module::analysis to script path] --> ENGINE
     ENGINE[Ensure RCmdEngine running] --> GEN
     GEN[Generate typed R: run_script path, analysisId, rpcHost, rpcPort] --> RUN
@@ -34,7 +34,7 @@ flowchart TD
     RSCRIPT[R script in RCmdEngine] -->|HTTP POST /rpc| DISP
     DISP[JaspRpcDispatcher] --> TOOLS[analysis_run / results / compose / annotate / report]
 
-    RSCRIPT -->|stdout via rCodeReturned| LOG[RoboReport log]
+    RSCRIPT -->|stdout via rCodeReturned| LOG[Autostat Report log]
     TOOLS --> OUT[Annotation or Report appears in JASP]
 ```
 
@@ -44,9 +44,9 @@ flowchart TD
 jaspResults (R, analysis engine process)
   └─ saveRDS() [jaspBase rens/master]
        └─ jaspResults.rds  (729K, but 715 bytes real data)
-            └─ RoboReport script reads via RPC path
-                 └─ rr_results() strips wrapper attrs, fixes warts
-                      └─ rr_ttest_independent() subsets columns
+            └─ Autostat Report script reads via RPC path
+                 └─ ar_results() strips wrapper attrs, fixes warts
+                      └─ ar_ttest_independent() subsets columns
                            └─ script writes prose + add_result() refs
 ```
 
@@ -54,19 +54,19 @@ jaspResults (R, analysis engine process)
 
 ## 3. Components
 
-### 3.1 C++ — `RoboReportManager`
+### 3.1 C++ — `AutostatReportManager`
 
-**Location:** `Desktop/roboreport/roboreportmanager.{h,cpp}`
+**Location:** `Desktop/autostatreport/autostatreportmanager.{h,cpp}`
 
 Singleton modeled on `AgentStateTracker` (`Desktop/ai/agentstatetracker.h`).
-Isolates all RoboReport logic from `MainWindow`.
+Isolates all Autostat Report logic from `MainWindow`.
 
 ```cpp
-class RoboReportManager : public QObject
+class AutostatReportManager : public QObject
 {
     Q_OBJECT
 public:
-    static RoboReportManager* manager() { return _singleton; }
+    static AutostatReportManager* manager() { return _singleton; }
     static void init(QObject* parent = nullptr);
 
     // Null-safe entry points
@@ -79,25 +79,25 @@ signals:
     void scriptFinished(int analysisId, bool success, const QString& errorMsg);
 
 private:
-    explicit RoboReportManager(QObject* parent);
+    explicit AutostatReportManager(QObject* parent);
     void _runForAnalysis(int analysisId);
 
     EngineRepresentation* _engine = nullptr;
     QHash<int, QString>   _activeScripts;
 
-    static RoboReportManager* _singleton;
+    static AutostatReportManager* _singleton;
 };
 ```
 
 **Responsibilities:**
 - Resolve `(module, analysis)` → script path by convention:
-  `Resources/roboreport/<module>/<AnalysisName>.R`
+  `Resources/autostatreport/<module>/<AnalysisName>.R`
 - Ensure `JaspRpcServer` is listening (auto-start if disabled).
 - Ensure RCmdEngine exists via `EngineSync::createRCmdEngine()` (idempotent).
-- Generate typed R code that calls `jaspRoboReport::run_script()` with
+- Generate typed R code that calls `jaspAutostatReport::run_script()` with
   properly typed arguments (no env vars — see §3.3.6):
   ```r
-  jaspRoboReport::run_script(
+  jaspAutostatReport::run_script(
       path       = "<...>/TTestIndependent.R",
       analysisId = 123L,
       rpcHost    = "127.0.0.1",
@@ -113,10 +113,10 @@ same pattern as `RCommander::runCode()` (`qquick/rcommander.cpp` L44).
 **MainWindow involvement:** Two lines:
 ```cpp
 // MainWindow constructor
-RoboReportManager::init(this);
+AutostatReportManager::init(this);
 
 // Q_INVOKABLE passthrough (or register manager as QML type)
-Q_INVOKABLE void roboreportAnalysis(int id) { RoboReportManager::runForAnalysis(id); }
+Q_INVOKABLE void autostatreportAnalysis(int id) { AutostatReportManager::runForAnalysis(id); }
 ```
 
 **Context passing — generated R code, not env vars.** The C++ side forms
@@ -134,19 +134,19 @@ beside `annotateButton` (~L415).
 ```qml
 MenuButton
 {
-    id:                 roboreportButton
+    id:                 autostatreportButton
     width:              height
-    iconSource:         jaspTheme.iconPath + "/roboreport.svg"
+    iconSource:         jaspTheme.iconPath + "/autostatreport.svg"
     enabled:            expanderButton.expanded
     visible:            myForm ? !myForm.isAnnotated : false
-    onClicked:          mainWindow.roboreportAnalysis(formParent.myAnalysis.id)
+    onClicked:          mainWindow.autostatreportAnalysis(formParent.myAnalysis.id)
     toolTip:            qsTr("Generate an annotated report for this analysis")
     radius:             height
     opacity:            editButton.opacity
 }
 ```
 
-### 3.3 R package — `jaspRoboReport`
+### 3.3 R package — `jaspAutostatReport`
 
 **Location:** `Engine/jaspRoboReport/` (sibling of `jaspBase`)
 
@@ -157,9 +157,9 @@ Engine/jaspRoboReport/
   DESCRIPTION
   NAMESPACE
   R/
-    rpc-client.R       # Low layer: rr_call(), transport
-    results.R          # Low layer: rr_results(), RDS adapter + wart handling
-    getters.R          # Mid layer: per-analysis getters (rr_ttest_independent, ...)
+    rpc-client.R       # Low layer: ar_call(), transport
+    results.R          # Low layer: ar_results(), RDS adapter + wart handling
+    getters.R          # Mid layer: per-analysis getters (ar_ttest_independent, ...)
     report.R           # High layer: report DSL (begin/add_md/add_result/commit)
     annotate.R         # High layer: annotation helpers
     format.R           # Formatting: fmt_p, fmt_ci, fmt_effect_size
@@ -187,18 +187,18 @@ forbids concurrent dispatch anyway (see §5.1).
 
 ```r
 # Endpoint config is stored in a package-level env by run_script().
-# rr_call() reads it internally — no env vars anywhere.
+# ar_call() reads it internally — no env vars anywhere.
 
-.rr_endpoint <- function() {
-  cfg <- .rr_config  # package-level environment set by .rr_set_endpoint()
+.ar_endpoint <- function() {
+  cfg <- .ar_config  # package-level environment set by .ar_set_endpoint()
   sprintf("http://%s:%s/rpc", cfg$host, cfg$port)
 }
 
-rr_call <- function(method, params = list()) {
+ar_call <- function(method, params = list()) {
   body <- list(jsonrpc = "2.0", id = 1L, method = method, params = params)
-  req <- httr2::request(.rr_endpoint()) |>
+  req <- httr2::request(.ar_endpoint()) |>
     httr2::req_body_json(body) |>
-    httr2::req_timeout(.rr_config$timeoutMs %||% 60000)
+    httr2::req_timeout(.ar_config$timeoutMs %||% 60000)
   resp <- httr2::req_perform(req)
   json <- httr2::resp_body_json(resp)
   if (!is.null(json$error))
@@ -206,25 +206,25 @@ rr_call <- function(method, params = list()) {
   json$result
 }
 
-.rr_config <- new.env(parent = emptyenv())
-.rr_config$host <- "127.0.0.1"
-.rr_config$port <- "48164"
-.rr_config$timeoutMs <- 60000
+.ar_config <- new.env(parent = emptyenv())
+.ar_config$host <- "127.0.0.1"
+.ar_config$port <- "48164"
+.ar_config$timeoutMs <- 60000
 
-.rr_set_endpoint <- function(host, port, timeoutMs = 60000) {
-  .rr_config$host      <- host
-  .rr_config$port      <- as.character(port)
-  .rr_config$timeoutMs <- timeoutMs
+.ar_set_endpoint <- function(host, port, timeoutMs = 60000) {
+  .ar_config$host      <- host
+  .ar_config$port      <- as.character(port)
+  .ar_config$timeoutMs <- timeoutMs
 }
 ```
 
 Thin 1:1 tool wrappers in the same file:
 ```r
-rr_analysis_run        <- function(analysisId, options, ...) rr_call("analysis_run", ...)
-rr_analysis_results    <- function(analysisId, ...)          rr_call("analysis_results", ...)
-rr_get_analyses_state  <- function(analysisIds, ...)         rr_call("get_analyses_state", ...)
-rr_create_annotation   <- function(analysisId, elements)     rr_call("analysis_createAnnotation", ...)
-rr_write_report        <- function(elements, ...)            rr_call("write_report", ...)
+ar_analysis_run        <- function(analysisId, options, ...) ar_call("analysis_run", ...)
+ar_analysis_results    <- function(analysisId, ...)          ar_call("analysis_results", ...)
+ar_get_analyses_state  <- function(analysisIds, ...)         ar_call("get_analyses_state", ...)
+ar_create_annotation   <- function(analysisId, elements)     ar_call("analysis_createAnnotation", ...)
+ar_write_report        <- function(elements, ...)            ar_call("write_report", ...)
 ```
 
 #### 3.3.2 Results adapter (`R/results.R`) — the jaspBase containment layer
@@ -241,32 +241,32 @@ Responsibilities:
 5. Return a clean named list of data.frames (+ plot objects).
 
 ```r
-rr_results <- function(analysisId) {
-  state <- rr_get_analyses_state(analysisId, include_results = TRUE)
+ar_results <- function(analysisId) {
+  state <- ar_get_analyses_state(analysisId, include_results = TRUE)
   rds_path <- state$analyses[[1]]$jaspResultsRds
   if (is.null(rds_path) || !file.exists(rds_path))
     stop("jaspResults.rds not found for analysis ", analysisId)
   x <- readRDS(rds_path)
-  .rr_strip(x)
+  .ar_strip(x)
 }
 
-.rr_strip <- function(obj) {
+.ar_strip <- function(obj) {
   if (is.data.frame(obj)) {
     attr(obj, "jaspObjectEnvironment") <- NULL
     attr(obj, "footnotes") <- NULL
     obj$.isNewGroup <- NULL
     class(obj) <- "data.frame"
-    .rr_fix_placeholders(obj)
+    .ar_fix_placeholders(obj)
   } else if (is.list(obj)) {
     attr(obj, "jaspObjectEnvironment") <- NULL
     attr(obj, "class") <- "list"
-    lapply(obj, .rr_strip)
+    lapply(obj, .ar_strip)
   } else {
     obj
   }
 }
 
-.rr_fix_placeholders <- function(df) {
+.ar_fix_placeholders <- function(df) {
   for (nm in names(df)) {
     col <- df[[nm]]
     if (is.character(col))
@@ -287,8 +287,8 @@ explicit, self-documenting, fails loudly on schema change.
 Getters use **positional indexing** internally to survive language changes.
 
 ```r
-rr_ttest_independent <- function(analysisId) {
-  raw <- rr_results(analysisId)
+ar_ttest_independent <- function(analysisId) {
+  raw <- ar_results(analysisId)
 
   # Positional: [[1]] is the main table regardless of localization
   main <- raw[[1]][, c("v", "test", "t", "df", "p",
@@ -311,15 +311,15 @@ rr_ttest_independent <- function(analysisId) {
 #### 3.3.4 Report DSL (`R/report.R`)
 
 Ergonomic pipeline for composing annotations. Builds `elements[]` list
-incrementally, flushes via `rr_create_annotation()` or `rr_write_report()`.
+incrementally, flushes via `ar_create_annotation()` or `ar_write_report()`.
 
 ```r
-report <- roboreport_begin(source_id = 123) |>
+report <- autostatreport_begin(source_id = 123) |>
   add_md("## Descriptives\n\nGroup summary:") |>
   add_result("descriptives") |>                   # references element by key
   add_md(sprintf("t(%g) = %.2f, %s", df, t, fmt_p(p))) |>
   add_result("ttest") |>
-  roboreport_commit()                             # → analysis_createAnnotation
+  autostatreport_commit()                             # → analysis_createAnnotation
 ```
 
 `add_result(name)` embeds an existing result element by referencing its
@@ -339,7 +339,7 @@ arguments directly:
 
 ```r
 # C++ generates and fires via runScriptOnProcess:
-#   jaspRoboReport::run_script(
+#   jaspAutostatReport::run_script(
 #       path       = "/opt/.../TTestIndependent.R",
 #       analysisId = 123L,
 #       rpcHost    = "127.0.0.1",
@@ -347,34 +347,34 @@ arguments directly:
 #   )
 
 run_script <- function(path, analysisId, rpcHost, rpcPort) {
-  # Store endpoint config in package env — rr_call() reads it internally.
+  # Store endpoint config in package env — ar_call() reads it internally.
   # Script authors never touch rpcHost/rpcPort.
-  .rr_set_endpoint(rpcHost, rpcPort)
+  .ar_set_endpoint(rpcHost, rpcPort)
 
   # Source into a fresh env whose parent is the package namespace,
-  # so rr_* helpers resolve without jaspRoboReport:: prefix.
-  env <- new.env(parent = asNamespace("jaspRoboReport"))
+  # so ar_* helpers resolve without jaspAutostatReport:: prefix.
+  env <- new.env(parent = asNamespace("jaspAutostatReport"))
   source(path, local = env)
 
-  if (!exists("roboreport_main", envir = env, inherits = FALSE))
-    stop("RoboReport script must define roboreport_main(analysisId): ", path)
+  if (!exists("autostatreport_main", envir = env, inherits = FALSE))
+    stop("Autostat Report script must define autostatreport_main(analysisId): ", path)
 
-  env$roboreport_main(analysisId = analysisId)
+  env$autostatreport_main(analysisId = analysisId)
 }
 ```
 
 **Script contract:** every script file defines a single function:
 ```r
-roboreport_main <- function(analysisId) {
-  res <- rr_ttest_independent(analysisId)
-  roboreport_begin(analysisId) |>
+autostatreport_main <- function(analysisId) {
+  res <- ar_ttest_independent(analysisId)
+  autostatreport_begin(analysisId) |>
     add_md(...) |>
     commit()
 }
 ```
 
 This makes scripts **testable in isolation** — outside JASP you can
-`source("TTestIndependent.R"); roboreport_main(1L)` with a mock endpoint.
+`source("TTestIndependent.R"); autostatreport_main(1L)` with a mock endpoint.
 The `analysisId` is an explicit typed parameter, not an implicit global.
 Endpoint config (`rpcHost`/`rpcPort`) is package-internal; script authors
 never see it.
@@ -385,9 +385,9 @@ never see it.
 
 | # | Decision | Rationale |
 |---|---|---|
-| 1 | **One R package**, `jaspRoboReport`, internally layered | Two packages = premature split; one consumer today. Extract `jaspRpc` later if needed. |
+| 1 | **One R package**, `jaspAutostatReport`, internally layered | Two packages = premature split; one consumer today. Extract `jaspRpc` later if needed. |
 | 2 | **`httr2` + `jsonlite`, not `coro`** | RCmdEngine is a separate process — blocking HTTP doesn't freeze JASP. Dispatcher `m_inFlight` forbids concurrency anyway. `coro` adds no value here. |
-| 3 | **HTTP transport** (reuse `JaspRpcServer`) | AI agent uses in-process dispatch; RoboReport runs in RCmdEngine subprocess so must use HTTP. Auto-start server when roboreport fires. |
+| 3 | **HTTP transport** (reuse `JaspRpcServer`) | AI agent uses in-process dispatch; Autostat Report runs in RCmdEngine subprocess so must use HTTP. Auto-start server when autostatreport fires. |
 | 4 | **RDS path for results** (jaspBase `rens/master`) | Typed data.frames > JSON array slop. Live plot objects. Main repo already returns `jaspResultsRds` path. |
 | 5 | **Strip RDS bloat in adapter**, defer jaspBase fix | 729K file is 715 bytes real data. `jaspObjectEnvironment` XPtr drags in Rcpp module. Fix in jaspBase later; strip on read for now. |
 | 6 | **No recomputation** | Numbers must match displayed tables. Parse from jaspResults. |
@@ -395,11 +395,11 @@ never see it.
 | 8 | **Per-analysis getter functions** | Schema is analysis-specific. One function per analysis co-locates all knowledge. Map = column subset in code. |
 | 9 | **Keep original column names** | `t`, `df`, `p` are jaspTTests' contract. Renaming adds a third namespace for no gain. |
 | 10 | **Positional indexing in getters** | RDS names by localized TITLE not KEY. Positional survives language changes. |
-| 11 | **RoboReportManager singleton** | Mirror `AgentStateTracker`. Isolate from MainWindow bloat. Null-safe static wrappers. |
-| 12 | **Convention-based script lookup** | `Resources/roboreport/<module>/<AnalysisName>.R`. Simple, matches existing `Resources/` layout. |
+| 11 | **AutostatReportManager singleton** | Mirror `AgentStateTracker`. Isolate from MainWindow bloat. Null-safe static wrappers. |
+| 12 | **Convention-based script lookup** | `Resources/autostatreport/<module>/<AnalysisName>.R`. Simple, matches existing `Resources/` layout. |
 | 13 | **Default output: annotation** | Matches AI behavior. Source analysis stays pristine. `write_report` for cross-analysis aggregation. |
 | 14 | **Generated R code, not env vars** | C++ forms a string of typed R that calls `run_script(path, analysisId, rpcHost, rpcPort)`. Typed (`123L` is int), visible in logs for debugging, scoped to the call. No `Sys.getenv()`/`as.integer()` ceremony. |
-| 15 | **Script contract: `roboreport_main(analysisId)`** | Every script defines one function. Sourced into a fresh env (parent = package namespace). Testable in isolation. Explicit typed parameter, not implicit global. |
+| 15 | **Script contract: `autostatreport_main(analysisId)`** | Every script defines one function. Sourced into a fresh env (parent = package namespace). Testable in isolation. Explicit typed parameter, not implicit global. |
 
 ---
 
@@ -430,12 +430,12 @@ the adapter cannot distinguish "uncomputed" from "actually zero" generically.
 Scripts that read CI columns should check the relevant option flag first.
 
 ### 5.5 RCmdEngine sharing with RCommander
-RoboReport and RCommander share the single `_rCmder`. Both check
+Autostat Report and RCommander share the single `_rCmder`. Both check
 `_engine->idle()` before running. No mutex yet — rely on the idle check
 and the single-threaded Qt event loop. If contention appears, add a queue.
 
 ### 5.6 Error handling UX
-When `rr_call()` throws, the R script aborts and the error surfaces in
+When `ar_call()` throws, the R script aborts and the error surfaces in
 `rCodeReturned`. Deferred: detect non-zero R exit in C++ and surface a
 friendly message (toast or failed-state annotation).
 
@@ -445,10 +445,10 @@ friendly message (toast or failed-state annotation).
 
 | Phase | Scope | Deliverable |
 |-------|-------|-------------|
-| **1** | R package skeleton + `rr_call()` + tool wrappers | Can call any RPC method from R and get parsed JSON |
-| **2** | `rr_results()` adapter + wart handling | Clean data.frames from RDS, bloat stripped |
-| **3** | First getter `rr_ttest_independent()` | Validated against real t-test RDS |
-| **4** | C++ `RoboReportManager` + QML button | Click → runs R snippet in RCmdEngine, logs output |
+| **1** | R package skeleton + `ar_call()` + tool wrappers | Can call any RPC method from R and get parsed JSON |
+| **2** | `ar_results()` adapter + wart handling | Clean data.frames from RDS, bloat stripped |
+| **3** | First getter `ar_ttest_independent()` | Validated against real t-test RDS |
+| **4** | C++ `AutostatReportManager` + QML button | Click → runs R snippet in RCmdEngine, logs output |
 | **5** | Report DSL (`report_begin`/`add_md`/`add_result`/`commit`) | Scripts can compose annotations ergonomically |
 | **6** | First real script: `jaspTTests/TTestIndependent.R` | End-to-end demo |
 | **7** | Format helpers + more scripts (ANOVA, regression, descriptives) | Coverage |
@@ -461,9 +461,9 @@ and can be done in parallel. Phase 6 wires them together.
 ## 7. File Layout (new files)
 
 ```
-Desktop/roboreport/
-  roboreportmanager.h
-  roboreportmanager.cpp
+Desktop/autostatreport/
+  autostatreportmanager.h
+  autostatreportmanager.cpp
   CMakeLists.txt                     # new target, links to Desktop
 
 Engine/jaspRoboReport/
@@ -480,7 +480,7 @@ Engine/jaspRoboReport/
   man/
   tests/
 
-Resources/roboreport/
+Resources/autostatreport/
   jaspTTests/
     TTestIndependent.R               # first script (Phase 6)
   jaspAnova/
@@ -488,7 +488,7 @@ Resources/roboreport/
   ...
 
 Desktop/components/JASP/Widgets/
-  AnalysisFormExpander.qml           # edit: add roboreportButton
+  AnalysisFormExpander.qml           # edit: add autostatreportButton
 
 Desktop/mainwindow.{h,cpp}           # edit: init() + Q_INVOKABLE passthrough
 ```
@@ -501,7 +501,7 @@ Desktop/mainwindow.{h,cpp}           # edit: init() + Q_INVOKABLE passthrough
    Recommend: annotation (matches AI, keeps source pristine), with
    `write_report` for cross-analysis aggregation. Confirm.
 
-2. **Can RoboReport scripts create sibling analyses?**
+2. **Can Autostat Report scripts create sibling analyses?**
    e.g., "run with effect size enabled" by `analysis_create` + `analysis_run`.
    Recommend: yes — allows richer reports. The script must treat the
    SOURCE analysis as read-only but may create siblings.
@@ -518,16 +518,16 @@ Desktop/mainwindow.{h,cpp}           # edit: init() + Q_INVOKABLE passthrough
 
 ## 9. Summary
 
-**RoboReport = deterministic R scripts driving the existing JASP RPC toolset.**
+**Autostat Report = deterministic R scripts driving the existing JASP RPC toolset.**
 No LLM, no new RPC methods, no new transport. Three new components:
 
-1. **`RoboReportManager`** (C++ singleton) — resolves scripts, drives the
+1. **`AutostatReportManager`** (C++ singleton) — resolves scripts, drives the
    RCmdEngine, isolates logic from MainWindow.
 
-2. **`jaspRoboReport`** (R package) — HTTP RPC client + RDS results adapter
+2. **`jaspAutostatReport`** (R package) — HTTP RPC client + RDS results adapter
    + per-analysis getters + report composition DSL.
 
-3. **Scripts** (`Resources/roboreport/<module>/<analysis>.R`) — one per
+3. **Scripts** (`Resources/autostatreport/<module>/<analysis>.R`) — one per
    analysis type, the actual report logic.
 
 **Key technical bets:**

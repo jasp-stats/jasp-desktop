@@ -112,7 +112,7 @@ public:
 
 	static MainWindow * singleton() { return _singleton; }
 
-		/// Accessor used by RoboReportManager to ensure the RPC server is listening.
+		/// Accessor used by AutostatReportManager to ensure the RPC server is listening.
 		JaspRpcServer* rpcServer() { return _rpcServer; }
 
 	void				showNewData();

@@ -1,5 +1,5 @@
 # ==============================================================================
-# RoboReport Script: Bayesian Linear Regression Report
+# Autostat Report Script: Bayesian Linear Regression Report
 # ------------------------------------------------------------------------------
 # Target:      jaspRegression::RegressionLinearBayesian
 # Version:     >=0.20.0
@@ -9,7 +9,7 @@
 #              Bayes-factor type (BF10 / BF01 / Log BF10).
 # ==============================================================================
 #
-# Sourced and invoked by jaspRoboReport::run_script() -> roboreport_main(id).
+# Sourced and invoked by jaspAutostatReport::run_script() -> autostatreport_main(id).
 #
 # Pipeline:
 #   1. Read the source analysis's options (dependent, predictors, model terms).
@@ -85,19 +85,19 @@ plan_report <- function(opts) {
 # (e.g. basreg_modelComparisonTable).
 
 get_results <- function(analysisId) {
-  raw    <- rr_results(analysisId)
-  basreg <- rr_get(raw, 'basreg')
-  psc    <- rr_get(basreg, 'postSumContainer')
+  raw    <- ar_results(analysisId)
+  basreg <- ar_get(raw, 'basreg')
+  psc    <- ar_get(basreg, 'postSumContainer')
   list(
-    modelComp = rr_select(rr_get(basreg, 'modelComparisonTable'),
+    modelComp = ar_select(ar_get(basreg, 'modelComparisonTable'),
                           c('Models', 'priorProbModel', 'postProbModel', 'BFM', 'BF', 'R2')),
-    postSum   = rr_select(rr_get(psc, 'postSumTable'),
+    postSum   = ar_select(ar_get(psc, 'postSumTable'),
                           c('coefficient', 'pInclprior', 'pIncl', 'BFincl', 'mean', 'sd', 'lowerCri', 'upperCri')),
     plots = list(
-      postSum   = !is.null(rr_get(psc, 'postSumPlot')),
-      inclusion = !is.null(rr_get(basreg, 'inclusionProbabilitiesPlot')),
-      resid     = !is.null(rr_get(basreg, 'ResidualsVsFittedPlot')),
-      qq        = !is.null(rr_get(basreg, 'qqPlot'))
+      postSum   = !is.null(ar_get(psc, 'postSumPlot')),
+      inclusion = !is.null(ar_get(basreg, 'inclusionProbabilitiesPlot')),
+      resid     = !is.null(ar_get(basreg, 'ResidualsVsFittedPlot')),
+      qq        = !is.null(ar_get(basreg, 'qqPlot'))
     )
   )
 }
@@ -187,10 +187,10 @@ build_conclusion <- function(data, flow) {
 
 # --- main --------------------------------------------------------------------
 
-roboreport_main <- function(analysisId) {
-  opts <- rr_get_options(analysisId)
+autostatreport_main <- function(analysisId) {
+  opts <- ar_get_options(analysisId)
   plan <- plan_report(opts)
-  sib  <- rr_create_and_run('jaspRegression', 'RegressionLinearBayesian', plan$options)
+  sib  <- ar_create_and_run('jaspRegression', 'RegressionLinearBayesian', plan$options)
   data <- get_results(sib)
 
   elements <- list(
@@ -214,5 +214,5 @@ roboreport_main <- function(analysisId) {
     elements <- c(elements, list(el_ref('basreg_qqPlot')))
   elements <- c(elements, list(el_md(build_conclusion(data, plan$flow))))
 
-  rr_compose_results(sib, elements)
+  ar_compose_results(sib, elements)
 }

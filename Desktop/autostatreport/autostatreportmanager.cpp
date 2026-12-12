@@ -1,8 +1,8 @@
 //
-// RoboReportManager implementation — see roboreportmanager.h for API docs.
+// AutostatReportManager implementation — see autostatreportmanager.h for API docs.
 //
 
-#include "roboreportmanager.h"
+#include "autostatreportmanager.h"
 
 #include "analysis/analyses.h"
 #include "analysis/analysis.h"
@@ -21,23 +21,23 @@
 #include <QFile>
 #include <QMessageBox>
 
-RoboReportManager* RoboReportManager::_singleton = nullptr;
+AutostatReportManager* AutostatReportManager::_singleton = nullptr;
 
-RoboReportManager::RoboReportManager(QObject* parent)
+AutostatReportManager::AutostatReportManager(QObject* parent)
 	: QObject(parent)
 {
 }
 
-void RoboReportManager::init(QObject* parent)
+void AutostatReportManager::init(QObject* parent)
 {
 	if (_singleton)
 		return;
 
-	_singleton = new RoboReportManager(parent);
-	Log::log() << "[RoboReport] Manager initialized." << std::endl;
+	_singleton = new AutostatReportManager(parent);
+	Log::log() << "[AutostatReport] Manager initialized." << std::endl;
 }
 
-bool RoboReportManager::hasScript(const std::string& module, const std::string& analysis)
+bool AutostatReportManager::hasScript(const std::string& module, const std::string& analysis)
 {
 	if (!_singleton)
 		return false;
@@ -45,7 +45,7 @@ bool RoboReportManager::hasScript(const std::string& module, const std::string& 
 	return !_singleton->_resolveScriptPath(module, analysis).isEmpty();
 }
 
-bool RoboReportManager::hasScriptForAnalysis(int analysisId)
+bool AutostatReportManager::hasScriptForAnalysis(int analysisId)
 {
 	Analysis* a = Analyses::analyses()->get(static_cast<size_t>(analysisId));
 	if (!a)
@@ -54,11 +54,11 @@ bool RoboReportManager::hasScriptForAnalysis(int analysisId)
 	return hasScript(a->module(), a->name());
 }
 
-void RoboReportManager::runForAnalysis(int analysisId)
+void AutostatReportManager::runForAnalysis(int analysisId)
 {
 	if (!_singleton)
 	{
-		Log::log() << "[RoboReport] runForAnalysis called before init — ignoring analysis "
+		Log::log() << "[AutostatReport] runForAnalysis called before init — ignoring analysis "
 				  << analysisId << std::endl;
 		return;
 	}
@@ -66,13 +66,13 @@ void RoboReportManager::runForAnalysis(int analysisId)
 	_singleton->_runForAnalysis(analysisId);
 }
 
-void RoboReportManager::_runForAnalysis(int analysisId)
+void AutostatReportManager::_runForAnalysis(int analysisId)
 {
 	// 1. Resolve the analysis.
 	Analysis* a = Analyses::analyses()->get(static_cast<size_t>(analysisId));
 	if (!a)
 	{
-		Log::log() << "[RoboReport] Analysis " << analysisId << " not found." << std::endl;
+		Log::log() << "[AutostatReport] Analysis " << analysisId << " not found." << std::endl;
 		emit scriptFinished(analysisId, false, "Analysis not found");
 		return;
 	}
@@ -84,14 +84,14 @@ void RoboReportManager::_runForAnalysis(int analysisId)
 	QString scriptPath = _resolveScriptPath(module, name);
 	if (scriptPath.isEmpty())
 	{
-		Log::log() << "[RoboReport] No script for " << module << "::" << name
+		Log::log() << "[AutostatReport] No script for " << module << "::" << name
 				  << " (analysis " << analysisId << ")." << std::endl;
-		MessageForwarder::showWarning(tr("RoboReport"),
-			tr("No RoboReport script is available for %1::%2.").arg(
+		MessageForwarder::showWarning(tr("Autostat Report"),
+			tr("No Autostat Report script is available for %1::%2.").arg(
 				QString::fromStdString(module), QString::fromStdString(name)),
 			QMessageBox::Icon::Information);
 		emit scriptFinished(analysisId, false,
-			QString::fromStdString("No RoboReport script available for " + module + "::" + name));
+			QString::fromStdString("No Autostat Report script available for " + module + "::" + name));
 		return;
 	}
 
@@ -103,8 +103,8 @@ void RoboReportManager::_runForAnalysis(int analysisId)
 	quint16 port = _ensureRpcServer();
 	if (port == 0)
 	{
-		Log::log() << "[RoboReport] Failed to start the JASP-RPC server." << std::endl;
-		MessageForwarder::showWarning(tr("RoboReport"),
+		Log::log() << "[AutostatReport] Failed to start the JASP-RPC server." << std::endl;
+		MessageForwarder::showWarning(tr("Autostat Report"),
 			tr("Could not start the JASP-RPC server required for report generation."));
 		emit scriptFinished(analysisId, false, "JASP-RPC server failed to start");
 		return;
@@ -114,8 +114,8 @@ void RoboReportManager::_runForAnalysis(int analysisId)
 	_ensureEngine();
 	if (!_engine)
 	{
-		Log::log() << "[RoboReport] No RCmdEngine available." << std::endl;
-		MessageForwarder::showWarning(tr("RoboReport"),
+		Log::log() << "[AutostatReport] No RCmdEngine available." << std::endl;
+		MessageForwarder::showWarning(tr("Autostat Report"),
 			tr("Could not start the R engine required for report generation."));
 		emit scriptFinished(analysisId, false, "RCmdEngine not available");
 		return;
@@ -124,9 +124,9 @@ void RoboReportManager::_runForAnalysis(int analysisId)
 	// 5. Guard against contention with RCommander — they share the single engine.
 	if (!_engine->idle() || _activeId >= 0)
 	{
-		Log::log() << "[RoboReport] RCmdEngine busy — cannot run RoboReport for analysis "
+		Log::log() << "[AutostatReport] RCmdEngine busy — cannot run Autostat Report for analysis "
 				  << analysisId << " right now." << std::endl;
-		MessageForwarder::showWarning(tr("RoboReport"),
+		MessageForwarder::showWarning(tr("Autostat Report"),
 			tr("The R engine is currently busy. Please wait for any running R commands to finish and try again."));
 		emit scriptFinished(analysisId, false, "R engine is busy");
 		return;
@@ -135,7 +135,7 @@ void RoboReportManager::_runForAnalysis(int analysisId)
 	// 6. Fire the script.
 	QString wrapper = _buildRWrapper(scriptPath, analysisId, "127.0.0.1", port);
 
-	Log::log() << "[RoboReport] Launching script for " << module << "::" << name
+	Log::log() << "[AutostatReport] Launching script for " << module << "::" << name
 			  << " (analysis " << analysisId << "):\n"
 			  << wrapper.toStdString() << std::endl;
 
@@ -145,46 +145,46 @@ void RoboReportManager::_runForAnalysis(int analysisId)
 	_engine->runScriptOnProcess(wrapper);
 }
 
-QString RoboReportManager::_resolveScriptPath(const std::string& module, const std::string& analysis) const
+QString AutostatReportManager::_resolveScriptPath(const std::string& module, const std::string& analysis) const
 {
 	QString analysisFile = QString::fromStdString(analysis + ".R");
 
-	// 1. Highest priority: user override in the app-data roboreport folder.
-	//    <appData>/roboreport/<module>/<AnalysisName>.R — lets a user (or a
+	// 1. Highest priority: user override in the app-data autostatreport folder.
+	//    <appData>/autostatreport/<module>/<AnalysisName>.R — lets a user (or a
 	//    developer testing a script) override the copy shipped with a module.
-	QString userPath = AppDirs::roboreportDir()
+	QString userPath = AppDirs::autostatreportDir()
 	                 + QString::fromStdString(module) + "/" + analysisFile;
 	if (QFile::exists(userPath))
 		return userPath;
 
-	// 2. Module package's scripts/roboreport/ folder.
-	//    This lives in inst/scripts/roboreport/ in the module source and
-	//    becomes <module_library>/<module>/scripts/roboreport/ after install.
+	// 2. Module package's scripts/autostatreport/ folder.
+	//    This lives in inst/scripts/autostatreport/ in the module source and
+	//    becomes <module_library>/<module>/scripts/autostatreport/ after install.
 	if (DynamicModules::dynMods())
 	{
 		Modules::DynamicModule* dynMod = DynamicModules::dynMods()->dynamicModule(module);
 		if (dynMod)
 		{
 			QString path = QString::fromStdString(dynMod->moduleInstFolder())
-			             + "scripts/roboreport/" + analysisFile;
+			             + "scripts/autostatreport/" + analysisFile;
 			if (QFile::exists(path))
 				return path;
 		}
 	}
 
-	// 3. Lowest priority: Resources/roboreport/<module>/<AnalysisName>.R.
+	// 3. Lowest priority: Resources/autostatreport/<module>/<AnalysisName>.R.
 	//    Bundled with the app, so a demo can ship a script even when the
 	//    target module ships none. Wins only if neither the app-data override
 	//    nor the module provides the script.
 	QString resourcesPath = QString::fromStdString(
-		Dirs::resourcesDir() + "roboreport/" + module + "/" + analysis + ".R");
+		Dirs::resourcesDir() + "autostatreport/" + module + "/" + analysis + ".R");
 	if (QFile::exists(resourcesPath))
 		return resourcesPath;
 
 	return {};
 }
 
-RoboReportManager::ScriptMetadata RoboReportManager::_parseScriptMetadata(const QString& path) const
+AutostatReportManager::ScriptMetadata AutostatReportManager::_parseScriptMetadata(const QString& path) const
 {
 	ScriptMetadata meta;
 
@@ -208,9 +208,10 @@ RoboReportManager::ScriptMetadata RoboReportManager::_parseScriptMetadata(const 
 			content = content.mid(1);
 		content = content.trimmed();
 
-		// "RoboReport Script: <name>" — the script title line.
-		if (content.startsWith("RoboReport Script:", Qt::CaseInsensitive))
-			meta.name = content.mid(18).trimmed();
+		// "Autostat Report Script: <name>" — the script title line.
+		static const QString scriptTitleKey = "Autostat Report Script:";
+		if (content.startsWith(scriptTitleKey, Qt::CaseInsensitive))
+			meta.name = content.mid(scriptTitleKey.size()).trimmed();
 		else if (content.startsWith("Target:", Qt::CaseInsensitive))
 			meta.target = content.mid(7).trimmed();
 		else if (content.startsWith("Version:", Qt::CaseInsensitive))
@@ -222,7 +223,7 @@ RoboReportManager::ScriptMetadata RoboReportManager::_parseScriptMetadata(const 
 	return meta;
 }
 
-void RoboReportManager::_checkVersion(const ScriptMetadata& meta, const std::string& module) const
+void AutostatReportManager::_checkVersion(const ScriptMetadata& meta, const std::string& module) const
 {
 	if (meta.version.isEmpty())
 		return;
@@ -238,13 +239,13 @@ void RoboReportManager::_checkVersion(const ScriptMetadata& meta, const std::str
 
 	// Non-blocking: just log. The script runs regardless.
 	// A full version-constraint parser can be added later.
-	Log::log() << "[RoboReport] Script \"" << meta.name.toStdString()
+	Log::log() << "[AutostatReport] Script \"" << meta.name.toStdString()
 	          << "\" requires " << meta.version.toStdString()
 	          << ", module " << module << " is "
 	          << moduleVersion.toStdString() << std::endl;
 }
 
-void RoboReportManager::_ensureEngine()
+void AutostatReportManager::_ensureEngine()
 {
 	if (_engine)
 		return;
@@ -252,7 +253,7 @@ void RoboReportManager::_ensureEngine()
 	_engine = EngineSync::singleton()->createRCmdEngine();
 	if (!_engine)
 	{
-		Log::log() << "[RoboReport] createRCmdEngine() returned null." << std::endl;
+		Log::log() << "[AutostatReport] createRCmdEngine() returned null." << std::endl;
 		return;
 	}
 
@@ -288,15 +289,15 @@ void RoboReportManager::_ensureEngine()
 					if (scriptError)
 						msg = log.mid(errIdx + 7).trimmed(); // skip "Error: "
 
-					Log::log() << "[RoboReport] Script failed for analysis " << finishedId
+					Log::log() << "[AutostatReport] Script failed for analysis " << finishedId
 					          << ": " << msg.toStdString() << std::endl;
-					MessageForwarder::showWarning(tr("RoboReport failed"),
-						tr("The RoboReport script failed with the following error:\n\n%1").arg(msg));
+					MessageForwarder::showWarning(tr("Autostat Report failed"),
+						tr("The Autostat Report script failed with the following error:\n\n%1").arg(msg));
 					emit scriptFinished(finishedId, false, msg);
 				}
 				else
 				{
-					Log::log() << "[RoboReport] Script completed for analysis " << finishedId << std::endl;
+					Log::log() << "[AutostatReport] Script completed for analysis " << finishedId << std::endl;
 					emit scriptFinished(finishedId, true, QString());
 				}
 			});
@@ -315,12 +316,12 @@ void RoboReportManager::_ensureEngine()
 	}
 }
 
-quint16 RoboReportManager::_ensureRpcServer()
+quint16 AutostatReportManager::_ensureRpcServer()
 {
 	MainWindow* mw = MainWindow::singleton();
 	if (!mw || !mw->rpcServer())
 	{
-		Log::log() << "[RoboReport] No MainWindow/RPC server available." << std::endl;
+		Log::log() << "[AutostatReport] No MainWindow/RPC server available." << std::endl;
 		return 0;
 	}
 
@@ -331,16 +332,16 @@ quint16 RoboReportManager::_ensureRpcServer()
 
 	if (!srv->start())
 	{
-		Log::log() << "[RoboReport] JaspRpcServer::start() failed." << std::endl;
+		Log::log() << "[AutostatReport] JaspRpcServer::start() failed." << std::endl;
 		return 0;
 	}
 
 	port = srv->serverPort();
-	Log::log() << "[RoboReport] Started JASP-RPC server on port " << port << std::endl;
+	Log::log() << "[AutostatReport] Started JASP-RPC server on port " << port << std::endl;
 	return port;
 }
 
-QString RoboReportManager::_buildRWrapper(const QString& scriptPath, int analysisId,
+QString AutostatReportManager::_buildRWrapper(const QString& scriptPath, int analysisId,
                                           const QString& rpcHost, quint16 rpcPort) const
 {
 	// Escape single quotes in the path for safe embedding in R single-quoted string.
@@ -351,7 +352,7 @@ QString RoboReportManager::_buildRWrapper(const QString& scriptPath, int analysi
 	// R errors propagate naturally: the engine captures them via
 	// jaspRCPP_getLastErrorMsg() and reports hasError=true in rCodeReturnedLog.
 	return QString(
-		"jaspRoboReport::run_script(\n"
+		"jaspAutostatReport::run_script(\n"
 		"  path       = '%1',\n"
 		"  analysisId = %2L,\n"
 		"  rpcHost    = '%3',\n"

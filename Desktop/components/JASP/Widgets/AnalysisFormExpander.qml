@@ -417,13 +417,13 @@ DropArea
 
 					MenuButton
 					{
-						id:					roboreportButton
+						id:					autostatreportButton
 						width:				height
-						iconSource:			jaspTheme.iconPath + "/roboreport.svg"
+						iconSource:			jaspTheme.iconPath + "/autostatreport.svg"
 						enabled:			expanderButton.expanded
-						visible:			myForm && myAnalysisId >= 0 ? (!myForm.isAnnotated && roboreportManager.hasScriptForAnalysis(myAnalysisId)) : false
-						onClicked:			roboreportManager.runAnalysis(myAnalysisId)
-						toolTip:			qsTr("Generate a RoboReport")
+						visible:			myForm && myAnalysisId >= 0 ? (!myForm.isAnnotated && autostatreportManager.hasScriptForAnalysis(myAnalysisId)) : false
+						onClicked:			autostatreportManager.runAnalysis(myAnalysisId)
+						toolTip:			qsTr("Generate an Autostat Report")
 						radius:				height
 						opacity:			editButton.opacity
 					}

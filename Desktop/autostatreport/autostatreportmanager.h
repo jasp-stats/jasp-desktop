@@ -1,17 +1,17 @@
 //
-// RoboReportManager — launches deterministic R "RoboReport" scripts.
+// AutostatReportManager — launches deterministic R "Autostat Report" scripts.
 //
-// RoboReport scripts are R files that drive the JASP RPC toolset (the same
+// Autostat Report scripts are R files that drive the JASP RPC toolset (the same
 // JSON-RPC methods the AI agent uses) to generate annotated statistical
 // reports.
 //
 // Script resolution order (first match wins):
-//   1. <appData>/roboreport/<module>/<AnalysisName>.R        (user override)
-//   2. <module package>/scripts/roboreport/<AnalysisName>.R  (shipped with module)
-//   3. Resources/roboreport/<module>/<AnalysisName>.R        (app-bundled demo fallback)
+//   1. <appData>/autostatreport/<module>/<AnalysisName>.R        (user override)
+//   2. <module package>/scripts/autostatreport/<AnalysisName>.R  (shipped with module)
+//   3. Resources/autostatreport/<module>/<AnalysisName>.R        (app-bundled demo fallback)
 //
-// Each script defines `roboreport_main(analysisId)` and is executed by
-// `jaspRoboReport::run_script()` inside the shared RCmdEngine.
+// Each script defines `autostatreport_main(analysisId)` and is executed by
+// `jaspAutostatReport::run_script()` inside the shared RCmdEngine.
 //
 // This singleton:
 //   - Resolves (module, analysis) -> script path by convention.
@@ -26,21 +26,21 @@
 // Lifetime: created in MainWindow. Always exists; idempotent init.
 //
 
-#ifndef ROBOREPORTMANAGER_H
-#define ROBOREPORTMANAGER_H
+#ifndef AUTOSTATREPORTMANAGER_H
+#define AUTOSTATREPORTMANAGER_H
 
 #include <QObject>
 #include <QString>
 
 class EngineRepresentation;
 
-class RoboReportManager : public QObject
+class AutostatReportManager : public QObject
 {
 	Q_OBJECT
 
 public:
 	/// Null-safe accessor. Returns nullptr before init() / after shutdown.
-	static RoboReportManager* manager() { return _singleton; }
+	static AutostatReportManager* manager() { return _singleton; }
 
 	/// Lazily create the singleton. Safe to call multiple times.
 	/// @param parent  Optional QObject parent (e.g. MainWindow).
@@ -51,14 +51,14 @@ public:
 	/// No-ops (with a log line) if no script exists or the singleton is null.
 	static void runForAnalysis(int analysisId);
 
-	/// True if a RoboReport script exists for (module, analysis).
+	/// True if an Autostat Report script exists for (module, analysis).
 	static bool hasScript(const std::string& module, const std::string& analysis);
 
 	/// QML entry point: run the report for the analysis with this id.
 	/// Thin instance wrapper over the null-safe static runForAnalysis().
 	Q_INVOKABLE void runAnalysis(int analysisId) { runForAnalysis(analysisId); }
 
-	/// QML entry point: true if a RoboReport script exists for the analysis
+	/// QML entry point: true if an Autostat Report script exists for the analysis
 	/// with this id. Lets the button bind its visibility to script presence.
 	Q_INVOKABLE bool hasScriptForAnalysis(int analysisId);
 
@@ -70,17 +70,17 @@ signals:
 	void scriptOutput(int analysisId, const QString& line);
 
 	/// Emitted when the script finishes. success is false if the engine
-	/// reported an error or a ROBOREPORT_ERROR sentinel was seen.
+	/// reported an error or an AUTOSTATREPORT_ERROR sentinel was seen.
 	void scriptFinished(int analysisId, bool success, const QString& errorMsg);
 
 private:
-	explicit RoboReportManager(QObject* parent);
+	explicit AutostatReportManager(QObject* parent);
 
 	/// Instance-level run (assumes _singleton != nullptr).
 	void _runForAnalysis(int analysisId);
 
 	/// Resolve the script path for (module, analysis).
-	/// Tries the user app-data roboreport folder first, then the module
+	/// Tries the user app-data autostatreport folder first, then the module
 	/// package scripts/ folder, then the app-bundled Resources/ fallback.
 	/// Returns empty string if not found.
 	QString _resolveScriptPath(const std::string& module, const std::string& analysis) const;
@@ -100,7 +100,7 @@ private:
 	/// Returns the port in use, or 0 on failure.
 	quint16 _ensureRpcServer();
 
-	/// Build the R wrapper code that calls jaspRoboReport::run_script().
+	/// Build the R wrapper code that calls jaspAutostatReport::run_script().
 	QString _buildRWrapper(const QString& scriptPath, int analysisId,
 	                       const QString& rpcHost, quint16 rpcPort) const;
 
@@ -108,7 +108,7 @@ private:
 	bool					_wired		= false;	///< signals connected to _engine
 	int						_activeId	= -1;		///< analysisId currently running, or -1
 
-	static RoboReportManager* _singleton;
+	static AutostatReportManager* _singleton;
 };
 
-#endif // ROBOREPORTMANAGER_H
+#endif // AUTOSTATREPORTMANAGER_H

@@ -1,7 +1,7 @@
-# RoboReport — C++/JASP Handoff
+# Autostat Report — C++/JASP Handoff
 
-> **Scope:** finishing the **C++ / JASP-desktop side** of RoboReport. The R
-> side (scripts + the `jaspRoboReport` package) is mature and validated.
+> **Scope:** finishing the **C++ / JASP-desktop side** of Autostat Report. The R
+> side (scripts + the `jaspAutostatReport` package) is mature and validated.
 > Read this top-to-bottom before touching C++.
 >
 > Companion docs in this folder: `SCRIPT_GUIDE.md` (how to write scripts —
@@ -15,25 +15,25 @@
 
 > **Status: fixed.** The old module-vs-`Resources` *shadowing* bug is gone —
 > the scripts now ship with their module and there is a single, well-defined
-> resolution order. `Resources/roboreport/` was brought back only as the
+> resolution order. `Resources/autostatreport/` was brought back only as the
 > **lowest-priority** location (a demo fallback), so it can never shadow the
 > module copy again.
 
 Script resolution order (first match wins), implemented in
-`RoboReportManager::_resolveScriptPath()`:
+`AutostatReportManager::_resolveScriptPath()`:
 
 ```
-1. <appData>/roboreport/<module>/<Analysis>.R        ← user / dev override (wins)
-2. <module>/inst/scripts/roboreport/<Analysis>.R     ← ships with the module
-3. Resources/roboreport/<module>/<Analysis>.R        ← app-bundled demo fallback (lowest)
+1. <appData>/autostatreport/<module>/<Analysis>.R        ← user / dev override (wins)
+2. <module>/inst/scripts/autostatreport/<Analysis>.R     ← ships with the module
+3. Resources/autostatreport/<module>/<Analysis>.R        ← app-bundled demo fallback (lowest)
 ```
 
 `<appData>` is JASP's roaming app-data dir (Linux: `~/.local/share/JASP/JASP`;
-see the `jaspRoboReport` README for macOS/Windows). The app-data override is
+see the `jaspAutostatReport` README for macOS/Windows). The app-data override is
 the **recommended development workflow**: drop a script there to shadow the
 module copy with no module reinstall and no JASP rebuild — the next button
 click picks it up. Both `jaspTTests` scripts (frequentist + Bayesian) now live
-in the module's `inst/scripts/roboreport/`, so the button runs the current
+in the module's `inst/scripts/autostatreport/`, so the button runs the current
 script for each. See Task 2 and Gotcha #1.
 
 ---
@@ -41,15 +41,15 @@ script for each. See Task 2 and Gotcha #1.
 ## 1. Current state
 
 **Done & validated:**
-- `RoboReportManager` C++ singleton (`Desktop/roboreport/`) — resolves
+- `AutostatReportManager` C++ singleton (`Desktop/autostatreport/`) — resolves
   scripts, ensures the RPC server + shared RCmdEngine, fires scripts, streams
   output, surfaces errors via `MessageForwarder::showWarning()`.
 - QML button + icons; `MainWindow` integration (`init()` + `Q_INVOKABLE`).
-- `jaspRoboReport` R package (RPC client, RDS adapter, formatters, pipeline
+- `jaspAutostatReport` R package (RPC client, RDS adapter, formatters, pipeline
   helpers) — installed into its own R library and on `R_LIBS`.
 - **Two working scripts**, validated end-to-end against live analyses:
-  - `Resources/roboreport/jaspTTests/TTestIndependentSamples.R` (frequentist)
-  - `Resources/roboreport/jaspTTests/TTestBayesianIndependentSamples.R` (Bayesian)
+  - `Resources/autostatreport/jaspTTests/TTestIndependentSamples.R` (frequentist)
+  - `Resources/autostatreport/jaspTTests/TTestBayesianIndependentSamples.R` (Bayesian)
 - **`$export` field on `jaspPlot`** — code-complete and **validated**: plot
   functions tag machine-readable data (posterior median, CIs, BF-across-priors);
   it flows through both the JSON results and the RDS and survives
@@ -57,11 +57,11 @@ script for each. See Task 2 and Gotcha #1.
 
 **Git status (branch `roboreport`, jasp-desktop) — much is UNCOMMITTED:**
 ```
- M Desktop/roboreport/roboreportmanager.cpp
+ M Desktop/autostatreport/autostatreportmanager.cpp
  M Engine/jaspRoboReport/NAMESPACE
  M Engine/jaspRoboReport/R/{format,results,rpc-client,utils}.R
- M Resources/roboreport/jaspTTests/TTestIndependentSamples.R
-?? Resources/roboreport/jaspTTests/TTestBayesianIndependentSamples.R
+ M Resources/autostatreport/jaspTTests/TTestIndependentSamples.R
+?? Resources/autostatreport/jaspTTests/TTestBayesianIndependentSamples.R
 ?? tmp/                                   (these docs)
 ```
 
@@ -89,20 +89,20 @@ breaks the Bayesian script. Order:
 
 ### Task 2 — Fix the script-shadowing duplication (Gotcha #1)  ✅ DONE
 Resolved with **Option A (module-first)** plus a dev override:
-- Scripts ship in the module's `inst/scripts/roboreport/` (both the frequentist
+- Scripts ship in the module's `inst/scripts/autostatreport/` (both the frequentist
   and Bayesian `jaspTTests` scripts were moved there; the stale frequentist
   copy was overwritten with the fresh version).
-- `Resources/roboreport/` was re-introduced as a **priority-3 (lowest)**
+- `Resources/autostatreport/` was re-introduced as a **priority-3 (lowest)**
   app-bundled fallback for **demos** — it can ship a script for an analysis
   whose module ships none, but never overrides the module copy or the app-data
   override.
 - A **priority-1 user override** was added at
-  `<appData>/roboreport/<module>/<Analysis>.R` — the recommended way to iterate
+  `<appData>/autostatreport/<module>/<Analysis>.R` — the recommended way to iterate
   on a script during development without reinstalling the module. See the
-  `jaspRoboReport` README ("Where scripts live").
+  `jaspAutostatReport` README ("Where scripts live").
 
 ### Task 3 — Sibling titling: add an `analysis_setTitle` RPC method
-Goal: title the generated sibling "RoboReport: <original title>".
+Goal: title the generated sibling "Autostat Report: <original title>".
 - `Analysis::setTitle(const std::string&)` **already exists**
   (`Desktop/analysis/analysis.h:127`); `write_report` already calls it
   (`analyses.cpp:1749`). Only the **RPC exposure is missing** — there is no
@@ -124,7 +124,7 @@ Goal: title the generated sibling "RoboReport: <original title>".
   });
   ```
 - Add the method to `Resources/JASP_RPC.json` (params: `analysisId`, `title`).
-- Add an `rr_analysis_set_title()` wrapper in `jaspRoboReport/R/rpc-client.R`,
+- Add an `ar_analysis_set_title()` wrapper in `jaspAutostatReport/R/rpc-client.R`,
   and call it from the manager after a successful compose (or from scripts).
 
 ### Task 4 — Sibling lifecycle / cleanup
@@ -152,15 +152,15 @@ already parses a `Name:` field from each script header
 ## 3. Architecture quick-reference
 
 ```
-QML button → mainWindow.roboreportAnalysis(id)
-  → RoboReportManager::runForAnalysis(id)        [Desktop/roboreport/]
+QML button → mainWindow.autostatreportAnalysis(id)
+  → AutostatReportManager::runForAnalysis(id)        [Desktop/autostatreport/]
       resolve (module,analysis) → script path     (module pkg first, Resources fallback)
       ensure RPC server listening; ensure shared RCmdEngine (idle-guarded)
-      build typed R: jaspRoboReport::run_script(path, id, host, port)
+      build typed R: jaspAutostatReport::run_script(path, id, host, port)
       engine->runScriptOnProcess(wrapper)
-  → R: run_script() sources script → roboreport_main(analysisId)
-      rr_get_options → rr_create_and_run (sibling) → rr_results (RDS)
-      build el_md()/el_ref() elements → rr_compose_results(sibling)
+  → R: run_script() sources script → autostatreport_main(analysisId)
+      ar_get_options → ar_create_and_run (sibling) → ar_results (RDS)
+      build el_md()/el_ref() elements → ar_compose_results(sibling)
   → workspace: sibling shows the composed report
 ```
 
@@ -174,7 +174,7 @@ QML button → mainWindow.roboreportAnalysis(id)
 - Engine is shared with RCommander; guard with `_engine->idle()` (single-
   threaded Qt event loop, no mutex — matches RCommander).
 
-**Manager public surface** (`roboreportmanager.h`):
+**Manager public surface** (`autostatreportmanager.h`):
 `manager()`, `init(parent)`, `runForAnalysis(id)`, `hasScript(module,analysis)`;
 signals `scriptStarted`, `scriptOutput`, `scriptFinished(id, success, errorMsg)`.
 
@@ -184,7 +184,7 @@ signals `scriptStarted`, `scriptOutput`, `scriptFinished(id, success, errorMsg)`
 
 ```
 jasp-desktop/                              (branch: roboreport)
-├── Desktop/roboreport/roboreportmanager.{h,cpp}   ← C++ singleton
+├── Desktop/autostatreport/autostatreportmanager.{h,cpp}   ← C++ singleton
 ├── Desktop/components/JASP/Widgets/AnalysisFormExpander.qml  ← button
 ├── Desktop/mainwindow.{h,cpp}             ← init + Q_INVOKABLE passthrough
 ├── Desktop/utilities/processhelper.{h,cpp}← JASP_RESULTS_RDS + R_LIBS
@@ -192,14 +192,14 @@ jasp-desktop/                              (branch: roboreport)
 ├── Desktop/rpc/jasprpcdispatcher.{h,cpp}  ← dispatcher (registerMethod / _handlers)
 ├── Engine/jaspRoboReport/                 ← R package (RPC client + RDS adapter)
 ├── Engine/jaspBase/                       ← SUBMODULE — bump pointer, don't edit
-├── Resources/roboreport/jaspTTests/*.R    ← scripts (fallback location)
+├── Resources/autostatreport/jaspTTests/*.R    ← scripts (fallback location)
 ├── Resources/JASP_RPC.json                ← RPC spec (add analysis_setTitle)
-└── QMLComponents/icons/{dark,light}Theme/roboreport.svg
+└── QMLComponents/icons/{dark,light}Theme/autostatreport.svg
 
 /home/sp42/jaspBase/                       ← jaspPlot $export (commit, then bump submodule)
 /home/sp42/modules-registry/Official/jaspTTests/
     ├── R/commonbayesianttest.R            ← $export tagging
-    └── inst/scripts/roboreport/           ← shadowing script copy (Task 2)
+    └── inst/scripts/autostatreport/           ← shadowing script copy (Task 2)
 ```
 
 ---
@@ -207,7 +207,7 @@ jasp-desktop/                              (branch: roboreport)
 ## 5. Validation playbook
 
 1. **Build JASP**, load a dataset, run an Independent Samples T-Test.
-2. **Click the RoboReport button.** Expect a sibling with the composed report
+2. **Click the Autostat Report button.** Expect a sibling with the composed report
    (Abstract → Descriptives+raincloud → Assumption Checks → Inferential Tests
    → Conclusion). Watch the log for R output / errors.
 3. **Make sure you look at the FRESH annotation** — each press creates a *new*
@@ -225,8 +225,8 @@ jasp-desktop/                              (branch: roboreport)
 ## 6. Open decisions
 
 1. ~~**Canonical script location**~~ — **RESOLVED** (Task 2): module
-   `inst/scripts/roboreport/` is canonical, with a priority-1 user/dev override
-   at `<appData>/roboreport/<module>/<Analysis>.R`. `Resources/` is gone.
+   `inst/scripts/autostatreport/` is canonical, with a priority-1 user/dev override
+   at `<appData>/autostatreport/<module>/<Analysis>.R`. `Resources/` is gone.
 2. **Sibling vs annotation** — keep sibling + `composeResults`, or switch to
    `analysis_createAnnotation` (Task 4).
 3. **Re-run semantics** — update existing vs create new (Task 4).
@@ -237,9 +237,9 @@ jasp-desktop/                              (branch: roboreport)
 
 ## 7. Gotchas
 
-1. **Script override shadowing** — `<appData>/roboreport/<module>/<Analysis>.R`
-   (priority 1) silently wins over the module's `inst/scripts/roboreport/` copy
-   (priority 2) and the app-bundled `Resources/roboreport/` demo fallback
+1. **Script override shadowing** — `<appData>/autostatreport/<module>/<Analysis>.R`
+   (priority 1) silently wins over the module's `inst/scripts/autostatreport/` copy
+   (priority 2) and the app-bundled `Resources/autostatreport/` demo fallback
    (priority 3). Great for development, but **remove your override when done**
    or it keeps shadowing the shipped script. See Task 2.
 2. **`el_ref` names** — pass the exact `.meta` `name` (full underscore path for
