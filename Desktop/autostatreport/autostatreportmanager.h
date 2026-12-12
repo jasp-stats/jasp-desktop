@@ -31,8 +31,10 @@
 
 #include <QObject>
 #include <QString>
+#include <QPointer>
 
 class EngineRepresentation;
+class QTimer;
 
 class AutostatReportManager : public QObject
 {
@@ -96,6 +98,16 @@ private:
 	/// Lazily create the RCmdEngine (via EngineSync) and wire its signals once.
 	void _ensureEngine();
 
+	/// Run the request queued while the engine was starting up once the engine is idle,
+	/// or drop it with the busy warning when the engine cannot get there (or giveUp: timeout/engine died).
+	void _tryRunPending(bool giveUp);
+
+	/// Forget the queued request (stops its timeout); returns its analysisId, or -1.
+	int _takePending();
+
+	/// Warn that the engine is busy and emit scriptFinished(false) for analysisId.
+	void _reportBusy(int analysisId, const QString& reason);
+
 	/// Ensure the JaspRpcServer is listening; start it if necessary.
 	/// Returns the port in use, or 0 on failure.
 	quint16 _ensureRpcServer();
@@ -104,9 +116,11 @@ private:
 	QString _buildRWrapper(const QString& scriptPath, int analysisId,
 	                       const QString& rpcHost, quint16 rpcPort) const;
 
-	EngineRepresentation*	_engine		= nullptr;
-	bool					_wired		= false;	///< signals connected to _engine
-	int						_activeId	= -1;		///< analysisId currently running, or -1
+	QPointer<EngineRepresentation>	_engine;					///< nulls itself if EngineSync destroys the engine
+	bool							_wired			= false;	///< signals connected to _engine
+	int								_activeId		= -1;		///< analysisId currently running, or -1
+	int								_pendingId		= -1;		///< analysisId waiting for the engine to finish starting up, or -1
+	QTimer						*	_pendingTimeout	= nullptr;	///< gives up on _pendingId if the engine does not become idle in time
 
 	static AutostatReportManager* _singleton;
 };

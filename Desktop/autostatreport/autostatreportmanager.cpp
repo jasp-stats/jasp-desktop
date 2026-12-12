@@ -20,12 +20,20 @@
 #include <QString>
 #include <QFile>
 #include <QMessageBox>
+#include <QTimer>
 
 AutostatReportManager* AutostatReportManager::_singleton = nullptr;
+
+/// How long a request queued while the RCmdEngine starts up may wait for it to become idle.
+static constexpr int kPendingTimeoutMs = 60000;
 
 AutostatReportManager::AutostatReportManager(QObject* parent)
 	: QObject(parent)
 {
+	_pendingTimeout = new QTimer(this);
+	_pendingTimeout->setSingleShot(true);
+	_pendingTimeout->setInterval(kPendingTimeoutMs);
+	connect(_pendingTimeout, &QTimer::timeout, this, [this]() { _tryRunPending(true); });
 }
 
 void AutostatReportManager::init(QObject* parent)
@@ -121,14 +129,31 @@ void AutostatReportManager::_runForAnalysis(int analysisId)
 		return;
 	}
 
-	// 5. Guard against contention with RCommander — they share the single engine.
-	if (!_engine->idle() || _activeId >= 0)
+	// 5. A request is already waiting for the engine to start up: it goes first, ignore this one.
+	if (_pendingId >= 0)
 	{
-		Log::log() << "[AutostatReport] RCmdEngine busy — cannot run Autostat Report for analysis "
-				  << analysisId << " right now." << std::endl;
-		MessageForwarder::showWarning(tr("Autostat Report"),
-			tr("The R engine is currently busy. Please wait for any running R commands to finish and try again."));
-		emit scriptFinished(analysisId, false, "R engine is busy");
+		Log::log() << "[AutostatReport] Analysis " << _pendingId << " is already waiting for the RCmdEngine to start"
+				  << " — ignoring request for analysis " << analysisId << "." << std::endl;
+		return;
+	}
+
+	// 5b. Guard against contention with RCommander — they share the single engine.
+	//     idleSoon() is false while the engine runs R code, an analysis, a module install, etc.
+	if (_activeId >= 0 || !_engine->idleSoon())
+	{
+		_reportBusy(analysisId, "R engine is busy");
+		return;
+	}
+
+	// 5c. Not idle but idle soon: a freshly created engine is still starting up (initializing,
+	//     resuming, loading data...). Queue the request; _tryRunPending fires it once idle.
+	if (!_engine->idle())
+	{
+		Log::log() << "[AutostatReport] RCmdEngine still starting up (state "
+				  << engineStateToString(_engine->state()) << ") — queueing Autostat Report for analysis "
+				  << analysisId << "." << std::endl;
+		_pendingId = analysisId;
+		_pendingTimeout->start();
 		return;
 	}
 
@@ -250,6 +275,9 @@ void AutostatReportManager::_ensureEngine()
 	if (_engine)
 		return;
 
+	// No (live) engine: connections to a previous, destroyed engine died with it.
+	_wired = false;
+
 	_engine = EngineSync::singleton()->createRCmdEngine();
 	if (!_engine)
 	{
@@ -267,7 +295,7 @@ void AutostatReportManager::_ensureEngine()
 		// "Error: <msg>" to the log but does NOT set hasError. So we detect
 		// script failures by scanning the log for that sentinel. The engine's
 		// hasError flag only fires for engine-level failures (crashes, etc).
-		connect(_engine, &EngineRepresentation::rCodeReturnedLog, this,
+		connect(_engine.data(), &EngineRepresentation::rCodeReturnedLog, this,
 			[this](const QString& log, bool hasError)
 			{
 				if (_activeId < 0)
@@ -304,7 +332,7 @@ void AutostatReportManager::_ensureEngine()
 
 		// rCodeReturned fires for non-RCmd engines (analysis engines).
 		// Keep a connection as a safety net — unlikely to fire but harmless.
-		connect(_engine, &EngineRepresentation::rCodeReturned, this,
+		connect(_engine.data(), &EngineRepresentation::rCodeReturned, this,
 			[this](const QString& result, int requestId, bool hasError)
 			{
 				if (_activeId < 0)
@@ -312,8 +340,59 @@ void AutostatReportManager::_ensureEngine()
 				emit scriptOutput(_activeId, result);
 			});
 
+		// A request queued while the engine starts up runs once the engine reports idle.
+		// Queued so it never runs inside EngineSync's handling of the reply that changed the state.
+		connect(_engine.data(), &EngineRepresentation::stateChanged, this,
+			[this]() { _tryRunPending(false); }, Qt::QueuedConnection);
+
+		// An engine that died for good will never become idle: drop a queued request right away.
+		connect(_engine.data(), &EngineRepresentation::engineTerminated, this,
+			[this]() { _tryRunPending(true); });
+
 		_wired = true;
 	}
+}
+
+void AutostatReportManager::_tryRunPending(bool giveUp)
+{
+	if (_pendingId < 0)
+		return;
+
+	if (_engine && _engine->idle())
+	{
+		int analysisId = _takePending();
+		Log::log() << "[AutostatReport] RCmdEngine ready — running queued Autostat Report for analysis "
+				  << analysisId << "." << std::endl;
+		_runForAnalysis(analysisId); // re-resolves analysis + script; the engine is idle now
+		return;
+	}
+
+	// Still starting up and still in time: wait for the next state change.
+	if (!giveUp && _engine && _engine->idleSoon())
+		return;
+
+	int analysisId = _takePending();
+	Log::log() << "[AutostatReport] RCmdEngine did not become ready (state "
+			  << (_engine ? engineStateToString(_engine->state()) : std::string("destroyed"))
+			  << ") — dropping queued Autostat Report for analysis " << analysisId << "." << std::endl;
+	_reportBusy(analysisId, "R engine did not become ready");
+}
+
+int AutostatReportManager::_takePending()
+{
+	int analysisId = _pendingId;
+	_pendingId = -1;
+	_pendingTimeout->stop();
+	return analysisId;
+}
+
+void AutostatReportManager::_reportBusy(int analysisId, const QString& reason)
+{
+	Log::log() << "[AutostatReport] RCmdEngine busy — cannot run Autostat Report for analysis "
+			  << analysisId << " right now (" << reason.toStdString() << ")." << std::endl;
+	MessageForwarder::showWarning(tr("Autostat Report"),
+		tr("The R engine is currently busy. Please wait for any running R commands to finish and try again."));
+	emit scriptFinished(analysisId, false, reason);
 }
 
 quint16 AutostatReportManager::_ensureRpcServer()
