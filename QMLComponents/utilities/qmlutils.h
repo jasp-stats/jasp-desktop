@@ -6,6 +6,8 @@
 #include <QQuickItem>
 #include <QDir>
 #include <QQmlEngine>
+#include <QStringList>
+#include <QVariantList>
 
 struct qmlLoadError  : public std::runtime_error
 {
@@ -34,6 +36,10 @@ private:
 
 
 public slots:
+	///Shared fuzzy subsequence search for QML; see Common/fuzzysearch.h.
+	///Returns { index, text, positions } for every matching candidate, in candidate order.
+	QVariantList	fuzzyMatches(		const QStringList & candidates, const QString & query, int maxResults = 50);
+
 	QString		encodeAllColumnNames(	const QString	& str);
 	QString		decodeAllColumnNames(	const QString	& str);
 

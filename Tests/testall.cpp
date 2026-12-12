@@ -6,6 +6,7 @@
 #include "dirs.h"
 #include <QDir>
 #include "qutils.h"
+#include "fuzzysearch.h"
 #include "databaseinterface.h"
 #include "data/datasetpackage.h"
 #include "data/importers/csvimporter.h"
@@ -8980,6 +8981,40 @@ void TestAll::testDataSetViewGoToRowAndColumn()
 	QCOMPARE(view.currentRow(), 2);
 	QCOMPARE(view.goToColumnNamed("nope"), -1);
 	QCOMPARE(view.currentCol(), colOf("nom"));
+
+	//f) the suggestion list reads the shown column names from the model (the QML filters them)
+	QStringList names = table.columnNames();
+	QCOMPARE(names.size(), table.columnCount());
+	QCOMPARE(names[0], QString("num"));
+	QCOMPARE(names[1], QString("nom"));
+
+	//The one shared fuzzy matcher: in-order subsequence, case-insensitive, and every occurrence
+	//of a single character.
+	const QVector<int> cn = FuzzySearch::positions("contNormal", "cn");
+	QCOMPARE(cn.size(), 2);
+	QCOMPARE(cn[0], 0);
+	QCOMPARE(cn[1], 2);
+	QVERIFY(FuzzySearch::positions("contNormal", "CN") == cn);	//case-insensitive
+
+	const QVector<int> contgam = FuzzySearch::positions("contGamma", "contgam");
+	QCOMPARE(contgam.size(), 7);
+	for(int i = 0; i < contgam.size(); i++)
+		QCOMPARE(contgam[i], i);
+
+	const QVector<int> allAs = FuzzySearch::positions("contGamma", "a");
+	QCOMPARE(allAs.size(), 2);
+	QCOMPARE(allAs[0], 5);
+	QCOMPARE(allAs[1], 8);
+
+	QVERIFY(FuzzySearch::positions("contNormal", "zz").isEmpty());
+	QCOMPARE(FuzzySearch::matches(QStringList{"contNormal", "contGamma"}, "cn").size(), 2);
+
+	table.setColumnFilter("nom");
+	QTRY_COMPARE(table.columnCount(), 1);
+	QTRY_COMPARE(table.columnNames().size(), 1);
+	QCOMPARE(table.columnNames().first(), QString("nom"));
+	table.setColumnFilter("");
+	QTRY_COMPARE(table.columnCount(), 2);
 }
 
 void TestAll::testDataSetTableModelRowSort()

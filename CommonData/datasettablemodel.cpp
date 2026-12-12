@@ -218,6 +218,17 @@ QString DataSetTableModel::columnName(int column) const
   return data(index(0, column), int(dataPkgRoles::name)).toString();
 }
 
+QStringList DataSetTableModel::columnNames() const
+{
+	QStringList names;
+	names.reserve(columnCount());
+
+	for(int column = 0; column < columnCount(); column++)
+		names << headerData(column, Qt::Horizontal, int(dataPkgRoles::name)).toString();
+
+	return names;
+}
+
 void DataSetTableModel::setColumnName(int col, QString name)
 {
 	setData(index(0, col), name, int(dataPkgRoles::name));

@@ -6,11 +6,12 @@ import QtQml.Models
 Rectangle
 {
 	id:			headerRoot
-	color:		(!ribbonModel.dataMode || dataTableView.view.selectionMin.x == -1
-					? columnModel.chosenColumn === columnIndex && columnModel.visible 
-					: (dataTableView.view.selectionMin.x <= columnIndex && dataTableView.view.selectionMax.x >= columnIndex)
-				) 
-				? jaspTheme.itemSelectedNoFocusColor 
+	color:		(dataTableView.gotoColumn === columnIndex
+				|| (!ribbonModel.dataMode || dataTableView.view.selectionMin.x == -1
+					? columnModel.chosenColumn === columnIndex && columnModel.visible
+					: (dataTableView.view.selectionMin.x <= columnIndex && dataTableView.view.selectionMax.x >= columnIndex))
+				)
+				? jaspTheme.itemSelectedNoFocusColor
 				: jaspTheme.buttonColor
 	
 	border.width: 1
@@ -266,6 +267,7 @@ Rectangle
 		{
 			if(columnIndex >= 0 && mouseEvent.button === Qt.LeftButton)
 			{
+				dataTableView.gotoColumn = -1	//header click replaces the Go-to header highlight
 				headerRoot.forceActiveFocus()
 				headerRoot.headerClicked()
 
