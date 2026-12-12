@@ -41,6 +41,7 @@ public:
 	static std::string getRVersion();
 	static std::string getRDirName();
 	static std::string getArchLabel();
+	static std::string getMinCompatVersion();
 	static long long   getSimpleCryptKey();
 
 private:
