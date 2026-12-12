@@ -1560,6 +1560,13 @@ void Analyses::registerRpcHandlers()
 		Analysis* a = _rpcResolveAnalysis(analysisId, error);
 		if (!a) return error;
 
+		// A report (analysis_composeResults readOnly, analysis_createAnnotation) never runs again:
+		// rebinding it would leave a filter that contradicts its frozen results.
+		if (a->isReport())
+			return JaspRpcDispatcher::errorResult(
+				"Analysis " + std::to_string(analysisId) + " is a read-only report: its results are frozen, "
+				"so its dataset/filter cannot be changed. Create a new analysis instead.");
+
 		//Selecting a dataset is selecting one of its filters (filter ids are workspace-wide unique);
 		//this mirrors what the VariablesForm dataset/filter selection does in the UI and what
 		//analysis_create's filterId does at creation time.
@@ -1583,6 +1590,13 @@ void Analyses::registerRpcHandlers()
 		Json::Value error;
 		Analysis* a = _rpcResolveAnalysis(analysisId, error);
 		if (!a) return error;
+
+		// A report (analysis_composeResults readOnly, analysis_createAnnotation) never runs again:
+		// refuse before touching the form, or the stored options would contradict its frozen results.
+		if (a->isReport())
+			return JaspRpcDispatcher::errorResult(
+				"Analysis " + std::to_string(analysisId) + " is a read-only report: its results are frozen, "
+				"so it cannot be run and its options cannot be changed. Create a new analysis instead.");
 
 		AnalysisForm* form = a->form();
 		if (!form)

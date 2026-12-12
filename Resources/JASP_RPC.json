@@ -177,7 +177,7 @@
 		},
 		{
 			"name": "analysis_setFilter",
-			"summary": "Switch which dataset/filter an analysis runs on: selecting a dataset is selecting one of its filters (see data_info's filters). Mirrors the dataset/filter selection in the UI; options keep the provenance they were selected with.",
+			"summary": "Switch which dataset/filter an analysis runs on: selecting a dataset is selecting one of its filters (see data_info's filters). Mirrors the dataset/filter selection in the UI; options keep the provenance they were selected with. Returns an error for a read-only report (analysis_composeResults readOnly, analysis_createAnnotation): its results are frozen.",
 			"x-displayName": "Set Analysis Dataset/Filter",
 			"params": [
 				{
@@ -234,7 +234,7 @@
 		},
 		{
 			"name": "analysis_run",
-			"summary": "Set options and run an analysis, blocking up to timeoutMs for the R engine to finish. Combines setOptions + results in one call. Use analysis_results to poll if the timeout fires.",
+			"summary": "Set options and run an analysis, blocking up to timeoutMs for the R engine to finish. Combines setOptions + results in one call. Use analysis_results to poll if the timeout fires. Returns an error, without applying any option, for a read-only report (analysis_composeResults readOnly, analysis_createAnnotation): it never runs again.",
 			"x-displayName": "Run Analysis",
 			"x-failOnStateDiverged": true,
 			"params": [
@@ -1186,7 +1186,7 @@
 				{
 					"name": "readOnly",
 					"required": false,
-					"description": "If true, the target analysis becomes a read-only report: its form is disabled and it is never run again, so the composed results cannot be overwritten by an option change or refresh. Meant for deterministic report scripts that compose into an analysis they created and ran themselves; unlike an annotation of another analysis, the analysis keeps its own results and plot files. The target must be finished (not running). Defaults to false.",
+					"description": "If true, the target analysis becomes a read-only report: its form is disabled and it is never run again, so the composed results cannot be overwritten by an option change or refresh (analysis_run and analysis_setFilter on it return an error; analysis_composeResults may still recompose it). Meant for deterministic report scripts that compose into an analysis they created and ran themselves; unlike an annotation of another analysis, the analysis keeps its own results and plot files. The target must be finished (not running). Defaults to false.",
 					"schema": {
 						"type": "boolean",
 						"default": false
