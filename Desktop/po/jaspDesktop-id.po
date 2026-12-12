@@ -6724,10 +6724,6 @@ msgctxt "DataTableView|"
 msgid "Showing: "
 msgstr ""
 
-msgctxt "DataTableView|"
-msgid "Columnfilter"
-msgstr ""
-
 msgctxt "FilterWindowTabButton|"
 msgid "Delete filter"
 msgstr ""
@@ -8671,4 +8667,584 @@ msgstr ""
 
 msgctxt "DatabaseFileMenu|"
 msgid "ClickHouse (HTTP interface)"
+msgstr ""
+
+msgctxt "AnalysisForms|"
+msgid "Analysis Forms"
+msgstr ""
+
+msgctxt "ComputeColumnWindow|"
+msgid "R code editor"
+msgstr ""
+
+msgctxt "ComputeColumnWindow|"
+msgid "Enter R code for the computed column"
+msgstr ""
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Create computed column dialog"
+msgstr ""
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Computed column name"
+msgstr ""
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Enter a name for the new computed column"
+msgstr ""
+
+msgctxt "DataPanel|"
+msgid "Data Panel"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Data Table View"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Fill down"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableView|"
+msgid "%1+D"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Fill right"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Context menu"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "None"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Sort by name A-Z"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Sort by name Z-A"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Column filter"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid ""
+"Type part of a column name to show only the columns whose names contain it "
+"(case-sensitive)"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Go to"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableView|"
+msgid "Type a row number or a column name and press Enter to go there (%1)"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Cmd+G"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Ctrl+G"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Column: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Column type menu for %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Change column type: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Open menu to change type for column %1"
+msgstr ""
+
+msgctxt "DataTableViewColumnHeader|"
+msgid "Sorted ascending, click for the sort options"
+msgstr ""
+
+msgctxt "DataTableViewColumnHeader|"
+msgid "Sorted descending, click for the sort options"
+msgstr ""
+
+msgctxt "DataTableViewColumnHeader|"
+msgid "Drag to resize the column, doubleclick to fit it to its contents"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewEdit|"
+msgid "Row %1, Col %2: %3 (editing)"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewEdit|"
+msgid "Editing data cell at row %1, column %2"
+msgstr ""
+
+msgctxt "DataTableViewEdit|"
+msgid "Edit cell value"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Replaced"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Current cell does not match"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Not found"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Too many to count"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewFind|"
+msgid "%1 of %2"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewFind|"
+msgid "%1 matches"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Find"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Find previous (Shift+F3)"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Find next (F3)"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Match case"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Whole words only"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Replace with"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Replace"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Replace in the current cell and find the next match"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Replace All"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Replace every match in the shown data as one undoable step"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewFind|"
+msgid "Replaced %1"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Nothing replaced"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Hide replace"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Show replace (switches to the data editing mode)"
+msgstr ""
+
+msgctxt "DataTableViewFind|"
+msgid "Close (Escape)"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewItem|"
+msgid "Row %1, Col %2: %3"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewItem|"
+msgid "Data cell at row %1, column %2"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewItem|"
+msgid "%1 - %2"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewRowHeader|"
+msgid "Row %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewRowHeader|"
+msgid "Row header for row %1. Click to select, shift for multi-select."
+msgstr ""
+
+msgctxt "FileMenu|"
+msgid "File menu"
+msgstr ""
+
+#, qt-format
+msgctxt "ListItem|"
+msgid "Folder %1"
+msgstr ""
+
+#, qt-format
+msgctxt "ListItem|"
+msgid "File %1"
+msgstr ""
+
+#, qt-format
+msgctxt "ListItem|"
+msgid "Datafile %1"
+msgstr ""
+
+msgctxt "MenuHeader|"
+msgid "Help"
+msgstr ""
+
+msgctxt "PrefsLanguage|"
+msgid "Currency:"
+msgstr ""
+
+msgctxt "PrefsLanguage|"
+msgid "ISO 4217 currency code, e.g. EUR, USD or JPY"
+msgstr ""
+
+msgctxt "PrefsLanguage|"
+msgid ""
+"Currency symbol, e.g. €, $ or ¥. When it belongs to a currency the code "
+"follows it."
+msgstr ""
+
+msgctxt "PrefsLanguage|"
+msgid "Override default currency"
+msgstr ""
+
+msgctxt "PrefsLanguage|"
+msgid ""
+"Use a currency of your own choosing instead of the one that belongs to the "
+"language and territory selected above."
+msgstr ""
+
+msgctxt "FilterWindow|"
+msgid "Filter Window"
+msgstr ""
+
+msgctxt "JASPSplitHandle|"
+msgid "Split handle"
+msgstr ""
+
+msgctxt "MainPage|"
+msgid "Main Page"
+msgstr ""
+
+msgctxt "MainPage|"
+msgid "Markdown • click away or Ctrl+Enter to save • Esc to cancel"
+msgstr ""
+
+msgctxt "ModulesMenu|"
+msgid "Modules menu"
+msgstr ""
+
+msgctxt "RenameColumnDialog|"
+msgid "Rename column dialog"
+msgstr ""
+
+msgctxt "RenameColumnDialog|"
+msgid "Rename column to a new name"
+msgstr ""
+
+msgctxt "RenameColumnDialog|"
+msgid "New column name"
+msgstr ""
+
+msgctxt "RenameColumnDialog|"
+msgid "Enter a new name for the column"
+msgstr ""
+
+msgctxt "MenuArrowButton|"
+msgid "Scroll ribbon left"
+msgstr ""
+
+msgctxt "MenuArrowButton|"
+msgid "Main menu"
+msgstr ""
+
+msgctxt "MenuArrowButton|"
+msgid "Scroll ribbon right"
+msgstr ""
+
+msgctxt "MenuArrowButton|"
+msgid "Modules menu"
+msgstr ""
+
+msgctxt "MenuArrowButton|"
+msgid "Workspace tools"
+msgstr ""
+
+msgctxt "RibbonBar|"
+msgid "Ribbon Bar"
+msgstr ""
+
+msgctxt "Ribbons|"
+msgid "Ribbonbar"
+msgstr ""
+
+#, qt-format
+msgctxt "SpinBox|"
+msgid "Spinbox %1"
+msgstr ""
+
+msgctxt "VariablesWindow|"
+msgid "Variables Window"
+msgstr ""
+
+#, qt-format
+msgctxt "VariablesWindow|"
+msgid "Switch to %1 tab"
+msgstr ""
+
+msgctxt "WelcomePage|"
+msgid "Welcome Page"
+msgstr ""
+
+#, qt-format
+msgctxt "AddColumnField|"
+msgid "Add a column textfield %1"
+msgstr ""
+
+#, qt-format
+msgctxt "AssignButton|"
+msgid "Assignbutton for variable list %1"
+msgstr ""
+
+#, qt-format
+msgctxt "AssignButton|"
+msgid "Unassignbutton for variablelist %1"
+msgstr ""
+
+#, qt-format
+msgctxt "Button|"
+msgid "Button %1"
+msgstr ""
+
+#, qt-format
+msgctxt "CheckBox|"
+msgid "A checkbox %1"
+msgstr ""
+
+#, qt-format
+msgctxt "ComponentsList|"
+msgid "A list of other components %1"
+msgstr ""
+
+#, qt-format
+msgctxt "ComputedColumnField|"
+msgid "Add a computed column textfield %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DoubleField|"
+msgid "Double entry field %1"
+msgstr ""
+
+msgctxt "DropDown|"
+msgid "Dropdown"
+msgstr ""
+
+msgctxt "DropDown|"
+msgid "Select an option from the dropdown list"
+msgstr ""
+
+#, qt-format
+msgctxt "FormulaField|"
+msgid "R Formula field %1"
+msgstr ""
+
+msgctxt "Group|"
+msgid "A section of an analysis"
+msgstr ""
+
+#, qt-format
+msgctxt "HelpButton|"
+msgid "Helpbutton %1"
+msgstr ""
+
+#, qt-format
+msgctxt "IntegerField|"
+msgid "Integer entry field %1"
+msgstr ""
+
+#, qt-format
+msgctxt "JAGSTextArea|"
+msgid "A JAGS text area %1"
+msgstr ""
+
+msgctxt "Label|"
+msgid "A label"
+msgstr ""
+
+#, qt-format
+msgctxt "MenuButton|"
+msgid "A menubutton %1"
+msgstr ""
+
+#, qt-format
+msgctxt "PercentField|"
+msgid "Percentage field %1"
+msgstr ""
+
+#, qt-format
+msgctxt "RadioButton|"
+msgid "A radiobutton %1"
+msgstr ""
+
+msgctxt "RectangularButton|"
+msgid "A button"
+msgstr ""
+
+#, qt-format
+msgctxt "Section|"
+msgid "Analysis Section %1"
+msgstr ""
+
+#, qt-format
+msgctxt "Text|"
+msgid "Text %1"
+msgstr ""
+
+#, qt-format
+msgctxt "TextArea|"
+msgid "A text area %1"
+msgstr ""
+
+#, qt-format
+msgctxt "TextField|"
+msgid "Textfield %1"
+msgstr ""
+
+#, qt-format
+msgctxt "VariablesList|"
+msgid "A button %1"
+msgstr ""
+
+msgctxt "DataLibrary|"
+msgid "Books"
+msgstr ""
+
+msgctxt "DataLibrary|"
+msgid ""
+"This folder contains the data sets from Field, A. P. (2017). <i>Discovering "
+"Statistics Using IBM SPSS Statistics</i> (5th ed.). London: Sage. These data "
+"sets were constructed by Andy Field who therefore owns the copyright. Andy "
+"Field generously agreed that we can include these data sets in the JASP data "
+"library. These data sets are also publicly available on the website that "
+"accompanies Andy Field's book: https://edge.sagepub.com/field5e. Without "
+"Andy Field's explicit consent, these data sets may not be distributed for "
+"commercial purposes, these data sets may not be edited, and these data sets "
+"may not be presented without acknowledging their source (i.e., the terms of  "
+"a CC BY-NC-ND license <br><br>"
+msgstr ""
+
+msgctxt "DataLibrary|"
+msgid ""
+"This folder contains the data sets from Moore, D. S., McCabe, G. P., & "
+"Craig, B. A. (2012). <i>Introduction to the Practice of Statistics</i> (7th "
+"ed.). New York: W. H. Freeman and Company. Moore, McCabe, and Craig "
+"generously agreed that we can include the data sets in the JASP data "
+"library. These data sets are also publicly available on the website that "
+"accompanies their book: whfreeman.com/ips7e. Without the authors' explicit "
+"consent, these data sets may not be distributed for commercial purposes, "
+"these data sets may not be edited, and these data sets may not be presented "
+"without acknowledging their source (i.e., the terms of a CC BY-NC-ND license "
+"<br><br>"
+msgstr ""
+
+msgctxt "QObject|"
+msgid "Remove row sort"
+msgstr ""
+
+#, qt-format
+msgctxt "QObject|"
+msgid "Sort rows on column '%1'"
+msgstr ""
+
+#, qt-format
+msgctxt "DataLibraryFileSystem|"
+msgid "This example needs the module %1, which is not installed."
+msgstr ""
+
+#, qt-format
+msgctxt "DataLibraryFileSystem|"
+msgid "This example is not found in the module %1."
+msgstr ""
+
+msgctxt "DataLibraryListModel|"
+msgid "Module missing"
+msgstr ""
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Replace all '%1'"
+msgstr ""
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "%1 cells selected"
+msgstr ""
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "N: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Missing: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Sum: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Mean: %1"
 msgstr ""
