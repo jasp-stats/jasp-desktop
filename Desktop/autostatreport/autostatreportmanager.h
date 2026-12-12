@@ -105,6 +105,9 @@ private:
 	/// Forget the queued request (stops its timeout); returns its analysisId, or -1.
 	int _takePending();
 
+	/// Ends the running report as failed (engine crashed or went away) so later requests are not refused as busy.
+	void _failActive(const QString& reason);
+
 	/// Warn that the engine is busy and emit scriptFinished(false) for analysisId.
 	void _reportBusy(int analysisId, const QString& reason);
 

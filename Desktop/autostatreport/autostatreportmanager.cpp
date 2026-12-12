@@ -330,14 +330,15 @@ void AutostatReportManager::_ensureEngine()
 				}
 			});
 
-		// rCodeReturned fires for non-RCmd engines (analysis engines).
-		// Keep a connection as a safety net — unlikely to fire but harmless.
+		// The RCmdEngine reports a finished script through rCodeReturnedLog; rCodeReturned only reaches
+		// us when the engine crashed while running it. Without this the report would stay "active"
+		// (and every later request "busy") until JASP restarts.
 		connect(_engine.data(), &EngineRepresentation::rCodeReturned, this,
-			[this](const QString& result, int requestId, bool hasError)
+			[this](const QString& result, int /*requestId*/, bool /*hasError*/)
 			{
-				if (_activeId < 0)
-					return;
-				emit scriptOutput(_activeId, result);
+				if (_activeId >= 0)
+					emit scriptOutput(_activeId, result);
+				_failActive(tr("The R engine stopped while the report script was running."));
 			});
 
 		// A request queued while the engine starts up runs once the engine reports idle.
@@ -346,8 +347,14 @@ void AutostatReportManager::_ensureEngine()
 			[this]() { _tryRunPending(false); }, Qt::QueuedConnection);
 
 		// An engine that died for good will never become idle: drop a queued request right away.
-		connect(_engine.data(), &EngineRepresentation::engineTerminated, this,
-			[this]() { _tryRunPending(true); });
+		// The same goes for a script that was running on it.
+		auto engineGone = [this]()
+		{
+			_tryRunPending(true);
+			_failActive(tr("The R engine stopped while the report script was running."));
+		};
+		connect(_engine.data(), &EngineRepresentation::engineTerminated,	this, engineGone);
+		connect(_engine.data(), &QObject::destroyed,						this, engineGone);
 
 		_wired = true;
 	}
@@ -375,7 +382,22 @@ void AutostatReportManager::_tryRunPending(bool giveUp)
 	Log::log() << "[AutostatReport] RCmdEngine did not become ready (state "
 			  << (_engine ? engineStateToString(_engine->state()) : std::string("destroyed"))
 			  << ") — dropping queued Autostat Report for analysis " << analysisId << "." << std::endl;
-	_reportBusy(analysisId, "R engine did not become ready");
+	MessageForwarder::showWarning(tr("Autostat Report"),
+		tr("The R engine did not start in time, so the report was not created. Please try again."));
+	emit scriptFinished(analysisId, false, "R engine did not become ready");
+}
+
+void AutostatReportManager::_failActive(const QString& reason)
+{
+	if (_activeId < 0)
+		return;
+
+	int failedId = _activeId;
+	_activeId = -1;
+
+	Log::log() << "[AutostatReport] Script failed for analysis " << failedId << ": " << reason.toStdString() << std::endl;
+	MessageForwarder::showWarning(tr("Autostat Report failed"), reason);
+	emit scriptFinished(failedId, false, reason);
 }
 
 int AutostatReportManager::_takePending()
