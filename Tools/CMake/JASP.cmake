@@ -42,6 +42,11 @@ set(JASP_VERSION_TWEAK ${PROJECT_VERSION_TWEAK})
 set(JASP_VERSION ${CMAKE_PROJECT_VERSION})
 set(JASP_SHORT_VERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
 
+# Minimum JASP version whose installed modules are compatible with this build.
+# Bump only when a JASP release breaks backwards compatibility with older
+# modules (e.g. R, JAGS, or breaking QML/engine changes).
+set(JASP_MIN_COMPAT_VERSION "1.0.0")
+
 message(STATUS "Version: ${CMAKE_PROJECT_VERSION}")
 
 set(JASP_VERSION_MSIX_PATCH_POSTFIX
