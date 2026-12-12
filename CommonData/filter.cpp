@@ -637,6 +637,7 @@ QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) 
 		case varInfoType::DataSetRowCount:			return  rowFilteredData()->rowCount();
 		case varInfoType::DataAvailable:			return	bool(data());
 		case varInfoType::DataSetPointer:			return	QVariant::fromValue<void*>(data());
+		case varInfoType::SignalsBlocked:			return	data() && data()->synchingData(); //Asked without a column (SourceItem::_resetModel), as ColumnsModel answers it
 		default:									break;
 		}
 
