@@ -11,6 +11,8 @@
    xml:space="preserve"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
+  <g transform="translate(-9,-10.3) scale(1.45)">
+
   <!-- hanger tabs -->
   <rect x="12.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#6B767E" />
   <rect x="24.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#6B767E" />
@@ -26,4 +28,5 @@
   <circle cx="13.2" cy="28.0" r="1.45" fill="#FFFFFF" />
   <circle cx="18.1" cy="28.0" r="1.45" fill="#FFFFFF" />
   <circle cx="23.0" cy="28.0" r="1.45" fill="#FFFFFF" />
+  </g>
 </svg>

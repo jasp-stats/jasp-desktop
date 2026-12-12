@@ -11,6 +11,8 @@
    xml:space="preserve"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
+  <g transform="translate(-4.52,-3.95) scale(1.135)">
+
   <!-- hanger tabs -->
   <rect x="8.7" y="5.4" width="3" height="6" rx="1.4" fill="#BDC2C6" />
   <rect x="18.7" y="5.4" width="3" height="6" rx="1.4" fill="#BDC2C6" />
@@ -27,4 +29,5 @@
   <!-- clock -->
   <circle cx="27.4" cy="26.6" r="10.2" fill="#B8E5FE" />
   <path d="M 27.4,26.6 V 21.4 M 27.4,26.6 L 31.2,28.9" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" />
+  </g>
 </svg>
