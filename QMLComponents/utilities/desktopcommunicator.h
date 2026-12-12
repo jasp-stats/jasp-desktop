@@ -68,7 +68,6 @@ private:
 	char _csvSubmitted = '\0';
 	char _knownCsvDelimiter = '\0';
 	std::optional<QLocale> _knownImportLocale;
-
 	std::mutex _queryLock;
 	std::mutex _csvLock;
 

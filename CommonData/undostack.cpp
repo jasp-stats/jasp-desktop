@@ -355,6 +355,16 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 		_oldValue = dropLevelsTypeToQString(column->dropLevels()); //Store the name, not the int: undo restores via dropLevelsTypeFromQString.
 		setText(QObject::tr("Change column drop levels of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
 		break;
+		
+	case ColumnProperty::CurrencyCode:
+		_oldValue = tq(column->currencyCode());
+		setText(QObject::tr("Change currency of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
+		break;
+		
+	case ColumnProperty::Timezone:
+		_oldValue = tq(column->timezone());
+		setText(QObject::tr("Change timezone of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
+		break;
 	}
 }
 
@@ -393,6 +403,14 @@ void SetColumnPropertyCommand::undo()
 		
 	case ColumnProperty::HasLabels:
 		column()->setHasLabels(_oldValue.toBool());
+		break;
+		
+	case ColumnProperty::CurrencyCode:
+		column()->setCurrencyCode(fq(_oldValue.toString()));
+		break;
+		
+	case ColumnProperty::Timezone:
+		column()->setTimezone(fq(_oldValue.toString()));
 		break;
 	}
 }
@@ -436,6 +454,14 @@ void SetColumnPropertyCommand::redo()
 		
 	case ColumnProperty::HasLabels:
 		column()->setHasLabels(_newValue.toBool());
+		break;
+		
+	case ColumnProperty::CurrencyCode:
+		column()->setCurrencyCode(fq(_newValue.toString()));
+		break;
+		
+	case ColumnProperty::Timezone:
+		column()->setTimezone(fq(_newValue.toString()));
 		break;
 	}
 }

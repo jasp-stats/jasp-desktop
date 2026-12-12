@@ -28,6 +28,8 @@
 #include "asyncloader.h"
 
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScopeGuard>
 #include <memory>
 
@@ -70,8 +72,9 @@ Importer* DataSetLoader::getImporter(const string & locator, const string &ext)
 	return nullptr; //If NULL then JASP will try to load it as a .jasp file (if the extension matches)
 }
 
-///The delimiter and locale of a csv reach its importer through DesktopCommunicator, and hold for that one load or sync only. So they are forgotten
-///afterwards, whichever way it ends: left behind, the next csv opened would not show the preview but take them over (see DesktopCommunicator::askCsvDelimiter)
+///The delimiter and the locale of a csv reach its importer through DesktopCommunicator, and hold for
+///that one load or sync only. So they are forgotten afterwards, whichever way it ends: left behind, the next csv opened would not show
+///the preview but take them over (see DesktopCommunicator::askCsvDelimiter)
 static auto forgetCsvChoicesAfterwards()
 {
 	return qScopeGuard([]
@@ -104,12 +107,15 @@ void DataSetLoader::loadPackage(const string &locator, const string &extension, 
 		if(dataSet)
 			dataSet->setTitle(QFileInfo(tq(locator)).completeBaseName());
 
-		//Remember what the csv preview chose, so that synchronising the data later reads the file the same way again
-		const char						delimiter	= communicator->knownCsvDelimiter();
-		const std::optional<QLocale>	locale		= communicator->knownImportLocale();
+		//Remember what the csv preview chose for the file itself, so that synchronising it later splits and reads its numbers the same way
+		//again. Column types need no such memory: the importer detects them from the file's own content (see CSVImportColumn::detectColumnType),
+		//and each Column keeps whatever type the user gave it.
+		const char						delimiter		= communicator->knownCsvDelimiter();
+		const std::optional<QLocale>	locale			= communicator->knownImportLocale();
 
 		if ((delimiter != '\0' || locale) && dataSet)
-			dataSet->setCsvChoices(delimiter, locale ? fq(locale->bcp47Name()) : "");
+			dataSet->setCsvChoices(	delimiter,
+									locale ? fq(locale->bcp47Name()) : "");
 
 		DataSetPackage::pkg()->workspace()->setShownDataSet(dataSet);
 		DataSetPackage::pkg()->workspace()->refresh();
@@ -132,8 +138,10 @@ void DataSetLoader::syncPackage(const string &locator, const string &extension, 
 		DesktopCommunicator	*	communicator	= DesktopCommunicator::singleton();
 		auto					forgetThem		= forgetCsvChoicesAfterwards();
 
-		//Read the file the way the csv preview chose when the data was imported: split differently, or with its numbers read in another locale,
-		//a sync would silently change the data. That holds for any file synchronised into this data, a batch run feeds its template files like the first.
+		//Read the file the way the csv preview chose for the file itself when the data was imported: split differently, or with its numbers
+		//read in another locale, a sync would silently change the data. Column types are not part of that: the importer detects them from
+		//the file's own content, and each Column keeps the type the user gave it. That holds for any file synchronised into this data, a
+		//batch run feeds its template files like the first.
 		communicator->setKnownCsvDelimiter(dataSet ? dataSet->csvDelimiter() : '\0');
 		communicator->setKnownImportLocale(dataSet && !dataSet->importLocale().empty() ? std::optional<QLocale>(QLocale(tq(dataSet->importLocale()))) : std::nullopt);
 

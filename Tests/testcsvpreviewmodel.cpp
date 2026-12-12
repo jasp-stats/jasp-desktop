@@ -23,8 +23,15 @@
 #include "utilities/settings.h"
 #include "qutils.h"
 #include "columnutils.h"
+#include "columntype.h"
 #include <QLocale>
 #include <QScopeGuard>
+#include <QRegularExpression>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <memory>
 
 void TestCsvPreviewModel::initTestCase()
 {
@@ -463,6 +470,135 @@ void TestCsvPreviewModel::testNumbersInEveryLanguage()
 	}
 
 	QVERIFY2(misread.isEmpty(), qPrintable("\n" + misread.join("\n")));
+}
+
+///The model side of the reported "cells render empty" regression: data() must serve the cell text
+///through Qt::DisplayRole for every cell exactly like before the type-detection rework. This pins
+///the model contract the QML delegate binds to.
+void TestCsvPreviewModel::testDisplayRoleStillServesTheDelegate()
+{
+	CsvPreviewModel model;
+
+	model.preparePreview("When;Amount\n2024-01-15;€5\n", ';');
+	model.setLanguage(LanguageModel::lang()->entryNameForLocale(QLocale(QLocale::English)));
+
+	QCOMPARE(model.rowCount(), 2);
+	QCOMPARE(model.columnCount(), 2);
+
+	//Every cell, through the role the delegates' text binding uses indirectly (modelData used to
+	//be an alias for it while the model had one role)
+	QCOMPARE(model.data(model.index(0, 0), Qt::DisplayRole).toString(), QString("When"));
+	QCOMPARE(model.data(model.index(0, 1), Qt::DisplayRole).toString(), QString("Amount"));
+	QCOMPARE(model.data(model.index(1, 0), Qt::DisplayRole).toString(), QString("\"2024-01-15\""));	//not a number: shown between quotes
+	QCOMPARE(model.data(model.index(1, 1), Qt::DisplayRole).toString(), QString("\"€5\""));
+
+	//The roleNames the delegate context needs
+	const QHash<int, QByteArray> roles = model.roleNames();
+	QCOMPARE(roles[Qt::DisplayRole],								QByteArray("display"));
+
+}
+
+///Loads a tiny QML tree whose delegates are created through the same QQmlDelegateModel machinery
+///a TableView delegate of CsvPreview.qml goes through, without needing a window: the delegates
+///exist immediately, so their text property can be read straight away.
+struct QmlCellTree
+{
+	std::unique_ptr<QQmlEngine> engine;	//declared first: the tree's contexts must not outlive it
+	std::unique_ptr<QObject>	root;
+};
+
+static QmlCellTree loadQmlCellDelegates(const CsvPreviewModel & model, const QString & qml, QString & errors)
+{
+	QmlCellTree tree;
+	tree.engine = std::make_unique<QQmlEngine>();
+	tree.engine->rootContext()->setContextProperty("csvPreviewModel", const_cast<CsvPreviewModel *>(&model));
+
+	QQmlComponent component(tree.engine.get());
+	component.setData(qml.toUtf8(), QUrl("qrc:/tst_csvpreviewdelegate.qml"));
+
+	tree.root.reset(component.create());
+
+	if(!tree.root)
+	{
+		for(const QQmlError & error : component.errors())
+			errors += error.toString() + "\n";
+		if(errors.isEmpty())
+			errors = QString("status %1, isNull %2, isLoading %3, isReady %4, isError %5, no errors reported but create() returned null")
+					.arg(int(component.status())).arg(component.isNull()).arg(component.isLoading()).arg(component.isReady()).arg(component.isError());
+	}
+
+	return tree;
+}
+
+///REGRESSION (fixed here): CsvPreview.qml bound the cell text with `text: modelData`, which held
+///the cell's text while CsvPreviewModel exposed exactly one role ("display"). The type-detection
+///rework added four roles, and Qt 6 then no longer aliases modelData to the display value
+///(QQmlDMAbstractItemModelData::modelData(): with several roles it returns the item itself when
+///structured model data is used - which old-style delegates explicitly disable - and undefined
+///otherwise, warning "Unable to assign [undefined] to QString"). Every cell therefore rendered
+///empty. The fix binds the display role (`model.display`) in CsvPreview.qml; this test pins that
+///delegates bound exactly like the fixed delegate get the cell text through the same
+///QQmlDelegateModel machinery, and the second Instantiator is the bare-role (`display`) witness
+///that the model data itself is fine (see testDisplayRoleStillServesTheDelegate).
+///Note: the repro originally bound `text: modelData` here too, which pins the trap instead of the
+///fix - with several roles that binding cannot serve the text in any Qt 6 version.
+void TestCsvPreviewModel::testQmlDelegateCellTextViaModelData()
+{
+	CsvPreviewModel model;
+
+	model.preparePreview("Col1,Col2\n1,2\n3,4\n", ',');
+
+	QString errors;
+	QmlCellTree tree = loadQmlCellDelegates(model,
+		"import QtQuick\n"
+		"import QtQml.Models\n"
+		"Column {\n"
+		"	width: 400; height: 300\n"
+		"	Instantiator {\n"
+		"		model: csvPreviewModel\n"
+		"		delegate: Text { objectName: \"cell\" + index; text: model.display }\n"
+		"	}\n"
+		"	Instantiator {\n"
+		"		model: csvPreviewModel\n"
+		"		delegate: Text { objectName: \"roleText\" + index; text: display }\n"
+		"	}\n"
+		"}\n", errors);
+	QVERIFY2(tree.root, qPrintable("QML did not load: " + errors));
+
+	//The Instantiator walks the model row by row (column 0): one delegate per row.
+	QStringList expected = { "Col1", "1", "3" };
+
+	const QList<QQuickItem *> modelDataCells = tree.root->findChildren<QQuickItem *>(QRegularExpression("^cell\\d+$"));
+
+	if(modelDataCells.size() != expected.size())
+	{
+		QStringList found;
+		for(QObject * item : tree.root->findChildren<QObject *>())
+			found.push_back(item->objectName() + " (" + item->metaObject()->className() + ", text=" + item->property("text").toString() + ")");
+		qWarning() << "delegates found:" << found;
+	}
+
+	QCOMPARE(modelDataCells.size(), expected.size());
+
+	QStringList misbound;
+
+	for(int i = 0; i < modelDataCells.size(); i++)
+	{
+		const QString shown = modelDataCells[i]->property("text").toString();
+
+		if(shown != expected[i])
+			misbound.push_back(QString("delegate %1 (objectName \"%2\") shows \"%3\" instead of \"%4\"")
+										.arg(i).arg(modelDataCells[i]->objectName(), shown, expected[i]));
+	}
+
+	//The very same cell text through the display role, as a witness that the model data is fine
+	const QList<QQuickItem *> roleTextCells = tree.root->findChildren<QQuickItem *>(QRegularExpression("^roleText\\d+$"));
+	QCOMPARE(roleTextCells.size(), expected.size());
+
+	for(int i = 0; i < roleTextCells.size(); i++)
+		QCOMPARE(roleTextCells[i]->property("text").toString(), expected[i]);
+
+	QVERIFY2(misbound.isEmpty(), qPrintable("the model.display binding (as CsvPreview.qml now binds it) serves the wrong text:\n" + misbound.join("\n")));
 }
 
 QTEST_MAIN(TestCsvPreviewModel)

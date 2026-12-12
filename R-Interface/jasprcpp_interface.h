@@ -52,6 +52,14 @@ struct RBridgeColumn {
   char**	labels;
   size_t	nbRows;
   size_t	nbLabels;
+  //Native R delivery hints (rbridge + jasprcpp always compile together in the engine, so
+  //extending this struct is safe). When set, `doubles` already carry the canonical values
+  //(days since 1970-01-01 for dates, epoch-seconds-UTC for datetimes) and jasprcpp stamps
+  //the matching R class on them instead of building a factor. `timezone` is a malloc'd IANA
+  //id for the datetime case ("" means UTC) and is freed wherever `name` is freed.
+  bool		isDate;
+  bool		isDatetime;
+  char*		timezone;
 } ;
 
 struct RBridgeColumnDescription {
@@ -61,6 +69,11 @@ struct RBridgeColumnDescription {
   bool    isOrdinal;
   char**  labels;
   size_t  nbLabels;
+  //Same native delivery hints as RBridgeColumn, for the header-only variant: the column is
+  //built empty but must carry the same class (and tzone) the data read would deliver.
+  bool    isDate;
+  bool    isDatetime;
+  char*   timezone;
 } ;
 
 struct RBridgeColumnType {
@@ -79,6 +92,7 @@ typedef bool						(STDCALL *RequestTempFileNameCB)        (const char* extension
 typedef const char*					(STDCALL *RequestTempRootNameCB)        ();
 typedef bool						(STDCALL *RunCallbackCB)                (const char* in, int progress, const char** out);
 typedef int							(STDCALL *GetColumnType)				(const char* columnName);
+typedef const char *				(STDCALL *GetColumnFormat)				(const char* columnName);
 typedef int							(STDCALL *GetColumnAnalysisId)			(const char* columnName);
 typedef const char *				(STDCALL *CreateColumn)					(const char* columnName, bool computed);
 typedef bool						(STDCALL *DeleteColumn)					(const char* columnName);
@@ -132,6 +146,8 @@ struct RBridgeCallBacks {
 	//the R-Interface DLL and read by offset, so inserting anywhere else breaks mismatched halves.
 	SetDataSet						dataSetSetDataSet;
 	EnDecodeDef						suggestColumnNames;	///< "did you mean" columnNames, joined by '\x1f'
+	GetColumnFormat					dataSetGetColumnCurrencyCode;	///< ISO 4217 code of a currency column, "" when not applicable
+	GetColumnFormat					dataSetGetColumnTimezone;		///< IANA id of a datetime column's timezone, "" when not applicable
 };
 
 typedef void			(*sendFuncDef)			(const char *);

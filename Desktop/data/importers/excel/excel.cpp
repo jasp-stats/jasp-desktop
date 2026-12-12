@@ -83,9 +83,13 @@ void Excel::getCellValue(uint32_t &row, uint16_t &col, std::string &cellValue)
 
 	switch (cell.type)
 	{
+	//DATE ('YYYY-MM-DD'), DATETIME ('YYYY-MM-DD HH:MM:SS') and TIME ('HH:MM:SS') arrive as text:
+	//the freexl package detects datetime number formats and hands us the ISO spelling. Stored as
+	//strings; the base ImportColumn::getColumnType detects the column as date/datetime from them
+	//(there is no time columnType, so a column of time-only cells stays a text column).
 	case FREEXL_CELL_TEXT:
 	case FREEXL_CELL_SST_TEXT:
-	case FREEXL_CELL_DATE:  // So we store it as a character for now until support for date types.
+	case FREEXL_CELL_DATE:
 	case FREEXL_CELL_DATETIME:
 	case FREEXL_CELL_TIME:
 		cellValue = cell.value.text_value;

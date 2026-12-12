@@ -169,12 +169,20 @@ public:
 	ScriptNode	*	childAt(int i)	const override { return _children.at(i); }
 
 	int				slotCount()				const override { return static_cast<int>(_children.size()); }
-	stringvec		slotDropKeys(int, ScriptConstructorMode)	const override { return ScriptConstructorRegistry::rowFunctionKeys(); }
+	stringvec		slotDropKeys(int slot, ScriptConstructorMode mode)	const override;
 	void			setSlot(int slot, ScriptNode * node) override { setChild(slot, node); }
 	ScriptNode	*	cloneEmpty()			const override;
 
 	const std::string & functionName() const { return _functionName; }
 	const std::vector<ScriptNode*> & children() const { return _children; }
+
+	///< The user-entered argument name for slot i ("" = positional). It lives with the SLOT:
+	///< replacing the expression keeps the name. Only emitted to R when non-empty.
+	std::string			childLabel(int slot)	const	{ return slot >= 0 && slot < static_cast<int>(_childLabels.size()) ? _childLabels[slot] : std::string(); }
+	void				setChildLabel(int slot, const std::string & label);
+	///< "" for an empty label; otherwise the R code that prefixes the argument expression:
+	///< the bare name when it is a valid R identifier, backtick-quoted (and escaped) otherwise.
+	static std::string	rNamedArgPrefix(const std::string & label);
 
 	void setChild(int index, ScriptNode * node);
 	void addChild(ScriptNode * node);
@@ -183,6 +191,7 @@ public:
 private:
 	std::string					_functionName;
 	std::vector<ScriptNode*>	_children;
+	std::vector<std::string>	_childLabels;	///< parallel to _children
 };
 
 class ScriptNodeColumn : public ScriptNode

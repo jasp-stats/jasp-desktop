@@ -42,6 +42,11 @@ private slots:
 	void testNumbersInEveryLanguage_data();
 	void testNumbersInEveryLanguage();
 
+	//Repro tests for the reported "CsvPreview cells render empty" regression (fixed by binding
+	//model.display in CsvPreview.qml - the model exposes several roles now):
+	void testDisplayRoleStillServesTheDelegate();				//the model side: the contract the delegates bind to
+	void testQmlDelegateCellTextViaModelData();					//the QML side: pins the fixed binding (see its comment)
+
 private:
 	LanguageModel * _languageModel = nullptr;	///< CsvPreviewModel gets its languages and territories from here
 };

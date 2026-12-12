@@ -45,6 +45,7 @@ private:
 					_lastNotEmptyColumn = -1;
 	bool			_tableRead			= false;
 	XmlDatatype		_lastType			= odsType_unknown;
+	QString			_lastCurrencyCode;	///< The office:currency attribute of the current cell (ISO 4217), empty for anything but currency cells
 	int				_colRepeat			= 1,
 					_rowRepeat			= 1;
 	QString			_currentCell,
@@ -55,7 +56,7 @@ private:
 
 	// Attribute names
 	static const QString _attValue, _attValueType, _attDateValue, _attTimeValue,
-						_attBoolValue, _attCellRepeatCount, _attRowRepeatCount;
+						_attBoolValue, _attCurrency, _attCellRepeatCount, _attRowRepeatCount;
 
 	// Values of the attribute attValueType
 	static const QString _typeCurrency, _typePercent, _typeBoolean, _typeString,

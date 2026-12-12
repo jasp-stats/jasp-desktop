@@ -56,21 +56,21 @@ Rectangle
 		}
 	}
 
-	Image
+	Item
 	{
-		id:						colIcon
+		id:						colIconArea
 		anchors.verticalCenter: parent.verticalCenter
 		anchors.left:			parent.left
 		anchors.margins:		4 * jaspTheme.uiScale
 
+		//Currency columns show their actual symbol as the "icon" when one is known: the identity
+		//belongs to the data, not to a generic glyph. Everything else uses the type icon.
+		property bool	showSymbolGlyph:	columnType === columnTypeCurrency && columnCurrencySymbol !== ""
+		property string	iconSource:			getColumnTypeIcon(columnType)
+		property int	iconDimension:		headerRoot.__iconDim
 
-		source:					getColumnTypeIcon(columnType)
-		width:					source == "" ? 0 : headerRoot.__iconDim
-		height:					headerRoot.__iconDim
-
-		sourceSize {	width:	width * 2
-						height:	height * 2 }
-
+		width:					showSymbolGlyph ? iconDimension : (iconSource == "" ? 0 : iconDimension)
+		height:					iconDimension
 
 		function setColumnType(newColumnType)
 		{
@@ -81,7 +81,7 @@ Rectangle
 		{
 			var functionCall      = function (index)
 			{
-				colIcon.setColumnType(columnTypesModel.getType(index));
+				colIconArea.setColumnType(columnTypesModel.getType(index));
 				customMenu.hideMenus()
 			}
 
@@ -102,17 +102,40 @@ Rectangle
 			customMenu.sceneWidth	= Qt.binding(function() { return dataTableView.width + dataTableView.x })
 		}
 
+		Text
+		{
+			id:					colSymbolGlyph
+			anchors.centerIn:	parent
+			visible:			colIconArea.showSymbolGlyph
+			text:				columnCurrencySymbol
+			font.family:		jaspTheme.font.family
+			font.bold:			true
+			font.pixelSize:		colIconArea.iconDimension * 0.72
+			color:				jaspTheme.textEnabled
+		}
+
+		Image
+		{
+			id:					colIcon
+			anchors.fill:		parent
+			visible:			!colIconArea.showSymbolGlyph && colIconArea.iconSource !== ""
+			source:				visible ? colIconArea.iconSource : ""
+			sourceSize {	width:	width * 2
+							height:	height * 2 }
+		}
 
 		MouseArea
 		{
 			enabled:			!virtual && computedColumnType !== computedColumnTypeAnalysis
 			anchors.fill:		parent
-			onClicked:			colIcon.openTypeMenu()
+			//qualified with the id: signal handlers resolve through the scope object and ids,
+			//not through the item parent chain, so a bare openTypeMenu() is a ReferenceError.
+			onClicked:			colIconArea.openTypeMenu()
 
 			Accessible.role:			Accessible.PushButton
 			Accessible.name:			qsTr("Change column type: %1").arg(headerText)
 			Accessible.description:		qsTr("Open menu to change type for column %1").arg(headerText)
-			Accessible.onPressAction:	{ if (enabled) colIcon.openTypeMenu(); }
+			Accessible.onPressAction:	{ if (enabled) colIconArea.openTypeMenu(); }
 
 			hoverEnabled:		true
 			ToolTip.visible:	containsMouse
@@ -136,8 +159,8 @@ Rectangle
 		elide:						Text.ElideRight
 		horizontalAlignment:		Text.AlignLeft
 
-		anchors.left:				colIcon.right
-		anchors.leftMargin:			colIcon.anchors.margins
+		anchors.left:				colIconArea.right
+		anchors.leftMargin:			colIconArea.anchors.margins
 		anchors.verticalCenter:		headerRoot.verticalCenter
 		anchors.right:				colIsComputed.left
 	}
@@ -214,7 +237,9 @@ Rectangle
 
 	MouseArea
 	{
-		anchors.left:		colIcon.right
+		//colIcon is a child of colIconArea: anchoring to it is a "nephew" anchor, which QML silently
+		//ignores (zero geometry, dead double-click). colIconArea.right is the legal sibling form.
+		anchors.left:		colIconArea.right
 		anchors.top:		parent.top
 		anchors.bottom:		parent.bottom
 		anchors.right:		parent.right

@@ -102,7 +102,7 @@ This will make sure JASP checks for new data at that time interval whenever the 
 
 ## Examples
 
-Below examples for [Sqlite](#sqlite), [SQL server](#sql-server) and [Snowflake Warehouse](#snowflake-warehouse).
+Below examples for [Sqlite](#sqlite), [SQL server](#sql-server), [Snowflake Warehouse](#snowflake-warehouse) and [ClickHouse](#clickhouse).
 
 ### Sqlite
 
@@ -198,6 +198,31 @@ Name: DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com
 Username: [sso login]
 Password:
 ```
+
+### ClickHouse
+
+JASP talks to [ClickHouse](https://clickhouse.com) directly over its HTTP interface, so unlike the other databases no driver needs to be installed.
+
+Settings should look like:
+```
+DB Driver: ClickHouse (HTTP interface)
+Hostname: localhost                          (or https://[your_instance].clickhouse.cloud)
+Port: 8123                                   (0 uses 8123 for http and 8443 for https)
+Name: [your database]                        (optional, the default database for the query)
+Username: [ClickHouse user]                  (for example "default")
+Password: [ClickHouse password]
+```
+
+Add `https://` in front of the hostname to connect over TLS, which is required for ClickHouse Cloud. Without it JASP uses https only for port 8443, and otherwise plain http, which sends your password unencrypted, so only leave it out for a server on your own computer or a network you trust. An IPv6 address can be entered as it is, for example `::1`.
+
+Files synchronising with ClickHouse can't resume that synchronisation in versions of JASP from before ClickHouse support was added.
+
+Write the query without a `FORMAT` clause, JASP requests the results in a format it can read itself:
+```
+SELECT * FROM my_table LIMIT 1000
+```
+
+Nullable columns are imported with NULL as a missing value. Columns with types JASP has no direct equivalent for (arrays, maps, tuples, UUIDs, 128/256 bit integers) are imported as text.
 )for_c++_include");
 }
 QString AllHelp::PrefsAI()
@@ -784,6 +809,103 @@ QString AllHelp::computedcolumns()
 	</p>
 </details>
 
+)for_c++_include");
+}
+QString AllHelp::datasetconstructor()
+{
+	 return tr(R"for_c++_include(
+How to use the dataset constructor
+=======================
+
+The "Constructor" dataset type builds your dataset with drag &amp; drop nodes, the same way the computed column and filter constructors work - but the result is a whole dataset: the constructor generates the R code (a `data.frame`) that defines the dataset's rows and columns.
+
+The palette on the left shows the columns of the input data (the dataset as loaded, through the selected input filter). Drag a column into the constructor to use its values; drag functions from the function palette to transform or combine them. Each column's type icon shows its type, and clicking the icon on a placed column cycles scale -> ordinal -> nominal: the data entering the constructor is transformed to the requested type on demand, while the original column in the dataset keeps its own type.
+
+To use a column of another dataset or filter, use the outward-reference picker (the palette's catalog section): those columns are inserted as qualified references and the run loads that slice for you.
+
+The read-only R code display under the constructor shows exactly what will run. Clicking "Apply dataset" applies the constructed dataset; until then nothing changes. The constructor's own undo/redo applies to the node edits, just like in the other constructors.
+)for_c++_include");
+}
+QString AllHelp::datasetlongtowide()
+{
+	 return tr(R"for_c++_include(
+How to use Long-to-wide
+=======================
+
+"Long to wide" reshapes a dataset from long form to wide form: rows that belong together (identified by the id columns) are combined into a single wide row, and the levels of the condition columns become separate columns.
+
+*   **Id columns**: identify which long rows belong to the same case. One wide row is produced per unique combination of their values, and they are kept as they are.
+*   **Condition columns**: a nominal or ordinal column whose levels indicate the measurement occasion (e.g. "pre"/"post"). Each level becomes its own wide column. Multiple condition columns are combined (their level values pasted together with "_").
+*   **Measure columns**: the value columns that get spread over the conditions.
+
+Example: with id column `patient`, condition column `time` (levels "pre"/"post") and measure column `bloodpressure`, the result has one row per patient with the columns `patient`, `bloodpressure.pre` and `bloodpressure.post`.
+
+The preview under the lists shows the generated wide column names (measure name, a dot, and the condition level combination). Each generated name can be overridden by typing a custom name in the field next to it. The preview needs the condition columns to have levels; for columns without labels it bows out with a warning - the conversion itself always runs on the data's values.
+
+As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the reshape is transformed to the requested type on demand, while the source column keeps its own type.
+)for_c++_include");
+}
+QString AllHelp::datasetmerge()
+{
+	 return tr(R"for_c++_include(
+How to use Merge datasets
+=======================
+
+"Merge datasets" combines several loaded datasets column-wise into one: rows are matched by shared key columns, and every input contributes the columns you include from it.
+
+*   **Inputs**: a merge starts with two inputs, already filled in with the loaded datasets (the merged dataset itself is never offered); "Add input dataset" adds more. The first input is the anchor: its rows (and the chosen "Keep rows" behavior) determine the result's rows. Every further input has a "Keep rows" dropdown: only matching rows (inner), all rows of the first dataset (left), all rows of this dataset (right), or all rows of both (full).
+*   **Key columns**: the shared identifiers that match the inputs' rows to each other. They are matched positionally: the first key column of every input is matched against the first key column of the first input, and so on - so every input needs the same number of key columns. Key columns can have different names in different datasets. When the inputs share an id-like column (such as `id` or `participantId`), it is selected as the key for you; the other inputs also follow the first input's key choice when they have a column with the same name.
+*   **Columns to include**: which of each input's columns end up in the result, besides the key columns. All columns are included by default; uncheck the ones you do not need.
+
+Example: dataset A has `patient` and `bloodpressure`, dataset B has `pid` and `medication`; merge them with A's key `patient` and B's key `pid` to get one dataset with `patient`, `bloodpressure` and `medication`.
+
+As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the merge is transformed to the requested type on demand, while the source column keeps its own type.
+)for_c++_include");
+}
+QString AllHelp::datasetrcode()
+{
+	 return tr(R"for_c++_include(
+How to use the dataset R code
+=============================
+
+With the "R code" dataset type you define the whole dataset with a piece of R code, exactly like a computed column, but for all rows and columns at once. The code must return a `data.frame`: its columns become the dataset's columns and its rows the dataset's rows.
+
+To refer to a column of the input data (the dataset as it is loaded, through the selected input filter), simply enter its name. JASP makes sure it refers to the correct data. If you want the data transformed to a specific type you can append the wanted type, so a column named `chestnut` can be converted as `chestnut.scale`, `chestnut.ordinal` or `chestnut.nominal`. The original column in the dataset keeps its own type; only the data entering your code is transformed.
+
+To use a column of another dataset (or another filter), click "Insert reference" and pick it: the reference is inserted in the qualified form `"Dataset"."Filter"."Column"("Type")` and the run makes sure that slice is loaded.
+
+Some examples, which of course only work if your data contains those columns:
+
+*   **New dataset with two derived columns**
+
+	data.frame(doubled = contNormal * 2, label = facGender)
+
+*   **Filtering rows and renaming on the way**
+
+	data.frame(V1 = V1, score = contNormal)[contNormal > 0, ]
+
+*   **Combining columns from another dataset**
+
+	data.frame(key = V1, extra = "Second"."Default filter"."contExpon")
+
+The code is only applied when you click "Apply dataset". Until then you can freely edit and preview it. The note below the editor warns about references that cannot be resolved as you type; the run itself fails loudly (with the engine's error message in the same spot) when something cannot be resolved there.
+)for_c++_include");
+}
+QString AllHelp::datasetwidetolong()
+{
+	 return tr(R"for_c++_include(
+How to use Wide-to-long
+=======================
+
+"Wide to long" reshapes a dataset from wide form to long form: columns that belong together (the repeated measurements of one variable) are stacked into a single value column, one row per measurement occasion.
+
+*   **Id columns**: identify each case; they are repeated on every stacked row.
+*   **Measure groups**: each group is one set of wide columns that belong together and becomes one value column in the result. Use "Add measure group" for more than one. The value column's name and the levels are derived from the group's column names: the longest common prefix becomes the value name and the remainders become the levels (e.g. `RT_pre`/`RT_post` gives value column `RT` with levels `pre`/`post`). All groups must span the same levels - one column per measurement occasion - otherwise the pane warns and blocks the apply.
+*   **Levels column name**: the name of the new column that holds the levels (the measurement occasions).
+
+Example: with id column `patient` and one measure group `RT_pre`/`RT_post`, the result has one row per patient per occasion, with the columns `patient`, a levels column (named in the field below) containing "pre"/"post", and the value column `RT`.
+
+As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the reshape is transformed to the requested type on demand, while the source column keeps its own type.
 )for_c++_include");
 }
 QString AllHelp::easyfilterconstructor()

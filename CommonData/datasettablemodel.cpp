@@ -188,9 +188,20 @@ bool DataSetTableModel::filterAcceptsColumn(int source_column, const QModelIndex
 	switch(colType)
 	{
 	case columnType::scale:
+	case columnType::currency:
+	case columnType::date:
+	case columnType::datetime:
+		if(!_colTypesShown[0])	//the numeric-like types follow the "scale" (numeric) toggle
+			pass = false;
+		break;
+
 	case columnType::ordinal:
+		if(!_colTypesShown[1])
+			pass = false;
+		break;
+
 	case columnType::nominal:
-		if(!_colTypesShown[colType == columnType::scale ? 0 : colType == columnType::ordinal ? 1 : 2])
+		if(!_colTypesShown[2])
 			pass = false;
 		break;
 

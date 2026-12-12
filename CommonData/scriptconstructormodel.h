@@ -77,6 +77,9 @@ public:
 	void			setLiteralNumber(ScriptNodeLiteral * node, double value);
 	void			setLiteralBool(ScriptNodeLiteral * node, bool value);
 	void			setLiteralString(ScriptNodeLiteral * node, const std::string & value);
+	///< The user-entered argument name of a row-function slot (data.frame's named columns);
+	///  "" makes the slot positional again.
+	void			setRowFunctionChildLabel(ScriptNodeRowFunction * node, int slot, const std::string & label);
 	void			clear();
 
 	/// Resolves where a freshly created node should go when the user did not drop it anywhere specific.

@@ -29,7 +29,7 @@ FocusScope
 	signal doubleClicked()
 	
 	property alias isMainDataViewer:		dataTableView.isMainDataViewer
-	property real calculatedMinimumHeight:	200 * jaspTheme.uiScale + (!computeDataSetPanel.visible ? 0 : computeDataSetPanel.height + jaspTheme.generalAnchorMargin)
+	property real calculatedMinimumHeight:	200 * jaspTheme.uiScale
 
 	//Find bar: opened with Ctrl+F, searched through the view's find machinery so it walks exactly
 	//the shown cells the user sees. F3/Shift+F3 repeat the last search; while the grid itself has
@@ -138,7 +138,7 @@ FocusScope
 			anchors.top:			dataStatusBar.bottom
 			anchors.left:			parent.left
 			anchors.right:			parent.right
-			anchors.bottom:			dataFindBar.visible ? dataFindBar.top : computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
+			anchors.bottom:			dataFindBar.visible ? dataFindBar.top : parent.bottom
 
 			itemHorizontalPadding:	8 * jaspTheme.uiScale
 			itemVerticalPadding:	8 * jaspTheme.uiScale
@@ -511,7 +511,7 @@ FocusScope
 			{
 				left:		parent.left
 				right:		parent.right
-				bottom:		computeDataSetPanel.visible ? computeDataSetPanel.top : dataSelectionBar.top
+				bottom:		parent.bottom
 			}
 			
 			property bool showReplace:	false
@@ -533,102 +533,5 @@ FocusScope
 			}
 		}
 		
-		Rectangle
-		{
-			id:				dataSelectionBar			
-			color:			jaspTheme.uiBackground
-			border.color:	jaspTheme.grayLighter
-			border.width:	1
-			
-			anchors.left:	parent.left
-			anchors.right:	parent.right
-			anchors.bottom:	parent.bottom
-			
-			height:			dataTabButtons.height + jaspTheme.generalAnchorMargin * 2
-			//z:				-1
-			
-			Rectangle
-			{
-				anchors
-				{
-					top:			parent.top
-					left:			parent.left
-					right:			parent.right
-					bottom:			dataTabButtonsFlickable.top
-					topMargin:		border.width * -1
-					bottomMargin:	-1
-				}
-				
-				//z:				1
-				
-				color:			jaspTheme.white
-				border.color:	jaspTheme.uiBorder
-				border.width:	1
-				
-			}
-			
-		
-			Flickable
-			{
-				id:					dataTabButtonsFlickable
-				clip:				true
-				contentWidth:		dataTabButtons.width
-				contentHeight:		dataTabButtons.height
-					
-	
-				anchors
-				{
-					top:		parent.top
-					left:		parent.left
-					right:		parent.right
-					bottom:		parent.bottom
-					topMargin:	jaspTheme.generalAnchorMargin
-				}
-				
-				RowLayout
-				{
-					id:		dataTabButtons
-					
-					Repeater
-					{
-						model:			dataSetPackage.workspace
-						
-						DataSetTabButton
-						{
-							required property string	name
-							required property string	title
-							required property string	description
-							required property bool		columnIsComputed
-							
-							dataSetName:		name
-							description:		description
-							text:				title
-							isComputed:			columnIsComputed
-							//buttonActive:		dataSetPackage.workspace.shownDataSet && dataSetPackage.workspace.shownDataSet.name === name
-							//showTextField:		buttonActive
-							onClicked:			dataSetPackage.workspace.setShownDataSet(name)
-						}
-					
-					}
-					
-					JaspControls.MenuButton
-					{
-						id:						addDataSetButtonEasy
-						iconSource:				jaspTheme.iconPath + "/round_addition.png"
-						onClicked:				mainWindow.addNewDataSet()
-						radius:					height
-					}
-				}
-			}
-		}
-		
-		ComputeDataSetPanel
-		{
-			id:						computeDataSetPanel
-			anchors.left:			parent.left
-			anchors.right:			parent.right
-			anchors.bottom:			dataSelectionBar.top
-			visible:				dataSetPackage.workspace.shownDataSet && dataSetPackage.workspace.shownDataSet.codeType === computedColumnTypeRCode
-		}
 	}
 }

@@ -16,10 +16,14 @@
 // <http://www.gnu.org/licenses/>.
 //
 #include "csvpreviewmodel.h"
+#include "data/importers/csv/csvimportcolumn.h"
 #include "utilities/desktopcommunicator.h"
 #include "qutils.h"
+#include "columnutils.h"
+#include "jasptheme.h"
 #include "utilities/languagemodel.h"
 #include <QScopedValueRollback>
+#include <QRegularExpression>
 
 CsvPreviewModel::CsvPreviewModel(QObject *parent) : QAbstractTableModel(parent)
 {
@@ -222,10 +226,11 @@ void CsvPreviewModel::updateInternalStructure()
 {
 	beginResetModel();
 
-	if (_rawData.isEmpty()) 
+	if (_rawData.isEmpty())
 	{
 		_grid.clear();
 		endResetModel();
+		emit clearTableForResize();
 		return;
 	}
 
@@ -257,11 +262,14 @@ int CsvPreviewModel::columnCount(const QModelIndex &) const
 
 QVariant CsvPreviewModel::data(const QModelIndex &index, int role) const
 {
-	if (!index.isValid() || role != Qt::DisplayRole)
+	if (!index.isValid())
 		return QVariant();
 
 	int r = index.row();
 	int c = index.column();
+
+	if (role != Qt::DisplayRole)
+		return QVariant();
 
 	// Check if the row exists and if this row has a column at this index
 	if (r < _grid.size() && c < _grid[r].size()) {
@@ -290,7 +298,7 @@ QVariant CsvPreviewModel::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> CsvPreviewModel::roleNames() const
 {
 	QHash<int, QByteArray> roles;
-	roles[Qt::DisplayRole] = "display";
+	roles[Qt::DisplayRole]				= "display";
 	return roles;
 }
 
@@ -309,7 +317,7 @@ void CsvPreviewModel::setVisible(bool newVisible)
 	
 	if(!_visible)
 	{
-		//Hand the locale to the importer, which is waiting on another thread for delimiterChosen
+		//Hand the locale and the per-column type decisions to the importer, which is waiting on another thread for delimiterChosen
 		DesktopCommunicator::singleton()->setKnownImportLocale(_importLocale);
 		DesktopCommunicator::singleton()->delimiterChosen(_delimiter.toLatin1());
 	}

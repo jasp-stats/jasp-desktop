@@ -21,8 +21,12 @@
 #include <QAbstractTableModel>
 #include <QStringList>
 #include <QChar>
+#include <QVariant>
 #include "data/importers/csv/csvparser.h"
+#include "columntype.h"
 #include <QLocale>
+#include <map>
+#include <vector>
 
 ///Backs the Data Preview window: it shows how a csv file will be split into columns and how its numbers will be read.
 ///The locale used for reading is owned here, it starts out as the locale of the interface but the user can pick another one
@@ -88,10 +92,10 @@ signals:
 	void					languageChanged();
 	void					territoryChanged();
 	void					parseExampleChanged();
-	
+
 private:
 	void					updateInternalStructure();
-	
+
 	QString					_rawData;
 	QChar					_delimiter = ','; // Default comma
 	CSVParser*				_parser;  // The parser for CSV parsing
