@@ -30,11 +30,8 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(double		uiScale					READ uiScale					WRITE setUiScale					NOTIFY uiScaleChanged					)
 	Q_PROPERTY(float		ribbonBarHeightScale	READ ribbonBarHeightScale		WRITE setRibbonBarHeightScale		NOTIFY ribbonBarHeightScaleChanged		)
 	Q_PROPERTY(int			defaultPPI				READ defaultPPI					WRITE setDefaultPPI					NOTIFY defaultPPIChanged				)
-	Q_PROPERTY(QString		developerFolder			READ developerFolder			WRITE setDeveloperFolder			NOTIFY developerFolderChanged			)
-	Q_PROPERTY(bool			directLibpathEnabled	READ directLibpathEnabled		WRITE setDirectLibpathEnabled		NOTIFY directLibpathEnabledChanged		)
 	Q_PROPERTY(QString		directLibpathFolder		READ directLibpathFolder		WRITE setDirectLibpathFolder		NOTIFY directLibpathFolderChanged		)
 	Q_PROPERTY(QString		directDevModName		READ directDevModName			WRITE setDirectDevModName			NOTIFY directDevModNameChanged			)
-	Q_PROPERTY(int			thresholdScale			READ thresholdScale				WRITE setThresholdScale				NOTIFY thresholdScaleChanged			)
 	Q_PROPERTY(bool			logToFile				READ logToFile					WRITE setLogToFile					NOTIFY logToFileChanged					)
 	Q_PROPERTY(int			logFilesMax				READ logFilesMax				WRITE setLogFilesMax				NOTIFY logFilesMaxChanged				)
 	Q_PROPERTY(int			maxFlickVelocity		READ maxFlickVelocity			WRITE setMaxFlickVelocity			NOTIFY maxFlickVelocityChanged			)
@@ -68,18 +65,19 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			dbShowWarning			READ dbShowWarning				WRITE setDbShowWarning				NOTIFY dbShowWarningChanged				)
 	Q_PROPERTY(QString		dataLabelNA				READ dataLabelNA				WRITE setDataLabelNA				NOTIFY dataLabelNAChanged				)
 	Q_PROPERTY(bool			guiQtTextRender			READ guiQtTextRender			WRITE setGuiQtTextRender			NOTIFY guiQtTextRenderChanged			)
-	Q_PROPERTY(bool			reportingMode			READ reportingMode				WRITE setReportingMode				NOTIFY reportingModeChanged				)
 	Q_PROPERTY(bool			showAllROptions			READ showAllROptions			WRITE setShowAllROptions			NOTIFY showAllROptionsChanged			)
 	Q_PROPERTY(bool			showRSyntaxInResults	READ showRSyntaxInResults		WRITE setShowRSyntaxInResults		NOTIFY showRSyntaxInResultsChanged		)
 	Q_PROPERTY(bool			ALTNavModeActive		READ ALTNavModeActive			WRITE setALTNavModeActive			NOTIFY ALTNavModeActiveChanged			)
 	Q_PROPERTY(bool			orderByValueByDefault	READ orderByValueByDefault		WRITE setOrderByValueByDefault		NOTIFY orderByValueByDefaultChanged		)
 	Q_PROPERTY(bool			checkUpdatesAskUser		READ checkUpdatesAskUser		WRITE setCheckUpdatesAskUser		NOTIFY checkUpdatesAskUserChanged		)
-	Q_PROPERTY(bool			checkUpdates			READ checkUpdates				WRITE setCheckUpdates				NOTIFY checkUpdatesChanged				)
+	Q_PROPERTY(bool			checkUpdates			READ checkUpdates			WRITE setCheckUpdates				NOTIFY checkUpdatesChanged			)
+	Q_PROPERTY(bool			moduleStoreEnabled		READ moduleStoreEnabled			WRITE setModuleStoreEnabled			NOTIFY moduleStoreEnabledChanged			)
 	Q_PROPERTY(int			maxScaleLevels			READ maxScaleLevels				WRITE setMaxScaleLevels				NOTIFY maxScaleLevelsChanged			)
 	Q_PROPERTY(QVariantList	pdfPageSizeModel		READ pdfPageSizeModel			CONSTANT																	)
 	Q_PROPERTY(int			pdfPageSize				READ pdfPageSize				WRITE setPdfPageSize				NOTIFY pdfPageSizeChanged				)
 	Q_PROPERTY(bool			pdfLandscape			READ pdfLandscape				WRITE setPdfLandscape				NOTIFY pdfLandscapeChanged				)
 	Q_PROPERTY(bool			engineSandbox			READ engineSandbox				WRITE setEngineSandbox				NOTIFY engineSandboxChanged				)
+	Q_PROPERTY(QString		engineSandboxDir		READ engineSandboxDir			WRITE setEngineSandboxDir		NOTIFY engineSandboxDirChanged		)
 	Q_PROPERTY(QString 		localConfigurationPATH 	READ localConfigurationPATH		WRITE setLocalConfigurationPATH		NOTIFY localConfigurationPATHChanged	)
 	Q_PROPERTY(bool 		remoteConfiguration 	READ remoteConfiguration		WRITE setRemoteConfiguration		NOTIFY remoteConfigurationChanged		)
 	Q_PROPERTY(QString		remoteConfigurationURL	READ remoteConfigurationURL		WRITE setRemoteConfigurationURL		NOTIFY remoteConfigurationURLChanged	)
@@ -97,17 +95,30 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(QString		aiUserAvatar			READ aiUserAvatar				WRITE setAiUserAvatar				NOTIFY aiUserAvatarChanged				)
 	Q_PROPERTY(QObject*		aiPersonaModel			READ aiPersonaModel													CONSTANT								)
 	Q_PROPERTY(QObject*		aiConfigModel			READ aiConfigModel													CONSTANT								)
-
+	Q_PROPERTY(bool			onboardingCompleted		READ onboardingCompleted		WRITE setOnboardingCompleted		NOTIFY onboardingCompletedChanged		)
+	Q_PROPERTY(int			onboardingStep			READ onboardingStep				WRITE setOnboardingStep				NOTIFY onboardingStepChanged			)
 	Q_PROPERTY(bool			rpcServerEnabled		READ rpcServerEnabled			WRITE setRpcServerEnabled			NOTIFY rpcServerEnabledChanged			)
 	Q_PROPERTY(QString		rpcServerIp				READ rpcServerIp				WRITE setRpcServerIp				NOTIFY rpcServerIpChanged				)
 	Q_PROPERTY(int			rpcServerPort			READ rpcServerPort				WRITE setRpcServerPort				NOTIFY rpcServerPortChanged				)
+	Q_PROPERTY(bool			syncDroppedDatafile		READ syncDroppedDatafile		WRITE setSyncDroppedDatafile		NOTIFY syncDroppedDatafileChanged		)
+	Q_PROPERTY(QString		currencyCode			READ currencyCode													NOTIFY currencyChanged					)
+	Q_PROPERTY(QString		currencySymbol			READ currencySymbol													NOTIFY currencyChanged					)
+	Q_PROPERTY(bool			currencyOverride		READ currencyOverride												NOTIFY currencyOverrideChanged			)
 
-	
 
-	public:
+
+public:
 	explicit	 PreferencesModel(QObject *parent = 0);
 
 	static PreferencesModel * prefs() { return qobject_cast<PreferencesModel*>(_singleton); }
+
+	//Session-only override for --rpcPort (see setRuntimeRpcPort): while set (!= -1) the RPC
+	//server is enabled on this port for the lifetime of the process and the persisted
+	//RPC_SERVER_ENABLED/PORT settings are neither consulted nor written, so automation
+	//(Tests/gatetest) cannot leak configuration into the user's desktop. Static rather than
+	//a member because MainWindow reads these prefs before the PreferencesModel exists.
+	static void		setRuntimeRpcPort(int port)				{ s_runtimeRpcPort = port; }
+	static int		runtimeRpcPort()							{ return s_runtimeRpcPort; }
 
 	int				customPPI()								const;
 	int				numDecimals()							const;
@@ -123,10 +134,9 @@ class PreferencesModel : public PreferencesModelBase
 	double			uiScale()								override;
 	float			ribbonBarHeightScale()					const override;
 	QString			customEditor()							const;
-	QString			developerFolder()						const;
 	QString			fixedDecimalsForJS()					const;
 	QStringList		emptyValues()							const;
-	int				thresholdScale()						const;
+	int				thresholdScale()						const override;
 	bool			logToFile()								const;
 	int				logFilesMax()							const;
 	int				maxFlickVelocity()						const override;
@@ -145,6 +155,10 @@ class PreferencesModel : public PreferencesModelBase
 	QString			languageCode()							const;
 	bool			useThousandSeparators()					const;
 	const QLocale & localeQt()								const;
+	///The currency chosen in the preferences (the override when that is on, else the one the locale brings), for analysis forms to default to
+	QString			currencyCode()							const;
+	QString			currencySymbol()						const;
+	bool			currencyOverride()						const;
 	bool			disableAnimations()						const;
 	bool			animationsOn()							const override { return !disableAnimations() && !safeGraphics(); }
 	bool			generateMarkdown()						const;
@@ -160,7 +174,7 @@ class PreferencesModel : public PreferencesModelBase
 	bool			dbShowWarning()							const;
 	QString			dataLabelNA()							const;
 	bool			guiQtTextRender()						const;
-	bool			reportingMode()							const;
+	bool			reportingMode()							const override;
 	bool			showRSyntax()							const override;
 	bool			showAllROptions()						const override;
 	bool			showRSyntaxInResults()					const;
@@ -171,68 +185,80 @@ class PreferencesModel : public PreferencesModelBase
 	bool			developerMode()							const override;
 	QString			developerModeName()						const override;
 	bool			ALTNavModeActive()						const override;
-    bool			orderByValueByDefault()					const;
+	bool			orderByValueByDefault()					const;
 	int				maxScaleLevels()						const override;
 	QVariantList	pdfPageSizeModel()						const { return _pdfPageSizeModel; }
 	int				pdfPageSize()							const;
 	bool			pdfLandscape()							const;
-	bool			directLibpathEnabled()					const;
 	QString			directLibpathFolder()					const;
 	QString			directDevModName()						const;
-	
+
 	QString			localConfigurationPATH()				const;
 	QString			remoteConfigurationURL()				const;
 	bool			remoteConfiguration()					const;
 	bool			useConfigurationFile()					const;
-	bool			checkUpdates()							const;
+	bool			checkUpdates()								const;
+	bool			moduleStoreEnabled()						const;
 	bool			startMaximized()						const;
 	int				autoSaveIntervalSec()					const;
 	bool			autoSaveAtAll()							const;
 	bool			checkUpdatesAskUser()					const;
+	bool			onboardingCompleted()					const;
+	int				onboardingStep()						const;
+
+	bool			keepMissingColsWhenSyncing()			const { return _keepMissingColsWhenSyncing; }
 	
 	void			setCheckUpdatesAskUser(	bool	newCheckUpdatesAskUser);
 	void			setCheckUpdates(		bool	newCheckUpdates);
+	void			setModuleStoreEnabled(	bool	newModuleStoreEnabled);
 	void			setStartMaximized(		bool	newStartMaximized);
 	void			setAutoSaveIntervalSec(	int		newAutoSaveIntervalSec);
 	void			setAutoSaveAtAll(		bool	newAutoSaveAtAll);
 	Q_INVOKABLE void resetAiDefaults();
-	
-	bool storeStateEtc() const;
-	void setStoreStateEtc(bool newStoreStateEtc);
+	/// True when the setting is enforced by forced.json (or by policy above
+	/// it): bind it to `enabled:` so the control greys out instead of merely
+	/// snapping back on click.
+	Q_INVOKABLE bool settingIsForced(const QString& settingName) const;
 
-	bool showInteractiveDefault() const;
-	void setShowInteractiveDefault(bool newShowInteractiveDefault);
+	bool	storeStateEtc() const;
+	void	setStoreStateEtc(bool newStoreStateEtc);
+
+	bool	showInteractiveDefault() const;
+	void	setShowInteractiveDefault(bool newShowInteractiveDefault);
 
 	AIPersonaModel* aiPersonaModel() const;
 	AIConfigModel* aiConfigModel() const;
 
 	QString aiCommonSystemPrompt() const;
-	void setAiCommonSystemPrompt(QString newAiCommonSystemPrompt);
+	void	setAiCommonSystemPrompt(QString newAiCommonSystemPrompt);
 
-	bool aiCommonSystemPromptUseCustom() const;
-	void setAiCommonSystemPromptUseCustom(bool newAiCommonSystemPromptUseCustom);
+	bool	aiCommonSystemPromptUseCustom() const;
+	void	setAiCommonSystemPromptUseCustom(bool newAiCommonSystemPromptUseCustom);
 
-	bool aiEnabled() const;
-	void setAiEnabled(bool newAiEnabled);
+	bool	aiEnabled() const;
+	void	setAiEnabled(bool newAiEnabled);
 
-	bool aiAnnotationUseCustom() const;
-	void setAiAnnotationUseCustom(bool newAiAnnotationUseCustom);
+	bool	aiAnnotationUseCustom() const;
+	void	setAiAnnotationUseCustom(bool newAiAnnotationUseCustom);
 
 	QString aiAnnotationPrompt() const;
-	void setAiAnnotationPrompt(QString newAiAnnotationPrompt);
+	void	setAiAnnotationPrompt(QString newAiAnnotationPrompt);
 
-	QString aiUserAvatar() const;
-	void setAiUserAvatar(QString newAiUserAvatar);
+	QString	aiUserAvatar() const;
+	void	setAiUserAvatar(QString newAiUserAvatar);
 
-	bool rpcServerEnabled() const;
-	void setRpcServerEnabled(bool v);
+	bool	rpcServerEnabled() const;
+	void	setRpcServerEnabled(bool v);
 	QString rpcServerIp() const;
-	void setRpcServerIp(QString v);
-	int rpcServerPort() const;
-	void setRpcServerPort(int v);
+	void	setRpcServerIp(QString v);
+	int		rpcServerPort() const;
+	void	setRpcServerPort(int v);
+
+	bool	syncDroppedDatafile() const;
 		
 	public slots:
-	bool engineSandbox()							const;
+	bool	engineSandbox()								const;
+	QString	engineSandboxDir()						const;
 	bool useNativeFileDialog()						const;
 	void setUiScale(					double		uiScale);
 	void setCustomPPI(					int			customPPI);
@@ -247,16 +273,15 @@ class PreferencesModel : public PreferencesModelBase
 	void setDeveloperMode(				bool		developerMode)					override;
 	void setWhiteBackground(			bool		whiteBackground);
 	void setPlotBackground(				QString		plotBackground);
-	void setDeveloperFolder(			QString		developerFolder);
 	void setUseDefaultEditor(			bool		useDefaultEditor);
 	void browseSpreadsheetEditor();
-	void browseDeveloperFolder();
 	void browseDeveloperLibPathFolder();
+	void browseEngineSandboxDir();
 	void browseConfigurationFile();
 	void removeEmptyValue(				QString		value);
 	void addEmptyValue(					QString		value);
 	void resetEmptyValues();
-	void setThresholdScale(				int			thresholdScale);
+	void setThresholdScale(				int			thresholdScale)				override;
 	void setLogToFile(					bool		logToFile);
 	void setLogFilesMax(				int			logFilesMax);
 	void setMaxFlickVelocity(			int			maxFlickVelocity);
@@ -286,7 +311,7 @@ class PreferencesModel : public PreferencesModelBase
 	void setDataLabelNA(				QString		dataLabelNA);
 	void setGuiQtTextRender(			bool		newGuiQtTextRender);
 	void onGuiQtTextRenderChanged(		bool		newGuiQtTextRenderSetting);
-	void setReportingMode(				bool		reportingMode);
+	void setReportingMode(				bool		reportingMode)					override;
 	void setShowRSyntax(				bool		showRSyntax)					override;
 	void setShowAllROptions(			bool		showAllROptions)				override;
 	void setShowRSyntaxInResults(		bool		showRSyntax);
@@ -296,16 +321,18 @@ class PreferencesModel : public PreferencesModelBase
 	void setMaxScaleLevels(				int			maxScaleLevels);
 	void setPdfPageSize(				int			pdfPageSize);
 	void setPdfLandscape(				bool		pdfLandscape);
-	void setDirectLibpathEnabled(		bool		setDirectLibpathEnabled);
 	void setDirectLibpathFolder(		QString		libpath);
 	void setDirectDevModName(			QString		 name);
 	void setEngineSandbox(				bool		engineSandbox);
+	void setEngineSandboxDir(			QString		dir);
 	void setLocalConfigurationPATH(		QString		path);
 	void setRemoteConfiguration(		bool		enabled);
 	void setRemoteConfigurationURL(		QString		URL);
 	void setUseConfigurationFile(		bool		newUseConfigurationFile);
-
-
+	void setKeepMissingColsWhenSyncing(	bool		keepMissingColsWhenSyncing) { _keepMissingColsWhenSyncing = keepMissingColsWhenSyncing; }
+	void setSyncDroppedDatafile(		bool		syncDroppedDatafile);
+	void setOnboardingCompleted(		bool		newOnboardingCompleted);
+	void setOnboardingStep(				int			newOnboardingStep);
 	
 signals:
 	void fixedDecimalsChanged(			bool		fixedDecimals);
@@ -320,10 +347,8 @@ signals:
 	void customPPIChanged(				int			customPPI);
 	void defaultPPIChanged(				int			defaultPPI);
 	void emptyValuesChanged();
-	void developerFolderChanged(		QString		developerFolder);
 	void plotPPIChanged(				int			ppiForPlot,			bool	wasUserAction);
 	void plotBackgroundChanged(			QString		plotBackground);
-	void thresholdScaleChanged(			int			thresholdScale);
 	void logToFileChanged(				bool		logToFile);
 	void logFilesMaxChanged(			int			logFilesMax);
 	void modulesRememberChanged(		bool		modulesRemember);
@@ -349,19 +374,19 @@ signals:
 	void maxEnginesAdminChanged();
 	void dataLabelNAChanged(			QString		dataLabelNA);
 	void guiQtTextRenderChanged(		bool		guiQtTextRender);
-	void reportingModeChanged(			bool		reportingMode);
 	void showRSyntaxInResultsChanged(	bool		showRSyntax);
 	void aboutToChangeEmptyValues(		QStringList newValues);
 	void orderByValueByDefaultChanged(	bool		orderByValueByDefault);
 	void checkUpdatesAskUserChanged(	bool		checkAsk);
 	void checkUpdatesChanged(			bool		check);
+	void moduleStoreEnabledChanged(	bool		enabled);
 	void maxScaleLevelsChanged(			int			maxScaleLevels);
 	void pdfPageSizeChanged(			int			pdfPageSize);
 	void pdfLandscapeChanged(			bool		pdfLandscape);
-	void directLibpathEnabledChanged(	bool		directLibpathEnabled);
 	void directLibpathFolderChanged();
-	void directDevModNameChanged(		QString name);
+	void directDevModNameChanged(		QString		name);
 	void engineSandboxChanged(			bool		engineSandbox);
+	void engineSandboxDirChanged(		QString		dir);
 	void localConfigurationPATHChanged(	QString		path);
 	void remoteConfigurationChanged(	bool		enabled);
 	void remoteConfigurationURLChanged(	QString		remoteConfigurationURL);
@@ -369,23 +394,32 @@ signals:
 	void startMaximizedChanged(			bool		startMaximized);
 	void storeStateEtcChanged(			bool		state);
 	void showInteractiveDefaultChanged(	bool		interactive);
-	void autoSaveIntervalSecChanged(	int		interval);
-		void autoSaveAtAllChanged(			bool		autoSave);
-			void aiCommonSystemPromptChanged(		QString	aiCommonSystemPrompt);
-				void aiCommonSystemPromptUseCustomChanged(	bool	aiCommonSystemPromptUseCustom);
-				void aiEnabledChanged(			bool	aiEnabled);
-			void aiAnnotationUseCustomChanged(bool	aiAnnotationUseCustom);
-			void aiAnnotationPromptChanged(		QString	aiAnnotationPrompt);
-			void aiUserAvatarChanged(		QString	aiUserAvatar);
+	void autoSaveIntervalSecChanged(	int			interval);
+	void autoSaveAtAllChanged(			bool		autoSave);
+	void aiCommonSystemPromptChanged(	QString		aiCommonSystemPrompt);
+	void aiCommonSystemPromptUseCustomChanged(bool	aiCommonSystemPromptUseCustom);
+	void aiEnabledChanged(				bool		aiEnabled);
+	void aiAnnotationUseCustomChanged(	bool		aiAnnotationUseCustom);
+	void aiAnnotationPromptChanged(		QString		aiAnnotationPrompt);
+	void aiUserAvatarChanged(			QString		aiUserAvatar);
 
-			void rpcServerEnabledChanged(	bool	rpcServerEnabled);
-			void rpcServerIpChanged(		QString	rpcServerIp);
-			void rpcServerPortChanged(		int		rpcServerPort);
+	void rpcServerEnabledChanged(		bool		rpcServerEnabled);
+	void rpcServerIpChanged(			QString		rpcServerIp);
+	void rpcServerPortChanged(			int			rpcServerPort);
 
-	private slots:
+	void syncDroppedDatafileChanged(	bool		syncDroppedDatafile);
+
+	void currencyChanged();
+	void currencyOverrideChanged();
+
+	void onboardingCompletedChanged(	bool	onboardingCompleted);
+	void onboardingStepChanged(			int		onboardingStep);
+
+private slots:
 	void dataLabelNAChangedSlot(QString label);
 	
 private:
+	inline static int s_runtimeRpcPort	= -1;	///< --rpcPort session override, -1 = not set (see setRuntimeRpcPort)
 	int				_defaultPPI		= 192;
 	double			_uiScale		= -1;
 	QStringList		_allFonts,
@@ -395,7 +429,8 @@ private:
 	QVariantList	_pdfPageSizeModel;
 	bool			_githubPatCustom, //Should be initialized on prefs construction
 					_autoSaveIntervalSec,
-					_autoSaveAtAll;
+					_autoSaveAtAll,
+					_keepMissingColsWhenSyncing = false;
 	AIPersonaModel*	_aiPersonaModel = nullptr;
 	void			_loadDatabaseFont();
 	QString			_checkFontList(QString fonts)					const;

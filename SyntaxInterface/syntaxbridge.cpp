@@ -36,23 +36,23 @@
 #include "tempfiles.h"
 #include "analysisbase.h"
 #include "analysisform.h"
+#include "rsyntax/rsyntax.h"
+#include "preferencesmodelbase.h"
 #include "log.h"
 #include "utilities/qmlutils.h"
 #include "dirs.h"
 #include "utilities/appdirs.h"
 #include "modules/dynamicmodule.h"
+#include "utilities/messageforwarder.h"
 #include "archivereader.h"
 #include "databaseinterface.h"
 #include "columnencoder.h"
 #include "columnencodercontext.h"
 
-#include "boost/iostreams/stream.hpp"
-#include <boost/iostreams/device/null.hpp>
 #include <string>
 #include <vector>
 #include <cstdlib>
 #include <ostream>
-#include <streambuf>
 
 #include <QtPlugin>
 #ifdef USE_QT_STATIC_LIBS
@@ -71,6 +71,7 @@ static QGuiApplication			*			gl_application					= nullptr;
 static QQmlEngine				*			gl_qmlEngine					= nullptr;
 static DataBridge				*			gl_dataBridge					= nullptr;
 static QMap<QString, std::pair<QDateTime, AnalysisForm* > >	gl_qmlFormMap;
+static QMap<QString, std::pair<QDateTime, Modules::DynamicModule* > >	gl_moduleMap; ///< per module folder, see moduleOfQmlFile
 static int									gl_applicationArgc				= 0;
 static std::vector<std::string>				gl_applicationArgvStorage;
 static std::vector<char*>					gl_applicationArgv;
@@ -84,15 +85,6 @@ static bool									gl_verbose						=
 static bool									gl_logInitialized				= false;
 static bool									gl_qtMessageHandlerInstalled	= false;
 
-class NullBuffer : public std::streambuf
-{
-protected:
-	int_type overflow(int_type c) override { return traits_type::not_eof(c); }
-};
-
-static NullBuffer							gl_nullBuffer;
-static std::ostream							gl_nullStream(&gl_nullBuffer);
-
 static std::string							gl_param_resultFont				=
 #ifdef WIN32
 	"Arial,sans-serif,freesans,\"Segoe UI\"";
@@ -104,15 +96,14 @@ static std::string							gl_param_resultFont				=
 
 namespace
 {
-	boost::iostreams::stream<boost::iostreams::null_sink>	gl_nullLogStream((boost::iostreams::null_sink()));
-	bool													gl_loggingInitialized = false;
+	bool	gl_loggingInitialized = false;
 }
 
 static void configureBridgeLogging(bool verbose)
 {
 	if(!gl_loggingInitialized)
 	{
-		Log::init(&gl_nullLogStream);
+		Log::init(&Log::nullStream());
 		gl_loggingInitialized = true;
 	}
 
@@ -132,6 +123,15 @@ static bool readJaspJsonEntry(Json::Value & root, const char * filePath, const c
 		}
 
 		ArchiveReader reader(filePath, entry);
+		if (!reader.archiveExists())
+		{
+			if (error)
+				*error = std::string("JASP archive ") + filePath + " does not exist.";
+			else
+				Log::log() << "JASP archive does not exist." << std::endl;
+			return false;
+		}
+
 		int errorCode = 0;
 		std::string json = reader.readAllData(sizeof(char), errorCode);
 		if (errorCode != 0)
@@ -195,7 +195,7 @@ static void configureLogging()
 	if (!gl_logInitialized)
 	{
 		gl_verbose = envFlagEnabled("JASP_SYNTAX_VERBOSE");
-		Log::init(&gl_nullStream);
+		Log::init(&Log::nullStream());
 		gl_logInitialized = true;
 	}
 
@@ -226,6 +226,50 @@ static const char* statusError(Json::Value status, const std::string & error)
 	return statusResult(status);
 }
 
+/// The module a qml form comes from, with its Upgrades.qml loaded: <module>/inst/qml/Form.qml in the sources of a module, <package>/qml/Form.qml in an installed one.
+/// Loading a module is not cheap and every wrapper call asks for it, so it is kept until its Upgrades.qml changes.
+/// Gives nullptr when there is no module to load there: the options are then simply not upgraded.
+static Modules::DynamicModule * moduleOfQmlFile(const QString & qmlFile)
+{
+	QDir moduleDir = QFileInfo(qmlFile).absoluteDir(); // .../qml
+
+	if (!moduleDir.cdUp())
+		return nullptr;
+
+	if (moduleDir.dirName() == "inst" && !moduleDir.exists("DESCRIPTION"))
+		moduleDir.cdUp();
+
+	const QString	modulePath	= moduleDir.absolutePath();
+	const bool		inInst		= QFileInfo(modulePath + "/inst").isDir(); // same rule as DynamicModule::initialize
+	const QDateTime	modified	= QFileInfo(modulePath + (inInst ? "/inst/" : "/") + tq(Modules::DynamicModule::getQmlUpgradesFilename())).lastModified();
+
+	if (gl_moduleMap.contains(modulePath) && gl_moduleMap[modulePath].first == modified)
+		return gl_moduleMap[modulePath].second;
+
+	if (gl_moduleMap.contains(modulePath) && gl_moduleMap[modulePath].second)
+		gl_moduleMap[modulePath].second->deleteLater();
+
+	Modules::DynamicModule * module = nullptr;
+
+	try
+	{
+		module = new Modules::DynamicModule(gl_application, gl_qmlEngine->rootContext(), modulePath, false);
+		module->initialize(gl_qmlEngine->rootContext());
+	}
+	catch (const std::exception & e)
+	{
+		Log::log() << "Could not load the module of " << fq(qmlFile) << " from " << fq(modulePath) << ": " << e.what() << std::endl;
+
+		if (module)
+			module->deleteLater();
+		module = nullptr;
+	}
+
+	gl_moduleMap[modulePath] = std::make_pair(modified, module);
+
+	return module;
+}
+
 static ColumnEncoder * extraColumnEncoder()
 {
 	return gl_dataBridge ? gl_dataBridge->extraEncodings() : nullptr;
@@ -240,25 +284,27 @@ static ColumnEncoder & requireExtraColumnEncoder()
 	return *encoder;
 }
 
-static ColumnEncoder::colTypeMap currentDatasetColumnTypes()
-{
-	DataSet * dataSet = gl_dataBridge ? gl_dataBridge->provideAndUpdateDataSet() : nullptr;
-	return dataSet ? dataSet->getColumnTypesMap() : ColumnEncoder::colTypeMap();
-}
-
 static Json::Value columnEncoderContextJson()
 {
 	ColumnEncoder * extraEncoder = extraColumnEncoder();
+	//The columns come from the shown dataset; its canonical only mints indices - the tokens are
+	//minted by the filter VIEWS - so capture the prefix from the shown filter's view as well
+	//(the process-global one only mirrors the dataset namespace after a read redirected it, which
+	//made the capture order-dependent).
+	DataSet * dataSet = gl_dataBridge ? gl_dataBridge->provideAndUpdateDataSet() : nullptr;
 
 	return ColumnEncoderContext(
-		currentDatasetColumnTypes(),
-		extraEncoder ? extraEncoder->currentNames() : ColumnEncoder::colTypeMap()
+		dataSet ? dataSet->getColumnTypesMap() : ColumnEncoder::colTypeMap(),
+		extraEncoder ? extraEncoder->currentNames() : ColumnEncoder::colTypeMap(),
+		//The tokens ride the shown filter's VIEW namespace (JASPColumn_D<dsId>_F<filterId>_,
+		//) - the canonical itself carries no prefix.
+		dataSet && dataSet->shownEncoder() ? dataSet->shownEncoder()->encodePrefix() : std::string()
 	).toJson();
 }
 
-static Json::Value analysisOptionsStatus(const char * filePath, int analysisNr)
+static Json::Value analysisOptionsStatus(const char * filePath, int analysisNr, bool flattenTypes = false)
 {
-	Json::Value status = statusBase("syntaxBridgeAnalysisOptionsFromJaspFile");
+	Json::Value status = statusBase(flattenTypes ? "syntaxBridgeFlattenedAnalysisOptionsFromJaspFile" : "syntaxBridgeAnalysisOptionsFromJaspFile");
 	status["analysisNr"] = analysisNr;
 
 	Json::Value analysesJson;
@@ -296,6 +342,10 @@ static Json::Value analysisOptionsStatus(const char * filePath, int analysisNr)
 
 	status["ok"] = true;
 	status["options"] = options;
+
+	if (flattenTypes)
+		ColumnEncoder::flattenTypesInOptions(status["options"]);
+
 	return status;
 }
 
@@ -346,21 +396,36 @@ static void clearQmlFormCache()
 	}
 }
 
-static void refreshQmlDataSetInfoContext()
+//QmlUtils::setupQMLEngine sets the `dataSetInfo` context property (rowCount, dataAvailable... that
+//forms bind to, e.g. `max: dataSetInfo.rowCount`) to the VariableInfo of the Workspace that exists at
+//that moment. The Workspace owns that VariableInfo, and the bridge replaces the Workspace on every
+//reset (each unnamed loadDataSet, a .jasp load, clearing the dataset state): the property then points
+//at a deleted object and reads as null in QML, so such bindings fail and the form rejects valid values.
+//Desktop keeps one Workspace for its whole life, which is why it never needed this.
+static void syncDataSetInfoContextProperty()
 {
-	if (gl_qmlEngine)
-		gl_qmlEngine->rootContext()->setContextProperty("dataSetInfo", VariableInfo::info());
+	if (!gl_qmlEngine)
+		return;
+
+	QObject		* varInfo = Workspace::singleton() ? Workspace::singleton()->varInfo() : nullptr;
+	QQmlContext	* context = gl_qmlEngine->rootContext();
+
+	if (context->contextProperty("dataSetInfo").value<QObject*>() != varInfo)
+		context->setContextProperty("dataSetInfo", varInfo);
 }
 
 static DataSetProvider* resetDataProvider(bool dbInMemory, bool resetDataSet)
 {
 	bool providerWillBeRecreated = gl_initialized && gl_initializedDbInMemory != dbInMemory;
-	if (providerWillBeRecreated)
+	//resetDataSet destroys the workspace every cached form may still be bound to (dropdowns
+	//point at its Filters, forms at its columns) - so those forms have to go with it, or the
+	//next parseOptions touches freed memory and segfaults.
+	if (providerWillBeRecreated || resetDataSet)
 		clearQmlFormCache();
 
 	DataSetProvider * provider = DataSetProvider::getProvider(dbInMemory, resetDataSet, gl_application);
 	gl_initializedDbInMemory = dbInMemory;
-	refreshQmlDataSetInfoContext();
+	syncDataSetInfoContextProperty();
 	return provider;
 }
 
@@ -447,12 +512,17 @@ void STDCALL syntaxBridgeShutdown()
 	gl_jaspBaseInitialized = false;
 }
 
-void STDCALL syntaxBridgeLoadDataSet(const SyntaxBridgeDataSet* syntaxBridgeDataSet, bool dbInMemory, int threshold, bool orderLabelsByValue)
+int STDCALL syntaxBridgeLoadDataSet(const SyntaxBridgeDataSet* syntaxBridgeDataSet, bool dbInMemory, int threshold, bool orderLabelsByValue)
+{
+	return syntaxBridgeLoadDataSetWithLevels(syntaxBridgeDataSet, nullptr, dbInMemory, threshold, orderLabelsByValue);
+}
+
+int STDCALL syntaxBridgeLoadDataSetWithLevels(const SyntaxBridgeDataSet* syntaxBridgeDataSet, const SyntaxBridgeColumnLevels* columnLevels, bool dbInMemory, int threshold, bool orderLabelsByValue)
 {
 	if (!init(dbInMemory))
 	{
 		Log::log() << "Error during initialization" << std::endl;
-		return;
+		return -1;
 	}
 
 	DataSetProvider* provider = nullptr;
@@ -463,9 +533,18 @@ void STDCALL syntaxBridgeLoadDataSet(const SyntaxBridgeDataSet* syntaxBridgeData
 		createDataBridge(dbInMemory);
 	}
 	else
-		provider = DataSetProvider::getProvider(dbInMemory);
+	{
+		//Unnamed (legacy) loads replace the data, so they reset - and go through
+		//resetDataProvider() so the QML form cache bound to the old workspace is dropped too.
+		//Named multi-dataset loads must ACCUMULATE in the workspace - a fresh state is
+		//established by clearNativeState() before loadDataSets(), not by each individual load.
+		const bool named = syntaxBridgeDataSet->name && *syntaxBridgeDataSet->name;
+		provider = named ? DataSetProvider::getProvider(dbInMemory, false, gl_application)
+		                 : resetDataProvider(dbInMemory, true);
+	}
 
-	std::map<std::string, stringvec > dataSet;
+	std::map<std::string, stringvec >	dataSet,
+										levels;
 
 	for (int colNr = 0; colNr < syntaxBridgeDataSet->columnCount; colNr++)
 	{
@@ -474,9 +553,29 @@ void STDCALL syntaxBridgeLoadDataSet(const SyntaxBridgeDataSet* syntaxBridgeData
 		for (int rowNr = 0; rowNr < syntaxBridgeDataSet->rowCount; rowNr++)
 			values.push_back(column.values[rowNr]);
 		dataSet[column.name] = values;
+
+		if (columnLevels && columnLevels[colNr].levelCount > 0 && columnLevels[colNr].levels)
+		{
+			stringvec & columnLevelValues = levels[column.name];
+			for (int levelNr = 0; levelNr < columnLevels[colNr].levelCount; levelNr++)
+				if (columnLevels[colNr].levels[levelNr])
+					columnLevelValues.push_back(columnLevels[colNr].levels[levelNr]);
+		}
 	}
 
-	provider->loadDataSet(dataSet, threshold, orderLabelsByValue);
+	//Desktop's type-guess threshold IS its thresholdScale preference, so module QML reading
+	//preferencesModel.thresholdScale (e.g. a hidden option) sees the threshold this data was imported with.
+	PreferencesModelBase::preferences()->setThresholdScale(threshold);
+
+	//A named dataset goes into the workspace as its own DataSet (with id + encoder prefix, titled);
+	//an unnamed one keeps the legacy behaviour of filling the shown dataset.
+	provider->loadDataSet(dataSet, threshold, orderLabelsByValue,
+	                      syntaxBridgeDataSet->name && *syntaxBridgeDataSet->name ? tq(syntaxBridgeDataSet->name) : QString(),
+	                      levels);
+
+	//Either way the just-loaded dataset is the shown one: hand its REAL database id back so
+	//callers (jaspSyntax, jaspTools) can refer to it by the invariant instead of the title.
+	return provider->dataSet() ? provider->dataSet()->id() : -1;
 }
 
 void STDCALL syntaxBridgeLoadDataSetFromJaspFile(const char * filePath, bool dbInMemory)
@@ -532,6 +631,7 @@ const char* STDCALL syntaxBridgeLoadDataSetFromJaspFileStatus(const char * fileP
 		provider->closeDatabase();
 		ArchiveReader(filePath, DatabaseInterface::singleton()->dbFile(true)).writeEntryToTempFiles([](float) {});
 		provider->loadDatabase(jaspVersion);
+		syncDataSetInfoContextProperty();   //loadDatabase replaced the Workspace
 		status["databaseUpgraded"] = true;
 		createDataBridge(false);
 
@@ -569,33 +669,233 @@ const char* STDCALL syntaxBridgeLoadQmlAndParseOptions(const char* moduleName, c
 	return result.c_str();
 }
 
-const char* STDCALL syntaxBridgeLoadQmlAndParseOptionsStatus(const char* moduleName, const char* analysisName, const char* qmlFile, const char* options, const char* version, bool preloadData)
+//An empty dataset selection: nothing given, "" (or only spaces), or a {types, value} with such a value.
+static bool isEmptyDataSetSelection(const Json::Value & value)
+{
+	const Json::Value & inner = value.isObject() && value.isMember("value") ? value["value"] : value;
+
+	return inner.isNull() || (inner.isString() && tq(inner.asString()).trimmed().isEmpty());
+}
+
+//forRun false: the options the form gives, e.g. its defaults (jaspSyntax::parseQmlOptions), and no run follows. A dataset
+//selection option that names no dataset then stays empty instead of failing, as no dataset needs to be loaded to know
+//them, and no multi-dataset run is prepared (no slices are queued). A selection that is given must still resolve.
+//The constraints of the controls (min, max...) do not fail the parse either: they may depend on data that is not
+//loaded (`max: dataSetInfo.rowCount` is 0 without data, so a field with min 1 rejects its own default), and the run
+//checks them anyway, with its data. What they say is given back as status["constraintErrors"].
+static const char* loadQmlAndParseOptionsStatus(const char* statusName, const char* moduleName, const char* analysisName, const char* qmlFile, const char* options, const char* version, bool preloadData, bool forRun)
 {
 	if (!init())
-		return statusError(statusBase("syntaxBridgeLoadQmlAndParseOptions"), "Error during initialization.");
+		return statusError(statusBase(statusName), "Error during initialization.");
+
+	//Request boundary, exactly like Engine::receiveAnalysisMessage: a slice queue is only ever
+	//valid for the request that filled it. The aware branch below refills it through
+	//prepareMultiDataSetRun; anything else (non-aware parse, early error return, an aware run
+	//whose R side died before consuming every slice) must leave NOTHING behind - otherwise the
+	//next request's dataset reads silently get handed the previous run's dataset/filter/columns.
+	if (gl_dataBridge)
+		gl_dataBridge->setMultiDataSetQueue({});
+
+	//Whatever replaced the Workspace since the last request, the form must see the current one.
+	syncDataSetInfoContextProperty();
 
 	std::string qmlFileStr		= qmlFile,
 				versionStr		= version,
 				analysisNameStr	= analysisName,
 				moduleNameStr	= moduleName;
 
-	AnalysisForm* form = getQmlForm(tq(qmlFileStr));
+	AnalysisForm* form = getQmlForm(tq(qmlFileStr), true); // fresh: the options not given get the defaults of the form, not the values of a previous request
 	if (!form)
-		return statusError(statusBase("syntaxBridgeLoadQmlAndParseOptions"), "Cannot create QML Form " + qmlFileStr);
+		return statusError(statusBase(statusName), "Cannot create QML Form " + qmlFileStr);
+
+	//Request boundary again (see the queue clear above): raw selection values from a previous
+	//parse must never be picked up by a host registering during this one.
+	form->setPendingDataSetSelectionRawValues(Json::Value());
+
+	//Dataset selection options carry the syntax surface: human strings only - the
+	//bare dataset TITLE for a dataset's default filter, or the dropdown label "title - filterName"
+	//for a named one, resolved by EXACT lookup against Workspace::datasetSelectionSurfaceMap()
+	//(never parsed or split: titles may contain " - " or ":"). The control contract everywhere
+	//carries FILTER ids, so the translation happens here, before anything binds, and the QML side
+	//stays byte-identical in desktop and syntax mode. There is no numeric-id path: a number
+	//resolves only when a dataset is titled that number (the title-shadows-id confusion went away together
+	//with id acceptance). Unknown strings fail loudly, listing what IS selectable. Hosts that did
+	//not exist yet when this parse ran (async ComponentsList instantiation) get the still
+	//untranslated raw values handed to the form as pending, and resolve their own option the
+	//moment they register it. (The bound DropDown itself cannot flag emptiness - it holds
+	//unmatched values pending - so this raw check stays the gatekeeper.)
+	Json::Value rawOptions;
+	Json::Reader rawReader;
+	if (!rawReader.parse(options, rawOptions))
+		return statusError(statusBase(statusName), "Could not parse the options json");
+
+	std::string optionsToParse = options;
+	Json::Value emptySelections(Json::arrayValue);   //without a run: the selection options that name no dataset
+
+	if (const QStringList selectionOptions = form->dataSetSelectionOptionNames(); !selectionOptions.isEmpty())
+	{
+		Json::Value pending = rawOptions;   //what late hosts may still resolve from
+
+		Workspace * workspace = gl_dataBridge ? gl_dataBridge->workspace() : nullptr;
+
+		for (const QString & option : selectionOptions)
+		{
+			const std::string key = option.toStdString();
+
+			const Json::Value value = rawOptions.isMember(key) ? rawOptions[key] : Json::Value("");
+
+			if (!forRun && isEmptyDataSetSelection(value))
+			{
+				rawOptions.removeMember(key);
+				pending.removeMember(key);
+				emptySelections.append(key);
+				continue;
+			}
+
+			int	   filterId = -1;
+			QString error;
+
+			if (!workspace)
+				return statusError(statusBase(statusName),
+					"The dataset selection option '" + key + "' must name one of the loaded datasets (none are loaded)");
+
+			if (!workspace->resolveDataSetSelectionValue(option, value, filterId, error))
+				return statusError(statusBase(statusName), error.toStdString());
+
+			rawOptions[key]	= std::to_string(filterId);   //strings, exactly like the desktop dropdown writes them
+			pending.removeMember(key);                    //resolved; late hosts need nothing of it
+		}
+
+		Json::StreamWriterBuilder writer;
+		writer["indentation"] = "";
+		optionsToParse = Json::writeString(writer, rawOptions);
+
+		form->setPendingDataSetSelectionRawValues(pending);
+	}
 
 	Json::Value parsedOptions;
 	std::string errorMsg;
-	if (!form->parseOptions(options, parsedOptions, errorMsg))
-		return statusError(statusBase("syntaxBridgeLoadQmlAndParseOptions"), "Error when parsing options: " + errorMsg);
+	// parseOptions now REPORTS the generated Engine tree (values + send-time .meta
+	//minus provenance + the transient .filterIds sidecar), not a stored mirror - the
+	//binding below wrote every value through its control, so this is the same state, generated.
+	//The wrapper passes the version its syntax was written for: the Upgrades.qml of the module of the form
+	//brings options of an older version up to date before they are bound, like the desktop does for a jasp file.
+	Modules::UpgradeMsgs		upgradeMsgs;
+	Modules::DynamicModule	*	formModule		= moduleOfQmlFile(tq(qmlFileStr)),
+							*	module			= versionStr.empty() ? nullptr : formModule;
+
+	//The options are upgraded to the version of the module of the form: that is the version the form is for now
+	if (form->analysisObj())
+		form->analysisObj()->setModuleAnalysis(moduleNameStr, analysisNameStr, formModule ? formModule->version() : AppInfo::version);
+
+	//Without form errors, the parse failed only on the constraints of controls, after it generated the options:
+	//without a run, these options are kept (see above).
+	std::string constraintErrors;
+
+	if (!form->parseOptions(optionsToParse.c_str(), parsedOptions, errorMsg, versionStr, module, analysisNameStr, &upgradeMsgs))
+	{
+		if (forRun || !form->errors().isEmpty())
+			return statusError(statusBase(statusName), "Error when parsing options: " + errorMsg);
+
+		constraintErrors = errorMsg;
+	}
+
+	//An empty selection stays empty, as the R wrapper's default (""): the form would otherwise give the filter id of
+	//whatever dataset it bound to, which depends on what happens to be loaded.
+	for (const Json::Value & key : emptySelections)
+		if (parsedOptions.isMember(key.asString()))
+			parsedOptions[key.asString()] = "";
+
+	//Establish the request context before any encoding happens: provideAndUpdateDataSet() points the
+	//process-global ColumnEncoder at the loaded dataset. Without it encodeColumnNamesinOptions() below
+	//falls back to the empty default encoder, the options keep their original column names, and the
+	//analysis then gets a dataset whose columns *are* encoded - so it finds no data at all.
+	if (gl_dataBridge)
+		gl_dataBridge->provideAndUpdateDataSet();
 
 	gl_dataBridge->extraEncodings()->setCurrentNamesFromOptionsMeta(parsedOptions);
 	gl_dataBridge->updateOptionsAccordingToMeta(parsedOptions);
-	ColumnEncoder::colsPlusTypes analysisColsTypes = ColumnEncoder::encodeColumnNamesinOptions(parsedOptions, preloadData);
-	rbridge_setWantedCols(analysisColsTypes);
 
-	Json::Value status = statusBase("syntaxBridgeLoadQmlAndParseOptions");
+	Json::Value status = statusBase(statusName);
+
+	const bool multiDataSetAware = form->analysisObj() && form->analysisObj()->multiDataSetAware();
+
+	//Without a run, a multi-dataset aware form gets no dataset slices queued (its selections may be empty anyway)
+	if (multiDataSetAware && forRun)
+	{
+		//Multi-dataset aware run: exactly what Engine::runAnalysis does, through the shared
+		//DataBridge preparation. The selection options arrived as filter ids (translated from
+		//dataset names above); binding the FilterSelect dropdowns switched each form to its own
+		//filter before the lists bound ('depends'), so the .meta stamped per form, the options
+		//encode per dataset and the slice queue feeds the R-side reads. Syntax datasets have no
+		//user filters; a name resolved to the dataset's default filter. The primary is the first
+		//loaded dataset (in the generated wrapper this is the documented
+		//no-selection-surface fallback, `datasets[[1L]]`).
+		const int primaryId = DataSetProvider::getProvider(gl_initializedDbInMemory, false)->firstLoadedDataSetId();
+		const DataBridge::MultiDataSetRunPlan plan = gl_dataBridge->prepareMultiDataSetRun(parsedOptions, primaryId, "", analysisNameStr);
+
+		rbridge_setWantedCols(plan.primaryCols);
+		status["multiDataSetJson"] = plan.multiDataSetJson;
+	}
+	else if (!multiDataSetAware)
+	{
+		ColumnEncoder::colsPlusTypes analysisColsTypes = ColumnEncoder::encodeColumnNamesinOptions(parsedOptions, preloadData);
+		rbridge_setWantedCols(analysisColsTypes);
+	}
+
+	// R never sees provenance - strip the transient `.filterIds` sidecar that
+	//prepareMultiDataSetRun consumed above (and the classic path left alone) from what goes back
+	//into the syntax-bridge caller, exactly like Engine::runAnalysis does before
+	//rbridge_runModuleCall.
+	DataBridge::stripTransientProvenanceForR(parsedOptions);
+
+	//What the upgrade had to say, per option ("" is the analysis as a whole)
+	for (const auto & [optionName, optionMsgs] : upgradeMsgs)
+		for (const std::string & msg : optionMsgs)
+			if (!msg.empty())
+				status["upgradeMsgs"][optionName].append(msg);
+
+	if (!constraintErrors.empty())
+		status["constraintErrors"] = constraintErrors;
+
 	status["ok"] = true;
 	status["options"] = parsedOptions;
+	return statusResult(status);
+}
+
+const char* STDCALL syntaxBridgeLoadQmlAndParseOptionsStatus(const char* moduleName, const char* analysisName, const char* qmlFile, const char* options, const char* version, bool preloadData)
+{
+	return loadQmlAndParseOptionsStatus("syntaxBridgeLoadQmlAndParseOptions", moduleName, analysisName, qmlFile, options, version, preloadData, true);
+}
+
+const char* STDCALL syntaxBridgeLoadQmlAndParseFormOptionsStatus(const char* moduleName, const char* analysisName, const char* qmlFile, const char* options, const char* version, bool preloadData)
+{
+	return loadQmlAndParseOptionsStatus("syntaxBridgeLoadQmlAndParseFormOptions", moduleName, analysisName, qmlFile, options, version, preloadData, false);
+}
+
+const char* STDCALL syntaxBridgeGenerateAnalysisSyntaxStatus(const char* moduleName, const char* analysisName, const char* qmlFile, const char* options, const char* version, bool preloadData)
+{
+	const char * statusName = "syntaxBridgeGenerateAnalysisSyntax";
+
+	//The options are bound to the form as for its defaults: no run follows, and an empty dataset selection may stay empty
+	Json::Value status;
+	Json::Reader reader;
+	if (!reader.parse(loadQmlAndParseOptionsStatus(statusName, moduleName, analysisName, qmlFile, options, version, preloadData, false), status))
+		return statusError(statusBase(statusName), "Could not read the status of parsing the options");
+
+	if (!status["ok"].asBool())
+		return statusResult(status);
+
+	AnalysisForm * form = getQmlForm(tq(qmlFile)); // the form that just bound the options (cached per qml file)
+	if (!form || !form->rSyntax())
+		return statusError(statusBase(statusName), std::string("Cannot create QML Form ") + qmlFile);
+
+	status["syntax"] = fq(form->rSyntax()->generateSyntax(false));
+
+	//The parsed options are prepared for a run (encoded column names): not what the syntax is about
+	status.removeMember("options");
+	status.removeMember("multiDataSetJson");
+
 	return statusResult(status);
 }
 
@@ -619,6 +919,14 @@ const char* STDCALL syntaxBridgeAnalysisOptionsFromJaspFileStatus(const char * f
 	configureLogging();
 
 	Json::Value status = analysisOptionsStatus(filePath, analysisNr);
+	return statusResult(status);
+}
+
+const char* STDCALL syntaxBridgeFlattenedAnalysisOptionsFromJaspFileStatus(const char * filePath, int analysisNr)
+{
+	configureLogging();
+
+	Json::Value status = analysisOptionsStatus(filePath, analysisNr, true);
 	return statusResult(status);
 }
 
@@ -730,25 +1038,22 @@ const char* STDCALL syntaxBridgeParseDescription(const char* modulePath)
 	return result.c_str();
 }
 
-const char* STDCALL syntaxBridgeGetVariableNames()
+const char*	STDCALL syntaxBridgeGetVariableNames()
 {
+	DataSetProvider* provider = DataSetProvider::getProvider(false, false);
+	if (!provider)
+		return "";
+
 	static std::string result;
 
-	if (!init())
-	{
-		Log::log() << "Error during initialization" << std::endl;
-		result = "";
-		return result.c_str();
-	}
-
-	size_t numCols = 0;
-	const char ** columnNames = rbridge_allColumnNames(numCols, false);
-
+	QStringList names = provider->provideInfo(varInfoType::VariableNames).toStringList();
 	Json::Value jsonNames(Json::arrayValue);
-	for (size_t i = 0; i < numCols; ++i)
-		jsonNames.append(columnNames[i]);
+
+	for (const QString & name : names)
+		jsonNames.append(fq(name));
 
 	result = jsonNames.toStyledString();
+
 	return result.c_str();
 }
 
@@ -783,6 +1088,53 @@ const char* STDCALL syntaxBridgeDecodeColumnText(const char* valuesJson, const c
 	catch(...)
 	{
 		return statusError(statusBase("syntaxBridgeDecodeColumnText"), "Unknown error while decoding column text.");
+	}
+}
+
+// Decode a WHOLE json payload (an analysis' results json, say) with the ONE process-global strict
+// decode table: a block per live filter of every dataset in the
+// bridge workspace, plus the extras and fallback blocks. The old per-encoder sweep (each DataSet's
+// own encoder, then the extra-options encoder, then the process-global one) collapsed into this
+// single static entry - every encoder only ever replaced the exact tokens it minted, so the sweep
+// is order-independent and the table is exactly its union. Aware and non-aware payloads are not
+// different here. Payloads that are not valid json are handed back unchanged; the success envelope
+// is { ok: true, text: <decoded json> }.
+const char* STDCALL syntaxBridgeDecodeJsonText(const char* json)
+{
+	if (!json || json[0] == '\0')
+		return statusError(statusBase("syntaxBridgeDecodeJsonText"), "Cannot decode an empty payload.");
+
+	Json::Value payload;
+	Json::Reader reader;
+	if (!reader.parse(json, payload))
+	{
+		Json::Value status = statusBase("syntaxBridgeDecodeJsonText");   // not json at all:
+		status["ok"]   = true;                                           // nothing to decode,
+		status["text"] = json;                                           // pass the text through
+		return statusResult(status);
+	}
+
+	try
+	{
+		//Single choke point, the same context-free global-table sweep the engine's sendString uses
+		//but plain (not HTML): every live filter of every dataset + extras + fallback in one walk.
+		ColumnEncoder::decodeJson(payload);
+
+		Json::StreamWriterBuilder writer;
+		writer["indentation"] = "";
+
+		Json::Value status = statusBase("syntaxBridgeDecodeJsonText");
+		status["ok"]   = true;
+		status["text"] = Json::writeString(writer, payload);
+		return statusResult(status);
+	}
+	catch(const std::exception & exception)
+	{
+		return statusError(statusBase("syntaxBridgeDecodeJsonText"), exception.what());
+	}
+	catch(...)
+	{
+		return statusError(statusBase("syntaxBridgeDecodeJsonText"), "Unknown error while decoding json text.");
 	}
 }
 
@@ -842,6 +1194,18 @@ bool init(bool dbInMemory)
 	gl_applicationArgc = static_cast<int>(gl_applicationArgvStorage.size());
 
 	qputenv("QT_QPA_PLATFORM", "minimal");
+
+	// A module with a broken Upgrades.qml is reported with a warning, and there are no widgets here to show it with
+	MessageForwarder::sendWarningsToLog();
+
+	// Qt's incremental QML garbage collector (Qt 6.10, 6.11) can lose an identifier that QQmlContext::setContextProperty
+	// adds while a collection is half done (IdentifierHash::add has no write barrier): the "isDynamic" context property of
+	// the rows of a ComponentsList (RowControls) then reads as unset, so their controls register as form controls and every
+	// next row gets "2 controls have the same name". The bridge has no event loop, so a collection stays half done across
+	// the creation of forms (it happened at the 2nd parse of jaspSurvival's Parametric Survival form).
+	// A non-incremental collection (time limit 0) never leaves a collection half done. Desktop's engine has installQmlGcRescan.
+	if (!qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT"))
+		qputenv("QV4_GC_TIMELIMIT", "0");
 
 	gl_application = new QGuiApplication(gl_applicationArgc, gl_applicationArgv.data());
 	gl_qmlEngine = new QQmlEngine();
@@ -904,7 +1268,10 @@ void sendRScriptHandler(AnalysisForm* form, QString script, QString controlName,
 	form->runScriptRequestDone(tq(result), controlName, hasError);
 }
 
-AnalysisForm* getQmlForm(const QString& qmlFileStr)
+//The form is cached per qml file, and it keeps the values bound to it. With fresh, a new form is created, as the desktop
+//does for a new analysis or a reset: the options it is given then get their values on top of the defaults of the form,
+//not on top of whatever a previous request bound to it (a wrapper passes only the arguments of its call).
+AnalysisForm* getQmlForm(const QString& qmlFileStr, bool fresh)
 {
 	AnalysisForm* qmlForm = nullptr;
 
@@ -913,6 +1280,12 @@ AnalysisForm* getQmlForm(const QString& qmlFileStr)
 	{
 		Log::log() << "File not found: " << fq(qmlFileStr) << std::endl;
 		return nullptr;
+	}
+
+	if (fresh && gl_qmlFormMap.contains(qmlFileStr))
+	{
+		deleteQuickItem(gl_qmlFormMap.take(qmlFileStr).second);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // There is no event loop to run the deleteLater
 	}
 
 	if (gl_qmlFormMap.contains(qmlFileStr) && gl_qmlFormMap[qmlFileStr].first == qmlFileInfo.lastModified())
@@ -988,16 +1361,33 @@ AnalysisForm* getQmlForm(const QString& qmlFileStr)
 
 bool generateWrapper(const QString& modulePath, const QString& analysisName, const QString& qmlFileName, const QString& analysisTitle, bool preloadData)
 {
+	if (analysisName.endsWith("Internal"))
+	{
+		//...Internal is the analysis entry point of a wrapped analysis (and may be pointed at directly
+		//by unwrapped ones); generating a wrapper named after it would shadow the analysis body itself.
+		Log::log() << "generateWrapper: refusing to generate a wrapper for '" << fq(analysisName) << "'" << std::endl;
+		return true;
+	}
+
 	QString qmlFilePath = modulePath + "/inst/qml/" + qmlFileName;
 
-	AnalysisForm* form = getQmlForm(qmlFilePath);
+	AnalysisForm* form = getQmlForm(qmlFilePath, true); // fresh: the defaults of the wrapper are those of the form, not values bound by a previous request
 	if (!form)
 	{
 		Log::log() << "Cannot create the QML form " << qmlFilePath << std::endl;
 		return false;
 	}
 
-	QString returnedValue = form->generateWrapper(QDir(modulePath).dirName(), analysisName, qmlFileName, analysisTitle, preloadData);
+	//MultiDataSetAwareness is decided by the loaded form, nowhere else: a control that registers a
+	//dataset selection (HostFilterSelection, through dataSetSelectionOption) flipped the dummy
+	//analysis' flag while the form was set up in getQmlForm. So the wrapper style (datasets vs
+	//data parameter) follows the form too - no Description.qml declaration is involved.
+	const bool multiDataSetAware = form->analysisObj() && form->analysisObj()->multiDataSetAware();
+
+	//An aware analysis always preloads: its datasets ride the same engine read/queue machinery.
+	const bool effectivePreloadData = preloadData || multiDataSetAware;
+
+	QString returnedValue = form->generateWrapper(QDir(modulePath).dirName(), analysisName, qmlFileName, analysisTitle, effectivePreloadData, multiDataSetAware);
 
 	QFile file(modulePath + "/R/" + analysisName + "Wrapper.R");
 	file.resize(0); // Empty the file

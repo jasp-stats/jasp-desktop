@@ -26,6 +26,7 @@ Theme
 
 	green:								"#36CE4C"
 	yellowLight:						"#553"
+	findMatchColor:						"#806000"
 
 	rose:								"#AF707B"
 	roseLight:							"#AE919C"

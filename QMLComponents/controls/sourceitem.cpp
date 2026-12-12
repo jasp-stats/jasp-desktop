@@ -21,14 +21,14 @@
 #include "analysisform.h"
 #include "jasplistcontrol.h"
 #include "models/listmodeltermsavailable.h"
-#include "log.h"
 #include "rowcontrols.h"
 #include <QQmlEngine>
+#include "filter.h"
+#include "log.h"
 
 const QString SourceItem::SourceValueLabel = "label";
 const QString SourceItem::SourceValueValue = "value";
 const QString SourceItem::SourceValueInfo = "info";
-const QString SourceItem::SourceValueType = "type";
 
 SourceItem::SourceItem(
 		  JASPListControl*							targetListControl
@@ -57,10 +57,7 @@ SourceItem::SourceItem(
 	_isDataSetVariables			= map.contains("isDataSetVariables")		? map["isDataSetVariables"].toBool()			: false;
 	_combineWithOtherModels		= map.contains("combineWithOtherModels")	? map["combineWithOtherModels"].toBool()		: false;
 	_noInteractions				= map.contains("noInteraction")				? map["noInteraction"].toBool()					: false;
-	_nativeModelDisplayRole		= map.contains("nativeModelDisplayRole")	? map["nativeModelDisplayRole"].toInt()			: Qt::DisplayRole;
-	_nativeModelValueRole		= map.contains("nativeModelValueRole")		? map["nativeModelValueRole"].toInt()			: Qt::DisplayRole;
-	_nativeModelInfoRole		= map.contains("nativeModelInfoRole")		? map["nativeModelInfoRole"].toInt()			: -1;
-	_nativeModelTypeRole		= map.contains("nativeModelTypeRole")		? map["nativeModelTypeRole"].toInt()			: -1;
+	_nativeModelRole			= map.contains("nativeModelRole")			? map["nativeModelRole"].toInt()				: Qt::DisplayRole;
 	_combineTerms				= map.contains("combineTerms")				? JASPControl::CombinationType(map["combineTerms"].toInt())	: JASPControl::CombinationType::NoCombination;
 	if (isInfoProviderModel(_sourceNativeModel))									_isDataSetVariables = true;
 	if (_sourceFilter.contains("levels"))											_targetListControl->setUseSourceLevels(true);
@@ -104,7 +101,13 @@ void SourceItem::_setUp()
 		// Add a ListModelTermsAvailable to contain the values given in the source
 		_sourceNativeModel = new ListModelTermsAvailable(_targetListControl, _values);
 	else if (_isDataSetVariables)
+	{
+		if(_targetListControl->form())
+			setVarInfo(_targetListControl->resolvedVarInfo());
+
 		_sourceNativeModel	= infoProviderModel();
+		_nativeModelRole	= requestInfo(varInfoType::NameRole).toInt();
+	}
 	else if (_targetListControl->form() && !_sourceName.isEmpty())
 	{
 		// If we are in a form and we have the name of the source, search for the source model in the form
@@ -113,7 +116,9 @@ void SourceItem::_setUp()
 		{
 			// If no model is found, but we are in a control created dynamically by its parent, the source control might be another control created dynamicatlly by this parent.
 			// If all controls are not yet created, we have to wait for the initialization of the rowControls
-			RowControls* rowControls = _targetListControl->parentListView()->model()->getRowControls(_targetListControl->parentListViewKey());
+			// parentRowKey() - the row's full identity (name + filterId), so a twin
+			//row's nested list finds its OWN row controls, not the first row's.
+			RowControls* rowControls = _targetListControl->parentListView()->model()->getRowControls(_targetListControl->parentRowKey());
 			if (rowControls && !rowControls->initialized())
 			{
 				connect(rowControls, &RowControls::initializedChanged, this, &SourceItem::_findModelAndControl);
@@ -130,7 +135,8 @@ void SourceItem::_findModelAndControl()
 	if (_targetListControl->form() && !_sourceName.isEmpty() && !_sourceListModel && _targetListControl->parentListView())
 	{
 		// Case when we are in a form, we have source name, but not yet the corresponding control. The rowControls should be here initialized
-		RowControls* rowControls = _targetListControl->parentListView()->model()->getRowControls(_targetListControl->parentListViewKey());
+		// exact row identity (see the _findModelAndControl lookup above)
+		RowControls* rowControls = _targetListControl->parentListView()->model()->getRowControls(_targetListControl->parentRowKey());
 		if (rowControls)
 			_sourceListControl = qobject_cast<JASPListControl*>(rowControls->getJASPControl(_sourceName));
 	}
@@ -191,6 +197,7 @@ void SourceItem::connectModels()
 		connect(_sourceNativeModel, &QAbstractItemModel::rowsMoved,			this, &SourceItem::_resetModel);
 		connect(_sourceNativeModel, &QAbstractItemModel::modelReset,		this, &SourceItem::_resetModel);
 	}
+	
 	if (_targetListControl->useSourceLevels() && _sourceNativeModel != infoProviderModel())
 	{
 		QAbstractItemModel* providerModel = infoProviderModel(); // When the levels/labels of the source is used, then any change of the provider model must also be signalled
@@ -202,14 +209,14 @@ void SourceItem::connectModels()
 
 	if (_isDataSetVariables)
 	{
-		VariableInfo* variableInfo = VariableInfo::info();
-		connect(variableInfo,	&VariableInfo::variableNamesChanged,	controlModel, &ListModel::sourceVariableNamesChanged );
-		connect(variableInfo,	&VariableInfo::variableTypeChanged,		controlModel, &ListModel::sourceVariableTypeChanged );
-		connect(variableInfo,	&VariableInfo::labelsChanged,		controlModel, &ListModel::sourceLabelsChanged );
-		connect(variableInfo,	&VariableInfo::labelsReordered,		controlModel, &ListModel::sourceLabelsReordered );
-		connect(variableInfo,	&VariableInfo::filterChanged,		controlModel, &ListModel::filterChanged );
-		connect(variableInfo,	&VariableInfo::variablesChanged,	controlModel, &ListModel::sourceVariablesChanged );
-		connect(variableInfo,	&VariableInfo::refresh,				controlModel, &ListModel::refresh );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::variableNamesChanged,	_targetListControl->model(), &ListModel::sourceVariableNamesChanged );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::variableTypeChanged,		_targetListControl->model(), &ListModel::sourceVariableTypeChanged );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::labelsChanged,			_targetListControl->model(), &ListModel::sourceLabelsChanged );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::labelsReordered,			_targetListControl->model(), &ListModel::sourceLabelsReordered );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::filterChanged,			_targetListControl->model(), &ListModel::filterChanged );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::variablesChanged,		_targetListControl->model(), &ListModel::sourceVariablesChanged );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::dataSetChanged,			_targetListControl->model(), &ListModel::sourceTermsReset );
+		connect(_targetListControl->resolvedVarInfo(),	&VariableInfo::refresh,					_targetListControl->model(), &ListModel::refresh );
 	}
 
 	if (_sourceListModel)
@@ -246,8 +253,11 @@ void SourceItem::disconnectModels()
 	if (_sourceNativeModel)
 		_sourceNativeModel->disconnect(this);
 
+	//Null whenever there is no provider, and during teardown also once the form's VariableInfo is gone,
+	//so this may not be dereferenced blindly the way connectModels() never has to.
 	if (_isDataSetVariables)
-		infoProviderModel()->disconnect(controlModel);
+		if (QAbstractItemModel * providerModel = infoProviderModel())
+			providerModel->disconnect(controlModel);
 
 	if (_sourceListModel)
 		_sourceListModel->disconnect(controlModel);
@@ -258,7 +268,7 @@ void SourceItem::disconnectModels()
 
 void SourceItem::_resetModel()
 {
-	if (!_isDataSetVariables || !requestInfo(VariableInfo::SignalsBlocked).toBool())
+	if (!_isDataSetVariables || !requestInfo(varInfoType::SignalsBlocked).toBool())
 		_targetListControl->model()->sourceTermsReset();
 }
 
@@ -391,33 +401,23 @@ QMap<QString, QVariant> SourceItem::_readSource(JASPListControl* listControl, co
 
 	if (nativeModel)
 	{
-		QString labelRoleName = sourceUse.isEmpty() ? SourceItem::SourceValueLabel : sourceUse;
-		QString valueRoleName = SourceItem::SourceValueValue;
-		QString infoRoleName = SourceItem::SourceValueInfo;
-		QString typeRoleName = SourceItem::SourceValueType;
+		QString roleName = sourceUse.isEmpty() ? SourceItem::SourceValueLabel : sourceUse;
+		map["nativeModelRole"] = Qt::DisplayRole;
 
-		if (map.contains(labelRoleName))	labelRoleName	= map[labelRoleName].toString();
-		if (map.contains(valueRoleName))	valueRoleName	= map[valueRoleName].toString();
-		if (map.contains(infoRoleName))		infoRoleName	= map[infoRoleName].toString();
-		if (map.contains(typeRoleName))		typeRoleName	= map[typeRoleName].toString();
-
-		QHashIterator<int, QByteArray> it(nativeModel->roleNames());
-
-		while (it.hasNext())
+		if (!roleName.isEmpty())
 		{
-			it.next();
-			if (it.value() == labelRoleName)		map["nativeModelDisplayRole"]	= it.key();
-			if (it.value() == valueRoleName)		map["nativeModelValueRole"]		= it.key();
-			if (it.value() == infoRoleName)			map["nativeModelInfoRole"]		= it.key();
-			if (it.value() == typeRoleName)			map["nativeModelTypeRole"]		= it.key();
+			QHashIterator<int, QByteArray> it(nativeModel->roleNames());
+
+			while (it.hasNext())
+			{
+				it.next();
+				if (it.value() == roleName)
+				{
+					map["nativeModelRole"] = it.key();
+					break;
+				}
+			}
 		}
-
-		// If only 1 of label and value role is given, copy the missing role
-		if (map.contains("nativeModelDisplayRole") && !map.contains("nativeModelValueRole"))
-			map["nativeModelValueRole"] = map["nativeModelDisplayRole"];
-		if (!map.contains("nativeModelDisplayRole") && map.contains("nativeModelValueRole"))
-			map["nativeModelDisplayRole"] = map["nativeModelValueRole"];
-
 	}
 	map["name"]				= sourceName;
 	map["rowControlName"]	= sourceControlName;
@@ -459,11 +459,7 @@ Terms SourceItem::_readValues(JASPListControl* listControl, const QVariant& valu
 					QString label = labelValueMap[SourceItem::SourceValueLabel].toString();
 					QString value = labelValueMap[SourceItem::SourceValueValue].toString();
 					QString info = labelValueMap[SourceItem::SourceValueInfo].toString();
-					QString typeStr = labelValueMap[SourceItem::SourceValueType].toString();
-					columnType type = columnType::unknown;
-					if (!typeStr.isEmpty() && columnTypeValidName(typeStr.toStdString()))
-						type = columnTypeFromQString(typeStr);
-					result.add(Term(value, label, info, type));
+					result.add(Term(value, label, info));
 				}
 			}
 		}
@@ -579,10 +575,10 @@ Terms SourceItem::_readAllTerms()
 	}
 	else if (_isDataSetVariables)
 	{
-		QStringList variableNames = requestInfo(VariableInfo::VariableNames).toStringList();
+		QStringList variableNames = requestInfo(varInfoType::VariableNames).toStringList();
 		for (const QString& name : variableNames)
 		{
-			Term term(name, columnType(requestInfo(VariableInfo::VariableType, name).toInt()));
+			Term term(name, columnType(requestInfo(varInfoType::VariableType, name).toInt()));
 			terms.add(term);
 		}
 		if (!_sourceFilter.empty())
@@ -595,26 +591,19 @@ Terms SourceItem::_readAllTerms()
 	else if (_sourceNativeModel)
 	{
 		int nbRows = _sourceNativeModel->rowCount();
+		int nbCols = _sourceNativeModel->columnCount();
 		for (int i = 0; i < nbRows; i++)
 		{
-			QString label = _sourceNativeModel->data(_sourceNativeModel->index(i, 0), _nativeModelDisplayRole).toString();
-			QString value = _sourceNativeModel->data(_sourceNativeModel->index(i, 0), _nativeModelValueRole).toString();
-			columnType type = columnType::unknown;
-			QString info;
-			if (_nativeModelTypeRole >= 0)
+			QStringList row;
+			columnTypeVec types;
+			for (int j = 0; j < nbCols; j++)
 			{
-				QVariant typeVar = _sourceNativeModel->data(_sourceNativeModel->index(i, 0), _nativeModelTypeRole);
-				if (typeVar.typeId() == QMetaType::QString)
-				{
-					if (columnTypeValidName(typeVar.toString().toStdString()))
-						type = columnTypeFromQString(typeVar.toString());
-				}
-				else if (typeVar.typeId() == QMetaType::Int)
-					type = columnType(typeVar.toInt());
+				QString name = _sourceNativeModel->data(_sourceNativeModel->index(i, j), _nativeModelRole).toString();
+				row.append(name);
+				types.push_back(columnType(requestInfo(varInfoType::VariableType, name).toInt()));
 			}
-			if (_nativeModelInfoRole >= 0)
-				info = _sourceNativeModel->data(_sourceNativeModel->index(i, 0), _nativeModelInfoRole).toString();
-			terms.add(Term(value, label, info, type), false);
+			Term term(row, types);
+			terms.add(term, false);
 		}
 		if (!_sourceFilter.empty())
 			terms = _targetListControl->model()->filterTerms(terms, _sourceFilter);
@@ -656,7 +645,7 @@ Terms SourceItem::filterTermsWithCondition(ListModel* model, const Terms& terms,
 				QJSValue value;
 				for (const Term& originalValue : originalValues)
 				{
-					JASPControl* control = model->getRowControl(originalValue.value(), conditionVariable.controlName);
+					JASPControl* control = model->getRowControl(TermRowKey::ofTerm(originalValue), conditionVariable.controlName);	// exact row identity
 					if (control)
 					{
 						QVariant valueVar = control->property(conditionVariable.propertyName.toStdString().c_str());
@@ -685,7 +674,7 @@ Terms SourceItem::filterTermsWithCondition(ListModel* model, const Terms& terms,
 
 			for (const Term& originalValue : originalValues)
 			{
-				RowControls* rowControls = model->getRowControls(originalValue.value());
+				RowControls* rowControls = model->getRowControls(TermRowKey::ofTerm(originalValue));	// exact row identity
 				if (!rowControls)
 					continue;
 
@@ -700,15 +689,11 @@ Terms SourceItem::filterTermsWithCondition(ListModel* model, const Terms& terms,
 						bool 				addValue  = true;
 						const Json::Value & jsonValue = boundControl->boundValue();
 
-						switch (jsonValue.type())
-						{
-						case Json::booleanValue:		value = jsonValue.asBool();			break;
-						case Json::uintValue:			value = jsonValue.asUInt();			break;
-						case Json::intValue:			value = jsonValue.asInt();			break;
-						case Json::realValue:			value = jsonValue.asDouble();		break;
-						case Json::stringValue:			value = tq(jsonValue.asString());	break;
-						default:						addValue = false;					break;
-						}
+						if (jsonValue.isBool())			value = jsonValue.asBool();
+						else if (jsonValue.isInt())		value = jsonValue.asInt();
+						else if (jsonValue.isDouble())	value = jsonValue.asDouble();
+						else if (jsonValue.isString())	value = tq(jsonValue.asString());
+						else addValue = false;
 
 						if (addValue)
 						{
@@ -753,7 +738,7 @@ Terms SourceItem::getTerms()
 		{
 			for (const Term& sourceTerm : _sourceListModel->terms())
 			{
-				JASPControl* control = _sourceListModel->getRowControl(sourceTerm.value(), _rowControlName);
+				JASPControl* control = _sourceListModel->getRowControl(TermRowKey::ofTerm(sourceTerm), _rowControlName);	// exact row identity
 				if (control)
 				{
 					QString controlValue = control->property("value").toString();

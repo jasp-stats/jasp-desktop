@@ -47,6 +47,7 @@ option(USE_CCACHE "Whether to use ccache for build" OFF)
 option(RUN_IWYU "Whether to run Include What You Use" OFF)
 option(INSTALL_R_MODULES "Whether or not installing R Modules" ON)
 option(BUILD_TESTS "Whether to build the test suits" OFF)
+option(BUILD_GATETEST "Add the full-sweep gateTest to CTest (hours; the gateSmoke/fuzzSmoke smokes already come with BUILD_TESTS; launch the full app, needs Python venv + jasp-mcp submodule)" OFF)
 option(USE_CONAN "Whether to use CONAN package manager" OFF)
 option(JASP_SYNTAX_INTERFACE_ONLY "Limit Conan dependencies to those needed by SyntaxInterface only" OFF)
 
@@ -265,25 +266,21 @@ endif()
 set(GITHUB_PAT     "" CACHE STRING "GitHub Personal Access Token to use during building")
 set(GITHUB_PAT_DEF "" CACHE STRING "GitHub Personal Access Token to use in released version as default")
 
-
 message(CHECK_START "Looking if GITHUB_PAT is set as an environment variable.")
-set(GITHUB_PAT      $ENV{GITHUB_PAT})
+if(NOT "$ENV{GITHUB_PAT}" STREQUAL "")
+  set(GITHUB_PAT "$ENV{GITHUB_PAT}")
+  message(CHECK_PASS "found")
+else()
+  message(CHECK_FAIL "not found")
+endif()
 
 message(CHECK_START "Looking if GITHUB_PAT_DEF is set as an environment variable.")
-set(GITHUB_PAT_DEF      $ENV{GITHUB_PAT_DEF})
-
-if(GITHUB_PAT_DEF STREQUAL "")
+if(NOT "$ENV{GITHUB_PAT_DEF}" STREQUAL "")
+  set(GITHUB_PAT_DEF "$ENV{GITHUB_PAT_DEF}")
+  message(CHECK_PASS "found")
+else()
   message(CHECK_FAIL "not found")
-  set(GITHUB_PAT_DEF ${GITHUB_PAT})
-  message(
-    WARNING
-      "Your GITHUB_PAT is used as the default PAT for any JASP build with this config, if this is inteded as released software you will want to set GITHUB_PAT_DEF to something else than your personal PAT!"
-  )
 endif()
-message(CHECK_PASS "found")
-
-message(STATUS "GITHUB_PAT:     ${GITHUB_PAT}")
-message(STATUS "GITHUB_PAT_DEF: ${GITHUB_PAT_DEF}")
 
 if(CCACHE_EXECUTABLE
    AND USE_CCACHE

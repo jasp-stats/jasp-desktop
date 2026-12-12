@@ -77,6 +77,8 @@ import JASP.Controls
 CheckBoxBase
 {
 	id:					checkBox
+	width:				implicitWidth
+	height:				implicitHeight
 	implicitWidth:		childrenOnSameRow
 							? control.implicitWidth + (childControlsArea.hasChildren ? jaspTheme.columnGroupSpacing + childControlsArea.implicitWidth : 0)
 							: Math.max(control.implicitWidth, control.padding + checkIndicator.width + (childControlsArea.hasChildren ? control.spacing + childControlsArea.implicitWidth : 0))
@@ -105,6 +107,12 @@ CheckBoxBase
 
 	function click()	{ control.toggle(); }
 	function toggle()	{ control.toggle(); }
+	
+	Accessible.role:			Accessible.CheckBox
+	Accessible.name:			control.text
+	Accessible.description:		info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("A checkbox %1").arg(title) : info
+	Accessible.onPressAction:	click()
+	Accessible.onToggleAction:	toggle()
 
 	QtC.CheckBox
 	{

@@ -295,10 +295,17 @@ JASPWidgets.Exporter = {
 	},
 
 	getTitleHtml: function (toolbar, exportParams) {
-		var html = toolbar.title === undefined ? "" : toolbar.title;
+		var title = toolbar.title === undefined ? "" : toolbar.title;
+
+		//The dataset/filter indication is shown as part of the heading, so it is exported along with it.
+		//The export carries no stylesheet, hence the space that the stylesheet provides when displaying.
+		if (toolbar.titleSuffix !== undefined && toolbar.titleSuffix !== "")
+			title += " " + toolbar.titleSuffix;
+
+		var html = title;
 		if (toolbar.titleTag !== undefined) {
 			var headerStyles = " " + JASPWidgets.Exporter.getHeaderStyles(toolbar.$title(), exportParams);
-			html = '<' + toolbar.titleTag + headerStyles + '>' + toolbar.title + '</' + toolbar.titleTag + '>';
+			html = '<' + toolbar.titleTag + headerStyles + '>' + title + '</' + toolbar.titleTag + '>';
 		}
 
 		var topLevelStyles = " " + JASPWidgets.Exporter.getSpacingStyles(toolbar.$el, exportParams);
@@ -344,6 +351,21 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 		return this.$el.find(this.titleTag);
 	},
 
+	//The heading can hold a suffix (the dataset/filter an analysis runs on) that is shown but not editable,
+	//so everything to do with editing goes through the title part alone.
+	$titleCore: function() {
+		var $title	= this.$title();
+		var $core	= $title.find('.toolbar-title-core');
+
+		return $core.length > 0 ? $core : $title;
+	},
+
+	titleHtml: function() {
+		var suffix = (this.titleSuffix === undefined || this.titleSuffix === "") ? "" : '<span class="toolbar-title-suffix">' + this.titleSuffix + '</span>';
+
+		return '<span class="toolbar-title-core">' + this.title + '</span>' + suffix;
+	},
+
 	setStatus: function(status) {
 		this.status = status;
 	},
@@ -355,8 +377,19 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 			this.$el.addClass(this.titleTag + "-toolbar");
 
 		if (this.title !== undefined) {
-			if (this.titleTag !== undefined)
-				this.$el.append('<' + this.titleTag + ' class="in-toolbar toolbar-clickable">' + this.title + '</' + this.titleTag + '>');
+			if (this.titleTag !== undefined) {
+				// Accessibility: make the title focusable so screen-reader
+				// users can reach it; collapsible containers also expose
+				// their state via aria-expanded (kept in sync in
+				// setCollapsedState).
+				var collapsible = this.options && this.options.hasCollapse && this.parent.setCollapsedState !== undefined;
+				var expandedAttr = '';
+				if (collapsible) {
+					var collapsedNow = this.parent.isCollapsed && this.parent.isCollapsed();
+					expandedAttr = ' aria-expanded="' + (collapsedNow ? 'false' : 'true') + '"';
+				}
+				this.$el.append('<' + this.titleTag + ' class="in-toolbar toolbar-clickable" tabindex="0"' + expandedAttr + '>' + this.titleHtml() + '</' + this.titleTag + '>');
+			}
 			else
 				this.$el.append(this.title);
 		}
@@ -405,7 +438,7 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 
 	startEdit: function (callbackWhenDone) {
 		this.editing	= true;
-		var element		= this.$title();
+		var element		= this.$titleCore();
 
 		this["callback"] = callbackWhenDone;
 
@@ -426,7 +459,7 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 			return;
 
 		this._editEnding	= true;
-		var element			= this.$title();
+		var element			= this.$titleCore();
 		element.removeClass("toolbar-editing");
 
 		element[0].setAttribute("contenteditable", false);
@@ -457,19 +490,38 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 	},
 
 	_keydown: function (e) {
-		if (!this.editing)
+		if (this.editing) {
+			if (e.which == 9) {
+				e.preventDefault();
+			}
+			else if (e.which == 13) {
+				e.preventDefault();
+				this.endEdit(true);
+			}
+			else if (e.which == 27) {
+				e.preventDefault();
+				this.endEdit(false);
+			}
 			return;
+		}
 
-		if (e.which == 9) {
+		// Accessibility: keyboard activation of titles/expanders.
+		// Enter/Space toggles a collapsible container. The context menu
+		// opens with Shift+Enter (also Ctrl+Enter, or Shift+F10) — never
+		// on plain Enter, so a screen-reader user activating a table or
+		// title can't accidentally open the menu.
+		if (e.which == 13 || e.which == 32) {
 			e.preventDefault();
+			if (e.shiftKey || e.ctrlKey) {
+				this._showMenu(0, 0);
+			}
+			else if (this.options && this.options.hasCollapse && this.parent.setCollapsedState !== undefined) {
+				this.parent.collapseMenuClicked();
+			}
 		}
-		else if (e.which == 13) {
+		else if (e.which == 93 || (e.shiftKey && e.which == 121)) {
 			e.preventDefault();
-			this.endEdit(true);
-		}
-		else if (e.which == 27) {
-			e.preventDefault();
-			this.endEdit(false);
+			this._showMenu(0, 0);
 		}
 	},
 
@@ -494,6 +546,13 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 	},
 
 	_mouseDown: function (e) {
+		return this._showMenu(e.screenX, e.screenY);
+	},
+
+	// Opens the analysis/context menu for this title. screenX/screenY are
+	// only stored for legacy compatibility — the QML menu anchors to the
+	// element-derived rX/rY/rXright, so keyboard activation passes 0s.
+	_showMenu: function (screenX, screenY) {
 
 		if (this.editing)
 			return true;
@@ -517,8 +576,8 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 		this.options.rY = posY;
 		this.options.rXright = posXright;
 
-		this.options.x = e.screenX;
-		this.options.y = e.screenY;
+		this.options.x = screenX;
+		this.options.y = screenY;
 
 		if (this.options.hasNotes)
 			this.options['noteOptions'] = this.parent.noteOptions();

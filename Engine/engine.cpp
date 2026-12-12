@@ -22,9 +22,95 @@
 #include "rbridge.h"
 #include "tempfiles.h"
 #include "columnutils.h"
-#include "utilities/qutils.h"
+#include "qutils.h"
 #include "databaseinterface.h"
 #include "r_functionwhitelist.h"
+#include <algorithm>
+
+//Installed once per engine session, together with options(JASP.find.package.map), right before a
+//module loads (Engine::receiveModuleRequestMessage). Stock find.package() collects EVERY match:
+//it runs one vectorized file.exists() sweep across all of .libPaths() per lookup (also through
+//system.file), because it must gather all candidate dirs before prepending the loaded namespace's
+//path and version-checking each. With the ~300-400 micro-library libpaths of a module that costs
+//~20ms per call on Windows/NTFS (measured, R 4.5.2), paid per namespace load and on every
+//system.file() call. The map lets mapped packages skip the sweep entirely. Semantics are exactly
+//preserved: for a mapped package we return the loaded namespace's path when loaded (as stock
+//does), else the first hit in .libPaths() order (the map is built in that order); everything
+//unmapped (base packages included) falls through to the untouched original. unlockBinding is
+//legitimate here because JASP ships its own R; if a future R forbids it the tryCatch leaves the
+//stock function in place - slow, but correct. See Docs/development/windows-binary-pkgs-libpaths.md.
+static const char * pkgMapFindPackagePatch = R"RCODE(
+(function()
+{
+	install <- function()
+	{
+		if (isTRUE(getOption('JASP.find.package.map.installed')))
+			return(invisible(TRUE))
+
+		ok <- tryCatch({
+			orig <- base::find.package
+			newfp <- function(package = NULL, lib.loc = NULL, quiet = FALSE, verbose = getOption('verbose')) {
+				map <- getOption('JASP.find.package.map') #read at call time so module switches can refresh it
+				#is.null: the default search through .libPaths(); identical after unique(): loadNamespace's
+				#import recursion passes c(lib.loc, .libPaths()), duplicating the vector at every depth —
+				#unique() gives it back in original order, and duplicates never change a first-hit search
+				if ((is.null(lib.loc) || identical(unique(lib.loc), .libPaths())) && !is.null(map) && length(package) == 1L && !is.na(package) && package %in% names(map)) {
+					if (isNamespaceLoaded(package))
+						return(if (identical(package, 'base')) system.file() else .getNamespaceInfo(asNamespace(package), 'path'))
+					p <- file.path(map[[package]], package)
+					if (file.exists(file.path(p, 'DESCRIPTION')))
+						return(p)
+				}
+				orig(package, lib.loc, quiet, verbose)
+			}
+			ns <- asNamespace('base')
+			unlockBinding('find.package', ns)
+			assign('find.package', newfp, envir = ns)
+			lockBinding('find.package', ns)
+			TRUE
+		}, error = function(e) FALSE)
+
+			options(JASP.find.package.map.installed = ok)
+		if (ok)
+			cat('JASP find.package map active (', length(getOption('JASP.find.package.map')), ' entries)\n')
+		else
+			cat('JASP find.package map could not be installed, falling back to stock (slow) lookups\n') #cat, not warning: the eval wrapper suppresses warnings
+		invisible(ok)
+	}
+
+	installLoadNamespaceNormalizer <- function()
+	{
+		if (isTRUE(getOption('JASP.loadNamespace.normalized')))
+			return(invisible(TRUE))
+		ok <- tryCatch({
+			origln <- base::loadNamespace
+			newln <- function(package, lib.loc = NULL, ...)
+			{
+				#loadNamespace threads c(lib.loc, .libPaths()) through its recursion, so the shelf
+				#list duplicates at every dependency depth (285, 570, 855... entries). Duplicates are
+				#meaningless in a search path (first occurrence decides everything, order preserved),
+				#so dedup keeps the vectors bounded at length(.libPaths()) instead of growing with
+				#chain depth — and stops deep fall-through sweeps from being amplified several-fold.
+				if (is.character(lib.loc) && anyDuplicated(lib.loc))
+					lib.loc <- unique(lib.loc)
+				origln(package, lib.loc, ...)
+			}
+			ns <- asNamespace('base')
+			unlockBinding('loadNamespace', ns)
+			assign('loadNamespace', newln, envir = ns)
+			lockBinding('loadNamespace', ns)
+			TRUE
+		}, error = function(e) FALSE)
+		options(JASP.loadNamespace.normalized = ok)
+		if (!ok)
+			cat('JASP loadNamespace normalizer could not be installed; lib.loc vectors may duplicate\n')
+		invisible(ok)
+	}
+
+	install()
+	installLoadNamespaceNormalizer()
+})()
+)RCODE";
 
 void SendFunctionForJaspresults(const char * msg) 
 {
@@ -90,16 +176,10 @@ void Engine::initialize()
 
 		Log::log() << "rbridge_init completed" << std::endl;
 		
-		_datasetProvidedCallback = [this]()
-		{
-			if(_engineState == engineState::reloadData)
-			{
-				sendEngineResumed();
-				_engineState = engineState::idle;
-			}
-		};
-	
 		sendEngineLoadingData();
+		provideAndUpdateDataSet();
+		_engineState = engineState::idle;
+		sendEngineResumed(true);
 	}
 	catch(std::exception & e)
 	{
@@ -141,7 +221,6 @@ void Engine::run()
 		case engineState::paused:			/* Do nothing */
 		case engineState::stopped:															break;
 		case engineState::resuming:			throw std::runtime_error("Enginestate " + engineStateToString(_engineState) + " should NOT be set as currentState!");
-		case engineState::reloadData:		provideAndUpdateDataSet();						break;
 		default:
 			Log::log() << "Engine got stuck in engineState " << engineStateToString(_engineState) << " which is not supposed to happen..." << std::endl;
 		}
@@ -164,15 +243,46 @@ void Engine::run()
 void Engine::beIdle(bool newlyIdle)
 {
 	static int64_t idleStartTime = -1;
+	static int64_t lastCheckTime = -1;
 
 	if(newlyIdle)
-		idleStartTime = Utils::currentSeconds();
-	else if(idleStartTime != -1 && idleStartTime + 10 < Utils::currentSeconds())
 	{
-		Log::log() << "Attempting to clean up memory used by engine/R a bit." << std::endl;
-		rbridge_memoryCleaning();
-		Log::log() << "Memory is cleaned up" << std::endl;
-		idleStartTime = -1;
+		idleStartTime = Utils::currentSeconds();
+		lastCheckTime = idleStartTime;
+	}
+	else
+	{
+		if(idleStartTime != -1 && idleStartTime + 10 < Utils::currentSeconds())
+		{
+			Log::log() << "Attempting to clean up memory used by engine/R a bit." << std::endl;
+			rbridge_memoryCleaning();
+			Log::log() << "Memory is cleaned up" << std::endl;
+			idleStartTime = -1;
+		}
+
+		if(lastCheckTime != -1 && lastCheckTime + 15 < Utils::currentSeconds() && _engineState == engineState::idle)
+		{
+			//Re-entrancy guard: only do the background reload while the engine is truly idle. beIdle()
+			//is normally only reached from the idle case, but this defends against any future caller
+			//invoking it while a request is mid-flight (loadingData/analysis/...), which would otherwise
+			//reload the shared DB underneath an in-progress, desktop-orchestrated operation.
+			_engineState = engineState::loadingData;
+			sendEngineLoadingData();
+			
+			float lastSent = 0.0f;
+			provideAndUpdateDataSet(-1, [&](float p){
+				if(p - lastSent > 0.01f || p >= 1.0f)
+				{
+					sendLoadingDataProgress(p);
+					lastSent = p;
+				}
+			});
+			
+			_engineState = engineState::idle;
+			sendEngineResumed(true); //A background reload did push loading-progress to ~1.0; signal it so
+			                          //the desktop resets its loading bar (justReloadedData=true) instead of staying stuck.
+			lastCheckTime = Utils::currentSeconds();
+		}
 	}
 
 	_lastRequest = engineState::idle;
@@ -219,7 +329,7 @@ bool Engine::receiveMessages(int timeout)
 		//Clear send buffer and anonymized log
 		Json::Value printData;
 		bool parsed = jsonReader.parse(data, printData);
-		if (parsed && printData.isMember("GITHUB_PAT")) {
+		if (parsed && printData.isObject() && printData.isMember("GITHUB_PAT")) {
 			printData["GITHUB_PAT"] = "********";
 		}
 		
@@ -228,6 +338,12 @@ bool Engine::receiveMessages(int timeout)
 		sendString("");
 
 		//Check if we got anyting useful
+		if(!jsonRequest.isObject() && !jsonRequest.isNull())
+		{
+			Log::log() << "Engine got a request that is not a json object, ignoring it: '" << data << "'" << std::endl;
+			return false;
+		}
+
 		std::string typeSend	= jsonRequest.get("typeRequest", Json::nullValue).asString();
 		if(typeSend == "")
 		{
@@ -255,6 +371,7 @@ bool Engine::receiveMessages(int timeout)
 			case engineState::filterByName:			receiveFilterByNameMessage(jsonRequest);	break;
 			case engineState::rCode:				receiveRCodeMessage(jsonRequest);			break;
 			case engineState::computeColumn:		receiveComputeColumnMessage(jsonRequest);	break;
+			case engineState::computeDataSet:		receiveComputeDataSetMessage(jsonRequest);	break;
 			case engineState::pauseRequested:		pauseEngine(jsonRequest);					break;
 			case engineState::resuming:				resumeEngine(jsonRequest);					break;
 			case engineState::moduleUninstallRequest:
@@ -263,7 +380,6 @@ bool Engine::receiveMessages(int timeout)
 			case engineState::stopRequested:		stopEngine();								break;
 			case engineState::logCfg:				receiveLogCfg(jsonRequest);					break;
 			case engineState::settings:				receiveSettings(jsonRequest);				break;
-			case engineState::reloadData:			receiveReloadData();						break;
 			default:								throw std::runtime_error("Engine::receiveMessages begs you to add your new engineState " + engineStateToString(_lastRequest) + " to it!");
 			}
 	}
@@ -280,8 +396,9 @@ void Engine::receiveFilterMessage(const Json::Value & jsonRequest)
 	std::string filter			= jsonRequest.get("filter", "").asString();
 	std::string generatedFilter = jsonRequest.get("generatedFilter", "").asString();
 	int filterRequestId			= jsonRequest.get("requestId", -1).asInt();
+	int dataSetId				= jsonRequest.get("dataSetId", -1).asInt();
 
-	runFilter(filter, generatedFilter, filterRequestId);
+	runDefaultFilter(dataSetId, filter, generatedFilter, filterRequestId, referencedFilterIdsFromRequest(jsonRequest));
 }
 
 void Engine::receiveFilterByNameMessage(const Json::Value & jsonRequest)
@@ -290,22 +407,35 @@ void Engine::receiveFilterByNameMessage(const Json::Value & jsonRequest)
 		Log::log() << "Unexpected filterByName message, current state is not idle (" << engineStateToString(_engineState) << ")";
 
 	_engineState				= engineState::filter;
-	std::string name			= jsonRequest.get("name", "").asString();
+	std::string name			= jsonRequest.get("name",		"").asString();
+	int dataSetId				= jsonRequest.get("dataSetId",	-1).asInt();
+	int requestId				= jsonRequest.get("requestId",	-1).asInt();
 
-	runFilterByName(name);
+	runFilterByName(name, dataSetId, requestId, referencedFilterIdsFromRequest(jsonRequest));
 }
 
-void Engine::runFilterByName(const std::string & name)
+void Engine::runFilterByName(const std::string & name, int dataSetId, int requestId, const std::vector<int> & referencedFilterIds)
 {
-	provideAndUpdateDataSet();
+	provideAndUpdateDataSet(dataSetId);
 	
-	Filter		localFilter			(_dataSet, name, false);
-	std::string strippedFilter		= stringUtils::stripRComments(localFilter.rFilter());
+	if(!_workspace || !_workspace->dataSetById(dataSetId) || !_workspace->dataSetById(dataSetId)->showFilter(name))
+	{
+		sendFilterByNameDone(name, dataSetId, "No workspace or filter in it found!", requestId);
+		_engineState = engineState::idle;
+		
+		return;
+	}
+	
+	Filter	*	localFilter			= _workspace->dataSetById(dataSetId)->shownFilter();
+	std::string strippedFilter		= stringUtils::stripRComments(localFilter->rFilter());
 	boolvec		filterResult;
 	std::string RPossibleWarning;
 	try
 	{
-		filterResult		= rbridge_applyFilter(strippedFilter, "");
+		// the run's slice context is the filter being run - its own view encodes
+		//the code (fixed for filter expressions), and the request's referencedFilterIds
+		//sidecar drives the materialization of any referenced foreign slices.
+		filterResult		= rbridge_applyFilter(strippedFilter, localFilter->generatedFilter(), localFilter, referencedFilterIds);
 		RPossibleWarning	= jaspRCPP_getLastErrorMsg();
 	}
 	catch(filterException & e)
@@ -314,59 +444,64 @@ void Engine::runFilterByName(const std::string & name)
 		error = "There was a problem running filter '" + name + "':\n" + error;
 		Log::log() << error << std::endl;
 		
-		filterResult		= boolvec(_dataSet ? _dataSet->rowCount() : 0, false); //in the case of a non-dataset filter a better default is probably better to set everything to false if something is wrong
+		filterResult		= boolvec(localFilter && localFilter->data() ? localFilter->data()->rowCount() : 0, false); //in the case of a non-dataset filter a better default is probably better to set everything to false if something is wrong
 		RPossibleWarning	= error;
 	}
 	
 
 
 	DatabaseInterface::singleton()->transactionWriteBegin();
-	localFilter.setFilterVector(filterResult);
-	localFilter.setErrorMsg(RPossibleWarning);
-	localFilter.incRevision();
+	localFilter->setFilterVector(filterResult);
+	localFilter->setErrorMsg(RPossibleWarning);
+	localFilter->incRevision();
 	DatabaseInterface::singleton()->transactionWriteEnd();
 
-	sendFilterByNameDone(name, RPossibleWarning);
+	sendFilterByNameDone(name, dataSetId, RPossibleWarning, requestId);
 
 	_engineState = engineState::idle;
 }
 
-
-
-void Engine::runFilter(const std::string & filter, const std::string & generatedFilter, int filterRequestId)
+void Engine::runDefaultFilter(int dataSetId, const std::string & filter, const std::string & generatedFilter, int filterRequestId, const std::vector<int> & referencedFilterIds)
 {
+	DataSet		*	dataSet				= provideAndUpdateDataSet(dataSetId);
+
+	if(!dataSet)
+	{
+		sendFilterError(filterRequestId, "No DataSet found for dataSetId " + std::to_string(dataSetId) + ".");
+		_engineState = engineState::idle;
+		return;
+	}
+	
 	try
 	{		
-		
-		
 		std::string		strippedFilter		= stringUtils::stripRComments(filter);
-		boolvec			filterResult		= rbridge_applyFilter(strippedFilter, generatedFilter);
+		// the run's slice context is the DEFAULT filter being run (its own view
+		//encodes the code) plus the request's referencedFilterIds sidecar.
+		boolvec			filterResult		= rbridge_applyFilter(strippedFilter, generatedFilter, dataSet->defaultFilter(), referencedFilterIds);
 		std::string		RPossibleWarning	= jaspRCPP_getLastErrorMsg();
 
-		Log::log() << "Engine::runFilter ran:\n\t" << strippedFilter << "\n\tRPossibleWarning='" << RPossibleWarning << "'\n\t\tfor revision " << _dataSet->filter()->revision() << std::endl;
+        Log::log() << "Engine::runDefaultFilter ran:\n\t" << strippedFilter << "\n\tRPossibleWarning='" << RPossibleWarning << "'\n\t\tfor revision " << dataSet->defaultFilter()->revision() << std::endl;
 
-		_dataSet->db().transactionWriteBegin();
-		_dataSet->filter()->setRFilter(filter);
-		_dataSet->filter()->setFilterVector(filterResult);
-		_dataSet->filter()->setErrorMsg(RPossibleWarning);
-		_dataSet->filter()->incRevision();
-		_dataSet->db().transactionWriteEnd();
-
+		dataSet->db().transactionWriteBegin();
+		dataSet->defaultFilter()->setRFilter(filter);
+		dataSet->defaultFilter()->setFilterVector(filterResult);
+		dataSet->defaultFilter()->setErrorMsg(RPossibleWarning);
+		dataSet->defaultFilter()->incRevision();
+		dataSet->db().transactionWriteEnd();
 
 		sendFilterResult(filterRequestId);
-
 	}
 	catch(filterException & e)
 	{
 		std::string error = std::string(e.what()).length() > 0 ? e.what() : "Something went wrong with the filter but it is unclear what.";
 		
-		while(_dataSet->db().transactionReadDepth() > 0)
-			_dataSet->db().transactionReadEnd();
+		while(dataSet->db().transactionReadDepth() > 0)
+			dataSet->db().transactionReadEnd();
 		
-		_dataSet->db().transactionWriteBegin();
-		_dataSet->filter()->setErrorMsg(error);
-		_dataSet->filter()->incRevision();
-		_dataSet->db().transactionWriteEnd();
+		dataSet->db().transactionWriteBegin();
+		dataSet->defaultFilter()->setErrorMsg(error);
+		dataSet->defaultFilter()->incRevision();
+		dataSet->db().transactionWriteEnd();
 
 		sendFilterError(filterRequestId, error);
 	}
@@ -397,15 +532,37 @@ void Engine::sendFilterError(int filterRequestId, const std::string & errorMessa
 	sendString(filterResponse);
 }
 
-void Engine::sendFilterByNameDone(const std::string & name, const std::string & errorMessage)
+void Engine::sendFilterByNameDone(const std::string & name, int dataSetId, const std::string & errorMessage, int requestId)
 {
 	Json::Value filterResponse(Json::objectValue);
 
 	filterResponse["typeRequest"]	= engineStateToString(engineState::filterByName);
 	filterResponse["name"]			= name;
+	filterResponse["dataSetId"]		= dataSetId;
 	filterResponse["errorMessage"]	= errorMessage;
+	filterResponse["requestId"]		= requestId;
 
 	sendString(filterResponse);
+}
+
+std::vector<int> Engine::referencedFilterIdsFromRequest(const Json::Value & jsonRequest)
+{
+	// the transient `referencedFilterIds` sidecar of a filter/compute
+	//request - the desktop's scan of the run's code (the grammar helpers).
+	//This extraction IS the strip point for these requests (mirroring the last-moment
+	//doctrine): the ids are consumed for slice materialization only and are never forwarded
+	//into anything R evaluates - the R-visible code is built by rbridge_prepareSliceRunScript
+	//from the code text alone, and the sidecar member dies with the request json here.
+	std::vector<int> ids;
+
+	const Json::Value & sidecar = jsonRequest.get("referencedFilterIds", Json::Value::null);
+
+	if(sidecar.isArray())
+		for(const Json::Value & id : sidecar)
+			if(id.isInt() || id.isUInt())
+				ids.push_back(id.asInt());
+
+	return ids;
 }
 
 void Engine::receiveRCodeMessage(const Json::Value & jsonRequest)
@@ -415,18 +572,20 @@ void Engine::receiveRCodeMessage(const Json::Value & jsonRequest)
 
 				_engineState	= engineState::rCode;
 	std::string rCode			= jsonRequest.get("rCode",			"").asString();
-	int			rCodeRequestId	= jsonRequest.get("requestId",		-1).asInt();
+	int			rCodeRequestId	= jsonRequest.get("requestId",		-1).asInt(),
+				dataSetId		= jsonRequest.get("dataSetId",		-1).asInt();
 	bool		whiteListed		= jsonRequest.get("whiteListed",	true).asBool(),
-				returnLog		= jsonRequest.get("returnLog",		false).asBool();
+				returnLog		= jsonRequest.get("returnLog",		false).asBool(),
+				columnsByName	= jsonRequest.get("columnsByName",	false).asBool();
 
-	if(returnLog)	runRCodeCommander(rCode);
-	else			runRCode(rCode, rCodeRequestId, whiteListed);
+	if(returnLog)	runRCodeCommander(dataSetId, rCode, columnsByName);
+	else			runRCode(dataSetId, rCode, rCodeRequestId, whiteListed);
 }
 
 // Evaluating arbitrary R code (as string) which returns a string
-void Engine::runRCode(const std::string & rCode, int rCodeRequestId, bool whiteListed)
+void Engine::runRCode(int dataSetId, const std::string & rCode, int rCodeRequestId, bool whiteListed)
 {
-	provideAndUpdateDataSet();
+	provideAndUpdateDataSet(dataSetId);
 	
 
 	std::string rCodeResult = whiteListed ? rbridge_evalRCodeWhiteListed(rCode.c_str(), true) : jaspRCPP_evalRCode(rCode.c_str(), true);
@@ -439,31 +598,48 @@ void Engine::runRCode(const std::string & rCode, int rCodeRequestId, bool whiteL
 }
 
 
-void Engine::runRCodeCommander(std::string rCode)
+void Engine::runRCodeCommander(int dataSetId, std::string rCode, bool columnsByName)
 {
-    bool thereIsSomeData = provideAndUpdateDataSet() && provideAndUpdateDataSet()->rowCount();
+    DataSet * thereIsSomeDataDs = provideAndUpdateDataSet(dataSetId);
+    bool thereIsSomeData = thereIsSomeDataDs && thereIsSomeDataDs->rowCount();
 
 
 	static const std::string rCmdDataName = "data", rCmdFiltered = "filteredData";
 
-
 	if(thereIsSomeData)
 	{
-		
-		
-		rCode = ColumnEncoder::encodeAll(rCode);
-		jaspRCPP_runScript((rCmdDataName + "<- .readFullDatasetToEnd();").c_str());
-		jaspRCPP_runScript((rCmdFiltered + "<- .readFullFilteredDatasetToEnd();").c_str());
+		std::set<std::string> columnsMentioned;
+		rCode = ColumnEncoder::columnEncoder()->encodeRScript(rCode, &columnsMentioned);
+
+		//Only the columns the code mentions get loaded, also through whole string literals
+		//(data[["LL"]]), and with the type asked for (data$LL.nominal). This selective read is only
+		//done when the commander asks for "columns by name", otherwise the full datasets are read
+		//below, so that positional access (data[, 3]) and nrow(data) keep working as they always did.
+		const ColumnEncoder::colsPlusTypes wanted = ColumnEncoder::columnEncoder()->colsPlusTypesFor(columnsMentioned);
+
+		if(!columnsByName)
+		{
+			//The old behaviour: always hand the commander the full datasets, with the types as shown.
+			jaspRCPP_runScript((rCmdDataName	+ "<- .encodedFrame(.readFullDatasetToEnd());").c_str());
+			jaspRCPP_runScript((rCmdFiltered	+ "<- .encodedFrame(.readFullFilteredDatasetToEnd());").c_str());
+		}
+		else
+		{
+			//The same requested read that analyses and filters use: datasetWanted says which columns
+			//and types to load, and the frame override from jaspEncodedFrame.R resolves the string
+			//literals at lookup time. There is no fallback to the full dataset here: code that names
+			//no columns simply gets an empty frame (rows are kept, columns are not).
+			rbridge_setWantedCols(wanted);
+
+			jaspRCPP_runScript((rCmdDataName	+ "<- .encodedFrame(.readDataSetRequestedNativeUnfiltered());").c_str());
+			jaspRCPP_runScript((rCmdFiltered	+ "<- .encodedFrame(.readDataSetRequestedNative());").c_str());
+		}
 	}
 
 	std::string rCodeResult =	jaspRCPP_evalRCodeCommander(rCode.c_str());
 
 	if(thereIsSomeData)
-	{
-		rbridge_detachRCodeEnv(rCmdFiltered);
-		rbridge_detachRCodeEnv(rCmdDataName);
 		rCodeResult = ColumnEncoder::decodeAll(rCodeResult);
-	}
 
 	sendRCodeResult(-1, rCodeResult);
 
@@ -510,11 +686,26 @@ void Engine::receiveComputeColumnMessage(const Json::Value & jsonRequest)
 	std::string	computeColumnName =						 jsonRequest.get("columnName",  "").asString();
 	std::string	computeColumnCode =						 jsonRequest.get("computeCode", "").asString();
 	columnType	computeColumnType = columnTypeFromString(jsonRequest.get("columnType",  "").asString());
+	int			dataSetId		  =						 jsonRequest.get("dataSetId",	-1).asInt();
 
-	runComputeColumn(computeColumnName, computeColumnCode, computeColumnType);
+	runComputeColumn(dataSetId, computeColumnName, computeColumnCode, computeColumnType, referencedFilterIdsFromRequest(jsonRequest));
 }
 
-void Engine::runComputeColumn(const std::string & computeColumnName, const std::string & computeColumnCode, columnType computeColumnType)
+void Engine::receiveComputeDataSetMessage(const Json::Value & jsonRequest)
+{
+	if(_engineState != engineState::idle)
+		Log::log() << "Unexpected compute dataset message, current state is not idle (" << engineStateToString(_engineState) << ")";
+
+	_engineState = engineState::computeDataSet;
+
+	std::string	computeCode				= jsonRequest.get("computeCode", "").asString();
+	int			dataSetId				= jsonRequest.get("dataSetId", -1).asInt();
+	int			defaultInputFilterId	= jsonRequest.get("defaultInputFilterId", -1).asInt();
+
+	runComputeDataSet(dataSetId, computeCode, defaultInputFilterId, referencedFilterIdsFromRequest(jsonRequest));
+}
+
+void Engine::runComputeColumn(int dataSetId, const std::string & computeColumnName, const std::string & computeColumnCode, columnType computeColumnType, const std::vector<int> & referencedFilterIds)
 {
 	Log::log() << "Engine::runComputeColumn()" << std::endl;
 
@@ -528,29 +719,39 @@ void Engine::runComputeColumn(const std::string & computeColumnName, const std::
 	computeColumnResponse["typeRequest"]	= engineStateToString(engineState::computeColumn);
 	computeColumnResponse["columnName"]		= computeColumnName;
 	
-    if(provideAndUpdateDataSet())
+    DataSet * compDataSet = provideAndUpdateDataSet(dataSetId);
+    if(compDataSet)
 	{
 		try
 		{
-			std::string computeColumnNameEnc = ColumnEncoder::columnEncoder()->encode(computeColumnName);
-			computeColumnResponse["columnName"]		= computeColumnNameEnc;
+			Column * compCol = compDataSet->column(computeColumnName);
 			
-			Column * compCol = _dataSet->column(computeColumnName);
+			const std::string useThisFilter = compCol ? compCol->computeFilter() : "";
 			
+			// The run's slice context is the COMPUTE
+			//FILTER's view - the same view the data frame R reads inside
+			//rbridge_evalRComputedColumn, and the namespace bare names in the code fall back
+			//to. The output-name encode uses that same explicit handle; the process-global
+			//current encoder is no longer consulted here. ""/unknown falls back to the default
+			//filter - the same fallback showFilter applies.
+			Filter * computeFilter = compDataSet->filter(useThisFilter.empty() ? DEFAULT_FILTER_NAME : useThisFilter);
+			ColumnEncoder * runView = computeFilter ? computeFilter->columnEncoder() : nullptr;
+			std::string computeColumnNameEnc = runView ? runView->encode(computeColumnName) : ColumnEncoder::columnEncoder()->encode(computeColumnName);
 			
-
-			std::string useThisFilter				= compCol->computeFilter(),
-						computeColumnResultStr		= rbridge_evalRComputedColumn(
+			std::string computeColumnResultStr		= rbridge_evalRComputedColumn(
 							computeColumnCode, 
 							"toString("+ setColumnFunction.at(computeColumnType) + "('" + computeColumnNameEnc +"', .calcedVals, 1))",
-							useThisFilter);
+							useThisFilter,
+							computeFilter,
+							referencedFilterIds);
 	
 			computeColumnResponse["result"]			= computeColumnResultStr;
 			computeColumnResponse["error"]			= jaspRCPP_getLastErrorMsg();
 		}
-		catch(std::exception e)
+		catch(std::exception & e)
 		{
-			throw e;
+			computeColumnResponse["result"]			= "fail";
+			computeColumnResponse["error"]			= e.what();
 		}
 	}
 	else
@@ -564,6 +765,69 @@ void Engine::runComputeColumn(const std::string & computeColumnName, const std::
 	_engineState = engineState::idle;
 }
 
+void Engine::runComputeDataSet(int dataSetId, const std::string & computeCode, int defaultInputFilterId, const std::vector<int> & referencedFilterIds)
+{
+	Log::log() << "Engine::runComputeDataSet()" << std::endl;
+
+	Json::Value computeDataSetResponse		= Json::objectValue;
+	computeDataSetResponse["typeRequest"]	= engineStateToString(engineState::computeDataSet);
+
+	//The "shown" dataset during a computed-dataset run is the input that the R code reads from;
+	//the output (the computed dataset itself) is written to by name via .setDataSet.
+	//A computed dataset that evaluates R code must read from an *input* filter; without one
+	//(-1) it must not silently compute from its own (previous) output as though it were its input.
+	if(defaultInputFilterId == -1)
+	{
+		computeDataSetResponse["result"]	= "fail";
+		computeDataSetResponse["error"]		= "This computed dataset has no input filter selected; choose an input filter before computing it.";
+		sendString(computeDataSetResponse);
+		_engineState = engineState::idle;
+		return;
+	}
+
+	Filter * inputFilter = _workspace ? _workspace->filterById(defaultInputFilterId) : nullptr;
+	if(!inputFilter)
+	{
+		computeDataSetResponse["result"]	= "fail";
+		computeDataSetResponse["error"]		= "The input filter (id " + std::to_string(defaultInputFilterId) + ") could not be found in the engine's workspace.";
+		sendString(computeDataSetResponse);
+		_engineState = engineState::idle;
+		return;
+	}
+
+	int inputId = inputFilter->data()->id();
+
+	if(provideAndUpdateDataSet(inputId))
+	{
+		try
+		{
+			DataSet	*	output		= _workspace->dataSetById(dataSetId);
+			if(!output)
+				throw std::runtime_error("Computed dataset (id " + std::to_string(dataSetId) + ") not found in engine's workspace; aborting compute. The output dataset must be synced before it can be filled.");
+			std::string	outputName	= output->name().toStdString();
+
+			std::string computeDataSetResult = rbridge_evalRComputedDataSet(computeCode, outputName, inputFilter->name(), inputFilter, referencedFilterIds);
+
+			computeDataSetResponse["result"]	= computeDataSetResult;
+			computeDataSetResponse["error"]		= jaspRCPP_getLastErrorMsg();
+		}
+		catch(std::exception & e)
+		{
+			computeDataSetResponse["result"]	= "fail";
+			computeDataSetResponse["error"]		= e.what();
+		}
+	}
+	else
+	{
+		computeDataSetResponse["result"]		= "fail";
+		computeDataSetResponse["error"]		= "No DataSet loaded in engine!";
+	}
+
+	sendString(computeDataSetResponse);
+
+	_engineState = engineState::idle;
+}
+
 void Engine::receiveModuleRequestMessage(const Json::Value & jsonRequest)
 {
 	_engineState					= engineStateFromString(jsonRequest.get("typeRequest", Json::nullValue).asString());
@@ -572,12 +836,18 @@ void Engine::receiveModuleRequestMessage(const Json::Value & jsonRequest)
 	std::string		moduleCode		= jsonRequest["moduleCode"].asString();
 	std::string		moduleName		= jsonRequest["moduleName"].asString();
 	std::string		moduleLibPaths  = jsonRequest["moduleLibPaths"].asString();
+	std::string		modulePkgMap	= jsonRequest.get("modulePkgMap", Json::nullValue).asString();
 
 	Log::log() << "About to run module request for module '" << moduleName << "' and code to run:\n'" << moduleCode << "'" << std::endl;
 
 	if(moduleStatusFromString((moduleRequest)) == moduleStatus::loading) {
 		//Some jaspModules use jaspBase calls in their .onload so we first we need to prepare jaspbase
-		jaspRCPP_evalRCode((".libPaths( " + moduleLibPaths +  " ); 'success'").c_str(), false);
+		//The pkg map (Windows micro-library layout) must be in place before anything loads, so that
+		//even jaspBase's own resolution skips the libpaths sweep.
+		std::string	setupCode = ".libPaths( " + moduleLibPaths + " ); ";
+		if(!modulePkgMap.empty() && modulePkgMap != "character(0)")
+			setupCode += "options(JASP.find.package.map = " + modulePkgMap + "); " + std::string(pkgMapFindPackagePatch) + " ";
+		jaspRCPP_evalRCode((setupCode + "'success'").c_str(), false);
 		jaspRCPP_init_jaspBase();
 	}
 
@@ -662,6 +932,8 @@ void Engine::receiveAnalysisMessage(const Json::Value & jsonRequest)
 		
 		_analysisName			= jsonRequest.get("name",				Json::nullValue).asString();
 		_analysisTitle			= jsonRequest.get("title",				Json::nullValue).asString();
+		_analysisFilter			= jsonRequest.get("filter",				"DEFAULT_FILTER").asString();
+		_analysisDataSetId		= jsonRequest.get("dataSetId",			-1).asInt();
 		_analysisDataKey		= jsonRequest.get("dataKey",			Json::nullValue).toStyledString();
 		_analysisResultsMeta	= jsonRequest.get("resultsMeta",		Json::nullValue).toStyledString();
 		_analysisStateKey		= jsonRequest.get("stateKey",			Json::nullValue).toStyledString();
@@ -671,7 +943,11 @@ void Engine::receiveAnalysisMessage(const Json::Value & jsonRequest)
 		_dynamicModuleCall		= jsonRequest.get("dynamicModuleCall",	"").asString();
 		_resultFont				= jsonRequest.get("resultFont",			"").asString();
 		_analysisPreloadData	= jsonRequest.get("preloadData",		false).asBool();
+		_analysisMultiDataSet	= jsonRequest.get("multiDataSetAware",	false).asBool();
 		_engineState			= engineState::analysis;
+
+		//Never let a queue from a previous run leak into this one:
+		setMultiDataSetQueue({});
 
 		Json::Value optionsEnc	= jsonRequest.get("options",			Json::nullValue);
 		
@@ -691,7 +967,14 @@ void Engine::sendString(Json::Value message)
 	
 	if(message.isObject()) //If everything is converted to jaspResults maybe we can do this there?
 	{
-		ColumnEncoder::columnEncoder()->decodeJsonSafeHtml(message); // decode all columnnames as far as you can
+		//Every results payload goes through the one global strict decode table:
+		//a block per live filter of every loaded dataset plus the extras block, membership-only,
+		//unknown tokens staying raw. Aware and non-aware runs are not different here - a non-aware
+		//analysis may still live in a workspace with other datasets, and over-sweeping is harmless.
+		//safeHtml is just a parameter of the sweep (the old currentEncoder-flip variant is gone);
+		//desktop renders HTML, so safeHtml = true.
+		ColumnEncoder::decodeJson(message, /*replaceNames=*/true, /*safeHtml=*/true);
+
 		msgStr = message.toStyledString();
 	}
 	else if(message.isString())
@@ -707,6 +990,12 @@ void Engine::runAnalysis()
 {
 	Log::log() << "Engine::runAnalysis() " << _analysisTitle << " (" << _analysisId << ") revision: " << _analysisRevision << std::endl;
 
+	// Drawing a plot decodes its column names, which needs the analysis' dataset to be the current encoder.
+	// That is only set once the dataset is provided, and an engine may get an image request before
+	// it ran any analysis (e.g. a resize right after loading a .jasp file).
+	if(_analysisStatus == Status::saveImg || _analysisStatus == Status::editImg || _analysisStatus == Status::rewriteImgs)
+		provideAndUpdateDataSet(_analysisDataSetId);
+
 	switch(_analysisStatus)
 	{
 	case Status::saveImg:		 saveImage();						return;
@@ -715,32 +1004,69 @@ void Engine::runAnalysis()
 
 	case Status::empty:
 	case Status::aborted:
-		_analysisStatus	= Status::empty;
-		_engineState	= engineState::idle;
-		Log::log() << "Engine::state <= idle because it does not need to be run now (empty || aborted)" << std::endl;
+		//Acknowledge the abort/no-op to the desktop: it waits ENGINE_KILLTIME for an
+		//answer and kills+restarts the engine when none comes. This branch used to
+		//return silently, so *every* abort degenerated into a kill+restart cycle
+		//(engines endlessly loading data + resuming while analyses were never scheduled).
+		sendAbortAck();
 		return;
 
 	default:	break;
 	}
 
-	provideAndUpdateDataSet();
-	Log::log() << "Analysis will be run now." << std::endl;
+	DataSet * dataset = provideAndUpdateDataSet(_analysisDataSetId);
+	Log::log() << "Analysis will be run now, it has DataSet id " << _analysisDataSetId << " and filter '" << _analysisFilter << "', it " << (dataset ? " found a loaded one" : " did not find one though..") << "." << std::endl;
 
 	Json::Value encodedAnalysisOptions = _analysisOptions;
 	
 	updateOptionsAccordingToMeta(encodedAnalysisOptions);
 
-	_analysisColsTypes = ColumnEncoder::encodeColumnNamesinOptions(encodedAnalysisOptions, _analysisPreloadData);
+	std::string multiDataSetJson;
 
-	//Log::log() << "Encoded options right before calling R are:\n" << encodedAnalysisOptions << std::endl;
+	//Check multiAware before preload: an aware analysis always runs preload-style (the datasets are
+	//handed over through the queued reads), and preloadData is forced true for aware entries anyway
+	//(Modules::AnalysisEntry::preloadData), so the flag must not gate this branch.
+	if(_analysisMultiDataSet)
+	{
+		//Encoding and slice queueing happen per dataset from the .meta provenance the controls
+		//stamped; shared with the syntax bridge through DataBridge so the two cannot drift apart.
+		MultiDataSetRunPlan plan = prepareMultiDataSetRun(encodedAnalysisOptions, _analysisDataSetId, _analysisFilter, _analysisTitle);
+
+		if(DataSet * primary = plan.primaryDataSetId >= 0 ? resolveWorkspace()->dataSetById(plan.primaryDataSetId) : nullptr)
+			dataset = primary;
+
+		_analysisColsTypes = plan.primaryCols;
+		multiDataSetJson	= plan.multiDataSetJson.toStyledString();
+	}
+	else
+	{
+		//Non-aware: the classic single (shown) dataset path, encoded against the current encoder.
+		_analysisColsTypes = ColumnEncoder::encodeColumnNamesinOptions(encodedAnalysisOptions, _analysisPreloadData);
+	}
+
+	if(dataset && !_analysisFilter.empty() && dataset->filter(_analysisFilter))
+		dataset->showFilter(_analysisFilter); //Only show a filter that actually exists: showFilter(name)
+		                                        //creates a new filter for an unknown name, which would
+		                                        //silently fabricate one from a stale analysis request.
+
+	// strip the transient `.filterIds` provenance from the ENCODED copy at the
+	//very last moment before R sees it (prepareMultiDataSetRun consumed it above; the unencoded
+	//_analysisOptions keeps the sidecar so a Status::changed re-run can consume it again).
+	stripTransientProvenanceForR(encodedAnalysisOptions);
 
 	_analysisResultsString = rbridge_runModuleCall(_analysisName, _analysisTitle, _dynamicModuleCall, _analysisDataKey,
 								encodedAnalysisOptions.toStyledString(), _analysisStateKey, _analysisId, _analysisRevision, 
-								_developerMode, _analysisColsTypes, _analysisPreloadData);
+								_developerMode, _analysisColsTypes, _analysisPreloadData, multiDataSetJson);
 
 	switch(_analysisStatus)
 	{
 	case Status::aborted:
+		//The analysis was aborted while running (the desktop re-sends the request with
+		//perform=abort). Acknowledge it: without this reply the desktop always fell
+		//through to its ENGINE_KILLTIME kill+restart, making aborts useless.
+		sendAbortAck();
+		return;
+
 	case Status::error:
 	case Status::exception:
 		return;
@@ -811,7 +1137,17 @@ void Engine::editImage()
 	Json::Reader().parse(result, _analysisResults, false);
 
 	if(_analysisResults.isMember("results"))
+	{
 		_analysisResults["results"]["request"] = _imageOptions.get("request", -1);
+		// When pngFile is present (jaspBase ≥ <next>), the true PNG path is
+		// provided by R and the hack is unnecessary. Older jaspBase builds won't
+		// have pngFile, so fall back to injecting the plot name as data so the
+		// C++/JS pipeline can still identify which image to update.
+		if (_analysisResults["results"].isMember("name")
+			&& !_analysisResults["results"].isMember("data")
+			&& !_analysisResults["results"].isMember("pngFile"))
+			_analysisResults["results"]["data"] = _analysisResults["results"]["name"];
+	}
 
 	_analysisStatus			= Status::complete;
 
@@ -848,6 +1184,21 @@ analysisResultStatus Engine::getStatusToAnalysisStatus()
 	}
 }
 
+
+void Engine::sendAbortAck()
+{
+	//Tell the desktop the abort was processed. analysisResultStatus::aborted lets
+	//EngineRepresentation::processAnalysisReply clear its in-progress bookkeeping
+	//and go back to scheduling instead of killing this engine.
+	_analysisResults					= Json::Value(Json::objectValue);
+	_analysisResults["status"]			= "aborted";
+	_analysisResults["results"]			= Json::Value(Json::objectValue);
+
+	sendAnalysisResults();
+
+	_analysisStatus						= Status::empty;
+	_engineState						= engineState::idle;
+}
 
 void Engine::sendAnalysisResults()
 {
@@ -903,7 +1254,8 @@ void Engine::stopEngine()
 	case engineState::analysis:			_analysisStatus = Status::aborted;		break;
 	case engineState::filter:
 	case engineState::filterByName:
-	case engineState::computeColumn:	throw std::runtime_error("Unexpected data synch during " + engineStateToString(_engineState) + " somehow, you should not expect to see this exception ever.");
+	case engineState::computeColumn:
+	case engineState::computeDataSet:	throw std::runtime_error("Unexpected data synch during " + engineStateToString(_engineState) + " somehow, you should not expect to see this exception ever.");
 	};
 
 	_engineState = engineState::stopped;
@@ -932,7 +1284,8 @@ void Engine::pauseEngine(const Json::Value & json)
 	case engineState::analysis:			_analysisStatus = Status::aborted;		break;
 	case engineState::filter:
 	case engineState::filterByName:
-	case engineState::computeColumn:	throw std::runtime_error("Unexpected data synch during " + engineStateToString(_engineState) + " somehow, you should not expect to see this exception ever.");
+	case engineState::computeColumn:
+	case engineState::computeDataSet:	throw std::runtime_error("Unexpected data synch during " + engineStateToString(_engineState) + " somehow, you should not expect to see this exception ever.");
 	};
 
 	_engineState = engineState::paused;
@@ -940,32 +1293,12 @@ void Engine::pauseEngine(const Json::Value & json)
 	freeRBridgeColumns();
 	if(json.get("unloadData", false).asBool())
 	{
-		delete _dataSet;
-		_dataSet = nullptr;
+		rbridge_clearDataSet(); //Don't leave rbridge_dataSet pointing into the workspace we are about to free.
+		delete _workspace;
+		_workspace = nullptr;
 	}
 
 	sendEnginePaused();
-}
-
-void Engine::receiveReloadData()
-{
-	Log::log() << "Engine::receiveReloadData()" << std::endl;
-
-	//Im doing the following switch as a copy from Engine::pauseEngine, but probably the engine is always going to be idle anyway.
-	switch(_engineState)
-	{
-	default:							/* everything not mentioned is fine */	break;
-	case engineState::analysis:			_analysisStatus = Status::aborted;		break;
-	case engineState::filter:
-	case engineState::filterByName:
-	case engineState::computeColumn:	throw std::runtime_error("Unexpected data synch during " + engineStateToString(_engineState) + " somehow, you should not expect to see this exception ever.");
-	};
-
-	//First send state, then load data
-	sendEngineLoadingData();
-	provideAndUpdateDataSet(); //Also triggers loading from DB and calls _datasetProvidedCallback
-	reloadColumnNames();
-	sendEngineResumed();
 }
 
 void Engine::sendEnginePaused()
@@ -1001,9 +1334,19 @@ void Engine::sendEngineLoadingData()
 {
 	Log::log() << "Engine::sendEngineLoadingData()" << std::endl;
 	
-	_engineState			= engineState::reloadData;
+	_engineState			= engineState::loadingData;
 	Json::Value response	= Json::objectValue;
 	response["typeRequest"]	= engineStateToString(_engineState);
+	response["progress"]	= 0.0;
+
+	sendString(response);
+}
+
+void Engine::sendLoadingDataProgress(float progress)
+{
+	Json::Value response	= Json::objectValue;
+	response["typeRequest"]	= engineStateToString(engineState::loadingData);
+	response["progress"]	= progress;
 
 	sendString(response);
 }
@@ -1033,6 +1376,8 @@ void Engine::absorbSettings(const Json::Value & jsonRequest)
 	_langR				= jsonRequest.get("languageCode",		_langR				).asString();
 	_qLocaleName		= jsonRequest.get("localeQt",			_qLocaleName		).asString();
 	_useThousandSeps	= jsonRequest.get("use1000Seps",		_useThousandSeps	).asBool();
+	_currencyCode		= jsonRequest.get("currencyCode",		_currencyCode		).asString();
+	_currencySymbol		= jsonRequest.get("currencySymbol",		_currencySymbol		).asString();
 	_numDecimals		= jsonRequest.get("numDecimals",		_numDecimals		).asInt();
 	_fixedDecimals		= jsonRequest.get("fixedDecimals",		_fixedDecimals		).asBool();
 	_exactPValues		= jsonRequest.get("exactPValues",		_exactPValues		).asBool();
@@ -1049,8 +1394,9 @@ void Engine::absorbSettings(const Json::Value & jsonRequest)
 	rbridge_setLANG(_langR);
 	jaspRCPP_setDecimalSettings(_numDecimals, _fixedDecimals, _normalizedNotation, _exactPValues);
 	jaspRCPP_setFontAndPlotSettings(_resultFont.c_str(), _ppi, _imageBackground.c_str());
+	jaspRCPP_setCurrencySettings(_currencyCode.c_str(), _currencySymbol.c_str());
 	
-	QColumnUtils::setCallbacksAndDefaultLocale(QLocale(tq(_qLocaleName)), _useThousandSeps);
+	QColumnUtils::setCallbacksAndDefaultLocale(QLocale(tq(_qLocaleName)), _useThousandSeps, tq(_currencySymbol));
 }
 
 

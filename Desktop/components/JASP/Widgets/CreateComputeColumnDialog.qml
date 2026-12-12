@@ -8,6 +8,9 @@ Popup
 	id:			popupCreateComputedColumn;
 	modal:		true;
 
+	Accessible.role:		Accessible.Dialog
+	Accessible.name:		qsTr("Create computed column dialog")
+
 	y:			(parent.height / 2) - (height / 2)
 	x:			(parent.width / 2) - (width / 2)
 	width:		popupLoader.width
@@ -50,9 +53,9 @@ Popup
 				if(!isNaN(nameEdit.text)) //Its a number!
 					nameEdit.text = 'V' + nameEdit.text
 
-				if(computedColumnsInterface.isColumnNameFree(nameEdit.text))
+				if(columnModel.isColumnNameFree(nameEdit.text))
 				{
-					computedColumnsInterface.createComputedColumn(nameEdit.text, computeColumnIconFocusScope.selectedColumnType, popupCreateComputedColumn.computeTypeIsJson)
+					columnModel.createComputedColumn(nameEdit.text, computeColumnIconFocusScope.selectedColumnType, popupCreateComputedColumn.computeTypeIsJson)
 					focus = true
 					popupCreateComputedColumn.close()
 				}
@@ -144,9 +147,14 @@ Popup
 							color:					columnNameInUse ? jaspTheme.red : jaspTheme.black
 							width:					Math.max(implicitWidth, nameBox.width)
 							selectByMouse:			true
+
+							Accessible.role:		Accessible.EditableText
+							Accessible.name:		qsTr("Computed column name")
+							Accessible.description:	qsTr("Enter a name for the new computed column")
 	
 							ToolTip.visible:		columnNameInUse
 							ToolTip.text:			qsTr("Column name is already used, please choose a different one.")
+							ToolTip.toolTip.background:		Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 	
 							Keys.onReturnPressed:	(event)=>	rootCreateComputedColumn.createComputedColumn()
 								
@@ -291,7 +299,7 @@ Popup
 	
 									anchors.verticalCenter: parent.verticalCenter
 	
-									source:					jaspTheme.iconPath + dataSetModel.getColumnTypesWithIcons()[iconRepeater.model[index]]
+									source:					jaspTheme.iconPath + dataSetModel.columnTypesWithIcons()[iconRepeater.model[index]]
 									width:					height
 									height:					parent.height
 									sourceSize.width:		width

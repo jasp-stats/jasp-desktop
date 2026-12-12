@@ -27,6 +27,9 @@ Item
 {
 	id: splitViewContainer
 
+	Accessible.role:	Accessible.Pane
+	Accessible.name:	qsTr("Main Page")
+
 	// The MainPage has 3 panels: Data, Analyses form and Results.
 	// There are 3 configurations: only data, only analyses with results or all 3 panels.
 	// Between these 3 panels, there are 2 handles: handleBetweenDataAndAnalyses & handleBetweenAnalysesAndResults: if there are only data
@@ -52,6 +55,12 @@ Item
 	function maximizeDataPanel()
 	{
 		handleDataAnalyses.x = splitViewContainer.width - (hasAnalysis ? handleAnalysesResults.width : 0)
+	}
+
+	function changeFocusToDataViewer()
+	{
+		maximizeDataPanel();
+		dataPanel.focusDataTableView();
 	}
 
 	Connections
@@ -237,7 +246,7 @@ Item
 
 		JC.ALTNavigation.enabled:				true
 		JC.ALTNavigation.requestedPostfix:		"R"
-		JC.ALTNavigation.onTagMatch:			{ resultsView.nextItemInFocusChain().forceActiveFocus(); }
+		JC.ALTNavigation.onTagMatch:			{ resultsView.forceActiveFocus(); }
 
 		Rectangle
 		{
@@ -251,10 +260,10 @@ Item
 				bottom:			parent.bottom
 			}
 			visible:			false
-			color:				jaspTheme.uiBackground 
+			color:				jaspTheme.uiBackground
 			border.color:		jaspTheme.uiBorder
 			border.width:		1
-			
+
 			JC.TextField
 			{
 				id:						searchBar
@@ -266,21 +275,35 @@ Item
 				onDisplayValueChanged:	search(displayValue)
 				onVisibleChanged:		search("")
 				moveFocusOnEdit:		false
-				
+
 				function startSearching()
 				{
 					searchRectangle.visible = true
 					forceActiveFocus();
 				}
-	
-				Shortcut 
+
+				//The one Ctrl+F of the main window. Both this results search and the data view's find bar want
+				//it, and two enabled shortcuts on one key cancel each other out (Qt reports them as ambiguous and
+				//runs neither), so this shortcut decides: the results search when there are results to search
+				//and the focus is not in the data panel, the data find bar otherwise - also when nothing in the
+				//data view has the focus yet, e.g. right after loading data or clicking the ribbon.
+				//On macOS "Ctrl" is Cmd, the platform's find key; the physical Control key (Meta) is accepted too.
+				Shortcut
 				{
-					sequences:		["Ctrl+F"]
-					onActivated: 	searchBar.startSearching()
+					sequences:		MACOS ? ["Ctrl+F", "Meta+F"] : ["Ctrl+F"]
+					onActivated:
+					{
+						if(hasAnalysis && !focusIsInside(dataPanel.Window.activeFocusItem, dataPanel))
+							searchBar.startSearching()
+						else if(dataPanel.visible)
+							dataPanel.openDataFind()
+					}
+					
+					function focusIsInside(focusItem, container) { for(var item = focusItem; item; item = item.parent) if(item === container) return true; return false }
 				}
-	
+
 				function search(thisText) { if(resultsView) resultsView.findText(thisText); }
-				
+
 				anchors
 				{
 					left:			parent.left
@@ -290,7 +313,7 @@ Item
 				}
 				fieldWidth:				parent.width - (jaspTheme.scrollbarBoxWidthBig + closeButton.width)
 			}
-	
+
 			JC.MenuButton
 			{
 				id:					closeButton
@@ -316,6 +339,14 @@ Item
 			anchors.fill:			parent
 			anchors.leftMargin:		1
 
+			focus:					true
+			activeFocusOnTab:		true
+
+			Accessible.role:			Accessible.WebDocument
+			Accessible.name:			qsTr("Results")
+			Accessible.description:		qsTr("Results")
+			
+
 			url:					resultsJsInterface.resultsPageUrl
 
 			zoomFactor:				resultsJsInterface.zoom
@@ -328,8 +359,8 @@ Item
 			{
 				switch(event)
 				{
-				case Qt.Key_PageDown:	resultsView.runJavaScript("windows.pageDown();");	event.accepted=true; break;
-				case Qt.Key_PageUp:		resultsView.runJavaScript("windows.pageUp();");		event.accepted=true; break;
+				case Qt.Key_PageDown:	resultsView.runJavaScript("window.pageDown();");	event.accepted=true; break;
+				case Qt.Key_PageUp:		resultsView.runJavaScript("window.pageUp();");		event.accepted=true; break;
 				}
 			}
 
@@ -343,7 +374,7 @@ Item
 					if (pattern === hostname)
 					{
 						return true;
-					} 
+					}
 					else if (pattern.indexOf('*') !== -1)
 					{
 						var regex = new RegExp(`^${pattern.replace(/\./g, '\\.').replace(/\*/g, '.*')}$`);
@@ -356,7 +387,7 @@ Item
 				return false;
 			}
 
-			onFullScreenRequested: function(request) 
+			onFullScreenRequested: function(request)
 			{
 				request.accept()
 
@@ -400,6 +431,45 @@ Item
 					runJavaScript(`window.sendUrlWhitelist(${JSON.stringify(urlWhitelist)})`); //sent urlWhitelist to js side
 			}
 
+			//Show the tooltips of the results ourselves, because the one webengine falls back on waits a
+			//full second before it appears, which is a long time to hover over a button in a plot toolbar
+			//just to find out what it does. Accepting the request is what keeps that default away.
+			onTooltipRequested: (request) =>
+			{
+				if(request.type === TooltipRequest.Show)
+				{
+					resultsToolTip.text = request.text;
+
+					//Place it ourselves and keep it inside the results. Qt slides a popup that does not fit
+					//back in on its own, and because a tooltip may be as wide as jaspTheme.tooltipMaxWidth
+					//that slide throws it far away from the cursor when hovering near the right hand side.
+					let tipWidth	= resultsToolTip.implicitWidth,
+						tipHeight	= resultsToolTip.implicitHeight,
+						margin		= 6,
+						below		= request.y + 20; //next to the cursor instead of underneath it
+
+					resultsToolTip.x = Math.max(margin, Math.min(request.x, resultsView.width - tipWidth - margin));
+
+					//And above the cursor when there is no room for it below
+					resultsToolTip.y = below + tipHeight + margin <= resultsView.height
+									 ? below
+									 : Math.max(margin, request.y - tipHeight - margin);
+
+					resultsToolTip.visible = true;
+				}
+				else
+					resultsToolTip.visible = false;
+
+				request.accepted = true;
+			}
+
+			ToolTip
+			{
+				id:			resultsToolTip
+				delay:		100
+				timeout:	5000
+			}
+
 
 
 			Connections
@@ -434,23 +504,24 @@ Item
 
 			// Defined the elements that need to be translated in the html/js interface
 			// where use i18n(...) to return  translations
-			property var i18nObject: 
+			property var i18nObject:
 			{
-				"Bold":					qsTr("Bold"),					"Italic":			qsTr("Italic"),			"Underline":		qsTr("Underline"),			"Link":						qsTr("Link"),					
-				"Formula":				qsTr("Formula"),				"Font Color":		qsTr("Font Color"),		"Add Indent":		qsTr("Add Indent"),			"Embed web video" :			qsTr("Embed web video"), 
-				"Code Block":			qsTr("Code Block"),				"Header":			qsTr("Header"),			"Ordered List":		qsTr("Ordered List"),		"Unordered List":			qsTr("Unordered List"),			
-				"Background Color":		qsTr("Background Color"),		"Subscript":		qsTr("Subscript"),		"Superscript":		qsTr("Superscript"),		"Blockquote":				qsTr("Blockquote"),				
+				"Bold":					qsTr("Bold"),					"Italic":			qsTr("Italic"),			"Underline":		qsTr("Underline"),			"Link":						qsTr("Link"),
+				"Formula":				qsTr("Formula"),				"Font Color":		qsTr("Font Color"),		"Add Indent":		qsTr("Add Indent"),			"Embed web video" :			qsTr("Embed web video"),
+				"Code Block":			qsTr("Code Block"),				"Header":			qsTr("Header"),			"Ordered List":		qsTr("Ordered List"),		"Unordered List":			qsTr("Unordered List"),
+				"Background Color":		qsTr("Background Color"),		"Subscript":		qsTr("Subscript"),		"Superscript":		qsTr("Superscript"),		"Blockquote":				qsTr("Blockquote"),
 				"Remove Indent":		qsTr("Remove Indent"),			"Font Size":		qsTr("Font Size"),		"Clear Formatting":	qsTr("Clear Formatting"),	"Click here to add text" :	qsTr("Click here to add text"),
-				"Copied to clipboard":	qsTr("Copied to clipboard"),	"Introduction:":	qsTr("Introduction:"),	"Conclusion:" :		qsTr("Conclusion:"),		"Image" :					qsTr("Image"),					
-				
-				"Unsupported video services":			qsTr("Unsupported video services"),			"Input LaTeX here:":				qsTr("Input LaTeX here:"),		
-				"Press `Cmd/Ctrl + Enter` to apply;":	qsTr("Press `Cmd/Ctrl + Enter` to apply;"),	"Click to apply formula":			qsTr("Click to apply formula"), 
-				"Click to edit this formula":			qsTr("Click to edit this formula"),			"Citations copied to clipboard":	qsTr("Citations copied to clipboard"), 	
+				"Copied to clipboard":	qsTr("Copied to clipboard"),	"Introduction:":	qsTr("Introduction:"),	"Conclusion:" :		qsTr("Conclusion:"),		"Image" :					qsTr("Image"),
+
+				"Unsupported video services":			qsTr("Unsupported video services"),			"Input LaTeX here:":				qsTr("Input LaTeX here:"),
+				"Press `Cmd/Ctrl + Enter` to apply;":	qsTr("Press `Cmd/Ctrl + Enter` to apply;"),	"Click to apply formula":			qsTr("Click to apply formula"),
+				"Click to edit this formula":			qsTr("Click to edit this formula"),			"Citations copied to clipboard":	qsTr("Citations copied to clipboard"),
 				"LaTeX code copied to clipboard":		qsTr("LaTeX code copied to clipboard"),		"Remove this note":					qsTr("Remove this note"),
-				
-				"JASP only allows the following videoservices:":								qsTr("JASP only allows the following videoservices:"), 
-				"Contact the JASP team to request adding another videoservice to the list." :	qsTr("Contact the JASP team to request adding another videoservice to the list.")
-				
+
+				"JASP only allows the following videoservices:":								qsTr("JASP only allows the following videoservices:"),
+				"Contact the JASP team to request adding another videoservice to the list." :	qsTr("Contact the JASP team to request adding another videoservice to the list."),
+				"Markdown \u2022 click away or Ctrl+Enter to save \u2022 Esc to cancel" 	:	qsTr("Markdown \u2022 click away or Ctrl+Enter to save \u2022 Esc to cancel"),
+
 			}
 
 			function setTranslatedResultsString()
@@ -461,7 +532,7 @@ Item
 
 					// To parse the QML i18n object to js object
 					// will also make the js i18n follow changes of JASP GUI language
-					runJavaScript(`window.setI18nStrings(${JSON.stringify(i18nObject)})`) 
+					runJavaScript(`window.setI18nStrings(${JSON.stringify(i18nObject)})`)
 				}
 			}
 
@@ -478,6 +549,7 @@ Item
 				// It would be much better to have resultsJsInterface be passed directly though..
 				// It also gives you an overview of the functions used in results html
 
+				function jsLog(msg)									{ resultsJsInterface.jsLog(msg)									}
 				function openFileTab()								{ resultsJsInterface.openFileTab()                              }
 				function saveTextToFile(fileName, html)				{ resultsJsInterface.saveTextToFile(fileName, html)             }
 				function analysisUnselected()						{ resultsJsInterface.analysisUnselected()                       }

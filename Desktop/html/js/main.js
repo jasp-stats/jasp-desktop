@@ -59,13 +59,13 @@ $(document).ready(function () {
     if (analysis === undefined) return;
 
     if (imageEditResults.error && imageEditResults.resized)
-      analysis.undoImageResize();
+      analysis.undoImageResize(imageEditResults.name);
     else analysis.insertNewImage(imageEditResults);
   };
 
-  window.cancelImageEdit = function (id) {
+  window.cancelImageEdit = function (id, name) {
     var analysis = analyses.getAnalysis(id);
-    if (analysis !== undefined) analysis.undoImageResize();
+    if (analysis !== undefined) analysis.undoImageResize(name);
   };
 
   window.select = function (id, fromQML) {
@@ -100,6 +100,19 @@ $(document).ready(function () {
     analysis.toolbar.render();
   };
 
+  window.changeDataSpec = function (id, dataSpec) {
+    var analysis = analyses.getAnalysis(id);
+    if (analysis === undefined) return;
+
+    analysis.model.set("dataSpec", dataSpec);
+
+    //Without a heading yet there is nothing to update, rendering the results will pick the dataSpec up
+    if (analysis.toolbar.titleTag === undefined) return;
+
+    analysis._setTitle(analysis.model.get("title"), analysis.toolbar.titleTag, dataSpec);
+    analysis.toolbar.render();
+  };
+
   window.overwriteUserdata = function (id, userData) {
     var analysis = analyses.getAnalysis(id);
     if (analysis === undefined) return;
@@ -111,7 +124,7 @@ $(document).ready(function () {
     analyses.setTitle(newTitle);
   };
 
-  window.setInteractivePlots = function (interactive) {
+  window.setUseInteractivePlots = function (interactive) {
     useInteractivePlots = interactive;
   };
   window.setAppVersion = function (version) {
@@ -588,6 +601,11 @@ $(document).ready(function () {
 
       analyses.render();
 
+      // Top-level noteboxes are rendered by AnalysesView itself, not by an
+      // individual analysis, so enrich the whole results tree once here too.
+      if (JASPWidgets.a11y && JASPWidgets.a11y.enrichActions)
+        JASPWidgets.a11y.enrichActions(analyses.$el);
+
       analyses.$el.css("opacity", 0);
       spacer.before(analyses.$el);
       analyses.$el.animate({ opacity: 1 }, 400, "easeOutCubic");
@@ -646,7 +664,9 @@ $(document).ready(function () {
         jasp.showAnalysesMenu(JSON.stringify(options));
         window.menuObject = obj;
       });
-    } else jaspWidget.model.set(analysis);
+    } else {
+      jaspWidget.model.set(analysis);
+    }
 
     jaspWidget.setHasReport(analysis.hasReport);
 

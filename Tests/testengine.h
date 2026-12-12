@@ -9,6 +9,8 @@ class DataSetPackage;
 class EngineSync;
 class Importer;
 class DataSet;
+class Filter;
+class VariableInfo;
 
 class TestEngine: public QObject
 {
@@ -16,9 +18,20 @@ class TestEngine: public QObject
 private slots:
     void    init();
 	void	cleanup();
-	void    testFilters();
-	void    initTestCase();
-	void    testComputedColumns();
+    void    testFilters();
+    void    testFilterThroughUIChain();
+    void    testReloadNeverReportsEmptyColumnNames();
+    void    initTestCase();
+    void    testComputedColumns();
+	void    testComputedColumnCascade();
+	void    testComputedDataSet();
+    void    testVariableInfoPerFilter();
+	void    testEngineRegistryPropagatesColumnMutations();
+	void	testScriptConstructorFuzz();
+	void	testQualifiedSliceReferencesEndToEnd();
+	void	testQualifiedConstructorReferencesEndToEnd();
+	void    testBatchAnalysis();
+	void    testBatchCreationGate();
 
 private:
 	EngineSync				*	_engines	= nullptr;

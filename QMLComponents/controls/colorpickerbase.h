@@ -15,10 +15,12 @@ public:
 
 	bool		isJsonValid(const Json::Value& value)		const	override;
 	Json::Value createJson()								const	override;
+	void		bindTo(const Json::Value& value)					override;
+	void		setUp()												override;
 	QString		value()										const;
 
-protected:
-	QString		_value;
+protected slots:
+	void		valueChangedSlot();
 };
 
 #endif // COLORPICKERBASE_H

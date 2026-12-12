@@ -59,18 +59,27 @@ private:
 	void 					receiveFilterByNameMessage(		const Json::Value & jsonRequest);
 	void					receiveAnalysisMessage(			const Json::Value & jsonRequest);
 	void					receiveComputeColumnMessage(	const Json::Value & jsonRequest);
+	void					receiveComputeDataSetMessage(	const Json::Value & jsonRequest);
 	void					receiveModuleRequestMessage(	const Json::Value & jsonRequest);
-	void					receiveReloadData();
 	void					receiveLogCfg(					const Json::Value & jsonRequest);
 	void					receiveSettings(				const Json::Value & jsonRequest);
 	void					absorbSettings(					const Json::Value & json);
 
 	void					runAnalysis();
-	void					runComputeColumn(	const std::string & computeColumnName,	const std::string & computeColumnCode,	columnType computeColumnType	);
-	void					runFilter(			const std::string & filter,				const std::string & generatedFilter,	int filterRequestId				);
-	void 					runFilterByName(	const std::string & name);
-	void					runRCode(			const std::string & rCode,				int rCodeRequestId,						bool whiteListed				);
-	void					runRCodeCommander(		  std::string   rCode																						);
+	void					runComputeColumn(	int dataSet,	const std::string & computeColumnName,	const std::string & computeColumnCode,	columnType computeColumnType,	const std::vector<int> & referencedFilterIds	);
+	void					runComputeDataSet(	int dataSet,	const std::string & computeCode,		int defaultInputFilterId,		const std::vector<int> & referencedFilterIds	);
+	void					runDefaultFilter(	int dataSet,	const std::string & filter,				const std::string & generatedFilter,	int filterRequestId,	const std::vector<int> & referencedFilterIds	);
+	void 					runFilterByName(	const std::string & name, int dataSet, int requestId = -1, const std::vector<int> & referencedFilterIds = {});
+	void					runRCode(			int dataSet,	const std::string & rCode,				int rCodeRequestId,						bool whiteListed				);
+	void					runRCodeCommander(	int dataSet,	std::string   rCode,				bool columnsByName														);
+
+	///< extract the transient `referencedFilterIds` sidecar of a filter/
+	///< compute request - the desktop's scan of the run's code (the grammar helpers). Consumed
+	///< HERE and only for slice materialization: it is never forwarded into anything R
+	///< evaluates (the R-visible code is built by rbridge_prepareSliceRunScript from the code
+	///< text alone), so the sidecar dies with the request json - the strip point for these
+	///< requests, mirroring the last-moment doctrine.
+	static	std::vector<int>	referencedFilterIdsFromRequest(const Json::Value & jsonRequest);
 
 	void					stopEngine();
 	void					pauseEngine(	const Json::Value & jsonRequest);
@@ -78,6 +87,7 @@ private:
 	void					sendEnginePaused();
 	void					sendEngineResumed(bool justReloadedData = false);
 	void					sendEngineLoadingData();
+	void					sendLoadingDataProgress(float progress);
 	void					sendEngineStopped();
 
 	void					saveImage();
@@ -86,7 +96,8 @@ private:
 	void					removeNonKeepFiles(const Json::Value & filesToKeepValue);
 
 	void					sendAnalysisResults();
-	void					sendFilterByNameDone(	const std::string & name, const std::string & errorMessage);
+	void					sendAbortAck();
+	void					sendFilterByNameDone(	const std::string & name, int dataSetId, const std::string & errorMessage, int requestId = -1);
 	void					sendFilterResult(		int filterRequestId);
 	void					sendFilterError(		int filterRequestId,	const std::string & errorMessage);
 	void					sendRCodeResult(		int rCodeRequestId,		const std::string & rCodeResult);
@@ -101,6 +112,7 @@ private: // Data:
 									_lastRequest			= engineState::initializing;
 	Status							_analysisStatus			= Status::empty;
 	int								_analysisRevision,
+									_analysisDataSetId		= -1,
 									_progress,
 									_ppi					= 96,
 									_numDecimals			= 3;
@@ -109,9 +121,11 @@ private: // Data:
 									_exactPValues			= false,
 									_normalizedNotation		= true,
 									_useThousandSeps		= false,
-									_analysisPreloadData;
+									_analysisPreloadData,
+									_analysisMultiDataSet	= false;	///< The analysis may run on multiple datasets; per-option .meta says which (see runAnalysis)
 	std::string						_analysisName,
 									_analysisTitle,
+									_analysisFilter,
 									_analysisDataKey,
 									_analysisResultsMeta,
 									_analysisStateKey,
@@ -121,12 +135,13 @@ private: // Data:
 									_analysisRFile			= "",
 									_dynamicModuleCall		= "",
 									_langR					= "en",
-									_qLocaleName			= "C";
+									_qLocaleName			= "C",
+									_currencyCode			= "",
+									_currencySymbol			= "";
 	Json::Value						_imageOptions,
 									_analysisOptions		= Json::nullValue,
 									_analysisResults;
 	ColumnEncoder::colsPlusTypes	_analysisColsTypes;
-
 
 };
 

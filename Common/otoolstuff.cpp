@@ -188,15 +188,30 @@ void _moduleLibraryFixer(const std::string & moduleLibraryPath, bool engineCall,
 
 				if (!stringUtils::startsWith(line, "@executable_path/../"))
 				{
+					bool prefixReplaced = false;
+
+					// JAGS 5 macOS installers place dylibs under /opt/jags/versions/jags/<ver>/lib/ (or /opt/jags/lib/)
+					if (stringUtils::startsWith(line, "/opt/jags/"))
+					{
+						size_t libPos = line.find("/lib/");
+						if (libPos != std::string::npos)
+						{
+							install_name_tool_cmd(line, stringUtils::replaceBy(framework_resources + "opt/jags" + line.substr(libPos), " ", "\\ "));
+							prefixReplaced = true;
+						}
+					}
 
 					// Replacing the known prefixes
 					// Loop in the reverse order since "/usr/local/lib/libjags" must be handled before "/usr/local/lib"
-					for(auto prefix = prefixes_map.rbegin(); prefix != prefixes_map.rend(); ++prefix)
+					if (!prefixReplaced)
 					{
-						if (stringUtils::startsWith(line, prefix->first))
+						for(auto prefix = prefixes_map.rbegin(); prefix != prefixes_map.rend(); ++prefix)
 						{
-							install_name_tool_cmd(line, stringUtils::replaceBy(prefix->second + line.substr(prefix->first.size()), " ", "\\ "));
-							break;
+							if (stringUtils::startsWith(line, prefix->first))
+							{
+								install_name_tool_cmd(line, stringUtils::replaceBy(prefix->second + line.substr(prefix->first.size()), " ", "\\ "));
+								break;
+							}
 						}
 					}
 

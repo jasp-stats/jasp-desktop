@@ -13,19 +13,21 @@ class DataLibraryListModel : public FileMenuBasicListModel
 	Q_OBJECT
 
 public:
-	explicit DataLibraryListModel(QObject *parent, DataLibraryBreadCrumbsListModel* crumbs);	
-	void setBreadCrumbsListModel (DataLibraryBreadCrumbsListModel *dataLibraryBreadCrumbsModel);
+	explicit DataLibraryListModel(FileMenuObject *parent, DataLibraryBreadCrumbsListModel* crumbs);
 	void refresh();
-
-signals:
-	void openFileEvent(FileEvent *event);
 
 public slots:
 	void changePath(const QString& name, const QString& path)	override;
 	void changePathCrumbIndex(const int& index)					override;
 	void openFile(const QString& path)							override;
 
+private slots:
+	void onEntriesReset();
+	void onEntriesReplaced(int first, int removedCount, int insertedCount);
+
 private:
+	void syncCrumbs();
+
 	DataLibraryFileSystem			*	_fsbmDataLibrary					= nullptr;
 	DataLibraryBreadCrumbsListModel *	_dataLibraryBreadCrumbsListModel	= nullptr;
 

@@ -1,6 +1,6 @@
 #include "jasptheme.h"
 #include "log.h"
-#include "utilities/qutils.h"
+#include "qutils.h"
 #include "preferencesmodelbase.h"
 #include <QFontDatabase>
 
@@ -447,6 +447,15 @@ void JaspTheme::setItemHoverColor(QColor itemHoverColor)
 
 	_itemHoverColor = itemHoverColor;
 	emit itemHoverColorChanged(_itemHoverColor);
+}
+
+void JaspTheme::setFindMatchColor(QColor findMatchColor)
+{
+	if (_findMatchColor == findMatchColor)
+		return;
+
+	_findMatchColor = findMatchColor;
+	emit findMatchColorChanged(_findMatchColor);
 }
 
 void JaspTheme::setItemSelectedColor(QColor itemSelectedColor)

@@ -1,9 +1,8 @@
 #include "currentfilelistmodel.h"
-#include "filesystementry.h"
 #include <QFileInfo>
 #include <QDir>
 
-CurrentFileListModel::CurrentFileListModel(QObject *parent)
+CurrentFileListModel::CurrentFileListModel(FileMenuObject *parent)
 	: FileMenuBasicListModel(parent, new CurrentFileFileSystem(parent))
 {
 	_openFileWhenClicked = false;
@@ -31,8 +30,5 @@ void CurrentFileListModel::openFile(const QString &path)
 	if (path.isEmpty())
 		return;
 
-	FileEvent *event = new FileEvent(this->parent(), FileEvent::FileSyncData);
-	event->setPath(path);
-
-	emit syncCurrentFile(event);
+	emit syncCurrentFile(path);
 }

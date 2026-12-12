@@ -5,36 +5,49 @@
 #include <json/json.h>
 #include <fstream>
 #include "gui/preferencesmodel.h"
+#include "gui/jaspConfiguration/jaspconfiguration.h"
 #include "log.h"
 #include "resultstesting/compareresults.h"
-
+#include "jsonutilities.h"
+#include "qutils.h"
 
 const std::string InstalledModules::settingsPath = "modules-settings.json";
+
+std::string InstalledModules::_versionAsString(const Json::Value& version) {
+	//Accepts every shape the bundle manager ever wrote: "0.99.0",
+	//{"Version": "0.99.0"}, [[0, 99, 0]] (rjson's rendering of a package_version)
+	//and [0, 99, 0].
+	if(version.isString())
+		return version.asString();
+
+	if(version.isObject()) //isMember throws on non-objects (jsoncpp find() asserts), so guard the type before asking
+		return version.isMember("Version") ? version["Version"].asString() : "";
+
+	if(!version.isArray())
+		return "";
+
+	const Json::Value& parts = version.size() > 0 && version[Json::UInt(0)].isArray() ? version[Json::UInt(0)] : version;
+
+	std::string strVersion;
+	for(Json::ArrayIndex i = 0; i < parts.size(); i++)
+		strVersion += parts[i].asString() + (i + 1 < parts.size() ? "." : "");
+	return strVersion;
+}
 
 void InstalledModules::parseModuleInfo(const std::string& path, InstalledModules::ModuleInfo& info) {
 	InstalledModules::ModuleInfo module;
 
 	std::ifstream in(path);
 	Json::Value root;
-	Json::Reader().parse(in, root);
+	Json::Reader reader;
+	bool parseOk = reader.parse(in, root);
+	
+	if(!parseOk)
+		throw std::runtime_error("Failed to parse manifest JSON: " + reader.getFormattedErrorMessages());
 
 	std::string strVersion = "";
-	if(root.isMember("version")) {
-		if(root["version"].isString()) {
-			strVersion = root["version"].asString();
-		}
-		else if(root["version"].isMember("Version")) {
-			strVersion = root["version"]["Version"].asString();
-		}
-		else {
-			Json::Value version = root["version"][0];
-			for(int i = 0; i < version.size(); i++) {
-				auto x = version[i];
-				strVersion =  strVersion + version[i].asString() + ".";
-			}
-			strVersion.pop_back();
-		}
-	}
+	if(root.isMember("version"))
+		strVersion = _versionAsString(root["version"]);
 
 	info.name = root["name"].asString();
 	info.version = BundleVersion(strVersion);
@@ -90,27 +103,42 @@ std::vector<InstalledModules::ModuleInfo> InstalledModules::getModules() {
 	std::string settings = AppDirs::bundledModulesDir().toStdString() + settingsPath;
 	std::ifstream in(settings);
 	Json::Value root;
-	Json::Reader().parse(in, root);
-	Json::Value commonNamesJson = root.get("common", Json::arrayValue),
-				extraNamesJson	= root.get("extra", Json::arrayValue);
-	if(!commonNamesJson.isArray())	commonNamesJson = Json::arrayValue;
-	if(!extraNamesJson.isArray())	extraNamesJson = Json::arrayValue;
-
-
+ 	Json::Reader().parse(in, root);
+ 	Json::Value						commonNamesJson = root.get("common", Json::arrayValue),
+ 									extraNamesJson	= root.get("extra", Json::arrayValue);
+ 	if(!commonNamesJson.isArray())	commonNamesJson = Json::arrayValue;
+ 	if(!extraNamesJson.isArray())	extraNamesJson	= Json::arrayValue;
+ 	
+ 	// Check if OverrideCommon is specified in configuration from toml
+ 	QStringList overrideCommonList = [&](const QStringList * ql) { return ql ? *ql : QStringList(); }(JASPConfiguration::getInstance()->getOverrideCommon());
+	
+	if(!overrideCommonList.isEmpty())
+	{
+		QStringList all		= tq(JsonUtilities::jsonStringArrayToVec(commonNamesJson));	
+		all.append(tq(JsonUtilities::jsonStringArrayToVec(extraNamesJson)));
+		all.sort();
+				
+		commonNamesJson.clear();
+		extraNamesJson.clear();
+		
+		commonNamesJson = JsonUtilities::vecToJsonArray(fq(overrideCommonList));
+		for(QString & n : all)
+			extraNamesJson.append(fq(n));
+	}
+	
 	std::vector<InstalledModules::ModuleInfo> orderedModules = {};
-	for(auto & name : commonNamesJson) {
+	for(auto & name : commonNamesJson) 
 		if(modules.find(name.asString()) != modules.end()) {
 			modules[name.asString()].common = true;
-			orderedModules.push_back(modules[name.asString()]);
-			modules.erase(name.asString());
+			orderedModules	.push_back(modules[name.asString()]);
+			modules			.erase(name.asString());
 		}
-	}
-	for(auto & name : extraNamesJson) {
+	
+	for(auto & name : extraNamesJson)
 		if(modules.find(name.asString()) != modules.end()) {
-			orderedModules.push_back(modules[name.asString()]);
-			modules.erase(name.asString());
+			orderedModules	.push_back(modules[name.asString()]);
+			modules			.erase(name.asString());
 		}
-	}
 
 	//insert leftover modules
 	for(auto& module : modules)

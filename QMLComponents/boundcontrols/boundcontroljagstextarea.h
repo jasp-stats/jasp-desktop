@@ -22,6 +22,8 @@
 #include "boundcontroltextarea.h"
 #include <QSet>
 
+class ColumnEncoder;
+
 class BoundControlJAGSTextArea : public BoundControlTextArea
 {
 public:
@@ -33,7 +35,13 @@ public:
 
 	void		checkSyntax()											override;
 
+protected:
+	///< single live-state builder behind checkSyntax's write. The generators read
+	/// the committed result through BoundControlTextArea::_appliedValue (commit-on-apply).
+	Json::Value	liveBoundValue()										const;
+
 private:
+
 	std::set<std::string>		_usedColumnNames;
 	QSet<QString>				_usedParameters;
 	QString						_textEncoded;

@@ -1,6 +1,7 @@
 #include "languagemodel.h"
-#include "utilities/qutils.h"
+#include "qutils.h"
 #include "utilities/settings.h"
+#include "utilities/currencytable.h"
 #include "resultstesting/compareresults.h"
 #include "results/resultsjsinterface.h"
 #include "modules/dynamicmodule.h"
@@ -8,6 +9,7 @@
 #include "columnutils.h"
 #include <QDirIterator>
 #include <QDebug>
+#include <optional>
 #include "dirs.h"
 #include <QDir>
 #include "log.h"
@@ -34,9 +36,13 @@ QMap<QString, bool> LanguageModel::LanguageInfo::_allowedLanguages =
 	{ "ta"		,	true	},
 	{ "tr"		,	true	},
 	{ "eu"		,	true	},
+	{ "ar"		,	true	},
+	{ "fa"		,	true	},
 	{ "id"		,	false	},
 	{ "ru"		,	false	},
-	{ "it"		,	false	},{ "hu"		,	false	},{ "ar"		,	false	}
+	{ "it"		,	false	},
+	{ "hu"		,	false	},
+	{ "bo"		,	false	}
 };
 
 QString LanguageModel::LanguageInfo::_incompleteFlag = "(incomplete)";
@@ -89,6 +95,9 @@ void LanguageModel::initialize()
 	_currentAltLanguage		= Settings::value(Settings::ALT_LOCALE_LANGUAGE		).toString();
 	_currentAltTerritory	= Settings::value(Settings::ALT_LOCALE_REGION		).toString();
 	_useThousandSeps		= Settings::value(Settings::USE_THOUSAND_SEPARATORS	).toBool();
+	_currencyOverride		= Settings::value(Settings::CURRENCY_OVERRIDE		).toBool();
+	_currencyCode			= Settings::value(Settings::CURRENCY_CODE			).toString();
+	_currencySymbol			= Settings::value(Settings::CURRENCY_SYMBOL			).toString();
 	
 	fillAltOptions();
 	
@@ -99,6 +108,7 @@ void LanguageModel::initialize()
 		_useThousandSeps		= false;
 		_currentAltLanguage		= _defaultLocale.nativeLanguageName();
 		_currentAltTerritory	= _defaultLocale.nativeTerritoryName();
+		_currencyOverride		= false; //the results tests need one currency: the one the locale brings
 	}
 	
 	if (!LanguageInfo::isLanguageAllowed(_currentLanguageCode)) 
@@ -141,6 +151,93 @@ void LanguageModel::fillAltOptions()
 	fillAltTerritories();
 }
 
+QStringList LanguageModel::languageEntryNames() const
+{
+	QStringList entryNames;
+
+	for(const auto & codeAndInfo : _languages)	//A std::map keyed on the language code, so this comes out in the same order as the model behind the preferences
+		entryNames.push_back(codeAndInfo.second.entryName);
+
+	return entryNames;
+}
+
+QLocale LanguageModel::localeForEntryName(const QString & entryName) const
+{
+	for(const auto & codeAndInfo : _languages)
+		if(codeAndInfo.second.entryName == entryName)
+			return codeAndInfo.second.locale;
+
+	return _defaultLocale;
+}
+
+QString LanguageModel::entryNameForLocale(const QLocale & locale) const
+{
+	//Chinese is offered twice (zh_Hans and zh_Hant), so the script gets to decide before the language alone does
+	for(const auto & codeAndInfo : _languages)
+		if(codeAndInfo.second.locale.language() == locale.language() && codeAndInfo.second.locale.script() == locale.script())
+			return codeAndInfo.second.entryName;
+
+	for(const auto & codeAndInfo : _languages)
+		if(codeAndInfo.second.locale.language() == locale.language())
+			return codeAndInfo.second.entryName;
+
+	return "";	//JASP is not translated into this language, so the preferences do not offer it either
+}
+
+QStringList LanguageModel::territoriesForLanguage(const QString & nativeLanguageName) const
+{
+	const QLocale::Language languageChosen = _nativeLanguageNameToEnum.count(nativeLanguageName) ? _nativeLanguageNameToEnum.at(nativeLanguageName) : _defaultLocale.language();
+
+	QSet<QString> nativeTerritoryNames;
+
+	for(const QLocale & l : QLocale::matchingLocales(languageChosen, QLocale::AnyScript, QLocale::AnyTerritory))
+		nativeTerritoryNames.insert(l.nativeTerritoryName());
+
+	nativeTerritoryNames.remove("");
+
+	QStringList territories(nativeTerritoryNames.begin(), nativeTerritoryNames.end());
+
+	std::sort(territories.begin(), territories.end(), [](const QString & l, const QString & r)
+	{
+		return l.toLower() < r.toLower();
+	});
+
+	return territories;
+}
+
+QLocale LanguageModel::localeForNames(const QString & nativeLanguageName, const QString & nativeTerritoryName) const
+{
+	const QLocale::Language	languageChosen	= _nativeLanguageNameToEnum.count(nativeLanguageName) ? _nativeLanguageNameToEnum.at(nativeLanguageName) : _defaultLocale.language();
+	const QLocale			byDefault		= QLocale(languageChosen);
+	std::optional<QLocale>	named;
+
+	//Some names stand for a single territory ("español de México", "British English"), so the name decides first: in the territory
+	//asked for when it goes by that name there, else the default of the language when that one does, else wherever it goes by that name.
+	for(const QLocale & l : QLocale::matchingLocales(languageChosen, QLocale::AnyScript, QLocale::AnyTerritory))
+		if(l.nativeLanguageName() == nativeLanguageName)
+		{
+			if(l.nativeTerritoryName() == nativeTerritoryName)
+				return l;
+
+			if(!named)
+				named = l;
+		}
+
+	if(byDefault.nativeLanguageName() == nativeLanguageName)
+		return byDefault;
+
+	return named ? *named : localeForTerritory(languageChosen, nativeTerritoryName);
+}
+
+QLocale LanguageModel::localeForTerritory(QLocale::Language language, const QString & nativeTerritoryName) const
+{
+	for(const QLocale & l : QLocale::matchingLocales(language, QLocale::AnyScript, QLocale::AnyTerritory))
+		if(l.nativeTerritoryName() == nativeTerritoryName)
+			return l;
+
+	return QLocale(language);
+}
+
 void LanguageModel::fillAltTerritories()
 {
 	QLocale::Language languageChosen = _currentAltLanguage == "" ? _defaultLocale.language() : _nativeLanguageNameToEnum[_currentAltLanguage];
@@ -152,29 +249,24 @@ void LanguageModel::fillAltTerritories()
 	
 	bool				previouslyChosenTerritoryFound	= false;
 	QLocale::Territory	prevTer							= _nativeTerritoryNameToEnum.count(_currentAltTerritory) ? _nativeTerritoryNameToEnum.at(_currentAltTerritory) : QLocale::Territory::AnyTerritory;
-	
-			
-	QSet<QString> nativeTerritoryNames;
+
+	//At startup the map is still empty and _currentAltTerritory comes from the settings, named in the chosen language
+	if(prevTer == QLocale::Territory::AnyTerritory)
+		for(const QLocale & l : languageLocales)
+			if(l.nativeTerritoryName() == _currentAltTerritory)
+				prevTer = l.territory();
+
 	_nativeTerritoryNameToEnum.clear();
 
 	for(QLocale & l : languageLocales)
 	{
-		QString territory = l.nativeTerritoryName();
-		
-		nativeTerritoryNames.insert(territory);
-		_nativeTerritoryNameToEnum [territory] = l.territory();
+		_nativeTerritoryNameToEnum [l.nativeTerritoryName()] = l.territory();
 		
 		if(prevTer == l.territory())		
 			previouslyChosenTerritoryFound	= true;
 	}
 	
-	nativeTerritoryNames.remove("");
-	_altTerritories = QStringList(nativeTerritoryNames.begin(), nativeTerritoryNames.end());
-	
-	std::sort(_altTerritories.begin(), _altTerritories.end(), [](const QString & l, const QString & r)
-	{
-		return l.toLower() < r.toLower();
-	});
+	_altTerritories = territoriesForLanguage(_currentAltLanguage == "" ? _defaultLocale.nativeLanguageName() : _currentAltLanguage);
 	
 	emit altTerritoriesChanged();
 	
@@ -227,8 +319,9 @@ QHash<int, QByteArray> LanguageModel::roleNames() const
 }
 
 void LanguageModel::setCurrentLanguage(QString language)
-{	
-	if(resultXmlCompare::compareResults::theOne()->testMode())
+{
+	//The setters here keep their own copy of the setting, so one that an admin enforced would hold until the next start
+	if(resultXmlCompare::compareResults::theOne()->testMode() || Settings::isForced(Settings::PREFERRED_LANGUAGE))
 		return;
 	
 	QString languageCode = language.split(" ")[0];
@@ -247,7 +340,7 @@ void LanguageModel::setDefaultLocaleFromCurrent()
 {
 	setAlternativeLocaleStatic();
 	
-	QColumnUtils::setCallbacksAndDefaultLocale(currentLocale(), useThousandSeps());
+	QColumnUtils::setCallbacksAndDefaultLocale(currentLocale(), useThousandSeps(), currencySymbol());
 	
 	emit currentLocaleChanged(currentLocale().bcp47Name(), useThousandSeps());
 	emit exampleFormattingChanged();
@@ -260,6 +353,7 @@ void LanguageModel::refreshAll()
 	ResultsJsInterface::singleton()->setResultsLoaded(false);	//So that javascript starts queueing any Js (such as title changed of an analysis) until the page is reloaded
 	
 	setDefaultLocaleFromCurrent();
+	_emitCurrencyChanged();										//the currency belonging to the locale may have changed as well
 
 	//On linux it somehow ignores the newer settings, so instead of pausing we kill the engines... https://github.com/jasp-stats/jasp-test-release/issues/1046
 	//But I do not know if it necessary, because the modules-translations aren't working.
@@ -290,7 +384,7 @@ void LanguageModel::refreshAll()
 
 void LanguageModel::setUseAlternativeLocale(bool useIt)
 {
-	if(_useAlternativeLocale == useIt || resultXmlCompare::compareResults::theOne()->testMode())
+	if(_useAlternativeLocale == useIt || resultXmlCompare::compareResults::theOne()->testMode() || Settings::isForced(Settings::USE_ALT_LOCALE))
 		return;
 		
 	_useAlternativeLocale = useIt;
@@ -487,16 +581,19 @@ QString LanguageModel::currentAltLanguage() const
 
 void LanguageModel::setCurrentAltLanguage(const QString &newCurrentAltLanguage)
 {
-	if (_currentAltLanguage == newCurrentAltLanguage)
+	if (_currentAltLanguage == newCurrentAltLanguage || Settings::isForced(Settings::ALT_LOCALE_LANGUAGE))
 		return;
 	
 	_currentAltLanguage = newCurrentAltLanguage;
 	emit currentAltLanguageChanged();
 	
 	Settings::setValue(Settings::ALT_LOCALE_LANGUAGE, _currentAltLanguage);
-		
+
 	fillAltTerritories();
-	
+
+	//fillAltTerritories() may pick another territory, or the same one under this language's name, so store that too
+	Settings::setValue(Settings::ALT_LOCALE_REGION, _currentAltTerritory);
+
 	refreshAll();
 }
 
@@ -515,7 +612,7 @@ QString LanguageModel::exampleFormatting() const
 	examples.push_back(QColumnUtils::doubleToString(1.234567890));
 	examples.push_back(QColumnUtils::doubleToString(12345.67890));
 	examples.push_back(QColumnUtils::doubleToString(1234567890));
-	examples.push_back(QColumnUtils::currencyString(10000000.10, "€"));
+	examples.push_back(QColumnUtils::currencyString(10000000.10, currencySymbol()));
 	
 	return examples.join("\n");
 	
@@ -523,7 +620,7 @@ QString LanguageModel::exampleFormatting() const
 
 void LanguageModel::setCurrentAltTerritory(const QString &newCurrentAltTerritory)
 {
-	if (_currentAltTerritory == newCurrentAltTerritory)
+	if (_currentAltTerritory == newCurrentAltTerritory || Settings::isForced(Settings::ALT_LOCALE_REGION))
 		return;
 	
 	_currentAltTerritory = newCurrentAltTerritory;
@@ -541,7 +638,7 @@ bool LanguageModel::useThousandSeps() const
 
 void LanguageModel::setUseThousandSeps(bool newUseThousandSeps)
 {
-	if (_useThousandSeps == newUseThousandSeps)
+	if (_useThousandSeps == newUseThousandSeps || Settings::isForced(Settings::USE_THOUSAND_SEPARATORS))
 		return;
 	
 	_useThousandSeps = newUseThousandSeps;
@@ -551,4 +648,105 @@ void LanguageModel::setUseThousandSeps(bool newUseThousandSeps)
 	Settings::setValue(Settings::USE_THOUSAND_SEPARATORS, _useThousandSeps);
 	
 	refreshAll();
+}
+
+QString LanguageModel::currencyCode() const
+{
+	return _currencyOverride ? _currencyCode : currentLocale().currencySymbol(QLocale::CurrencyIsoCode);
+}
+
+QString LanguageModel::currencySymbol() const
+{
+	return _currencyOverride ? _currencySymbol : currentLocale().currencySymbol();
+}
+
+void LanguageModel::_emitCurrencyChanged()
+{
+	//Re-arm the formatting callbacks as well, so that QColumnUtils::currencyString without a symbol uses the currency chosen here
+	QColumnUtils::setCallbacksAndDefaultLocale(currentLocale(), useThousandSeps(), currencySymbol());
+	
+	emit currencyChanged(currencyCode(), currencySymbol());
+	emit exampleFormattingChanged();
+}
+
+void LanguageModel::setCurrencyOverride(bool overrideIt)
+{
+	if (_currencyOverride == overrideIt || resultXmlCompare::compareResults::theOne()->testMode() || Settings::isForced(Settings::CURRENCY_OVERRIDE))
+		return;
+	
+	//The locale's currency, read before the override flips on: currencyCode()/currencySymbol() answer the override once it is set
+	const QString	derivedCode		= currencyCode(),
+					derivedSymbol	= currencySymbol();
+	
+	_currencyOverride = overrideIt;
+	
+	if(_currencyOverride)
+	{
+		//Seed the fields with the currency the locale brings, so the user starts editing from there
+		_currencyCode		= derivedCode;
+		_currencySymbol		= derivedSymbol;
+		
+		Settings::setValue(Settings::CURRENCY_CODE,		_currencyCode);
+		Settings::setValue(Settings::CURRENCY_SYMBOL,	_currencySymbol);
+	}
+	
+	Settings::setValue(Settings::CURRENCY_OVERRIDE, _currencyOverride);
+	
+	emit currencyOverrideChanged(_currencyOverride);
+	_emitCurrencyChanged();
+}
+
+bool LanguageModel::setCurrencyCode(const QString & newCode)
+{
+	if(!_currencyOverride || Settings::isForced(Settings::CURRENCY_CODE))
+		return false;
+	
+	const QString code = newCode.trimmed().toUpper();
+	
+	if(code == _currencyCode)
+		return true;
+	
+	if(!CurrencyTable::isValidCode(code))
+		return false;
+	
+	_currencyCode	= code;
+	_currencySymbol	= CurrencyTable::symbolForCode(code);
+	
+	Settings::setValue(Settings::CURRENCY_CODE,		_currencyCode);
+	Settings::setValue(Settings::CURRENCY_SYMBOL,	_currencySymbol);
+	
+	_emitCurrencyChanged();
+	
+	return true;
+}
+
+bool LanguageModel::setCurrencySymbol(const QString & newSymbol)
+{
+	if(!_currencyOverride || Settings::isForced(Settings::CURRENCY_SYMBOL))
+		return false;
+	
+	const QString symbol = newSymbol.trimmed();
+	
+	if(symbol.isEmpty())
+		return false;
+	
+	if(symbol == _currencySymbol)
+		return true;
+	
+	_currencySymbol = symbol;
+	
+	//When the symbol belongs to a known currency the code follows it, when it is shared by several (like "$") or unknown the code stays
+	const QString code = CurrencyTable::codeForSymbol(symbol);
+	
+	if(!code.isEmpty() && code != _currencyCode)
+	{
+		_currencyCode = code;
+		Settings::setValue(Settings::CURRENCY_CODE, _currencyCode);
+	}
+	
+	Settings::setValue(Settings::CURRENCY_SYMBOL, _currencySymbol);
+	
+	_emitCurrencyChanged();
+	
+	return true;
 }

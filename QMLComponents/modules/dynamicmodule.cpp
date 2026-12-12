@@ -19,20 +19,21 @@
 
 #include "log.h"
 #include <QThread>
+#include "qutils.h"
 #include <iostream>
 #include <QQmlContext>
 #include <QQmlIncubator>
 #include "dynamicmodule.h"
 #include <QRegularExpression>
-#include "utilities/qutils.h"
 #include "utilities/extractarchive.h"
-#include "upgrader/upgrades.h"
-#include "utilities/appdirs.h"
 #include "utilities/messageforwarder.h"
 #include "description/description.h"
+#include "datalibrary/datalibrarydescription.h"
+#include "upgrader/upgrades.h"
+#include "utilities/appdirs.h"
 #include "utilities/qmlutils.h"
-#include "utilities/qutils.h"
 #include "preferencesmodelbase.h"
+#include "appinfo.h"
 
 #ifdef __APPLE__
 #include "otoolstuff.h"
@@ -78,33 +79,8 @@ QFileInfo DynamicModule::developmentModuleFolder()
 	return QFileInfo(AppDirs::userModulesDir() + QString::fromStdString(defaultDevelopmentModuleName()) + "/");
 }
 
-void DynamicModule::developmentModuleFolderCreate()
-{
-	if(developmentModuleFolder().dir().exists()) return;
-
-	QDir(AppDirs::userModulesDir()).mkpath(QString::fromStdString(defaultDevelopmentModuleName()));
-}
-
-///This constructor is meant specifically for the development module and only *it*!
-DynamicModule::DynamicModule(QObject * parent, QQmlContext * context) : QObject(parent), _isDeveloperMod(true)
-{
-	_modulePackage	= PreferencesModelBase::preferences()->developerMode();
-	_moduleFolder	= developmentModuleFolder();
-
-					_name = extractPackageNameFromFolder(context, _modulePackage);
-	if(_name == "") _name = defaultDevelopmentModuleName();
-
-	Log::log() << "Development Module is constructed with name: '" << _name << "' and will be installed to '" << _moduleFolder.absoluteFilePath().toStdString() << "' from source dir: '" << _modulePackage << "'" << std::endl;
-
-	_developmentModuleName = _name;
-
-	loadDescriptionFromFolder(context, _modulePackage);
-	loadDESCRIPTION(tq(getDESCRIPTIONFromFolder(_modulePackage)));
-}
-
-
 ///This constructor is meant specifically for the development module from a libpath, or for loading a module from source
-DynamicModule::DynamicModule(QObject * parent, QQmlContext * context, QString libpath, bool isDevMod ) : QObject(parent), _isDeveloperMod(isDevMod), _isLibpathDevMod(isDevMod), _isSource(!isDevMod)
+DynamicModule::DynamicModule(QObject * parent, QQmlContext * context, QString libpath, bool isDevMod ) : QObject(parent), _isDeveloperMod(isDevMod), _isSource(!isDevMod)
 {
 	if (isDevMod)
 	{
@@ -147,7 +123,7 @@ void DynamicModule::initialize(QQmlContext * context)
 	setInitialized(true);
 	auto checkForExistence = [&](std::string name, bool isFile = false, bool searchInRootFolder = false)
 	{
-		QString modPath		= _moduleFolder.absolutePath() + (isSource() ? (searchInRootFolder ? "" : "/inst") : ("/" + nameQ())) + "/" + QString::fromStdString(name);
+		QString		modPath	= instFilePath(tq(name), searchInRootFolder);
 		QFileInfo checkInfo(modPath);
 
 		std::string errorMsg = "";
@@ -348,7 +324,8 @@ Upgrades * DynamicModule::instantiateUpgradesQml(QQmlContext* context, const QSt
 
 	//Log::log() << "Dynamic module " << moduleName << " got upgrades? " << ( upgrades ? "yes!" : "no...") << std::endl;
 
-	upgrades->setModule(tq(moduleName));
+	if(upgrades)
+		upgrades->setModule(tq(moduleName));
 
 	return upgrades;
 }
@@ -364,14 +341,44 @@ void DynamicModule::loadDescriptionQml(QQmlContext * context, const QString & de
 	description->setDynMod(this);
 
 	loadInfoFromDescriptionItem(description);
+
+	checkJaspVersion();
+}
+
+bool DynamicModule::isCompatibleWithJasp(const Version & jaspVersion) const
+{
+	return	(_minJaspVersion.isEmpty() || _minJaspVersion <= jaspVersion) &&
+			(_maxJaspVersion.isEmpty() || jaspVersion <= _maxJaspVersion);
+}
+
+void DynamicModule::checkJaspVersion() const
+{
+	if(isCompatibleWithJasp(AppInfo::version))
+		return;
+
+	QString required;
+
+	if		(!_minJaspVersion.isEmpty() && !_maxJaspVersion.isEmpty())	required = tr("JASP %1 up to and including %2").arg(tq(_minJaspVersion.asString())).arg(tq(_maxJaspVersion.asString()));
+	else if	(!_minJaspVersion.isEmpty())								required = tr("JASP %1 or newer").arg(tq(_minJaspVersion.asString()));
+	else																required = tr("JASP %1 or older").arg(tq(_maxJaspVersion.asString()));
+
+	throw ModuleException(name(), fq(tr("This module requires %1, but this is JASP %2.").arg(required).arg(tq(AppInfo::version.asString()))));
 }
 
 void DynamicModule::loadUpgradesQML(QQmlContext * context, const QString & upgradesTxt, const QUrl & url)
 {
+	Upgrades::takeLoadErrors(); //Nothing left over from an earlier failed load should end up in this one
+
 	Upgrades * upgrades = instantiateUpgradesQml(context, upgradesTxt, url, name());
 
 	if(!upgrades)
 		throw ModuleException(name(), getQmlUpgradesFilename() + " could not be instantiated!\nIt must have Upgrades item as root and, well not contain any errors.\nCheck the log for more details.");
+
+	//The errors found while creating the QML, see Upgrades::addLoadError
+	QStringList loadErrors = tq(Upgrades::takeLoadErrors());
+
+	if(loadErrors.size())
+		throw ModuleException(name(), fq(loadErrors.join("\n")));
 
 	_upgrades = upgrades;
 }
@@ -381,12 +388,58 @@ bool DynamicModule::hasUpgradesToApply(const std::string & function, const Versi
 	return _upgrades != nullptr && _upgrades->hasUpgradesToApply(function, version);
 }
 
-void DynamicModule::applyUpgrade(const std::string	& function,	const Version & version, Json::Value & analysesJson, UpgradeMsgs & msgs, StepsTaken & stepsTaken)
+void DynamicModule::applyUpgrade(const std::string	& function,	const Version & version, Json::Value & analysesJson, UpgradeMsgs & msgs, StepsTaken & stepsTaken, bool sparseOptions)
 {
 	if(!analysesJson.isMember("dynamicModule"))
 		analysesJson["dynamicModule"] = asJsonForJaspFile(function);
-	
-	_upgrades->applyUpgrade(function, version, analysesJson, msgs, stepsTaken);
+
+	_upgrades->applyUpgrade(function, version, analysesJson, msgs, stepsTaken, sparseOptions);
+}
+
+bool DynamicModule::upgradeOptions(std::string & function, const Version & fromVersion, Json::Value & options, UpgradeMsgs & msgs)
+{
+	if(!_upgrades)
+		return false;
+
+	//The Upgrade items work on an analysis as it is stored in a jasp file, so give them one:
+	Json::Value analysisJson(Json::objectValue);
+
+	analysisJson["name"]							= function;
+	analysisJson["options"]							= options;
+	analysisJson["dynamicModule"]					= asJsonForJaspFile(function);
+	analysisJson["dynamicModule"]["moduleVersion"]	= fromVersion.asString();
+
+	StepsTaken	stepsTaken; //Upgrade::applyUpgrade throws when it would take a step for the second time
+	Version		version		= fromVersion;
+	const bool	hadMeta		= options.isMember(".meta");
+
+	while(hasUpgradesToApply(function, version))
+	{
+		applyUpgrade(function, version, analysisJson, msgs, stepsTaken, true); //R syntax only gives the options that differ from the defaults
+
+		function	= analysisJson["dynamicModule"]["analysisEntry"].asString();
+		version		= Version(analysisJson["dynamicModule"]["moduleVersion"].asString());
+	}
+
+	//These are only meant for the log, see Upgrader::_upgradeOptionsFromJaspFile
+	if(msgs.count(logId))
+	{
+		for(const std::string & optionLog : msgs[logId])
+			Log::log() << optionLog << std::endl;
+
+		msgs.erase(logId);
+	}
+
+	if(stepsTaken.empty())
+		return false;
+
+	options = analysisJson["options"];
+
+	//Upgrade::applyUpgrade also tries each change on .meta, which makes one up when there was none (as in options that come from R syntax)
+	if(!hadMeta)
+		options.removeMember(".meta");
+
+	return true;
 }
 
 void DynamicModule::loadInfoFromDescriptionItem(Description * description)
@@ -396,14 +449,16 @@ void DynamicModule::loadInfoFromDescriptionItem(Description * description)
 
 	_description = description;
 
-	if(_name != fq(description->name()))
-		Log::log() << "Description has different name (" << description->name() << ") from DynMod (" << _name << ")" << std::endl;
+	//if(_name != fq(description->name()))
+		//Log::log() << "Description has different name (" << description->name() << ") from DynMod (" << _name << ")" << std::endl;
 
 	const std::string oldTitle		= _title;
 
 	_title							= fq(description->title());
 	_icon							= fq(description->icon());
 	_hasWrappers					= description->hasWrappers();
+	_minJaspVersion					= description->minJaspVersion();
+	_maxJaspVersion					= description->maxJaspVersion();
 
 	for(auto * menuEntry : _menuEntries)
 		delete menuEntry;
@@ -434,6 +489,7 @@ Json::Value	DynamicModule::requestJsonForPackageLoadingRequest()
 	requestJson["moduleRequest"]	= moduleStatusToString(moduleStatus::loading);
 	requestJson["moduleName"]		= _name;
 	requestJson["moduleLibPaths"]   =  getLibPathsToUse();
+	requestJson["modulePkgMap"]	=  getPkgMapToUse();
 	requestJson["moduleCode"]		= generateModuleLoadingR();
 
 	return requestJson;
@@ -441,7 +497,61 @@ Json::Value	DynamicModule::requestJsonForPackageLoadingRequest()
 
 std::string DynamicModule::getLibPathsToUse() const
 {
-	return "c('" + moduleRLibrary().toStdString() + "', '" + AppDirs::rHome().toStdString() + "/library')";
+	//The module's own library dir comes first: for bundled modules it is the module_libs entry in
+	//the install tree, for user-installed ones their entry in the user modules dir. Then follow any
+	//direct binary_pkgs/<hash>/<pkg> libpaths from the module's own manifest (AppDirs::moduleExtraLibPaths):
+	//these serve every plain R dep, so module_libs entries only carry real copies of the module package
+	//and its JASP-module deps (their QML is imported positionally) (jasp-issues#4586). R's own library
+	//goes last so module-pinned versions win over it.
+	QStringList libPaths;
+	libPaths << moduleRLibrary();
+	libPaths << AppDirs::moduleExtraLibPaths(moduleRLibrary(), QString::fromStdString(_name));
+	libPaths << (AppDirs::rHome() + "/library");
+
+	std::string rVector = "c(";
+	for (int i = 0; i < libPaths.size(); i++)
+	{
+		if (i > 0)
+			rVector += ", ";
+		rVector += "'" + libPaths.at(i).toStdString() + "'";
+	}
+	rVector += ")";
+
+	return rVector;
+}
+
+std::string DynamicModule::getPkgMapToUse() const
+{
+	//Named R character vector pkg => lib dir ("c('abind'='...', ...)"), or "character(0)" when the
+	//module has no micro-libraries (non-Windows, or an old-layout install). Sent once with the
+	//module-load request; the engine stores it in options(JASP.find.package.map) and installs a thin
+	//find.package fast-path so package lookups skip the sweep across all ~300-400 libpaths
+	//(see AppDirs::modulePkgMap and windows-binary-pkgs-libpaths.md).
+	const auto &	pkgMap = AppDirs::modulePkgMap(moduleRLibrary(), QString::fromStdString(_name));
+
+	if (pkgMap.isEmpty())
+		return "character(0)";
+
+	std::string rVector = "c(";
+	for (int i = 0; i < pkgMap.size(); i++)
+	{
+		if (i > 0)
+			rVector += ", ";
+		rVector += "'" + pkgMap.at(i).first.toStdString() + "'='" + pkgMap.at(i).second.toStdString() + "'";
+	}
+	rVector += ")";
+
+	return rVector;
+}
+
+void DynamicModule::setIsCommon(bool common)
+{
+	if(_isCommon == common)
+		return;
+	
+	_isCommon = common;
+	
+	emit isCommonChanged(_isCommon);
 }
 
 
@@ -495,10 +605,8 @@ std::string DynamicModule::generateModuleUninstallingR()
 
 std::string DynamicModule::moduleInstFolder() const
 {
-	//Because in a developer mod everything is loaded directly from the source folder we give an actual inst folder:
-	if(_isDeveloperMod && !_isLibpathDevMod) return _modulePackage + "/inst";
-	//But after install this is in a R-library and therefore there is no more inst folder:
-	else				return moduleRLibrary().toStdString() + "/" + _name + "/";
+	//A module is loaded from an R-library and therefore there is no more inst folder:
+	return moduleRLibrary().toStdString() + "/" + _name + "/";
 }
 
 std::string	DynamicModule::qmlFilePath(const std::string & qmlFileName)	const
@@ -516,10 +624,14 @@ std::string DynamicModule::iconFolder() const
 	return moduleInstFolder() + "/icons/";
 }
 
-std::string DynamicModule::rModuleCall(const std::string &function) const
+std::string DynamicModule::rModuleCall( const std::string & function) const
 {
-	return ".libPaths(" + getLibPathsToUse()  + ");\n"
-			+ _name + "::" + function;
+	//The engine session already carries the module's .libPaths() from its moduleLoadRequest, and
+	//nothing resets them mid-session (a respawned engine re-loads the module first), so re-sending
+	//the ~400-entry vector on every analysis call was pure waste — and the reason AppDirs cached
+	//libpaths/map results, which in turn served stale entries after in-session reinstalls.
+	//Those caches are gone; this is only ever evaluated in an engine that has loaded the module.
+	return _name + "::" + function;
 }
 
 std::string	DynamicModule::iconFilePath(std::string whichIcon)	const
@@ -532,6 +644,80 @@ std::string	DynamicModule::iconFilePath(std::string whichIcon)	const
 QString DynamicModule::helpFolderPath() const
 {
 	return tq(moduleInstFolder() + "/help/");
+}
+
+QString DynamicModule::instFilePath(const QString & name, bool searchInRootFolder) const
+{
+	// The files of a module from source are in inst/, those of an installed package (e.g. the one covr tests) at its root
+	const bool	inInst	= isSource() && !searchInRootFolder && QFileInfo(_moduleFolder.absolutePath() + "/inst").isDir();
+
+	return _moduleFolder.absolutePath() + (isSource() ? (inInst ? "/inst" : "") : ("/" + nameQ())) + "/" + name;
+}
+
+const QString & DynamicModule::dataLibraryFolder() const
+{
+	if(!_dataLibraryFolderSet && initialized())
+	{
+		const QFileInfo dataLibraryFile(instFilePath(getQmlDataLibraryFilename()));
+
+		_dataLibraryFolder		= dataLibraryFile.isFile() ? dataLibraryFile.canonicalPath() : "";
+		_dataLibraryFolderSet	= true;
+	}
+
+	return _dataLibraryFolder;
+}
+
+///Loads the DataLibrary.qml of the module the first time it is asked, it describes the examples of the module in the Data Library
+DataLibraryDescription * DynamicModule::dataLibrary(QQmlContext * context)
+{
+	if(_dataLibraryLoadTried || !context)
+		return _dataLibrary;
+
+	_dataLibraryLoadTried = true;
+
+	if(!hasDataLibrary())
+		return nullptr;
+
+	const QString dataLibraryFile = dataLibraryFolder() + "/" + getQmlDataLibraryFilename();
+
+	try
+	{
+		QObject * obj	= instantiateQml(QUrl::fromLocalFile(dataLibraryFile), _name, context);
+		_dataLibrary	= qobject_cast<DataLibraryDescription *>(obj);
+
+		if(!_dataLibrary)
+		{
+			Log::log() << getQmlDataLibraryFilename() << " of module " << _name << " should have DataLibrary as root item." << std::endl;
+			delete obj;
+			return nullptr;
+		}
+	}
+	catch(std::runtime_error & error)
+	{
+		Log::log() << "Loading " << getQmlDataLibraryFilename() << " of module " << _name << " failed: " << error.what() << std::endl;
+		return nullptr;
+	}
+
+	_dataLibrary->setParent(this);
+	_dataLibrary->setFolder(dataLibraryFolder());
+
+	connect(_dataLibrary, &DataLibraryDescription::changed, this, &DynamicModule::dataLibraryChanged);
+
+	return _dataLibrary;
+}
+
+void DynamicModule::resetDataLibrary()
+{
+	_dataLibraryFolderSet = false;
+
+	if(!_dataLibraryLoadTried)
+		return;
+
+	delete _dataLibrary;
+	_dataLibrary			= nullptr;
+	_dataLibraryLoadTried	= false;
+
+	emit dataLibraryChanged();
 }
 
 
@@ -693,6 +879,7 @@ void DynamicModule::reloadDescription(QQmlContext * context)
 		std::string folder = fq(_moduleFolder.absoluteFilePath() + "/" + nameQ() + "/");
 		loadDescriptionFromFolder(context, folder, false);
 		loadDESCRIPTION(tq(getDESCRIPTIONFromFolder(folder)));
+		resetDataLibrary(); //It will be reloaded when the Data Library asks for it
 	}
 	catch(std::runtime_error e) { return; } //If it doesnt work then never mind.
 }

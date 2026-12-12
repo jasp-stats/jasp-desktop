@@ -18,6 +18,8 @@
 #include "rbridge.h"
 #include <json/json.h>
 #include "dataset.h"
+#include "sorteddata.h"
+#include "filter.h"
 #include "appinfo.h"
 #include "tempfiles.h"
 #include "log.h"
@@ -45,6 +47,15 @@ std::string						computedColumnFilter	= "";
 
 char** rbridge_getLabels(const Labels &levels, size_t &nbLevels);
 char** rbridge_getLabels(const std::vector<std::string> &levels, size_t &nbLevels);
+
+//The row-sorted variants of the read entries: the analysis reads deliver the rows in the order
+//the filter's sort defines (what the data view shows is what R gets delivered), while the
+//computed-column environment reads stay in raw row order - their R result is written back
+//positionally per filter mask (Column::overwriteDataAndType), a sorted delivery there would
+//scramble the values over the rows. Analysis writes (computed == false) DO get unscrambled
+//through the shown filter's SortedData delivery order.
+static RBridgeColumn * rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery);
+static RBridgeColumn * rbridge_readDataSetRequestedImpl(size_t * colMax, bool obeyFilter, bool sortedDelivery);
 
 size_t _logWriteFunction(const void * buf, size_t len)
 {
@@ -102,6 +113,18 @@ const std::string jaspBaseTransformPowerR =
 		#include "jaspBase_transformPower.h"
 		;
 
+const std::string jaspBaseColumnFormulaR =
+		#include "jaspBase_columnFormula.h"
+		;
+
+const std::string jaspEncodedFrameR =
+		#include "jaspEncodedFrame.h"
+		;
+
+const std::string batchAnalysisR =
+		#include "batchAnalysis.h"
+		;
+
 void rbridge_init(DataBridge * dataBridge, sendFuncDef sendToDesktopFunction, pollMessagesFuncDef pollMessagesFunction, const char * resultFont, bool insideJasp)
 {
 	JASPTIMER_SCOPE(rbridge_init);
@@ -140,20 +163,25 @@ void rbridge_init(DataBridge * dataBridge, sendFuncDef sendToDesktopFunction, po
 		rbridge_shouldEncodeColumnName,
 		rbridge_shouldDecodeColumnName,
 		rbridge_allColumnNames,
-		rbridge_computedColumnFilterIs
+		rbridge_computedColumnFilterIs,
+		rbridge_setDataSetData,
+		rbridge_suggestColumnNames
 	};
 
 	JASPTIMER_START(jaspRCPP_init);
 
 	static std::string tempDirStatic = TempFiles::createTmpFolder();
-	static std::string initRCode					= 
-			jaspBaseDistributionSamplersR			+ "\n" + 
-			jaspBaseFriendlyConstructorFunctionsR	+ "\n" + 
-			jaspBaseTransformFunctionsR				+ "\n" + 
-			jaspBaseTransformBoxCoxR				+ "\n" + 
-			jaspBaseTransformJohnsonR				+ "\n" + 
-			jaspBaseTransformYeoJohnsonR			+ "\n" + 
-			jaspBaseTransformPowerR;
+	static std::string initRCode					=
+			jaspBaseDistributionSamplersR			+ "\n" +
+			jaspBaseFriendlyConstructorFunctionsR	+ "\n" +
+			jaspBaseTransformFunctionsR				+ "\n" +
+			jaspBaseTransformBoxCoxR				+ "\n" +
+			jaspBaseTransformJohnsonR				+ "\n" +
+			jaspBaseTransformYeoJohnsonR			+ "\n" +
+			jaspBaseTransformPowerR					+ "\n" +
+			jaspBaseColumnFormulaR					+ "\n" +
+			jaspEncodedFrameR						+ "\n" +
+			batchAnalysisR;
 	// SyntaxInterface uses insideJasp=false for parse/dataset replay and only
 	// needs the native callbacks; the Engine still receives the full R helpers.
 	const char * initRCodeForMode = insideJasp ? initRCode.c_str() : "";
@@ -177,22 +205,49 @@ void rbridge_init(DataBridge * dataBridge, sendFuncDef sendToDesktopFunction, po
 
 }
 
+//These are called from R-Interface, which on Windows is a separate DLL built with Rtools' GCC: an MSVC
+//exception cannot be caught there and corrupts the heap while unwinding through R. So a name that is not a
+//column gives a nullptr instead, and R-Interface turns that into its own exception (and thus an R error).
+//rbridge_decodeColumnName does not throw: unknown tokens stay raw.
 extern "C" const char * STDCALL rbridge_encodeColumnName(const char * in)
 {
 	static std::string out;
 
-	if(extraEncodings->shouldEncode(in))	out = extraEncodings->encode(in);
-	else									out = ColumnEncoder::columnEncoder()->encode(in);
+	try
+	{
+		if(extraEncodings->shouldEncode(in))	out = extraEncodings->encode(in);
+		else									out = ColumnEncoder::columnEncoder()->encode(in);
+	}
+	catch(std::exception & e)
+	{
+		Log::log() << "rbridge_encodeColumnName: " << e.what() << std::endl;
+		return nullptr;
+	}
 
 	return out.c_str();
 }
 
 extern "C" const char * STDCALL rbridge_decodeColumnName(const char * in)
 {
+	//The hand-rolled "extras first, then current encoder" chain is gone: the ONE
+	//global strict decode table holds the extras block as a first-class citizen, so a
+	//single context-free lookup covers extras, every live filter of every loaded dataset and the
+	//fallback encoder. Unknown tokens stay raw - R guards with shouldDecode where it needs
+	//to tell the difference.
 	static std::string out;
+	out = ColumnEncoder::decode(in);
 
-	if(extraEncodings->shouldDecode(in))	out = extraEncodings->decode(in);
-	else									out = ColumnEncoder::columnEncoder()->decode(in);
+	return out.c_str();
+}
+
+extern "C" const char * STDCALL rbridge_suggestColumnNames(const char * in)
+{
+	//Joined by the ASCII unit separator so the R-Interface can split them again without a list crossing the C boundary
+	static std::string out;
+	out.clear();
+
+	for(const std::string & suggestion : ColumnEncoder::suggestColumnNames(in))
+		out += (out.empty() ? "" : "\x1f") + suggestion;
 
 	return out.c_str();
 }
@@ -200,9 +255,7 @@ extern "C" const char * STDCALL rbridge_decodeColumnName(const char * in)
 extern "C" int STDCALL rbridge_decodeColumnType(const char * in)
 {
 	static columnType colType;
-
-	if(extraEncodings->shouldDecode(in))	colType = extraEncodings->columnTypeFromEncoded(in);
-	else									colType = ColumnEncoder::columnEncoder()->columnTypeFromEncoded(in);
+	colType = ColumnEncoder::columnTypeFromEncoded(in);
 
 	return int(colType);
 }
@@ -214,7 +267,7 @@ extern "C" bool STDCALL rbridge_shouldEncodeColumnName(const char * in)
 
 extern "C" bool STDCALL rbridge_shouldDecodeColumnName(const char * in)
 {
-	return (extraEncodings && extraEncodings->shouldDecode(in)) || ColumnEncoder::columnEncoder()->shouldDecode(in);
+	return ColumnEncoder::shouldDecode(in);
 }
 
 extern "C" const char * STDCALL rbridge_encodeAllColumnNames(const char * in)
@@ -227,7 +280,7 @@ extern "C" const char * STDCALL rbridge_encodeAllColumnNames(const char * in)
 extern "C" const char * STDCALL rbridge_decodeAllColumnNames(const char * in)
 {
 	static std::string out;
-	out = ColumnEncoder::columnEncoder()->decodeAll(in);
+	out = ColumnEncoder::decodeAll(in);
 	return out.c_str();
 }
 
@@ -316,7 +369,7 @@ void rbridge_setWantedCols(const ColumnEncoder::colsPlusTypes& datasetColsTypes)
 	datasetWanted = datasetColsTypes;
 }
 
-std::string rbridge_runModuleCall(const std::string &name, const std::string &title, const std::string &moduleCall, const std::string &dataKey, const std::string &options, const std::string &stateKey, int analysisID, int analysisRevision, bool developerMode, ColumnEncoder::colsPlusTypes datasetColsTypes, bool preloadData)
+std::string rbridge_runModuleCall(const std::string &name, const std::string &title, const std::string &moduleCall, const std::string &dataKey, const std::string &options, const std::string &stateKey, int analysisID, int analysisRevision, bool developerMode, ColumnEncoder::colsPlusTypes datasetColsTypes, bool preloadData, const std::string & multiDataSetJson)
 {
 	rbridge_callback	= NULL; //Only jaspResults here so callback is not needed
 	if (data_bridge != nullptr)
@@ -324,7 +377,7 @@ std::string rbridge_runModuleCall(const std::string &name, const std::string &ti
 	
 	datasetWanted = datasetColsTypes;
 
-	return jaspRCPP_runModuleCall(name.c_str(), title.c_str(), moduleCall.c_str(), dataKey.c_str(), options.c_str(), stateKey.c_str(), analysisID, analysisRevision, developerMode, preloadData);
+	return jaspRCPP_runModuleCall(name.c_str(), title.c_str(), moduleCall.c_str(), dataKey.c_str(), options.c_str(), stateKey.c_str(), analysisID, analysisRevision, developerMode, preloadData, multiDataSetJson.c_str());
 }
 
 extern "C" RBridgeColumn* STDCALL rbridge_readFullDataSet(size_t * colMax)
@@ -355,7 +408,7 @@ extern "C" RBridgeColumn* STDCALL rbridge_readFullDataSetHelper(size_t * colMax,
 		colHeaders[i].type = (int)columns[i]->type();
 	}
 
-	RBridgeColumn * returnThis = rbridge_readDataSet(colHeaders, (*colMax), obeyFilter);
+	RBridgeColumn * returnThis = rbridge_readDataSetImpl(colHeaders, (*colMax), obeyFilter, true);
 
 	for(int i=0; i<(*colMax); i++)
 		free(colHeaders[i].name);
@@ -382,35 +435,22 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForFilteringCompCol(size_t 
 {
 	rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
 
-	const Columns & columns = rbridge_dataSet->columns();
+	//The filter and computed-column code mentions the columns it uses through encodeRScript; only
+	//those are loaded, resolved to the columns and types they ask for.
+	datasetWanted = ColumnEncoder::columnEncoder()->colsPlusTypesFor(filterColumnsUsed);
 
-	datasetWanted.clear();
-
-	for(const std::string & colName : filterColumnsUsed)
-		if(rbridge_dataSet->column(colName))
-			datasetWanted.insert(std::make_pair(colName, rbridge_dataSet->column(colName)->type()));
-		else if(!colName.empty())
-		{
-			//It should then be a columnName + '.' + type
-			//And decoding always goes to the original columnname so:
-			std::string colNameSansType = ColumnEncoder::columnEncoder()->decode(	ColumnEncoder::columnEncoder()->encode(colName));
-
-			assert(colName[colNameSansType.size()] == '.'); //Because how??? ;)
-
-			std::string typeStr = colName.substr(colNameSansType.size() + 1);
-
-			assert(columnTypeValidName(typeStr));
-
-			datasetWanted.insert(std::make_pair(colName, columnTypeFromString(typeStr)));
-		}
-
-	return rbridge_readDataSetRequested(colMax, obeyFilter);
+	return rbridge_readDataSetRequestedImpl(colMax, obeyFilter, false);
 }
 
 static RBridgeColumn*	datasetStatic = nullptr;
 static int				datasetColMax = 0;
 
 extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter)
+{
+	return rbridge_readDataSetImpl(colHeaders, colMax, obeyFilter, true);
+}
+
+static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery)
 {
 	if (colHeaders == nullptr)
 		return nullptr;
@@ -420,6 +460,38 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 	if(rbridge_dataSet == nullptr)
 		return nullptr;
 
+	//The filter vector can lag the dataset: empty when it has not been computed/synced yet in
+	//this engine, or shorter than the rows after a growth whose engine reply has not landed
+	//(DataSet::setRowCount resets only the default filter's mask). That is distinct from a
+	//legitimate filter that selects zero rows (a full-size, all-false vector). A lagging mask
+	//cannot be honored: dataAsRDoubles/dataAsRLevels expect the mask to be rowCount-sized or
+	//empty, and the row buffers are sized by filteredRowCount while the delivery would gather
+	//every row beyond the mask's end. Fall back to an unfiltered read instead - which also
+	//keeps the sorted delivery below consistent (deliveryRows() over all rows).
+	if (obeyFilter && rbridge_dataSet->rowCount() > 0 && rbridge_dataSet->shownFilter()->filtered().size() != rbridge_dataSet->rowCount())
+		obeyFilter = false;
+
+	size_t filteredRowCount = obeyFilter ? rbridge_dataSet->shownFilter()->filteredRowCount() : rbridge_dataSet->rowCount();
+
+	//Sorted delivery: when the filter of this read carries a row sort, the rows must reach R in
+	//exactly the order the data view shows them for that filter ("a filter is a dataset view") -
+	//the filter's SortedData owns that order (view and delivery share it). Without a sort nothing
+	//changes: the mask path below runs exactly as it always did.
+	//
+	//The sorted order is only served when it has exactly the row count the buffers below are
+	//sized for: deliveryRows() accepts rows *beyond the end of the mask*, so any mask/dataset
+	//mismatch that somehow still reaches this point (the lagging-mask fallback above catches
+	//the known case) must not run past the buffers - the bounded mask path runs instead.
+	intvec sortedDeliveryOrder;
+	if(sortedDelivery && rbridge_dataSet->shownFilter())
+		sortedDeliveryOrder = rbridge_dataSet->shownFilter()->sortedData()->deliveryRows();
+
+	//NOTE: this runs even when obeyFilter fell back to false above. That is the point: the view
+	//shows all rows (sorted) whenever the mask is empty or lagging, so the delivery must too -
+	//the size gate right below keeps the sorted order only when it matches the row count.
+
+	const bool useSortedDelivery = !sortedDeliveryOrder.empty() && sortedDeliveryOrder.size() == filteredRowCount;
+
 	const Columns & columns = rbridge_dataSet->columns();
 
 	if (datasetStatic != nullptr)
@@ -428,20 +500,38 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 	datasetColMax = colMax;
 	datasetStatic = static_cast<RBridgeColumn*>(calloc(datasetColMax + 1, sizeof(RBridgeColumn)));
 
-	size_t filteredRowCount = obeyFilter ? rbridge_dataSet->filter()->filteredRowCount() : rbridge_dataSet->rowCount();
+	//The mask path gathers the values per accepted row in raw row order, while the sorted delivery
+	//is a permutation of exactly those accepted rows: to reorder the gathered values we need each
+	//raw row's position among the accepted rows.
+	intvec acceptedRank;
+	if(useSortedDelivery)
+	{
+		acceptedRank.resize(rbridge_dataSet->rowCount(), -1);
+
+		for(size_t row = 0, accepted = 0; row < acceptedRank.size(); row++)
+			if(rbridge_dataSet->shownFilter()->acceptsRow(row))
+				acceptedRank[row] = int(accepted++);
+	}
 
 	// lets make some rownumbers/names for R that takes into account being filtered or not!
 	datasetStatic[colMax].ints		= filteredRowCount == 0 ? nullptr : static_cast<int*>(calloc(filteredRowCount, sizeof(int)));
 	datasetStatic[colMax].nbRows	= filteredRowCount;
-	int filteredRow					= 0;
 
-	//If you change anything here, make sure that "label outliers" in Descriptives still works properly (including with filters)
-	for(size_t i=0; i<rbridge_dataSet->rowCount() && filteredRow < datasetStatic[colMax].nbRows; i++)
-		if(
+	if(useSortedDelivery)
+		for(size_t rowNo = 0; rowNo < sortedDeliveryOrder.size(); rowNo++)
+			datasetStatic[colMax].ints[rowNo] = sortedDeliveryOrder[rowNo] + 1; //R needs 1-based index
+	else
+	{
+		int filteredRow = 0;
+
+		//If you change anything here, make sure that "label outliers" in Descriptives still works properly (including with filters)
+		for(size_t i=0; i<rbridge_dataSet->rowCount() && filteredRow < datasetStatic[colMax].nbRows; i++)
+			if(
 				!obeyFilter ||
-				(rbridge_dataSet->filter()->filtered().size() > i && rbridge_dataSet->filter()->filtered()[i])
+						(rbridge_dataSet->shownFilter()->filtered().size() > i && rbridge_dataSet->shownFilter()->filtered()[i])
 			)
-			datasetStatic[colMax].ints[filteredRow++] = int(i + 1); //R needs 1-based index
+				datasetStatic[colMax].ints[filteredRow++] = int(i + 1); //R needs 1-based index
+	}
 
 	//std::cout << "reading " << colMax << " columns!\nRowCount: " << filteredRowCount << "" << std::endl;
 
@@ -449,9 +539,13 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 	{
 		RBridgeColumnType	&	columnInfo		= colHeaders[colNo];
 		RBridgeColumn		&	resultCol		= datasetStatic[colNo];
-		std::string				columnName		= ColumnEncoder::columnEncoder()->decode(columnInfo.name);
+		std::string				columnName		= ColumnEncoder::decode(columnInfo.name);	//context-free table
 								resultCol.name	= strdup(columnInfo.name);
 		Column				*	column			= rbridge_dataSet->column(columnName);
+
+		if(!column)
+			throw std::runtime_error("rbridge_readDataSet gets '" + std::string(columnInfo.name) + "' but it does not name a column of the current dataset");
+
 		columnType				colType			= column->type(),
 								requestedType	= columnType(columnInfo.type);
 
@@ -460,20 +554,35 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 
 		resultCol.nbRows		= filteredRowCount;
 		resultCol.dropLevels	= column->shouldDropLevels();
-		
+
+		//The values are gathered with the very same filter mask as the unsorted path (so the level
+		//list matches byte-for-byte) and only then scattered into the delivery order.
+		boolvec filterToUse;
+		if(obeyFilter)
+			filterToUse = rbridge_dataSet->shownFilter()->filtered();
+
 		if (requestedType == columnType::scale)
 		{
 			int rowNo = 0;
 					
 			resultCol.isScale	= true;
 			resultCol.doubles	= (double*)calloc(filteredRowCount, sizeof(double));
-			
-			boolvec filterToUse;
-			if(obeyFilter)
-				filterToUse = rbridge_dataSet->filter()->filtered();
 
-			for(double value : column->dataAsRDoubles(filterToUse))
-				resultCol.doubles[rowNo++] = value;
+			doublevec values = column->dataAsRDoubles(filterToUse);
+
+			//Bounded like the row numbers above: a lagging mask makes dataAsRDoubles return all rows
+			//(its filter contract is size == rowCount or empty), which must not run past the buffer.
+			if(useSortedDelivery && values.size() == sortedDeliveryOrder.size())
+				for(size_t delivered = 0; delivered < sortedDeliveryOrder.size(); delivered++)
+					resultCol.doubles[rowNo++] = values[acceptedRank[sortedDeliveryOrder[delivered]]];
+			else
+				for(double value : values)
+				{
+					if(rowNo >= filteredRowCount)
+						break;
+
+					resultCol.doubles[rowNo++] = value;
+				}
 		}
 		else // if (requestedType != ColumnType::scale)
 		{
@@ -482,13 +591,15 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 			resultCol.isOrdinal = (requestedType == columnType::ordinal);
 			
 			intvec vals;
-			boolvec filterToUse;
-			if(obeyFilter)
-				filterToUse = rbridge_dataSet->filter()->filtered();
-			
 			stringvec levels = column->dataAsRLevels(vals, filterToUse);
-			
-			memcpy(resultCol.ints, vals.data(), vals.size() * sizeof(int));
+
+			//Bounded like the doubles path: vals can hold more entries than the buffer was sized for
+			//when the mask lags the dataset.
+			if(useSortedDelivery && vals.size() == sortedDeliveryOrder.size())
+				for(size_t delivered = 0; delivered < sortedDeliveryOrder.size(); delivered++)
+					resultCol.ints[delivered] = vals[acceptedRank[sortedDeliveryOrder[delivered]]];
+			else
+				memcpy(resultCol.ints, vals.data(), std::min(vals.size(), filteredRowCount) * sizeof(int));
 			
 			resultCol.labels = rbridge_getLabels(levels, resultCol.nbLabels);
 		}
@@ -506,28 +617,86 @@ void __freeRBridgeColumnType(RBridgeColumnType *columns, size_t colMax)
 	delete[](columns);
 }
 
-extern "C" RBridgeColumn* STDCALL rbridge_readDataSetRequested(size_t * colMax, bool obeyFilter)
+static RBridgeColumn* rbridge_readDataSetRequestedImpl(size_t * colMax, bool obeyFilter, bool sortedDelivery)
 {
+	//Point the process-global ColumnEncoder at the shown dataset before encoding the wanted columns
+	//below. rbridge_readDataSet() at the end of this function does this too, but by then the names
+	//have already been encoded - against the empty fallback encoder if nothing else provided the
+	//dataset first. See the invariant documented in DataBridge::provideAndUpdateDataSet().
+	//
+	//In a multi-dataset aware run the queued slices are handed out one read at a time: jaspBase's
+	//runJaspResults calls this once per referenced dataset and we switch the engine over to that
+	//dataset, its selected filter and its wanted columns before reading.
+	const DataBridge::MultiDataSetSlice * slice = data_bridge ? data_bridge->takeMultiDataSetSlice() : nullptr;
+
+	// on a queued slice read, the wanted columns are encoded through the SLICE
+	//FILTER's explicit view handle - not through whatever the process-global current encoder
+	//happens to point at. The re-anchoring of currentEncoder below stays for the legacy encode
+	//callbacks R fires during the read (the fallback indirection), but the slice encode here no
+	//longer depends on that ordering.
+	ColumnEncoder * sliceEncoder = nullptr;
+
+	if(slice)
+	{
+		rbridge_dataSet = data_bridge->provideAndUpdateDataSet(slice->dataSetId);
+
+		if(rbridge_dataSet)
+		{
+			Filter * filter = slice->filterId >= 0 && data_bridge->workspace() ? data_bridge->workspace()->filterById(slice->filterId) : nullptr;
+
+			//Apply the filter recorded for this slice explicitly (and fall back to the default one):
+			//the dataset may still have some other filter shown from a previous run. Only show
+			//filters that exist; showFilter(name) would fabricate unknown ones (see Engine::runAnalysis).
+			if(filter && filter->data() == rbridge_dataSet && rbridge_dataSet->filter(filter->name()))
+			{
+				rbridge_dataSet->showFilter(filter->name());
+				sliceEncoder = filter->columnEncoder();			//the explicit handle of the slice's own filter
+			}
+			else if(rbridge_dataSet->defaultFilter())
+			{
+				rbridge_dataSet->showFilter(rbridge_dataSet->defaultFilter());
+				sliceEncoder = rbridge_dataSet->defaultFilter()->columnEncoder();
+			}
+
+			//showFilter() ran after provideAndUpdateDataSet() re-pointed the indirection, so anchor
+			//it at the slice's own view now too - same handle sliceEncoder resolves to above, kept
+			//for the R-side legacy encode entries.
+			if(ColumnEncoder * view = rbridge_dataSet->shownEncoder())
+				ColumnEncoder::setCurrentEncoder(view);
+
+			datasetWanted = slice->cols;
+		}
+	}
+	else if(data_bridge)
+		rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
+
 	*colMax = 0;
 	RBridgeColumnType * requestedColumns = new RBridgeColumnType[datasetWanted.size()];
 
     for(const auto & nameType : datasetWanted)
     {
+		ColumnEncoder * encoder = sliceEncoder ? sliceEncoder : ColumnEncoder::columnEncoder();
+
 		//Make sure this is encodable/decodable
-		if(!ColumnEncoder::columnEncoder()->shouldEncode(nameType.first) && !ColumnEncoder::columnEncoder()->shouldDecode(nameType.first))
+		if(!encoder->shouldEncode(nameType.first) && !ColumnEncoder::shouldDecode(nameType.first))
 			throw std::runtime_error("rbridge_readDataSetRequested gets '" + nameType.first + "' but its not a columnname at all");
 		
-		requestedColumns[*colMax].name = strdup(ColumnEncoder::columnEncoder()->encodeAll(nameType.first).c_str());
+		requestedColumns[*colMax].name = strdup(encoder->encodeAll(nameType.first).c_str());
         requestedColumns[*colMax].type = int(nameType.second);
 
         (*colMax)++;
     }
 
-	RBridgeColumn * theData = rbridge_readDataSet(requestedColumns, *colMax, obeyFilter);
+	RBridgeColumn * theData = rbridge_readDataSetImpl(requestedColumns, *colMax, obeyFilter, sortedDelivery);
 
 	__freeRBridgeColumnType(requestedColumns, *colMax);
 
 	return theData;
+}
+
+extern "C" RBridgeColumn* STDCALL rbridge_readDataSetRequested(size_t * colMax, bool obeyFilter)
+{
+	return rbridge_readDataSetRequestedImpl(colMax, obeyFilter, true);
 }
 
 extern "C" char** STDCALL rbridge_readDataColumnNames(size_t * colMax)
@@ -581,9 +750,16 @@ extern "C" RBridgeColumnDescription* STDCALL rbridge_readDataSetDescription(RBri
 	{
 		RBridgeColumnType			&	columnInfo		= columnsType[colNo];
 		RBridgeColumnDescription	&	resultCol		= resultCols[colNo];
-		std::string						columnName		= ColumnEncoder::columnEncoder()->decode(columnInfo.name);
+		//Context-free table decode. The old instance-rooted decode threw on a
+		//miss; the table keeps unknown tokens raw, so translate that failure mode into the same
+		//explicit error instead of dereferencing a null column below.
+		std::string					columnName		= ColumnEncoder::decode(columnInfo.name);
 										resultCol.name	= strdup(columnInfo.name);
 		Column						*	column			= rbridge_dataSet->column(columnName);
+
+		if(!column)
+			throw std::runtime_error("rbridge_readDataSetDescription gets '" + std::string(columnInfo.name) + "' but it does not name a column of the current dataset");
+
 		columnType						colType			= column->type(),
 										requestedType	= columnType(columnInfo.type);
 
@@ -599,12 +775,12 @@ extern "C" RBridgeColumnDescription* STDCALL rbridge_readDataSetDescription(RBri
 	return resultCols;
 }
 
-///Sneaky variable declaration of colName!
-#define JASP_COLUMN_DECODE_HERE_STORED_colName std::string colName(ColumnEncoder::columnEncoder()->decode(columnName))
+///Sneaky variable declaration of colName! Decoding is the context-free global table.
+#define JASP_COLUMN_DECODE_HERE_STORED_colName std::string colName(ColumnEncoder::decode(columnName))
 
 extern "C" int STDCALL rbridge_getColumnType(const char * columnName)
 {
-	if(!ColumnEncoder::columnEncoder()->shouldDecode(columnName))
+	if(!ColumnEncoder::shouldDecode(columnName))
 		return data_bridge->getColumnType(columnName);
 
 	JASP_COLUMN_DECODE_HERE_STORED_colName;
@@ -613,7 +789,7 @@ extern "C" int STDCALL rbridge_getColumnType(const char * columnName)
 
 extern "C" int STDCALL rbridge_getColumnAnalysisId(const char * columnName)
 {
-	if(!ColumnEncoder::columnEncoder()->shouldDecode(columnName))
+	if(!ColumnEncoder::shouldDecode(columnName))
 		return  data_bridge->getColumnAnalysisId(columnName);
 
 	JASP_COLUMN_DECODE_HERE_STORED_colName;
@@ -623,7 +799,7 @@ extern "C" int STDCALL rbridge_getColumnAnalysisId(const char * columnName)
 
 extern "C" int STDCALL rbridge_getColumnOriginalIndex(const char * columnName)
 {
-	if(!ColumnEncoder::columnEncoder()->shouldDecode(columnName))
+	if(!ColumnEncoder::shouldDecode(columnName))
 		return  data_bridge->getColumnOriginalIndex(columnName);
 
 	JASP_COLUMN_DECODE_HERE_STORED_colName;
@@ -652,6 +828,33 @@ extern "C" bool STDCALL rbridge_setColumnDataAndType(const char* columnName, con
 	return data_bridge->setColumnDataAndType(colName, nominals, columnType(_columnType), computed);
 }
 
+extern "C" bool STDCALL rbridge_setDataSetData(const char* datasetName, const char ** columnNames, const int * columnTypes, const char *** columnData, const size_t * columnLengths, size_t colCount)
+{
+	std::vector<std::string>							names;
+	std::vector<columnType>								types;
+	std::vector<std::vector<std::string>>				data;
+
+	types.reserve(colCount);
+	data.reserve(colCount);
+	names.reserve(colCount);
+
+	for(size_t i=0; i<colCount; i++)
+	{
+		//The R data.frame's column names are encoded (the user code was encoded before evaluation);
+		//decode them back to the plain names (no type suffix) so the output dataset gets the real
+		//column titles. New/user-authored names are not in the decode table, so keep them as-is.
+		const std::string & colName = columnNames[i];
+		names.push_back(ColumnEncoder::shouldDecode(colName)
+			? ColumnEncoder::decode(colName)
+			: colName);
+
+		types.push_back(columnType(columnTypes[i]));
+		data.emplace_back(columnData[i], columnData[i] + columnLengths[i]);
+	}
+
+	return data_bridge->setDataSet(datasetName, names, types, data);
+}
+
 extern "C" int	STDCALL rbridge_dataSetRowCount()
 {
 	return data_bridge->dataSetRowCount();
@@ -661,6 +864,11 @@ void rbridge_memoryCleaning()
 {
 	freeRBridgeColumns();
 	jaspRCPP_purgeGlobalEnvironment();
+}
+
+void rbridge_clearDataSet()
+{
+	rbridge_dataSet = nullptr;
 }
 
 void freeRBridgeColumns()
@@ -752,9 +960,14 @@ char** rbridge_getLabels(const std::vector<std::string> &levels, size_t &nbLevel
 	return results;
 }
 
-std::string	rbridge_encodeColumnNamesInScript(const std::string & filterCode)
+std::string	rbridge_encodeColumnNamesInScript(const std::string & filterCode, ColumnEncoder * sliceEncoder)
 {
-	return ColumnEncoder::columnEncoder()->encodeRScript(filterCode, &filterColumnsUsed);
+	// slice-aware callers pass the run's OWN filter view (the host-bound fallback
+	//namespace of the run - what its bare names mean); nullptr keeps the legacy fallback,
+	//the process-global current encoder, for callers that are not aware (byte-identical to
+	//the legacy behaviour). The found columns land in filterColumnsUsed either way - that set is what
+	//the own data read wants.
+	return (sliceEncoder ? sliceEncoder : ColumnEncoder::columnEncoder())->encodeRScript(filterCode, &filterColumnsUsed);
 }
 
 void rbridge_setupRCodeEnv(int rowCount, const std::string & dataname)
@@ -782,7 +995,9 @@ void rbridge_setupRCodeEnvReadData(const std::string & dataname, const std::stri
 {
 	static std::string setupFilterEnv;
 
-	setupFilterEnv =	dataname + " <- " + readFunction + ";\n"
+	//The frame gets the jaspEncodedFrame class so that string-literal column references (data[["x"]])
+	//are resolved to columns at lookup time by the [[ override (see CommonData/R/jaspEncodedFrame.R).
+	setupFilterEnv =	dataname + " <- .encodedFrame(" + readFunction + ");\n"
 						"attach(" + dataname + ");"																"\n"
 						"options(warn=1, showWarnCalls=TRUE, showErrorCalls=TRUE, show.error.messages=TRUE);"	"\n";
 
@@ -796,7 +1011,198 @@ void rbridge_detachRCodeEnv(const std::string & dataname)
 	jaspRCPP_runScript(detacher.c_str());	//and afterwards we make sure it is detached to avoid superfluous messages and possible clobbering of analyses
 }
 
-std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std::string & generatedFilterCode)
+bool rbridge_prepareSliceRunScript(const std::string & code, Filter * ownFilter, Workspace * workspace, const std::vector<int> & referencedFilterIds, std::string & encodedScript, std::vector<DataBridge::MultiDataSetSlice> & slices, std::string & error)
+{
+	// The engine-side consumption of a filter/compute run's
+	//code. The desktop scanned this very text at request build (Workspace::
+	//referencedFilterIdsInCode) and stamped the transient `referencedFilterIds` sidecar onto
+	//the request; this function re-scans the code (one shared scanner, so the two sides cannot
+	//disagree about what a reference IS), resolves every reference against the engine's own
+	//workspace, rewrites each surface form into the referenced filter view's token and queues
+	//the slices. The strip discipline (mirroring the last-moment placement): the
+	//sidecar ids live only in this function's inputs and the queue it produces - the returned
+	//`encodedScript` is what R evaluates, and it carries tokens (the sanctioned
+	//provenance-in-name namespace), never the sidecar, never surface forms.
+	encodedScript.clear();
+	slices.clear();
+	error.clear();
+
+	if(!ownFilter || !ownFilter->data() || !workspace || !ownFilter->columnEncoder())
+	{
+		error = "The run has no slice context to encode its code against (own filter, dataset or encoder missing).";
+		return false;
+	}
+
+	DataSet * ownDataSet	= ownFilter->data();
+	const int ownFilterId	= ownFilter->id();
+
+	//Load every sidecar-referenced dataset once BEFORE resolving: the engine workspace only
+	//skeletonises datasets it has never provided (Workspace::checkForUpdates creates the
+	//DataSet but the first per-dataset checkForUpdates does the actual dbLoad), so a foreign
+	//dataset that no request has touched yet would make every resolution below fail with a
+	//bogus unknownDataSet. Same "load every involved dataset" pass prepareMultiDataSetRun
+	//does before it encodes against the slices.
+	for(const int filterId : referencedFilterIds)
+		if(filterId != ownFilterId)
+		{
+			const int refDataSetId = workspace->db().filterGetDataSetId(filterId);
+
+			if(refDataSetId >= 0)
+				if(DataSet * refDataSet = workspace->dataSetById(refDataSetId))
+					refDataSet->checkForUpdates();
+		}
+
+	std::string worked = code;
+
+	//Per referenced FOREIGN filter: the columns the code references there (name -> the
+	//resolved type, type segment wins). Reverse iteration: the replacements below shift byte
+	//positions, and the occurrences are disjoint and ordered - replacing back to front keeps
+	//every earlier position valid.
+	std::map<int, ColumnEncoder::colsPlusTypes> colsPerForeignFilter;
+
+	//Qualified SELF-references (resolved to the run's own filter) ride the own slice: their
+	//columns must be read into the own data frame even though the bare-name pass below can
+	//never see them (the surface form is rewritten into a token BEFORE that pass runs, and a
+	//token is not a name the encode pass would recognize).
+	ColumnEncoder::colsPlusTypes ownQualifiedCols;
+
+	const std::vector<QualifiedRefOccurrence> occurrences = QualifiedColumnRef::scanText(worked);
+
+	for(auto occurrence = occurrences.rbegin(); occurrence != occurrences.rend(); ++occurrence)
+	{
+		ResolvedQualifiedColumn resolved;
+		QString resolveError;
+		const QualifiedRefError kind = workspace->resolveQualifiedColumnRef(occurrence->ref, resolved, resolveError);
+
+		if(kind != QualifiedRefError::none)
+		{
+			//LOUD: a reference that cannot resolve at run time fails
+			//the run with the typed ready-to-show message - no crash, and no silent
+			//fallback to raw names (those would die in R as an untyped "object not found").
+			error = "The reference " + fq(occurrence->ref.render()) + " in the code does not resolve: " + fq(resolveError);
+			return false;
+		}
+
+		const bool selfReference = resolved.filterId == ownFilterId;
+
+		if(!selfReference && std::find(referencedFilterIds.begin(), referencedFilterIds.end(), resolved.filterId) == referencedFilterIds.end())
+		{
+			// the desktop owns provenance - it scanned this code at request build
+			//and stamped the sidecar. A reference outside it means the request is stale (the
+			//code or the workspace changed since the request was queued). Refusing to guess
+			//beats silently evaluating against a slice that was never materialized.
+			error = "The reference " + fq(occurrence->ref.render()) + " resolves to filter " + std::to_string(resolved.filterId)
+					+ ", which this run's request did not list as a referenced slice (stale request?). Trigger the run again to refresh it.";
+			return false;
+		}
+
+		if(selfReference)
+			ownQualifiedCols.insert({ resolved.columnName, resolved.type });
+
+		//Resolve the live filter per use (the no-caching landmine).
+		Filter * refFilter = workspace->filterById(resolved.filterId);	//materialises named filters of reopened files
+
+		if(!refFilter || !refFilter->data() || !refFilter->columnEncoder())
+		{
+			error = "The reference " + fq(occurrence->ref.render()) + " resolves to filter " + std::to_string(resolved.filterId) + ", which is no longer available in the engine's workspace.";
+			return false;
+		}
+
+		//The surface form becomes the referenced filter view's unique token (globally
+		//unique by construction). In R it resolves through the attached slice frame - or
+		//through the own data frame for a self-reference (same namespace: the own context IS
+		//the host-bound fallback, so a qualified self-reference is just an explicit bare name).
+		const std::string token = refFilter->columnEncoder()->encode(resolved.columnName);
+		worked.replace(occurrence->begin, occurrence->end - occurrence->begin, token);
+
+		if(!selfReference)
+			colsPerForeignFilter[resolved.filterId].insert({ resolved.columnName, resolved.type });
+	}
+
+	//The bare-name pass over the substituted code - through the run's OWN filter view (the host-bound fallback),
+	//never the process-global current encoder - fills filterColumnsUsed for the own read.
+	encodedScript = rbridge_encodeColumnNamesInScript(worked, ownFilter->columnEncoder());
+
+	//The queue: one read-slice per referenced FOREIGN filter, in the sidecar's order (the
+	//desktop scan deduplicated), each with the columns the code references in it.
+	for(const int filterId : referencedFilterIds)
+	{
+		if(filterId == ownFilterId)
+			continue;	//self-references ride the own slice; no foreign frame for them
+
+		const auto cols = colsPerForeignFilter.find(filterId);
+
+		if(cols == colsPerForeignFilter.end())
+			continue;	//the sidecar names it but the code does not reference it (cannot happen on the same text; belt)
+
+		Filter * sliceFilter = workspace->filterById(filterId);
+
+		if(!sliceFilter || !sliceFilter->data())
+		{
+			//A dead slice in the sidecar: the code cannot reference it (that reference failed
+			//resolution above), so skipping is safe - same doctrine as prepareMultiDataSetRun.
+			Log::log() << "rbridge_prepareSliceRunScript: the referenced filter " << filterId << " does not resolve to a dataset anymore; its slice is skipped." << std::endl;
+			continue;
+		}
+
+		slices.push_back({ sliceFilter->data()->id(), filterId, cols->second });
+	}
+
+	//The run's OWN slice, LAST: the setup read pops it, so the own data frame is encoded in
+	//ownFilter's view (the output name and the data frame must share the
+	//same namespace). Its wanted columns are exactly what the bare pass found - the same set
+	//the legacy rbridge_readDataSetForFilteringCompCol built from filterColumnsUsed, typed
+	//from the own dataset.
+	ColumnEncoder::colsPlusTypes ownCols = ownFilter->columnEncoder()->colsPlusTypesFor(filterColumnsUsed);
+
+	//Plus whatever the qualified SELF-references demand (see ownQualifiedCols above).
+	ownCols.insert(ownQualifiedCols.begin(), ownQualifiedCols.end());
+
+	slices.push_back({ ownDataSet->id(), ownFilterId, ownCols });
+
+	return true;
+}
+
+void rbridge_attachReferencedSlices(const std::vector<DataBridge::MultiDataSetSlice> & slices)
+{
+	// The new producer of slice queues for filter/compute
+	//runs. `slices` (foreign slices first, the run's own last) becomes THE queue that
+	//rbridge_readDataSetRequested's slice handling (unchanged) consumes one read
+	//per slice; every FOREIGN slice is attached as its own frame under its slice key so the
+	//foreign tokens resolve on R's search path. The OWN slice stays queued: the setup read
+	//(`.readFilterDatasetToEnd()`/`.readCompColDatasetToEnd()`) pops it, which also re-points
+	//the shown dataset back home after the foreign reads and anchors the legacy R-side encode
+	//indirection at the own view.
+	if(!data_bridge || slices.empty())
+		return;
+
+	data_bridge->setMultiDataSetQueue(slices);
+
+	for(size_t i = 0; i + 1 < slices.size(); ++i)
+	{
+		const std::string frame = "slice_" + std::to_string(slices[i].filterId);
+
+		//A previous aborted run may have left the frame attached; detach it best-effort first
+		//(attach() would otherwise stack a masked version 2 of the same name). NB: the read
+		//entry is called directly (it is registered in the runScript-visible rEnvironment like
+		//.readCompColDatasetToEnd et al.) - .fromRCPP is a jaspBase-namespace function and NOT
+		//reachable from these raw scripts.
+		jaspRCPP_runScript(("try(detach('" + frame + "'), silent=TRUE); "
+							+ frame + " <- .readDataSetRequestedNative(); "
+							+ "attach(" + frame + ");").c_str());
+	}
+}
+
+void rbridge_detachReferencedSlices(const std::vector<DataBridge::MultiDataSetSlice> & slices)
+{
+	if(slices.empty())
+		return;
+
+	for(size_t i = 0; i + 1 < slices.size(); ++i)
+		jaspRCPP_runScript(("try(detach('slice_" + std::to_string(slices[i].filterId) + "'), silent=TRUE);").c_str());
+}
+
+std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std::string & generatedFilterCode, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
 {
 	rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
 
@@ -810,20 +1216,35 @@ std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std:
 
 	static std::string errorMsg;
 
-	std::string	concatenated = generatedFilterCode + "\n" + filterCode,
-				filter64	 = "local({" + rbridge_encodeColumnNamesInScript(concatenated) + "})";
+	// the run's slice context is the filter BEING RUN - fixes the filter
+	//expression's bare-name fallback to its own dataset's filter - so the code encodes
+	//through THAT filter's view, not the process-global current encoder. `ownFilter` is it;
+	//the legacy fallback (nullptr) is the shown filter, which is the same filter on every
+	//caller that shows it first (runFilterByName does).
+	Filter * contextFilter = ownFilter ? ownFilter : rbridge_dataSet->shownFilter();
+
+	std::string								filter64,
+											prepError;
+	std::vector<DataBridge::MultiDataSetSlice>	slices;
+
+	if(!rbridge_prepareSliceRunScript(generatedFilterCode + "\n" + filterCode, contextFilter, data_bridge->workspace(), referencedFilterIds, filter64, slices, prepError))
+		throw filterException(prepError.c_str());	//loud: a reference that does not resolve fails the run
+
+	filter64 = "local({" + filter64 + "})";
 
 	R_FunctionWhiteList::scriptIsSafe(filter64); //can throw filterExceptions
 
 	bool * arrayPointer = nullptr;
 
+	rbridge_attachReferencedSlices(slices);	//foreign frames attached; the own slice queued for the setup read
 	rbridge_setupRCodeFilterEnv(rowCount);
 	int arrayLength	= jaspRCPP_runFilter(filter64.c_str(), &arrayPointer);
+	rbridge_detachReferencedSlices(slices);
 	rbridge_detachRCodeEnv();
 
 	if(arrayLength < 0)
 	{
-		errorMsg = ColumnEncoder::columnEncoder()->decodeAll(jaspRCPP_getLastErrorMsg());
+		errorMsg = ColumnEncoder::decodeAll(jaspRCPP_getLastErrorMsg());
 
 		if(errorMsg == "")
 			errorMsg = "Filter returned something incomprehensible, make sure you entered all columnnames *exactly* right.";
@@ -851,56 +1272,184 @@ std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std:
 	return returnThis;
 }
 
-std::string rbridge_evalRCodeWhiteListed(const std::string & rCode, bool setWd)
+std::string rbridge_evalRCodeWhiteListed(const std::string & rCode, bool setWd, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
 {
 	rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
 	int rowCount	= rbridge_dataSet == nullptr ? 0 : rbridge_dataSet->rowCount();
 
 	jaspRCPP_resetErrorMsg();
 
-	std::string rCode64("local({" +rbridge_encodeColumnNamesInScript(rCode) + "})");
+	// (design decision 6): the encode runs against an EXPLICIT slice context -
+	//the caller's filter, else the shown dataset's shown filter (exactly what
+	//provideAndUpdateDataSet anchored the legacy indirection at) - closing the process-global
+	//side door: this path no longer READS the current encoder, whatever it points at.
+	Filter * contextFilter = ownFilter ? ownFilter : (rbridge_dataSet ? rbridge_dataSet->shownFilter() : nullptr);
+
+	std::string rCode64;
+
+	std::vector<DataBridge::MultiDataSetSlice>	slices;
+
+	if(contextFilter)
+	{
+		std::string prepared,
+					prepError;
+
+		if(!rbridge_prepareSliceRunScript(rCode, contextFilter, data_bridge->workspace(), referencedFilterIds, prepared, slices, prepError))
+		{
+			//Loud: an unresolvable reference fails the eval with the
+			//typed message - never a silent fallback.
+			jaspRCPP_setErrorMsg(prepError.c_str());
+			return "The R code could not be run: " + prepError;
+		}
+
+		rCode64 = "local({" + prepared + "})";
+	}
+	else
+		rCode64 = "local({" + rbridge_encodeColumnNamesInScript(rCode) + "})";	//no dataset at all: nothing to slice, the legacy encode (empty encoder, as before)
 
 	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
 	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); return std::string("R code is not safe because of: ") + e.what();	}
 
 
+	rbridge_attachReferencedSlices(slices);
 	rbridge_setupRCodeEnv(rowCount);
 	std::string result = jaspRCPP_evalRCode(rCode64.c_str(), setWd);
+	rbridge_detachReferencedSlices(slices);
 	jaspRCPP_runScript("detach(data)");	//and afterwards we make sure it is detached to avoid superfluous messages and possible clobbering of analyses
 
-	jaspRCPP_setErrorMsg(ColumnEncoder::columnEncoder()->decodeAll(jaspRCPP_getLastErrorMsg()).c_str());
+	jaspRCPP_setErrorMsg(ColumnEncoder::decodeAll(jaspRCPP_getLastErrorMsg()).c_str());
 
 	return result;
 }
 
 
-std::string rbridge_evalRComputedColumn(const std::string &rCode, const std::string & setColumnFunc, const std::string & filterToUse)
+std::string rbridge_evalRComputedColumn(const std::string &rCode, const std::string & setColumnFunc, const std::string & filterToUse, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
 {
 	rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
 	
 	if(!rbridge_dataSet)
 		return "null"; // How would doing a computed column make any sense without data?
 	
-	computedColumnFilter = filterToUse;
+	computedColumnFilter = filterToUse == "" ? DEFAULT_FILTER_NAME : filterToUse;
+	
+	rbridge_dataSet->showFilter(computedColumnFilter);
 
-	int rowCount	= computedColumnFilter == "" ? rbridge_dataSet->rowCount() : Filter(rbridge_dataSet, computedColumnFilter, false).filteredRowCount();
+	//The row count of the run's OWN slice - captured before any referenced slice is
+	//materialized (those reads re-point the shown dataset; the returned boolvec must be this
+	//long, rbridge.cpp's own length check is the O3 loud guardrail for row-mismatched
+	//element-wise foreign references).
+	int rowCount	= rbridge_dataSet->shownFilter()->filteredRowCount();
 
 	jaspRCPP_resetErrorMsg();
 
-	std::string rCode64(rbridge_encodeColumnNamesInScript(rCode));
+	// The run's slice context is the COMPUTE FILTER - the
+	//caller resolved it (`ownFilter`); the fallback is the filter just shown (the same thing).
+	//The data frame R reads and the output-name encode (Engine::runComputeColumn) use this
+	//same view; the process-global current encoder is no longer consulted on this path.
+	Filter * contextFilter = ownFilter ? ownFilter : rbridge_dataSet->shownFilter();
+
+	std::string								prepared,
+											prepError;
+	std::vector<DataBridge::MultiDataSetSlice>	slices;
+
+	if(!rbridge_prepareSliceRunScript(rCode, contextFilter, data_bridge->workspace(), referencedFilterIds, prepared, slices, prepError))
+	{
+		//Loud: fail the run with the typed message, no silent fallback.
+		computedColumnFilter = "";
+		throw filterException(prepError.c_str());
+	}
+
+	std::string rCode64(prepared);
 	
 	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); return std::string("R code is not safe because of: ") + e.what();	}
+	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); computedColumnFilter = ""; return std::string("R code is not safe because of: ") + e.what();	}
 
 
+	rbridge_attachReferencedSlices(slices);
 	rbridge_setupRCodeEnv(rowCount);
 	std::string result = jaspRCPP_evalComputedColumn(rCode64.c_str(), setColumnFunc.c_str());
-	jaspRCPP_runScript("detach(data)");	//and afterwards we make sure it is detached to avoid superfluous messages and possible clobbering of analyses
+	rbridge_detachReferencedSlices(slices);
+	jaspRCPP_runScript("detach(data)");	//a	nd afterwards we make sure it is detached to avoid superfluous messages and possible clobbering of analyses
 
-	jaspRCPP_setErrorMsg(ColumnEncoder::columnEncoder()->decodeAll(jaspRCPP_getLastErrorMsg()).c_str());
+	jaspRCPP_setErrorMsg(ColumnEncoder::decodeAll(jaspRCPP_getLastErrorMsg()).c_str());
 
 	computedColumnFilter = "";
 	
+	return result;
+}
+
+std::string rbridge_evalRComputedDataSet(const std::string & rCode, const std::string & outputDataSetName, const std::string & filterToUse, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
+{
+	rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
+
+	if(!rbridge_dataSet)
+		return "null";
+
+	computedColumnFilter = filterToUse.empty() ? DEFAULT_FILTER_NAME : filterToUse;
+
+	rbridge_dataSet->showFilter(computedColumnFilter);
+
+	int rowCount	= rbridge_dataSet->shownFilter()->filteredRowCount();
+
+	jaspRCPP_resetErrorMsg();
+
+	// The run's slice context is the INPUT filter (the
+	//existing defaultInputFilterId dropdown is that anchor); the caller resolved it. Same
+	//explicit-handle discipline as the computed-column path above.
+	Filter * contextFilter = ownFilter ? ownFilter : rbridge_dataSet->shownFilter();
+
+	std::string								prepared,
+											prepError;
+	std::vector<DataBridge::MultiDataSetSlice>	slices;
+
+	if(!rbridge_prepareSliceRunScript(rCode, contextFilter, data_bridge->workspace(), referencedFilterIds, prepared, slices, prepError))
+	{
+		//Loud: fail the run with the typed message, no silent fallback.
+		computedColumnFilter = "";
+		throw filterException(prepError.c_str());
+	}
+
+	std::string rCode64(prepared);
+
+	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
+	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); computedColumnFilter = ""; return std::string("R code is not safe because of: ") + e.what();	}
+
+	rbridge_attachReferencedSlices(slices);
+
+	rbridge_setupRCodeEnv(rowCount);
+
+	//The user code is expected to produce a data.frame (kept in .jaspResult), which is then written
+	//into the output (computed) dataset by name. The name is user-editable, so escape it for use inside
+	//a single-quoted R string to avoid breaking the generated code on ' \ or newlines.
+	std::string escapedName = outputDataSetName;
+	{
+		std::string out;
+		out.reserve(escapedName.size());
+		for (char c : escapedName)
+		{
+			switch (c)
+			{
+			case '\\':	out += "\\\\";	break;
+			case '\'':	out += "\\'";	break;
+			case '\n':	out += "\\n";	break;
+			case '\r':	out += "\\r";	break;
+			case '\t':	out += "\\t";	break;
+			default:	out += c;		break;
+			}
+		}
+		escapedName = out;
+	}
+	//Wrap in toString() because .setDataSet returns an R logical, and
+	//jaspRCPP_parseEvalStringReturn only returns a string result (else "null").
+	std::string setDataSetCode = "toString(.setDataSet('" + escapedName + "', .jaspResult))";
+	std::string result = jaspRCPP_evalComputedDataSet(rCode64.c_str(), setDataSetCode.c_str());
+	rbridge_detachReferencedSlices(slices);
+	jaspRCPP_runScript("detach(data)");	//afterwards we make sure it is detached to avoid superfluous messages and possible clobbering of analyses
+
+	jaspRCPP_setErrorMsg(ColumnEncoder::decodeAll(jaspRCPP_getLastErrorMsg()).c_str());
+
+	computedColumnFilter = "";
+
 	return result;
 }
 

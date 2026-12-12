@@ -31,6 +31,7 @@ Rcpp::DataFrame jaspRCPP_readFullFilteredDataSet();
 Rcpp::DataFrame jaspRCPP_readFilterDataSet();
 Rcpp::DataFrame jaspRCPP_readCompColDataSet();
 Rcpp::DataFrame jaspRCPP_readDataSetRequested();
+Rcpp::DataFrame jaspRCPP_readDataSetRequestedUnfiltered();
 Rcpp::DataFrame jaspRCPP_readDataSetSEXP(		SEXP columns, SEXP columnsAsNumeric, SEXP columnsAsOrdinal, SEXP columnsAsNominal, SEXP allColumns);
 Rcpp::DataFrame jaspRCPP_readDataSetHeaderSEXP(	SEXP columns, SEXP columnsAsNumeric, SEXP columnsAsOrdinal, SEXP columnsAsNominal, SEXP allColumns);
 Rcpp::DataFrame jaspRCPP_convertRBridgeColumns_to_DataFrame(const RBridgeColumn* colResults, size_t colMax);
@@ -67,6 +68,7 @@ std::string		jaspRCPP_encodeColumnName(				std::string    in);
 std::string		jaspRCPP_decodeColumnName(				std::string    in);
 Rcpp::String	jaspRCPP_encodeAllColumnNames(	const	Rcpp::String & in);
 Rcpp::String	jaspRCPP_decodeAllColumnNames(	const	Rcpp::String & in);
+Rcpp::CharacterVector jaspRCPP_suggestColumnNames(	const	Rcpp::String & in);
 bool			jaspRCPP_shouldEncodeColumnName(		std::string    in);
 bool			jaspRCPP_shouldDecodeColumnName(		std::string    in);
 std::string		jaspRCPP_nativeToUtf8(			const	Rcpp::String & in);
@@ -82,6 +84,8 @@ bool jaspRCPP_setColumnDataAsScale(			const std::string & columnName,	Rcpp::RObj
 bool jaspRCPP_setColumnDataAsOrdinal(		const std::string & columnName,	Rcpp::RObject ordinalData,              int computed = 0);
 bool jaspRCPP_setColumnDataAsNominal(		const std::string & columnName,	Rcpp::RObject nominalData,              int computed = 0);
 bool _jaspRCPP_setColumnDataAndType(		const std::string & columnName, Rcpp::RObject data, columnType colType, bool computed = false);
+bool jaspRCPP_setDataSet(					const std::string & datasetName, Rcpp::RObject df);
+const char* jaspRCPP_evalComputedDataSet(	const char * rCode, const char * setDataSetCode);
 
 void jaspRCPP_setColumnDataHelper_FactorsLevels(Rcpp::Vector<INTSXP> data, int *& outputData, size_t & numLevels, const char **& labelPointers, std::string *& labels);
 

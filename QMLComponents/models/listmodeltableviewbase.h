@@ -97,7 +97,7 @@ public:
 				void				runRScript(			const QString & script);
 				void				runFilterByName(	const QString & name);
 	virtual		void				rScriptDoneHandler(	const QString & result) { throw std::runtime_error("runRScript done but handler not implemented!\nImplement an override for RScriptDoneHandler and usesRScript\nResult was: "+result.toStdString()); }
-	virtual		void				filterDoneHandler(	const QString & name, const QString & error)	{ /* do nothing */ }
+	virtual		void				filterDoneHandler(	int dataSetID, const QString & name, const QString & error)	{ /* do nothing */ }
 
 				bool				valueOk(QVariant value, int col = -1, int row = -1);
 	virtual		bool				isRCodeColumn(int)													const				{ return false; }
@@ -105,7 +105,10 @@ public:
 
 
 				JASPControl*		getRowControl(const QString& key, const QString& name)				const	override;
-				bool				addRowControl(const QString& key, JASPControl* control)						override;
+				///< tableview rows are keyed by their row-index string, so the exact
+				///< identity overload just forwards the name part (behaviour unchanged).
+				JASPControl*		getRowControl(const TermRowKey& key, const QString& name)			const	override;
+				bool				addRowControl(const TermRowKey& key, JASPControl* control)						override;
 
 signals:
 	void columnCountChanged();
@@ -124,8 +127,17 @@ protected slots:
 	void formulaCheckSucceededSlot();
 
 protected:
+	///< The value of a cell that setSize adds: the default value of the table, except while the form binds options
+	///< (AnalysisForm::bindingOptions) to a table that got a value: then the cell keeps the value it had in that
+	///< bound value, if it had one. See initTableTerms.
+				QVariant			_newCellValue(int col, int row)										const;
+				QString				_newColName(int col)												const;
+				QString				_newRowName(int row)												const;
+				bool				_restoringBoundTerms()												const;
+
 	TableViewBase			*	_tableView		= nullptr;
-	TableTerms					_tableTerms;
+	TableTerms					_tableTerms,
+								_boundTableTerms;	///< the terms of the last initTableTerms (the value the table was bound to)
 
 	const size_t				_maxColumn		= 10,
 								_maxRow			= 100;

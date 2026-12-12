@@ -5,25 +5,28 @@
 #include "qmlutils.h"
 #include "qutils.h"
 #include "log.h"
-#include "columnencoder.h"
-#include "models/term.h"
-#include "jaspcontrol.h"
-#include "altnavpostfixassignmentstrategy.h"
-#include "variableinfo.h"
-#include "messageforwarder.h"
-#include "preferencesmodelbase.h"
-#include "jasptheme.h"
-#include "knownissues.h"
-#include "modules/upgrader/upgrades.h"
+#include "modules/description/description.h"
+#include "modules/description/entrybase.h"
 #include "modules/upgrader/upgrade.h"
+#include "modules/upgrader/upgrades.h"
 #include "modules/upgrader/changejs.h"
 #include "modules/upgrader/changecopy.h"
 #include "modules/upgrader/changeremove.h"
 #include "modules/upgrader/changerename.h"
 #include "modules/upgrader/changesetvalue.h"
 #include "modules/upgrader/changeincompatible.h"
-#include "modules/description/description.h"
-#include "modules/description/entrybase.h"
+#include "modules/datalibrary/datalibrarydescription.h"
+#include "modules/datalibrary/datafile.h"
+#include "columnencoder.h"
+#include "models/term.h"
+#include "jaspcontrol.h"
+#include "altnavpostfixassignmentstrategy.h"
+#include "messageforwarder.h"
+#include "preferencesmodelbase.h"
+#include "jasptheme.h"
+#include "knownissues.h"
+#include "workspace.h"
+
 
 #ifdef linux
 #include <QtGlobal>
@@ -44,25 +47,42 @@ QmlUtils::QmlUtils(QObject *parent) : QObject(parent)
 
 }
 
+static ColumnEncoder * currentDatasetEncoder()
+{
+	//The process-global current-encoder indirection is only populated inside the engine, so the
+	//desktop must en/decode against the shown dataset's shown-filter VIEW (the
+	//canonical itself mints no full strings).
+	Workspace * ws = Workspace::singleton();
+	DataSet * ds = ws ? ws->shownDataSet() : nullptr;
+
+	return ds ? ds->shownEncoder() : nullptr;
+}
+
 QString QmlUtils::encodeAllColumnNames(const QString & str)
 {
-	return tq(ColumnEncoder::encodeAll(fq(str)));
+	ColumnEncoder * encoder = currentDatasetEncoder();
+	return encoder ? tq(encoder->encodeAll(fq(str))) : str;
 }
 
 QString QmlUtils::decodeAllColumnNames(const QString & str)
 {
+	//Decoding is context-free since the static sweep of the one global table
+	//resolves every live filter of every loaded dataset plus extras, unknown stays raw - no
+	//dataset encoder needs to be alive for this to answer.
 	return tq(ColumnEncoder::decodeAll(fq(str)));
 }
 
 QJSValue	QmlUtils::encodeJson(const QJSValue	& val, QQuickItem * caller)
 {
 	Json::Value v(fqj(val));
-	ColumnEncoder::encodeJson(v);
+	if(ColumnEncoder * encoder = currentDatasetEncoder())
+		encoder->encodeJson(v);
 	return tqj(v, caller);
 }
 
 QJSValue	QmlUtils::decodeJson(const QJSValue	& val, QQuickItem * caller)
 {
+	//Context-free global-table sweep, see also decodeAllColumnNames above.
 	Json::Value v(fqj(val));
 	ColumnEncoder::decodeJson(v);
 	return tqj(v, caller);
@@ -250,7 +270,7 @@ void QmlUtils::setGlobalPropertiesInQMLContext(QQmlContext * ctxt)
 	ctxt->setContextProperty("INTERACTIVE_PLOTS",		interactive);
 	ctxt->setContextProperty("INTERACTION_SEPARATOR",	Term::separator);
 	
-	ctxt->setContextProperty("dataSetInfo",				VariableInfo::info());
+	ctxt->setContextProperty("dataSetInfo",				Workspace::singleton() ? Workspace::singleton()->varInfo() : nullptr);
 	ctxt->setContextProperty("messages",				MessageForwarder::msgForwarder());
 	ctxt->setContextProperty("backgroundForms",			nullptr);
 
@@ -277,6 +297,10 @@ void QmlUtils::registerQmlModuleTypes()
 	qmlRegisterUncreatableType<Modules::EntryBase>				("JASP.Module", 1, 0, "EntryBase",						"Superclass for menu entries, shouldn't be instantiated manually");
 	qmlRegisterUncreatableType<Modules::DynamicModule>			("JASP.Module", 1, 0, "DynamicModule",					"Can only be instantiated by JASP");
 	qmlRegisterUncreatableType<Modules::DescriptionChildBase>	("JASP.Module", 1, 0, "DescriptionChildBase",			"Superclass for Description info, shouldn't be instantiated manually");
+	qmlRegisterType<Modules::DataLibraryDescription>			("JASP.Module", 1, 0, "DataLibrary"						);
+	qmlRegisterType<Modules::DataFolder>						("JASP.Module", 1, 0, "DataFolder"						);
+	qmlRegisterType<Modules::DataFile>							("JASP.Module", 1, 0, "DataFile"						);
+	qmlRegisterUncreatableType<Modules::DataLibraryEntry>		("JASP.Module", 1, 0, "DataLibraryEntry",				"Superclass for Data Library items, shouldn't be instantiated manually");
 }
 
 void QmlUtils::setupQMLEngine(QQmlEngine *engine)

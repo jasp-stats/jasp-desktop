@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QTC
+import QtQuick.Effects
 import QtQuick.Layouts
 import JASP.Controls
 import QtWebEngine
@@ -9,6 +10,9 @@ import "./FileMenu"
 FocusScope
 {
 	id:			modulesMenu
+
+	Accessible.role:	Accessible.Pane
+	Accessible.name:	qsTr("Modules menu")
 
 	width:		slidePart.width
 	height:		600
@@ -22,7 +26,16 @@ FocusScope
 
 	onOpenedChanged: {
 
-		if(!opened) ribbonModel.highlightedModuleIndex = -1; else forceActiveFocus();
+		if(!opened)
+			ribbonModel.highlightedModuleIndex = -1;
+		else
+		{
+			// Always land on the first module when opening: a stale currentIndex
+			// (left by earlier menu visits) may point at an entry that is not in
+			// the list anymore, which would leave the menu focus-less.
+			currentIndex = 0;
+			focusCurrentItem();
+		}
 
 
 	}
@@ -34,13 +47,37 @@ FocusScope
 	function closeAndFocusRibbon()
 	{
 		opened       = false;
-		ribbon.focus = true;
+		ribbon.focusModulesMenuButton();
 	}
 
 	Keys.onTabPressed:		{ increaseIndex(); }
 	Keys.onBacktabPressed:	{ decreaseIndex(); }
 	Keys.onDownPressed:		{ increaseIndex(); }
-	Keys.onUpPressed:		{ decreaseIndex(); }
+	// Up from the top-most entry (the developer extras in developer mode,
+	// otherwise the first module) leaves the menu to the Modules menu button
+	// (the anchor it dropped down from); otherwise walk to the previous entry.
+	Keys.onUpPressed:
+	{
+		if (currentIndex === (preferencesModel.developerMode ? -2 : 0))
+			ribbon.focusModulesMenuButton();
+		else
+			decreaseIndex();
+	}
+
+	function focusCurrentItem()
+	{
+		// Focus is managed explicitly (not via focus-bindings): imperative
+		// focus moves elsewhere would break those bindings and leave the menu
+		// focus-less.
+		if (currentIndex === -2)       addModuleButton.forceActiveFocus();
+		else if (currentIndex === -1)  addDeveloperModuleDirectButton.forceActiveFocus();
+		else if (currentIndex >= 0)
+		{
+			const row = repeater.itemAt(currentIndex);
+			if (row && row.moduleCheckBox) row.moduleCheckBox.forceActiveFocus();
+		}
+		// currentIndex === -3: the initial developer-mode state, nothing to focus yet
+	}
 
 	function increaseIndex()
 	{
@@ -53,6 +90,7 @@ FocusScope
 		}
 		else
 			currentIndex   = mod(currentIndex + 1, repeater.count);
+		focusCurrentItem();
 	}
 
 	function decreaseIndex()
@@ -66,6 +104,7 @@ FocusScope
 		}
 		else
 			currentIndex = mod(currentIndex - 1, repeater.count);
+		focusCurrentItem();
 	}
 
 	onCurrentIndexChanged:
@@ -186,9 +225,9 @@ FocusScope
 		Item
 		{
 			id:						moduleStoreContainer
-			visible:                !ribbonModel.dataMode
+			visible:                !ribbonModel.dataMode && preferencesModel.checkUpdates && preferencesModel.moduleStoreEnabled
 			clip:                   true
-			width:                  !ribbonModel.dataMode ? 500 * preferencesModel.uiScale : 0
+			width:                  !ribbonModel.dataMode && preferencesModel.checkUpdates && preferencesModel.moduleStoreEnabled ? 500 * preferencesModel.uiScale : 0
 			anchors
 			{
 				top:				modulesFlick.top
@@ -393,13 +432,12 @@ FocusScope
 			flickableDirection:		Flickable.VerticalFlick
 			contentHeight:			workspaceSpecs.visible ? workspaceSpecs.height : modules.height
 			contentWidth:			width
-			width:                  340 * preferencesModel.uiScale
+			width:                  (ribbonModel.dataMode ? 540 : 340) * preferencesModel.uiScale
 			clip:					true
 
 			anchors
 			{
 				top:				parent.top
-				margins:			jaspTheme.contentMargin
 				right:				vertScroller.visible ? vertScroller.left : parent.right
 				bottom:				parent.bottom
 			}
@@ -414,6 +452,8 @@ FocusScope
 				MenuHeader
 				{
 					headertext:	qsTr("Workspace settings")
+					width:		parent.width - (jaspTheme.generalAnchorMargin * 2)
+					addMargin:	false
 				}
 
 
@@ -426,15 +466,14 @@ FocusScope
 
 					Text
 					{
-						anchors.margins:	3 * preferencesModel.uiScale
 						text:				qsTr("Name: %1").arg(workspaceModel.name)
 					}
 
 					TextArea
 					{
-						anchors.margins:	3 * preferencesModel.uiScale
 						title:				qsTr("Description: ")
-						height:				100 * jaspTheme.uiScale
+						height:				150 * jaspTheme.uiScale
+						width:				parent.width
 						control.padding:	3 * jaspTheme.uiScale
 						text:				workspaceModel.description
 						onEditingFinished: 	if(workspaceModel.description !== text) workspaceModel.description = text
@@ -444,13 +483,6 @@ FocusScope
 						useTabAsSpaces:		false
 						nextTabItem:		missingValues
 						wrapMode:			TextEdit.Wrap
-						anchors
-						{
-							left:			parent.left
-							right:			parent.right
-							margins:		jaspTheme.generalAnchorMargin
-						}
-
 					}
 				}
 
@@ -458,7 +490,6 @@ FocusScope
 				{
 					id:								missingValues
 					width:							parent.width - (jaspTheme.generalAnchorMargin * 2)
-					x:								jaspTheme.generalAnchorMargin
 					model:							workspaceModel
 					resetButtonTooltip:				qsTr("Reset missing values with the ones set in Data Preferences")
 					showWorkspaceMissingValues:		false
@@ -490,7 +521,6 @@ FocusScope
 					iconLeft:			false
 					toolTip:			qsTr("Install a local module")
 					visible:			preferencesModel.developerMode
-					focus:				currentIndex === -2
 					activeFocusOnTab:	false
 				}
 
@@ -503,23 +533,6 @@ FocusScope
 
 				MenuButton
 				{
-					id:					addDeveloperModuleButton
-					text:				folderSelected ? (dynamicModules.developersModuleInstallButtonEnabled ? qsTr("Install Developer Module") : qsTr("Installing Developer Module")) : qsTr("Select a Developer Module")
-					width:				modules.buttonWidth
-					height:				modules.buttonHeight
-					anchors.leftMargin: modules.buttonMargin
-					onClicked: 			folderSelected ? dynamicModules.installJASPDeveloperModule() : preferencesModel.browseDeveloperFolder()
-					toolTip:			folderSelected ? (dynamicModules.developersModuleInstallButtonEnabled ? qsTr("Install selected developer module") : qsTr("Installing developer module now")) : qsTr("Select a developer module by clicking here")
-					visible:			preferencesModel.developerMode && !preferencesModel.directLibpathEnabled
-					enabled:			dynamicModules.developersModuleInstallButtonEnabled
-					focus:				currentIndex === -1
-					activeFocusOnTab:	false
-
-					readonly property bool folderSelected: preferencesModel.developerFolder != ""
-				}
-
-				MenuButton
-				{
 					id:					addDeveloperModuleDirectButton
 					text:				moduleSelected ? qsTr("Install Developer Module") : qsTr("Select a Developer Module")
 					width:				modules.buttonWidth
@@ -527,11 +540,10 @@ FocusScope
 					anchors.leftMargin: modules.buttonMargin
 					onClicked: 			moduleSelected ? dynamicModules.installJASPDeveloperModule() : fileMenuModel.showAdvancedPreferences()
 					toolTip:			moduleSelected ? qsTr("Install selected developer module") : qsTr("Select a developer module by filling in the relevant preferences")
-					visible:			preferencesModel.developerMode && preferencesModel.directLibpathEnabled
-					focus:				currentIndex === -1
+					visible:			preferencesModel.developerMode
 					activeFocusOnTab:	false
 
-					readonly property bool moduleSelected: preferencesModel.directLibpathEnabled && preferencesModel.directLibpathFolder != "" && preferencesModel.directDevModName != ""
+					readonly property bool moduleSelected: preferencesModel.directLibpathFolder != "" && preferencesModel.directDevModName != ""
 				}
 
 				QTC.ToolSeparator
@@ -546,70 +558,231 @@ FocusScope
 					id:		repeater
 					model:	ribbonModelUncommon
 
-					Rectangle
+					//The row being dragged and where it would end up. The model is only reordered once, when the
+					//mouse is released; until then the other rows are slid aside to show the gap it will drop into.
+					property int  draggedIndex:		-1
+					property int  dropTargetIndex:	-1
+
+					//Turned off just before the model is reordered, so the rows do not slide back from a gap that
+					//is about to be filled by the dragged module anyway
+					property bool slideRows:			false
+
+					readonly property real rowStep:	modules.buttonHeight + modules.spacing
+
+					//How far a row must slide to open up the gap the dragged module will drop into
+					function rowShift(row)
 					{
+						if(draggedIndex < 0 || dropTargetIndex < 0 || row === draggedIndex)
+							return 0;
+
+						if(draggedIndex < dropTargetIndex)	return row >  draggedIndex	&& row <= dropTargetIndex	? -rowStep : 0;
+						else								return row >= dropTargetIndex	&& row <  draggedIndex		?  rowStep : 0;
+					}
+
+					DropArea
+					{
+						id:					moduleDropArea
 						width:				modules.buttonWidth
 						height:				modules.buttonHeight
-						anchors.leftMargin: modules.buttonMargin
-						color:				isSpecial || dynamicModule.status !== "error" ? "transparent" : jaspTheme.red
+						keys:				["module"]
 
-						CheckBox
+						// Exposed so the menu can focus this row's checkbox
+						// directly (focus is managed explicitly, not via
+						// focus-bindings, which break on imperative moves).
+						property alias moduleCheckBox: moduleButton
+
+						//Dragging over a row marks it as the spot to land on and the rows in between slide over at
+						//once, but nothing is reordered until the mouse is released. Special rows (R console and the
+						//like) are no target: moveModule would refuse them anyway and they must keep their place.
+						//The target is not cleared on exit, so passing over the gaps between rows does not make them
+						//slide back and forth.
+						onEntered:
 						{
-							id:					moduleButton
-							label:				displayText
-							checked:			ribbonEnabled
-							onCheckedChanged:	ribbonModelUncommon.setModuleEnabled(index, checked)
-							enabled:			isSpecial || !(dynamicModule.loading || dynamicModule.installing)
-							font:				jaspTheme.fontRibbon
-							focus:				index === currentIndex
-							forwardKeys:		true
-							Keys.forwardTo:		[modulesMenu]
+							if(ribbonModelUncommon.isModule(index))
+								repeater.dropTargetIndex = index
+						}
 
-							toolTip:			isSpecial									? qsTr("Ready") //Always ready!
-												: dynamicModule.installing					? qsTr("Installing: %1\n").arg(dynamicModule.installLog)
-												: dynamicModule.loading						? qsTr("Loading: %1\n").arg(dynamicModule.loadLog)
+						//Shows where the module will be put down
+						Rectangle
+						{
+							anchors.fill:		parent
+							visible:			repeater.dropTargetIndex === index
+							color:				"transparent"
+							radius:				jaspTheme.borderRadius
+							border.color:		jaspTheme.focusBorderColor
+							border.width:		2
+						}
+
+						Rectangle
+						{
+							id:					moduleRow
+							width:				modules.buttonWidth
+							height:				modules.buttonHeight
+							anchors.leftMargin: modules.buttonMargin
+							color:				isSpecial || dynamicModule.status !== "error" ? "transparent" : jaspTheme.red
+
+							property int myIndex:	index
+
+							//Only the row slides aside, not the drop area around it, so the module being dragged keeps
+							//hitting the same rows however far they have moved out of its way
+							transform: Translate
+							{
+								y:	repeater.rowShift(moduleRow.myIndex)
+
+								Behavior on y
+								{
+									enabled: repeater.slideRows && preferencesModel.animationsOn
+									NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+								}
+							}
+
+							Drag.keys:			["module"]
+							Drag.active:		moduleDragArea.drag.active
+							Drag.hotSpot.x:		width  / 2
+							Drag.hotSpot.y:		height / 2
+
+							states:
+							[
+								State
+								{
+									name:	"dragging"
+									when:	moduleRow.Drag.active
+
+									//Out of the column while being dragged, otherwise it is positioned by it and cannot follow the cursor
+									ParentChange	{ target: moduleRow; parent: modulesFlick										}
+									AnchorChanges	{ target: moduleRow; anchors.top: undefined; anchors.left: undefined			}
+									PropertyChanges	{ restoreEntryValues: false; moduleRow { z: 10 }								}
+								},
+
+								State
+								{
+									name:	"chilling"
+									when:	!moduleRow.Drag.active
+
+									ParentChange	{ target: moduleRow; parent: moduleDropArea									}
+									AnchorChanges	{ target: moduleRow; anchors.top: parent.top; anchors.left: parent.left			}
+								}
+							]
+
+							RectangularShadow
+							{
+								anchors.centerIn:	moduleRow
+								width:				moduleRow.width
+								height:				moduleRow.height
+								visible:			moduleRow.Drag.active
+								color:				jaspTheme.grayDarker
+								blur:				10
+								spread:				3
+								radius:				jaspTheme.borderRadius
+								offset.x:			0
+								offset.y:			0
+							}
+
+
+
+
+							CheckBox
+							{
+								id:					moduleButton
+								label:				displayText
+								checked:			ribbonEnabled
+								onCheckedChanged:	ribbonModelUncommon.setModuleEnabled(index, checked)
+								enabled:			isSpecial || !(dynamicModule.loading || dynamicModule.installing)
+								font:				jaspTheme.fontRibbon
+								forwardKeys:		true
+								Keys.forwardTo:		[modulesMenu]
+
+								toolTip:			isSpecial										? qsTr("Ready") //Always ready!
+												: dynamicModule.installing						? qsTr("Installing: %1\n").arg(dynamicModule.installLog)
+												: dynamicModule.loading							? qsTr("Loading: %1\n").arg(dynamicModule.loadLog)
 												: dynamicModule.status === "readyForUse"	? qsTr("Loaded and ready for use!")
-												: dynamicModule.status === "error"			? qsTr("Error occurred!")
-																							: qsTr("Not ready for use?")
+												: dynamicModule.status === "error"				? qsTr("Error occurred!")
+																														: qsTr("Not ready for use?")
 
-							anchors
-							{
-								left			: parent.left
-								right			: refreshButton.left
-								verticalCenter	: parent.verticalCenter
+								anchors
+								{
+									left		: parent.left
+									right		: refreshButton.left
+									verticalCenter	: parent.verticalCenter
+								}
 							}
-						}
 
-
-						MenuButton
-						{
-							z:				1
-							id:				refreshButton
-							visible:		isDevMod
-							iconSource:		jaspTheme.iconPath + "/redo.svg"
-							width:			visible ? height : 0
-							onClicked:		dynamicModules.refreshDeveloperModule();
-							toolTip:		qsTr("Refresh developer module ") + displayText
-							anchors
+							MenuButton
 							{
-								right			: minusButton.left
-								verticalCenter	: parent.verticalCenter
+								z:				1
+								id:				refreshButton
+								visible:		isDevMod
+								iconSource:		jaspTheme.iconPath + "/redo.svg"
+								width:			visible ? height : 0
+								onClicked:		dynamicModules.refreshDeveloperModule();
+								toolTip:		qsTr("Refresh developer module ") + displayText
+								anchors
+								{
+									right			: minusButton.left
+									verticalCenter	: parent.verticalCenter
+								}
 							}
-						}
 
-						MenuButton
-						{
-							z:				1
-							id:				minusButton
-							visible:		!isBundled && !isSpecial
-							iconSource:		hovered ? jaspTheme.iconPath + "/delete_icon.png" : jaspTheme.iconPath + "/delete_icon_gray.png"  // icon from https://icons8.com/icon/set/delete/material
-							width:			visible ? height : 0
-							onClicked:		dynamicModules.uninstallJASPModule(moduleName)
-							toolTip:		qsTr("Uninstall module ") + displayText
-							anchors
+							MenuButton
 							{
-								right			: parent.right
-								verticalCenter	: parent.verticalCenter
+								z:				1
+								id:				minusButton
+								visible:		!isBundled && !isSpecial
+								iconSource:		hovered ? jaspTheme.iconPath + "/delete_icon.png" : jaspTheme.iconPath + "/delete_icon_gray.png"  // icon from https://icons8.com/icon/set/delete/material
+								width:				visible ? height : 0
+								onClicked: 			dynamicModules.uninstallJASPModule(moduleName)
+								toolTip:			qsTr("Uninstall module ") + displayText
+								anchors
+								{
+									right:			parent.right
+									verticalCenter:	parent.verticalCenter
+								}
+							}
+
+							//On top of the checkbox (so a module can be picked up anywhere on its row) but underneath the
+							//refresh and uninstall buttons, which carry a z of their own. A click is only delivered when the
+							//press did not turn into a drag, so it can hand the toggle to the model itself.
+							MouseArea
+							{
+								id:					moduleDragArea
+								anchors.fill:		parent
+								enabled:			!isSpecial
+								hoverEnabled:		true
+								cursorShape:		moduleRow.Drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+								drag.target:		moduleRow
+								drag.axis:			Drag.YAxis
+
+								//Reorder once, on release, rather than every time another row is passed over: moveModule
+								//writes the order to the settings, and a drag would otherwise rewrite them all the way over.
+								drag.onActiveChanged:
+								{
+									if(drag.active)
+									{
+										repeater.draggedIndex		= moduleRow.myIndex
+										repeater.dropTargetIndex	= moduleRow.myIndex
+										repeater.slideRows			= true
+									}
+									else
+									{
+										//Stop sliding before the rows are put back where the column wants them: the model
+										//move right after this drops the module into the gap they were holding open.
+										repeater.slideRows			= false
+
+										let from					= moduleRow.myIndex
+										let to						= repeater.dropTargetIndex
+
+										repeater.draggedIndex		= -1
+										repeater.dropTargetIndex	= -1
+
+										if(to >= 0 && to !== from)
+											ribbonModelUncommon.moveModule(from, to)
+									}
+								}
+
+								onClicked:			if(moduleButton.enabled) ribbonModelUncommon.setModuleEnabled(index, !moduleButton.checked)
+
+								QTC.ToolTip.text:		qsTr("Drag to reorder the modules in the ribbon")
+								QTC.ToolTip.visible:	containsMouse && !moduleRow.Drag.active && repeater.count > 1
 							}
 						}
 					}

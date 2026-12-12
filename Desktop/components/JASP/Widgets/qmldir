@@ -9,6 +9,7 @@ DataTableViewItem           1.0 DataTableViewItem.qml
 DataTableViewEdit           1.0 DataTableViewEdit.qml
 DataTableViewRowHeader      1.0 DataTableViewRowHeader.qml
 DataTableViewColumnHeader   1.0 DataTableViewColumnHeader.qml
+DataTableViewFind           1.0 DataTableViewFind.qml
 FilterWindow                1.0 FilterWindow.qml
 JASPDataView                1.0 JASPDataView.qml
 JASPMouseAreaToolTipped     1.0 JASPMouseAreaToolTipped.qml
@@ -16,9 +17,6 @@ ProgressBarHolder           1.0 ProgressBarHolder.qml
 TableViewJasp               1.0 TableViewJasp.qml
 TableViewStyleJasp          1.0 TableViewStyleJasp.qml
 VariablesWindow             1.0 VariablesWindow.qml
-ComputedColumnsConstructor  1.0 FilterConstructor/ComputedColumnsConstructor.qml
-FilterConstructor           1.0 FilterConstructor/FilterConstructor.qml
-JASPColumn                  1.0 FilterConstructor/JASPColumn.qml
 RibbonBar                   1.0 Ribbon/RibbonBar.qml
 MainWindow                  1.0 MainWindow.qml
 MainPage                    1.0 MainPage.qml

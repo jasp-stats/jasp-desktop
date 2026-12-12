@@ -91,6 +91,10 @@ if(NOT FLATPAK_USED)
       QuickControls2Impl
       QmlWorkerScript
       QuickWidgets
+      # Private headers of QQuickText/QQuickRectangle/QQuickTextInput/QQuickImage (script
+      # constructor leaf items) and QQuickCheckBox:
+      QuickPrivate
+      QuickTemplates2Private
   )
   if(NOT USE_QT_STATIC_LIBS)
     find_package(
@@ -99,6 +103,7 @@ if(NOT FLATPAK_USED)
                WebChannel
                Svg
                Network
+               NetworkAuth
                HttpServer
                Xml
                Sql
@@ -122,6 +127,7 @@ else()
                Svg
                Sql
                Network
+               NetworkAuth
                HttpServer
                Xml
                DBus
@@ -132,7 +138,9 @@ else()
                QuickControls2
                QuickControls2Impl
                QmlWorkerScript
-               QuickWidgets)
+               QuickWidgets
+               QuickPrivate
+               QuickTemplates2Private)
 
   find_package(
     Qt6WebEngineQuick
@@ -142,6 +150,11 @@ else()
        ${Qt6WebEngineQuick_DIR}
     NO_DEFAULT_PATH)
 
+endif()
+
+# Qt ships its private modules as separate CMake packages from 6.9 on; before that Qt6::QmlPrivate comes with Qml
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
+  find_package(Qt6 REQUIRED COMPONENTS QmlPrivate)
 endif()
 
 if(LINUX)
@@ -186,7 +199,7 @@ if(LINUX)
       message(CHECK_FAIL "not found")
       message(
         FATAL_ERROR
-          "ReadStat is required for building on Windows, please follow the build instruction before you continue."
+          "ReadStat is required for building on Linux, please follow the build instruction before you continue."
       )
     endif()
 

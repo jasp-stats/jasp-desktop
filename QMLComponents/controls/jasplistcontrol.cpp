@@ -23,12 +23,12 @@
 #include "models/listmodelassignedinterface.h"
 #include "models/columntypesmodel.h"
 #include "log.h"
+#include "filter.h"
 #include "rowcontrols.h"
 #include "sourceitem.h"
 #include "jasptheme.h"
 #include "utilities/desktopcommunicator.h"
 #include "preferencesmodelbase.h"
-
 #include <QQmlContext>
 
 
@@ -37,14 +37,76 @@ JASPListControl::JASPListControl(QQuickItem *parent)
 {
 	_hasUserInteractiveValue = false;
 	_allowedTypesModel		= new ColumnTypesModel(this);
-
-	connect(VariableInfo::info(),	&VariableInfo::dataSetChanged,		this,	&JASPListControl::levelsChanged);
-
+	
+	JASPListControl * listControl = this;
+	
+	connect(this, &JASPControl::formIsKnown, this, &JASPListControl::whenFormIsKnown);
 }
+
+JASPListControl * JASPListControl::relatedNamespaceList()
+{
+	//The explicit `source:` edge: the first source item that names an actual list control
+	//(the direct relation read the deleted walk hopped through). nullptr until a
+	//source control resolves (setup timing, or values-/rSource-driven lists).
+	for (SourceItem * sourceItem : _sourceItems)
+		if (JASPListControl * sourceControl = sourceItem->sourceListControl())
+			return sourceControl;
+
+	return nullptr;
+}
+
+JASPControl * JASPListControl::resolvedSelectionHost()
+{
+	// follow the RELATION chain hop by hop (explicit `source:` first, else the
+	//related available list) until a list is an ACTIVE selection host - it serves its own subtree
+	//and everyone it feeds (host-bound) - or the chain runs out. Keeping the source edge
+	//ahead of the own-host check preserves the old semantic main path: a list that declares
+	//where its variables come from follows that control, dependency over visuals. The deleted
+	//walk's recursion and its `visited` cycle-guard machinery are gone: relations are declared
+	//statically in QML and acyclic, the hop cap only keeps a cyclically-wired (broken) form
+	//from spinning and ends it where the old guard ended too - no host, no dependency, the
+	//analysis-level namespace serves.
+	JASPListControl * list = this;
+
+	for (int hop = 0; hop < 32; ++hop)
+	{
+		JASPListControl * next = list->relatedNamespaceList();
+
+		if (!next)
+			return list->ownedSelectionVarInfo() ? static_cast<JASPControl *>(list) : nullptr;
+
+		list = next;
+	}
+
+	return nullptr;
+}
+
+void JASPListControl::whenFormIsKnown(AnalysisForm * form)
+{
+	if (!form) return;
+	if (model())
+	{
+		VariableInfo * varInfo = resolvedVarInfo();
+		if (varInfo) model()->setVarInfo(varInfo);
+	}
+}
+
 
 void JASPListControl::setUpModel()
 {
-	if (model() && form() && !_parentListView)	form()->addModel(model());
+	if (model())
+	{
+		if (form() && !_parentListView)	form()->addModel(model());
+
+		// The model needs the VariableInfo of the form to be able to resolve (live) column
+		// information such as the real column type. For static list controls (as opposed to
+		// dynamic row-components, which get it via whenFormIsKnown), this is the only place
+		// where it is wired up; without it, e.g. getVariableRealType() would always return
+		// 'unknown', wrongly making every column look like its type was manually changed.
+		VariableInfo * varInfo = resolvedVarInfo();
+		if (varInfo)
+			model()->setVarInfo(varInfo);
+	}
 
 	emit modelChanged();
 }
@@ -227,7 +289,7 @@ bool JASPListControl::hasNativeSource() const
 	return _sourceItems.size() == 1 && _sourceItems[0]->isNativeModel();
 }
 
-bool JASPListControl::addRowControl(const QString &key, JASPControl *control)
+bool JASPListControl::addRowControl(const TermRowKey &key, JASPControl *control)
 {
 	return model() ? model()->addRowControl(key, control) : false;
 }
@@ -250,6 +312,11 @@ JASPControl *JASPListControl::getRowControl(const QString &key, const QString &n
 columnType JASPListControl::getVariableType(const QString &name)
 {
 	return model() ? model()->getVariableType(name) : columnType::unknown;
+}
+
+columnType JASPListControl::getVariableRealType(const QString &name)
+{
+	return model() ? model()->getVariableRealType(name) : columnType::unknown;
 }
 
 int JASPListControl::count()
@@ -337,12 +404,14 @@ bool JASPListControl::_checkLevelsConstraintsForVariable(const QString& variable
 	if (variable.isEmpty() || !model())
 		return true;
 
-	columnType	type	= (columnType)model()->requestInfo(VariableInfo::VariableType, variable).toInt();
+	columnType	type	= model()->getVariableType(variable);
+	if (type == columnType::unknown)
+		type = (columnType)model()->requestInfo(varInfoType::VariableType, variable).toInt();
 	if (type == columnType::unknown)
 		return true;
 
-	int nbLevels			= model()->requestInfo(VariableInfo::TotalLevels, variable).toInt(),
-		nbNumValues			= model()->requestInfo(VariableInfo::TotalNumericValues, variable).toInt(),
+	int nbLevels			= model()->requestInfo(varInfoType::TotalLevels, variable).toInt(),
+		nbNumValues			= model()->requestInfo(varInfoType::TotalNumericValues, variable).toInt(),
 		maxScaleLevels		= PreferencesModelBase::preferences()->maxScaleLevels();
 	bool noScaleAllowed		= !_allowedTypesModel->hasType(columnType::scale);
 
@@ -402,8 +471,12 @@ bool JASPListControl::checkLevelsConstraints()
 	bool checked			= true,
 		 noScaleAllowed		= !_allowedTypesModel->hasType(columnType::scale);
 
-	if (_minLevels >= 0 || _maxLevels >= 0 || _minNumericLevels >= 0 || _maxNumericLevels >= 0 || noScaleAllowed)
+	if ((_minLevels >= 0 || _maxLevels >= 0 || _minNumericLevels >= 0 || _maxNumericLevels >= 0 || noScaleAllowed) && model())
+	{
+		if (!model()->varInfo())
+			model()->setVarInfo(resolvedVarInfo());
 		checked = _checkLevelsConstraints();
+	}
 
 	if (checked)
 		clearControlError();

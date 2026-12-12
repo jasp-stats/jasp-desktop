@@ -1,4 +1,5 @@
 #include "filemenubasiclistmodel.h"
+#include "datalibraryfilesystem.h"
 #include <QFileInfo>
 #include <QDir>
 #include <QTimer>
@@ -6,9 +7,9 @@
 #include "jasptheme.h"
 #include "utilities/appdirs.h"
 
-FileMenuBasicListModel::FileMenuBasicListModel(QObject *parent, FileSystem * model) : QAbstractListModel(parent), _model(model)
+FileMenuBasicListModel::FileMenuBasicListModel(FileMenuObject *parent, FileSystem * model) : QAbstractListModel(parent), _model(model)
 {
-
+	connect(this, &FileMenuBasicListModel::openFileEvent, parent, &FileMenuObject::openFile);
 }
 
 int FileMenuBasicListModel::rowCount(const QModelIndex &parent) const
@@ -51,8 +52,10 @@ QVariant FileMenuBasicListModel::data(const QModelIndex &index, int role) const
 			QString location = QDir::toNativeSeparators(QFileInfo (item.path).path()) ;
 			if (role == DisplayedPathRole)
 			{
-				if(location.startsWith(AppDirs::examples()))
-					location = location.mid(AppDirs::examples().length() + 1);
+				const QString exampleRoot = QDir::toNativeSeparators(DataLibraryFileSystem::exampleRoot(location));
+
+				if(!exampleRoot.isEmpty())
+					location = location.mid(exampleRoot.length() + 1);
 				else if(QFileInfo (item.path).dir() == QDir(AppDirs::autoSaveDir()))
 					return "";
 			}
@@ -119,7 +122,10 @@ void FileMenuBasicListModel::changePathCrumbIndex(const int& index)
 
 void FileMenuBasicListModel::openFile(const QString& path)
 {
-	assert(false);
+	if (path.isEmpty())
+		return;
+
+	emit openFileEvent(path);
 }
 
 void FileMenuBasicListModel::saveFile(const QString& path)

@@ -4,6 +4,9 @@
 #include <QQuickItem>
 #include <qmessagebox.h>
 #include <string>
+#include <functional>
+
+class DatabaseConnectionInfo;
 
 ///
 /// Singleton class for shwoing warnings, messages, etc
@@ -21,6 +24,11 @@ public:
 	~MessageForwarder() { _singleton = nullptr;}
 
 	static MessageForwarder * msgForwarder() { return _singleton; }
+	using WarningHandler = std::function<void(const QString &, const QString &, bool)>;
+	static void setWarningHandler(WarningHandler handler) { _warningHandler = std::move(handler); }
+	static WarningHandler warningHandler() { return _warningHandler; }
+	/// showWarning opens a QMessageBox, which a process without widgets (the syntax bridge) cannot do: after this call the warnings are written to the log instead.
+	static void sendWarningsToLog();
 
 	static QMessageBox* getInfoBox(const QString& title, const QString& message);
 
@@ -49,7 +57,8 @@ public:
 	static QString browseSaveFileDocuments(	QString caption,						QString filter);
     static QString queryTextInput(const QString& caption, const QString& elementName, const QString& defaultValue, bool& passwordGiven, bool password = true);
 
-	static QString askPassword(QString title, QString message);
+	static QString	askPassword(QString title, QString message);
+	static void		linkWithDatabaseConnectionInfo(DatabaseConnectionInfo * info);
 
 	//Some non-static links to have QML handle it. Without figuring out how qmlRegisterSingletonType() works :p
 public slots:
@@ -65,8 +74,14 @@ public slots:
 	QString			browseOpenFolderQML(QString caption)																			{ return constrainToSandboxResult(browseOpenFolder(caption), false);}
 
 	void			log(QString msg);
+	
+	QString			askPasswordSlot(QString title, QString message) { return askPassword(title, message); }
+	bool			showYesNoSlot(	QString title, QString message) { return showYesNo(title, message);			}
+	
+	
 
 private:
+	static WarningHandler _warningHandler;
 	static		bool				useNativeFileDialogs();
 	static		bool				engineSandbox();
 	static		MessageForwarder	* _singleton;

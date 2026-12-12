@@ -36,7 +36,7 @@ import QtQuick.Dialogs
 
 	\list
 	\li \b{R Type:} \c string
-	\li \b{Default:} JASP blue color
+	\li \b{Default:} JASP blue color (#14a1e3)
 	\endlist
 
 	\section1 Properties
@@ -53,8 +53,8 @@ import QtQuick.Dialogs
 
 	\list
 	\li \b name (string) - R option name this control binds to. Default: "".
-	\li \b value (string) - Current color value. Default: the JASP blue color.
-	\li \b defaultValue (var) - Default color value. Default: the JASP blue color.
+	\li \b value (string) - Current color value. Default: the JASP blue color (#14a1e3).
+	\li \b defaultValue (string) - Default color value. Default: the JASP blue color (#14a1e3).
 	\li \b label (string) - Label displayed before the field. Default: "".
 	\endlist
 
@@ -91,6 +91,7 @@ ColorPickerBase {
 	property alias buttonText:		colorButton.text
 	property alias buttonInfo:		colorButton.info
 	property alias value:			inputField.value
+	property string defaultValue:	"#14a1e3" // The jaspBlue color of the light theme: the default value of an option must not depend on the theme
 
 	implicitHeight: colorButton.y + colorButton.height
 	implicitWidth: colorButton.x + colorButton.width
@@ -98,7 +99,7 @@ ColorPickerBase {
 	TextField
 	{
 		id:			inputField
-		value:		jaspTheme.jaspBlue
+		value:		colorPicker.defaultValue
 		fieldWidth: 80 * jaspTheme.uiScale
 		isBound:	false
 		onValueChanged:

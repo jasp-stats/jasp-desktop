@@ -17,6 +17,7 @@
 
 #include "jasprcpp.h"
 #include <Rinternals.h>
+#include <sstream>
 #ifndef JASP_NO_RINSIDE
 #include "RInside.h"
 #endif
@@ -44,13 +45,15 @@ CreateColumn					dataSetCreateColumn;
 DeleteColumn					dataSetDeleteColumn;
 GetColumnType					dataSetGetColumnType;
 SetColumnDataAndType			dataSetColumnDataAndType;
+SetDataSet						dataSetSetDataSet;
 GetColumnAnalysisId				dataSetGetColumnAnalysisId,
 								dataSetGetColumnOriginalIndex;
 
 EnDecodeDef						encodeColumnName,
 								decodeColumnName,
 								encodeAllColumnNames,
-								decodeAllColumnNames;
+								decodeAllColumnNames,
+								suggestColumnNamesCB;
 DecodeTypeDef					decodeColumnType;
 
 ShouldEnDecodeDef				shouldEncodeColumnName,
@@ -154,6 +157,7 @@ void STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCa
 	dataSetGetColumnOriginalIndex				= callbacks->dataSetGetColumnOriginalIndex;
 	dataSetGetColumnAnalysisId					= callbacks->dataSetGetColumnAnalysisId;
 	dataSetColumnDataAndType					= callbacks->dataSetColumnAsDataAndType;
+	dataSetSetDataSet							= callbacks->dataSetSetDataSet;
 	requestSpecificFileNameCB					= callbacks->requestSpecificFileNameCB;
 	readFullFilteredDataSetCB					= callbacks->readFullFilteredDataSetCB;
 	requestStateFileSourceCB					= callbacks->requestStateFileSourceCB;
@@ -180,6 +184,7 @@ void STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCa
 	decodeColumnType							= callbacks->decodeType;
 	encodeColumnName							= callbacks->encoder;
 	decodeColumnName							= callbacks->decoder;
+	suggestColumnNamesCB						= callbacks->suggestColumnNames;
 
 	// TODO: none of this should pollute the global environment.
 	rEnvironment[".setLog"]							= Rcpp::InternalFunction(&jaspRCPP_setLog);
@@ -199,7 +204,9 @@ void STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCa
 	rEnvironment[".decodeColNamesLax"]				= Rcpp::InternalFunction(&jaspRCPP_decodeAllColumnNames);
 	rEnvironment[".encodeColNamesStrict"]			= Rcpp::InternalFunction(&jaspRCPP_encodeColumnNameRcpp);
 	rEnvironment[".decodeColNamesStrict"]			= Rcpp::InternalFunction(&jaspRCPP_decodeColumnNameRcpp);
+	rEnvironment[".suggestColumnNames"]				= Rcpp::InternalFunction(&jaspRCPP_suggestColumnNames);
 	rEnvironment[".setColumnDataAsScale"]			= Rcpp::InternalFunction(&jaspRCPP_setColumnDataAsScale);
+	rEnvironment[".setDataSet"]						= Rcpp::InternalFunction(&jaspRCPP_setDataSet);
 	rEnvironment[".readFullDatasetToEnd"]			= Rcpp::InternalFunction(&jaspRCPP_readFullDataSet);
 	rEnvironment[".allColumnNamesDataset"]			= Rcpp::InternalFunction(&jaspRCPP_allColumnNamesDataset);
 	rEnvironment[".readDatasetToEndNative"]			= Rcpp::InternalFunction(&jaspRCPP_readDataSetSEXP);
@@ -213,6 +220,7 @@ void STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCa
 	rEnvironment[".requestTempFileNameNative"]		= Rcpp::InternalFunction(&jaspRCPP_requestTempFileNameSEXP);
 	rEnvironment[".requestTempRootNameNative"]		= Rcpp::InternalFunction(&jaspRCPP_requestTempRootNameSEXP);
 	rEnvironment[".readDataSetRequestedNative"]		= Rcpp::InternalFunction(&jaspRCPP_readDataSetRequested);
+	rEnvironment[".readDataSetRequestedNativeUnfiltered"]	= Rcpp::InternalFunction(&jaspRCPP_readDataSetRequestedUnfiltered);
 	rEnvironment[".requestStateFileNameNative"]		= Rcpp::InternalFunction(&jaspRCPP_requestStateFileNameSEXP);
 	rEnvironment[".readFullFilteredDatasetToEnd"]	= Rcpp::InternalFunction(&jaspRCPP_readFullFilteredDataSet);
 	rEnvironment[".requestSpecificFileNameNative"]	= Rcpp::InternalFunction(&jaspRCPP_requestSpecificFileNameSEXP);
@@ -351,6 +359,14 @@ void STDCALL jaspRCPP_setDecimalSettings(int numDecimals, bool fixedDecimals, bo
 	rEnvironment[".exactPValues"]		= exactPValues;
 }
 
+void STDCALL jaspRCPP_setCurrencySettings(const char * currencyCode, const char * currencySymbol)
+{
+	auto rEnvironment = Rcpp::Environment::global_env();
+
+	rEnvironment[".currencyCode"]		= currencyCode		? currencyCode		: "";
+	rEnvironment[".currencySymbol"]		= currencySymbol	? currencySymbol	: "";
+}
+
 void STDCALL jaspRCPP_setFontAndPlotSettings(const char * resultFont, const int ppi, const char* imageBackground)
 {
 	auto rEnvironment = Rcpp::Environment::global_env();
@@ -368,7 +384,7 @@ void STDCALL jaspRCPP_setFontAndPlotSettings(const char * resultFont, const int 
 }
 
 const char* STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, const char* moduleCall, const char* dataKey, const char* options,
-										   const char* stateKey, int analysisID, int analysisRevision, bool developerMode, bool preloadData)
+										   const char* stateKey, int analysisID, int analysisRevision, bool developerMode, bool preloadData, const char* multiDataSetJson)
 {
 	auto rEnvironment = Rcpp::Environment::global_env();
 
@@ -379,6 +395,7 @@ const char* STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, 
 	rEnvironment["stateKey"]			= stateKey;
 	rEnvironment["moduleCall"]			= moduleCall;
 	rEnvironment["preloadData"]			= preloadData;
+	rEnvironment["multiDataSetJson"]	= multiDataSetJson == nullptr ? "" : multiDataSetJson;
 	rEnvironment["resultsMeta"]			= "null";
 	rEnvironment["requiresInit"]		= false;
 
@@ -388,7 +405,13 @@ const char* STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, 
 
 	try
 	{
-		SEXP results = jaspRCPP_parseEval("jaspBase::runJaspResults(name=name, title=title, dataKey=dataKey, options=options, stateKey=stateKey, functionCall=moduleCall, preloadData=preloadData)", true);
+		//Only hand multiDataSetJson to jaspBase when there actually is one: older jaspBase versions do not
+		//know the parameter and would choke on it.
+		std::string runCall = (multiDataSetJson != nullptr && multiDataSetJson[0] != '\0')
+			? "jaspBase::runJaspResults(name=name, title=title, dataKey=dataKey, options=options, stateKey=stateKey, functionCall=moduleCall, preloadData=preloadData, multiDataSetJson=multiDataSetJson)"
+			: "jaspBase::runJaspResults(name=name, title=title, dataKey=dataKey, options=options, stateKey=stateKey, functionCall=moduleCall, preloadData=preloadData)";
+
+		SEXP results = jaspRCPP_parseEval(runCall.c_str(), true);
 
 		if(results != NULL && Rcpp::is<std::string>(results))	str = Rcpp::as<Rcpp::String>(results);
 		else													str = "error!";
@@ -571,7 +594,17 @@ const char*	STDCALL jaspRCPP_evalComputedColumn(const char *rCode, const char * 
 			rEnvironment[".calcedVals"]	=	NULL;
 		}
 
-		staticResult = jaspRCPP_parseEvalStringReturn(setColumnCode,	false, false);
+		//Only write results into the column when the user code actually produced values; otherwise the
+		//setter would replace good computed data with an empty/NA column on an R error.
+		Rcpp::RObject calcedVals = rEnvironment[".calcedVals"];
+		if (Rf_isNull(calcedVals))
+		{
+			if (lastErrorMessage.empty())
+				jaspRCPP_setErrorMsg("The computed-column R code produced no results, the column was left unchanged.");
+			staticResult = NullString;
+		}
+		else
+			staticResult = jaspRCPP_parseEvalStringReturn(setColumnCode,	false, false);
 
 		rEnvironment[".calcedVals"]	=	NULL;
 
@@ -652,11 +685,17 @@ const char*	STDCALL jaspRCPP_evalRCodeCommander(const char *rCode)
 		"  { "																			"\n"
 		"    options(warn=1);"															"\n"
 		"    valVis <- withVisible(eval(parse(text=.rCode)));"							"\n"
+		"    cat(paste0('@@@JASP_BATCH_RESULT@@@',"										"\n"
+		"               .normalizeBatchResult(if(valVis$visible) valVis$value else NULL),"				"\n"
+		"               '@@@JASP_BATCH_RESULT_END@@@'));"								"\n"
 		"    if(valVis$visible) print(valVis$value);"									"\n"
 		"  },	"																		"\n"
 		"  warning = function(w) { cat(paste0('Warning: ', toString(w$message))) },"	"\n"
 		"  error   = function(e) { cat(paste0('Error: ',   toString(e$message))) }"		"\n"
-		");"
+		");"																			"\n"
+		//The data/filteredData binding from rbridge_setupRCodeEnvReadData is only meant for this piece of
+		//code: detach it again so it does not pile up on the search path or clobber analyses.
+		"for(nm in c('data', 'filteredData')) if(nm %in% search()) try(detach(nm, character.only=TRUE), silent=TRUE);"
 		);
 
 	jaspRCPP_parseEvalQNT(rCodeTryCatch, false, false);
@@ -925,6 +964,134 @@ bool _jaspRCPP_setColumnDataAndType(const std::string & columnName, Rcpp::RObjec
 	return dataSetColumnDataAndType(columnName.c_str(), nominals, static_cast<size_t>(strData.size()), int(colType), computed);
 }
 
+bool jaspRCPP_setDataSet(const std::string & datasetName, Rcpp::RObject dfObj)
+{
+	//The whole output dataset is replaced by this frame, so we must refuse anything that is not a
+	//data.frame (e.g. a matrix or list slips past the NULL/empty-frame guard in the caller). Report
+	//the real cause instead of silently writing an empty dataset.
+	if(!Rcpp::is<Rcpp::DataFrame>(dfObj))
+	{
+		std::string what = "The R code produced a non-data.frame result that cannot be used to replace the output dataset";
+		jaspRCPP_setErrorMsg(what.c_str());
+		return false;
+	}
+
+	Rcpp::DataFrame			df(dfObj);
+	size_t					colCount	= df.size();
+	Rcpp::CharacterVector	dfNames		= df.names();
+
+	static Rcpp::Function	asNumeric	("as.numeric"),
+							asCharacter	("as.character"),
+							isOrdered	("is.ordered");
+
+	std::vector<std::string>					names;
+	std::vector<int>							types;
+	std::vector<std::vector<std::string>>		data;
+	std::vector<std::vector<const char *>>		innerPtrs;
+	std::vector<const char *>					namePtrs;
+	std::vector<int>							typePtrs;
+	std::vector<const char **>					dataPtrs;
+	std::vector<size_t>							lengths;
+
+	names.reserve(colCount);
+	types.reserve(colCount);
+	data.reserve(colCount);
+
+	for(size_t i=0; i<colCount; i++)
+	{
+		Rcpp::RObject colObj	= df[i];
+		std::string	 colName	= Rcpp::as<std::string>(dfNames[i]);
+
+		columnType colType;
+		if(Rf_isFactor(colObj))						colType = Rcpp::as<bool>(isOrdered(colObj)) ? columnType::ordinal	: columnType::nominal;
+		else if(Rf_isLogical(colObj))				colType = columnType::nominal;
+		else										colType = columnType::scale;
+
+		Rcpp::Vector<STRSXP>	strData = Rcpp::CharacterVector(asCharacter(Rcpp::_["x"] = colObj));
+		Rcpp::Vector<REALSXP>	dblData = Rcpp::NumericVector(	asNumeric(	Rcpp::_["x"] = colObj));
+
+		std::vector<std::string> colData(strData.begin(), strData.end());
+		//as.character and as.numeric may not agree on length for unusual R objects, so only read
+		//dblData within its own bounds.
+		size_t common = std::min(colData.size(), size_t(dblData.size()));
+		for(size_t r=0; r<common; r++)
+			if(std::isnan(dblData[r]))
+				colData[r] = "";
+
+		names	.push_back(colName);
+		types	.push_back(int(colType));
+		data	.push_back(colData);
+	}
+
+	for(size_t i=0; i<colCount; i++)
+	{
+		innerPtrs.emplace_back(data[i].size());
+		for(size_t r=0; r<data[i].size(); r++)
+			innerPtrs[i][r] = data[i][r].c_str();
+
+		namePtrs.push_back(names[i].c_str());
+		typePtrs.push_back(types[i]);
+		dataPtrs.push_back(innerPtrs[i].data());
+		lengths.push_back(data[i].size());
+	}
+
+	return dataSetSetDataSet(datasetName.c_str(), namePtrs.data(), typePtrs.data(), dataPtrs.data(), lengths.data(), colCount);
+}
+
+const char*	STDCALL jaspRCPP_evalComputedDataSet(const char *rCode, const char * setDataSetCode)
+{
+	// Function to evaluate computed-dataset R code from C++; the user code is expected to
+	// produce a data.frame, which is then written into the output dataset by setDataSetCode.
+	lastErrorMessage = "";
+	auto rEnvironment = Rcpp::Environment::global_env();
+
+	rEnvironment[".rCode"] = rCode;
+	const std::string rCodeTryCatch(""
+		"returnVal = NULL;	"
+		"tryCatch("
+		"    suppressWarnings({	returnVal <- eval(parse(text=.rCode))     }),	"
+		"    error	= function(e) { .setRError( toString(e$message)) } 	"
+		")"
+		"; returnVal	");
+
+	static std::string staticResult;
+	try
+	{
+		try
+		{
+			rEnvironment[".jaspResult"]	= Rcpp::RObject(jaspRCPP_parseEval(rCodeTryCatch,	false, false));
+		}
+		catch(std::runtime_error e)
+		{
+			jaspRCPP_setErrorMsg(e.what());
+			staticResult						=	NullString;
+			rEnvironment[".jaspResult"]	=	NULL;
+		}
+
+		//Do not run setDataSetCode (which replaces the whole output dataset) when the user code
+		//errored or produced nothing: it would wipe previously-good computed data with an empty frame.
+		Rcpp::RObject jaspResult = rEnvironment[".jaspResult"];
+		//An empty (0-column) data.frame is not NULL but would still wipe the output; treat it as no result.
+		bool isEmptyFrame = Rcpp::is<Rcpp::DataFrame>(jaspResult) && Rf_ncols(jaspResult) == 0;
+		if (Rf_isNull(jaspResult) || isEmptyFrame)
+		{
+			if (lastErrorMessage.empty())
+				jaspRCPP_setErrorMsg("The computed-dataset R code produced no result (NULL/empty data.frame), the output dataset was left unchanged.");
+			staticResult = NullString;
+		}
+		else
+			staticResult = jaspRCPP_parseEvalStringReturn(setDataSetCode,	false, false);
+
+		rEnvironment[".jaspResult"]	=	NULL;
+	}
+	catch(...)
+	{
+		staticResult = NullString;
+	}
+
+	return staticResult.c_str();
+}
+
 
 void jaspRCPP_setColumnDataHelper_FactorsLevels(Rcpp::Vector<INTSXP> data, int *& outputData, size_t & numLevels, const char **& labelPointers, std::string *& labels)
 {
@@ -976,6 +1143,22 @@ void jaspRCPP_setColumnDataHelper_FactorsLevels(Rcpp::Vector<INTSXP> data, int *
 }
 
 
+//Analyses ask for columns by their encoded names, but code in the R Commander can use a plain column name:
+//readDataSetToEnd(columns = "y1"). Those are encoded here, as everything else in the commander is, and a name
+//that is no column at all becomes an R error that tryCatch can handle. The Engine's reader cannot do this itself,
+//it would throw an MSVC exception into this DLL (see rbridge_encodeColumnName).
+static std::string jaspRCPP_encodedColumnNameRequested(const std::string & name)
+{
+	if(jaspRCPP_shouldDecodeColumnName(name))	return name;
+	if(jaspRCPP_shouldEncodeColumnName(name))
+	{
+		std::cerr << "You are trying to read from a dataset with an unencoded columnName (" << name << ")! Instead of crashing the engine we will now encode it for you. But either there is a bug in a JASP control or you are calling functions you shouldn't be calling." << std::endl;
+		return jaspRCPP_encodeColumnName(name);
+	}
+
+	throw std::runtime_error("'" + name + "' is not a column of the dataset");
+}
+
 RBridgeColumnType* jaspRCPP_marshallSEXPs(SEXP columns, SEXP columnsAsNumeric, SEXP columnsAsOrdinal, SEXP columnsAsNominal, SEXP allColumns, size_t * colMax)
 {
 	std::map<std::string, columnType>	columnsRequested;
@@ -999,9 +1182,12 @@ RBridgeColumnType* jaspRCPP_marshallSEXPs(SEXP columns, SEXP columnsAsNumeric, S
 		if(Rf_isString(cols))
 		{
 			std::vector<std::string> tmps = Rcpp::as<std::vector<std::string>>(cols);
-			for (const std::string & tmp : tmps)
-				if(tmp != "")
+			for (const std::string & requested : tmps)
+				if(requested != "")
 				{
+					// This really shouldnt be necessary but we do it in case something unencoded manages to get all the way here: (see https://github.com/jasp-stats/jasp-desktop/pull/6376)
+					const std::string tmp = jaspRCPP_encodedColumnNameRequested(requested);
+
 					if(columnsOrder.count(tmp) == 0)
 					{
 						columnsRequested[tmp]	= SetThis;
@@ -1012,7 +1198,7 @@ RBridgeColumnType* jaspRCPP_marshallSEXPs(SEXP columns, SEXP columnsAsNumeric, S
 						columnsRequested[tmp] = SetThis; //If type is unknown then we simply overwrite it with a manually specified type of analysis
 
 					else if( !(columnsOrder.count(tmp) > 0 && columnsRequested[tmp] == SetThis) ) //Only give an error if the type is different from what is requested
-						Rf_error("You've specified column '%s' for more than one columntype!!!\nNo clue which one we should give back...", tmp.c_str());
+						Rf_error("You've specified column '%s' for more than one columntype!!!\nNo clue which one we should give back...", requested.c_str());
 				}
 		}
 	};
@@ -1100,6 +1286,16 @@ Rcpp::DataFrame jaspRCPP_readDataSetRequested()
 {
 	size_t				colMax				= 0;
 	RBridgeColumn	  * colResults			= readDataSetRequestedCB(&colMax, true);
+
+	return jaspRCPP_convertRBridgeColumns_to_DataFrame(colResults, colMax);
+}
+
+///Same as jaspRCPP_readDataSetRequested but ignoring the filter: the R Commander binds its
+///unfiltered data and filteredData through datasetWanted, which analyses and filters also use.
+Rcpp::DataFrame jaspRCPP_readDataSetRequestedUnfiltered()
+{
+	size_t				colMax				= 0;
+	RBridgeColumn	  * colResults			= readDataSetRequestedCB(&colMax, false);
 
 	return jaspRCPP_convertRBridgeColumns_to_DataFrame(colResults, colMax);
 }
@@ -1381,14 +1577,26 @@ void jaspRCPP_postProcessLocalPackageInstall(SEXP moduleLibrary)
 		Rf_error("jaspRCPP_postProcessLocalPackageInstall did not receive a string, it should get that and the string should represent some kind of R library path.");
 }
 
+//The Engine's encoder and decoder return nullptr for a name they do not know (they cannot throw into this
+//DLL, see rbridge_encodeColumnName), so throw here instead: Rcpp turns that into an R error, as on Linux and macOS.
+static std::string jaspRCPP_enDecodeOrThrow(EnDecodeDef enDecoder, const std::string & in, const std::string & notAColumn)
+{
+	const char * out = enDecoder(in.c_str());
+
+	if(!out)
+		throw std::runtime_error("'" + in + "' " + notAColumn);
+
+	return out;
+}
+
 Rcpp::String jaspRCPP_encodeColumnNameRcpp(const Rcpp::String & in)
 {
-	return encodeColumnName(std::string(in).c_str());
+	return jaspRCPP_encodeColumnName(in);
 }
 
 Rcpp::String jaspRCPP_decodeColumnNameRcpp(const Rcpp::String & in)
 {
-	return decodeColumnName(std::string(in).c_str());
+	return jaspRCPP_decodeColumnName(in);
 }
 
 
@@ -1407,6 +1615,27 @@ Rcpp::String jaspRCPP_decodeAllColumnNames(const Rcpp::String & in)
 	return decodeAllColumnNames(std::string(in).c_str());
 }
 
+Rcpp::CharacterVector jaspRCPP_suggestColumnNames(const Rcpp::String & in)
+{
+	std::vector<std::string> suggestions;
+
+	if(suggestColumnNamesCB)
+	{
+		std::stringstream joined(suggestColumnNamesCB(std::string(in).c_str()));
+		std::string suggestion;
+
+		while(std::getline(joined, suggestion, '\x1f'))
+			suggestions.push_back(suggestion);
+	}
+
+	Rcpp::CharacterVector out(suggestions.size());
+
+	for(size_t i = 0; i < suggestions.size(); i++)
+		out[i] = suggestions[i];
+
+	return out;
+}
+
 bool jaspRCPP_shouldEncodeColumnName(std::string in)
 {
 	return shouldEncodeColumnName(in.c_str());
@@ -1419,12 +1648,12 @@ bool jaspRCPP_shouldDecodeColumnName(std::string in)
 
 std::string jaspRCPP_encodeColumnName(std::string in)
 {
-	return encodeColumnName(in.c_str());
+	return jaspRCPP_enDecodeOrThrow(encodeColumnName, in, "is not a columnName!");
 }
 
 std::string jaspRCPP_decodeColumnName(std::string in)
 {
-	return decodeColumnName(in.c_str());
+	return jaspRCPP_enDecodeOrThrow(decodeColumnName, in, "is not an encoded columnName!");
 }
 
 // ------------------- Below here be dragons -------------------- //

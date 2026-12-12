@@ -22,6 +22,8 @@
 #include "boundcontroltextarea.h"
 #include "controls/rsyntaxhighlighter.h"
 
+class ColumnEncoder;
+
 class BoundControlRlangTextArea : public BoundControlTextArea
 {
 public:
@@ -41,9 +43,17 @@ protected:
 	RLangType								_langType				= RLangType::Lavaan;
 	const char *							_checkSyntaxRFunctionName();
 	void									_setBoundValues(bool setModel = true);
+	///< single live-state builder behind _setBoundValues (termsOut: the terms
+	/// derived from the used columns, for the model update). The GENERATORS do not call this:
+	/// the TextArea family commits on apply, so BoundControlTextArea::_appliedValue (tracked in
+	/// setBoundValue, which _setBoundValues funnels through) is the option state they emit.
+	Json::Value								liveBoundValue(Terms* termsOut = nullptr)				const;
 
 	RSyntaxHighlighter*						_rLangHighlighter		= nullptr;
 
+private:
+
+protected:
 	stringset								_noPrefixUsedColumnNames;
 	std::map<std::string, stringset>		_prefixedUsedColumnNames;
 	QString									_textEncoded;

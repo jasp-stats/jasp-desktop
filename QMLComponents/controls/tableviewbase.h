@@ -55,7 +55,9 @@ public:
 	void						resetBoundValue()									override	{ return _boundControl->resetBoundValue();				}
 	const Json::Value&			boundValue()								const	override	{ return _boundControl->boundValue();					}
 	Json::Value					createJson()								const	override	{ return _boundControl->createJson();					}
-	Json::Value					createMeta()								const	override	{ return _boundControl->createMeta();					}
+	Json::Value					createJson(JsonFormat format)					const	override	{ return _boundControl->createJson(format);		}
+	Json::Value					createEngineMeta()							const	override	{ return _boundControl->createEngineMeta();			}
+	Json::Value					createFilterIds()								const	override	{ return _boundControl->createFilterIds();			}
 	const Json::Value&			defaultBoundValue()							const	override	{ return _boundControl->defaultBoundValue();			}
 	void						setDefaultBoundValue(const Json::Value& defaultValue) override	{ _boundControl->setDefaultBoundValue(defaultValue);	}
 
@@ -68,7 +70,7 @@ public:
 	void						setUp()												override;
 	void						rScriptDoneHandler(const QString & result)			override;
 	bool						infoAddControlType()						const	override	{ return true; }
-	void						filterDoneHandler(const QString & name, const QString & error)				override;
+	void						filterDoneHandler(int dataSetID, const QString & name, const QString & error)				override;
 
 	ItemType itemTypePerItem(int col = -1, int row = -1) const;
 

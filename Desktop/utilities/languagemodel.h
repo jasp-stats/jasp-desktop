@@ -26,6 +26,9 @@ class LanguageModel : public QAbstractListModel
 	Q_PROPERTY(QString		currentAltTerritory		READ currentAltTerritory		WRITE setCurrentAltTerritory		NOTIFY currentAltTerritoryChanged	)
 	Q_PROPERTY(QString		exampleFormatting		READ exampleFormatting												NOTIFY exampleFormattingChanged		)
 	Q_PROPERTY(bool			useThousandSeps			READ useThousandSeps			WRITE setUseThousandSeps			NOTIFY useThousandSepsChanged		)
+	Q_PROPERTY(bool			currencyOverride		READ currencyOverride			WRITE setCurrencyOverride			NOTIFY currencyOverrideChanged		)
+	Q_PROPERTY(QString		currencyCode			READ currencyCode													NOTIFY currencyChanged				)
+	Q_PROPERTY(QString		currencySymbol			READ currencySymbol												NOTIFY currencyChanged				)
 
 	struct LanguageInfo
 	{
@@ -76,6 +79,23 @@ public:
 	QString									exampleFormatting()												const;
 	QStringList								altLanguages()													const { return _altLanguages; }
 	QStringList								altTerritories()												const { return _altTerritories; }
+
+	///The entries the language dropdown in the preferences offers ("en - American English"), in that same order.
+	///The csv import dialog offers this same list until More languages is ticked, see CsvPreviewModel.
+	QStringList								languageEntryNames()											const;
+	///The locale behind such an entry, and the entry belonging to a locale ("" when JASP is not translated into that language)
+	QLocale									localeForEntryName(	const QString & entryName)					const;
+	QString									entryNameForLocale(	const QLocale & locale)						const;
+	///The territories a language is spoken in, sorted like altTerritories() but for any language and without touching the alternative-locale preference.
+	///Used by fillAltTerritories() and by the csv import dialog, which picks a locale of its own (see CsvPreviewModel).
+	QStringList								territoriesForLanguage(	const QString & nativeLanguageName)		const;
+	///The locale those two native names stand for, the inverse of nativeLanguageName()/nativeTerritoryName(). The language name decides first,
+	///as some stand for a single territory ("español de México"), the territory only picks between the locales that go by that name.
+	QLocale									localeForNames(			const QString & nativeLanguageName,
+																	const QString & nativeTerritoryName)	const;
+	///The locale of that language in that territory, whatever regional name it goes by there, or else the default of the language
+	QLocale									localeForTerritory(		QLocale::Language language,
+																	const QString & nativeTerritoryName)	const;
 	
 
 	//This function (currentTranslationSuffix) should be made obsolete through the abolishment of all the _nl etc files:
@@ -86,6 +106,16 @@ public:
 	
 	bool useThousandSeps() const;
 	void setUseThousandSeps(bool newUseThousandSeps);
+
+	///Whether the user overrides the currency that belongs to the chosen locale
+	bool currencyOverride() const													{ return _currencyOverride; }
+	///The effective currency: the override when that is on, else the one the current locale brings
+	QString currencyCode() const;
+	QString currencySymbol() const;
+	///Only while the override is on: validates the code against ISO 4217 (else false) and fills in the symbol belonging to it
+	Q_INVOKABLE bool setCurrencyCode(const QString & newCode);
+	///Only while the override is on: stores the symbol and, when it belongs to a known currency, that code as well
+	Q_INVOKABLE bool setCurrencySymbol(const QString & newSymbol);
 	
 public slots:
 	void									setCurrentLanguage(QString language);
@@ -94,6 +124,7 @@ public slots:
 	void									setCurrentAltTerritory(const QString &newCurrentAltTerritory);
 	void									loadModuleTranslationFiles(Modules::DynamicModule *dyn);
 	void									resultsPageLoaded();
+	void									setCurrencyOverride(bool overrideIt);
 
 signals:
 	void									currentLanguageChanged();
@@ -109,6 +140,10 @@ signals:
 	void									resumeEngines();
 	
 	void useThousandSepsChanged();
+
+	///The effective currency changed: the results page and the engines are told (they are sent code and symbol), and the preferences example follows
+	void currencyOverrideChanged(bool currencyOverride);
+	void currencyChanged(QString currencyCode, QString currencySymbol);
 	
 private:
 	static LanguageModel *					_singleton;
@@ -123,6 +158,8 @@ private:
 	void									fillAltOptions();
 	void									fillAltTerritories();
 	void									setAlternativeLocaleStatic();
+	///Hands the effective currency to whoever listens and refreshes the preferences example; also re-arms the formatting callbacks with the currency's symbol
+	void									_emitCurrencyChanged();
 
 	QApplication						*	_mApp						= nullptr;
 	QTranslator							*	_mTranslator				= nullptr;
@@ -138,6 +175,9 @@ private:
 											_useThousandSeps;
 	QStringList								_altLanguages,
 											_altTerritories;
+	bool									_currencyOverride	= false;
+	QString									_currencyCode,			///< Stored values, only in effect while _currencyOverride; re-seeded from the locale when the override turns on
+											_currencySymbol;
 	std::map<QString,QLocale::Language>		_nativeLanguageNameToEnum;
 	std::map<QString,QLocale::Territory>	_nativeTerritoryNameToEnum;
 };

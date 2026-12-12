@@ -17,8 +17,6 @@
 //
 #include "datasetloader.h"
 
-#include <boost/algorithm/string.hpp>
-
 #include "importers/databaseimporter.h"
 #include "importers/csvimporter.h"
 #include "importers/jaspimporter.h"
@@ -30,11 +28,14 @@
 #include "asyncloader.h"
 
 #include <QFileInfo>
+#include <QScopeGuard>
+#include <memory>
 
 #include "timers.h"
 #include "utils.h"
 #include "log.h"
 #include "utilities/desktopcommunicator.h"
+#include "qutils.h"
 #include "datasetpackage.h"
 
 using namespace std;
@@ -51,38 +52,69 @@ string DataSetLoader::getExtension(const string &locator, const string &extensio
 
 Importer* DataSetLoader::getImporter(const string & locator, const string &ext)
 {
+	const QString lowerExt = tq(ext).toLower();
+
 	if(	ext == "DATABASE")									return new DatabaseImporter();
-	if(	boost::iequals(ext,".csv") || 
-		boost::iequals(ext,".txt") ||
-		boost::iequals(ext,".tsv"))							return new CSVImporter();
-	if(	boost::iequals(ext,".ods"))							return new ODSImporter();
-	if( boost::iequals(ext,".xls") ||
-		boost::iequals(ext,".xlsx"))						return new ExcelImporter();
+	if(	lowerExt == ".csv" ||
+		lowerExt == ".txt" ||
+		lowerExt == ".tsv")									return new CSVImporter();
+	if(	lowerExt == ".ods")									return new ODSImporter();
+	if( lowerExt == ".xls" ||
+		lowerExt == ".xlsx")								return new ExcelImporter();
 	if(	ReadStatImporter::extSupported(ext))				return new ReadStatImporter(ext);
-	if( boost::iequals(ext,".rdata") ||
-		boost::iequals(ext,".rds"))							return new RDataImporter();
-	if( boost::iequals(ext, ".mwx") ||
-		boost::iequals(ext,".mpx"))							return new MinitabImporter();
+	if( lowerExt == ".rdata" ||
+		lowerExt == ".rds")									return new RDataImporter();
+	if( lowerExt == ".mwx" ||
+		lowerExt == ".mpx")									return new MinitabImporter();
 
 	return nullptr; //If NULL then JASP will try to load it as a .jasp file (if the extension matches)
+}
+
+///The delimiter and locale of a csv reach its importer through DesktopCommunicator, and hold for that one load or sync only. So they are forgotten
+///afterwards, whichever way it ends: left behind, the next csv opened would not show the preview but take them over (see DesktopCommunicator::askCsvDelimiter)
+static auto forgetCsvChoicesAfterwards()
+{
+	return qScopeGuard([]
+	{
+		DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
+		DesktopCommunicator::singleton()->setKnownImportLocale(std::nullopt);
+	});
 }
 
 void DataSetLoader::loadPackage(const string &locator, const string &extension, std::function<void(int)> progress)
 {
 	JASPTIMER_RESUME(DataSetLoader::loadPackage);
 
-	Importer* importer = getImporter(locator, extension);
+	//Also after a .jasp file: a delimiter can be known beforehand, to open a csv without its preview (see data_load in MainWindow)
+	auto forgetThem = forgetCsvChoicesAfterwards();
+
+	std::unique_ptr<Importer> importer(getImporter(locator, extension)); //Also freed when the load fails, with the ImportDataSet it holds (a child of it)
 
 	if (importer)
 	{
-		importer->loadDataSet(locator, progress);
-		char chosenDelimiter = DesktopCommunicator::singleton()->knownCsvDelimiter();
-		if (chosenDelimiter != '\0' && DataSetPackage::pkg()->dataSet())
-			DataSetPackage::pkg()->dataSet()->setCsvDelimiter(chosenDelimiter);
-		DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
-		delete importer;
+		DesktopCommunicator * communicator = DesktopCommunicator::singleton();
+
+		DataSet * dataSet = DataSetPackage::pkg()->createDataSet();
+		importer->loadDataSet(locator, dataSet, progress);
+
+		//A freshly imported dataset takes its user-facing title from the file it came from
+		//("survey 2024" from "survey 2024.csv"). Database imports have no file to name themselves
+		//after and stay untitled; a .jasp file's datasets carry their own titles and never reach
+		//this importer path at all.
+		if(dataSet)
+			dataSet->setTitle(QFileInfo(tq(locator)).completeBaseName());
+
+		//Remember what the csv preview chose, so that synchronising the data later reads the file the same way again
+		const char						delimiter	= communicator->knownCsvDelimiter();
+		const std::optional<QLocale>	locale		= communicator->knownImportLocale();
+
+		if ((delimiter != '\0' || locale) && dataSet)
+			dataSet->setCsvChoices(delimiter, locale ? fq(locale->bcp47Name()) : "");
+
+		DataSetPackage::pkg()->workspace()->setShownDataSet(dataSet);
+		DataSetPackage::pkg()->workspace()->refresh();
 	}
-	else if(extension == ".jasp" || extension == "jasp")
+	else if(tq(extension).compare(".jasp", Qt::CaseInsensitive) == 0 || tq(extension).compare("jasp", Qt::CaseInsensitive) == 0)
 		JASPImporter::loadDataSet(locator, progress);
 	else
 		throw LoaderException("JASP does not support loading the file-type \"" + extension + '"');
@@ -91,16 +123,25 @@ void DataSetLoader::loadPackage(const string &locator, const string &extension, 
 
 }
 
-void DataSetLoader::syncPackage(const string &locator, const string &extension, std::function<void(int)> progress)
+void DataSetLoader::syncPackage(const string &locator, const string &extension, DataSet * dataSet, std::function<void(int)> progress)
 {
-	Importer* importer = getImporter(locator, extension);
+	std::unique_ptr<Importer> importer(getImporter(locator, extension)); //Also freed when the sync fails
 
 	if (importer)
 	{
-		if (DataSetPackage::pkg()->dataSet())
-			DesktopCommunicator::singleton()->setKnownCsvDelimiter(DataSetPackage::pkg()->dataSet()->csvDelimiter());
-		importer->syncDataSet(locator, progress);
-		DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
-		delete importer;
+		DesktopCommunicator	*	communicator	= DesktopCommunicator::singleton();
+		auto					forgetThem		= forgetCsvChoicesAfterwards();
+
+		//Read the file the way the csv preview chose when the data was imported: split differently, or with its numbers read in another locale,
+		//a sync would silently change the data. That holds for any file synchronised into this data, a batch run feeds its template files like the first.
+		communicator->setKnownCsvDelimiter(dataSet ? dataSet->csvDelimiter() : '\0');
+		communicator->setKnownImportLocale(dataSet && !dataSet->importLocale().empty() ? std::optional<QLocale>(QLocale(tq(dataSet->importLocale()))) : std::nullopt);
+
+		importer->syncDataSet(locator, dataSet, progress);
 	}
+	else
+	{
+		Log::log() << "[DataSetLoader::syncPackage] No importer found for extension=" << extension << std::endl;
+	}
+	Log::log() << "[DataSetLoader::syncPackage] END" << std::endl;
 }

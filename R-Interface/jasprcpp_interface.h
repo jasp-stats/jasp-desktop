@@ -83,6 +83,7 @@ typedef int							(STDCALL *GetColumnAnalysisId)			(const char* columnName);
 typedef const char *				(STDCALL *CreateColumn)					(const char* columnName, bool computed);
 typedef bool						(STDCALL *DeleteColumn)					(const char* columnName);
 typedef bool						(STDCALL *SetColumnDataAndType)			(const char* columnName, const char **	nominalData,	size_t length, int columnTYpe, bool computed);
+typedef bool						(STDCALL *SetDataSet)					(const char* datasetName, const char ** columnNames, const int * columnTypes, const char *** columnData, const size_t * columnLengths, size_t colCount);
 typedef int							(STDCALL *DataSetRowCount)              ();
 typedef const char *				(STDCALL *EnDecodeDef)					(const char *);
 typedef int							(STDCALL *DecodeTypeDef)				(const char *);
@@ -92,6 +93,10 @@ typedef void						(STDCALL *libraryFixerDef)				(const char *);
 typedef const char **				(STDCALL *getColNames)					(size_t &  names, bool encoded);
 typedef const char*					(STDCALL *RequestStringRBridge)        ();
 
+//This is a C ABI struct shared between JASPEngine and the R-Interface DLL. Its member ORDER IS
+//LOAD-BEARING: both sides read the callbacks by offset (offsetof), so inserting a field anywhere
+//except at the END silently corrupts every following pointer when an older/mismatched half is loaded.
+//ALWAYS append new callbacks at the END of the struct.
 struct RBridgeCallBacks {
 	ReadDataSetCB					readDataSetCB;
 	ReadADataSetFilterCB			readDataSetRequestedCB;
@@ -123,6 +128,10 @@ struct RBridgeCallBacks {
 									shouldDecode;
 	getColNames						columnNames;
 	RequestStringRBridge			computedColumnFilter;
+	//New callbacks MUST be appended here (at the END): this struct is shared across the engine and
+	//the R-Interface DLL and read by offset, so inserting anywhere else breaks mismatched halves.
+	SetDataSet						dataSetSetDataSet;
+	EnDecodeDef						suggestColumnNames;	///< "did you mean" columnNames, joined by '\x1f'
 };
 
 typedef void			(*sendFuncDef)			(const char *);
@@ -135,8 +144,9 @@ typedef size_t			(*logWriteDef)			(const void * buf, size_t len);
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCallBacks *calbacks, sendFuncDef sendToDesktopFunction, pollMessagesFuncDef pollMessagesFunction, logFlushDef logFlushFunction, logWriteDef logWriteFunction, systemDef systemFunc, libraryFixerDef libraryFixerFunc, const char* resultFont, const char * tempDir, const char * friendlyRFunctionsInit, bool insideJasp = true);
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_init_jaspBase();
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_setDecimalSettings(int numDecimals, bool fixedDecimals, bool normalizedNotation, bool exactPValues);
+RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_setCurrencySettings(const char * currencyCode, const char * currencySymbol);
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_setFontAndPlotSettings(const char * resultFont, const int ppi, const char* imageBackground);
-RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, const char* moduleCall, const char* dataKey, const char* options, const char* stateKey, int analysisID, int analysisRevision, bool developerMode, bool preloadData);
+RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, const char* moduleCall, const char* dataKey, const char* options, const char* stateKey, int analysisID, int analysisRevision, bool developerMode, bool preloadData, const char* multiDataSetJson);
 
 RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_saveImage(const char *data, const char *type, const int height, const int width);
 RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_editImage(const char *name, const char *optionsJson, int analysisID);
@@ -145,6 +155,7 @@ RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_rewriteImages(const char * nam
 RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_evalRCode(			const char *rCode, bool setWd);
 RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_evalRCodeCommander(const char *rCode);
 RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_evalComputedColumn(const char *rCode, const char * setColumnCode);
+RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_evalComputedDataSet(const char *rCode, const char * setDataSetCode);
 
 RBRIDGE_TO_JASP_INTERFACE int			STDCALL jaspRCPP_runFilter(const char * filtercode, bool ** arraypointer); //arraypointer points to a pointer that will contain the resulting list of filter-booleans if jaspRCPP_runFilter returns > 0
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_freeArrayPointer(bool ** arrayPointer);

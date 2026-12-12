@@ -1,10 +1,19 @@
 ﻿#include "log.h"
 #include <cassert>
+#include "qutils.h"
 #include "column.h"
 #include "timers.h"
 #include "dataset.h"
+#include "workspace.h"
+#include "dataenums.h"
 #include "columnutils.h"
 #include "databaseinterface.h"
+#include "columnencoder.h"
+#include "sorteddata.h"
+
+#include <algorithm>
+#include <limits>
+#include <unordered_set>
 
 bool Column::_autoSortByValuesByDefault = true;
 
@@ -19,19 +28,39 @@ void Column::setAutoSortByValuesByDefault(bool autoSort)
 }
 
 Column::Column(DataSet * data, int id)
-:	DataSetBaseNode(dataSetBaseNodeType::column, data->dataNode()),
+:	DataSetBaseNode(dataSetBaseNodeType::column, data),
 	_data(				data),
 	_id(				id),
-	_emptyValues(		new EmptyValues(data->emptyValues())),	
+	_emptyValues(		new EmptyValues(data->emptyValues())),
 	_autoSortByValue(	_autoSortByValuesByDefault)
 {
 	if(_id != -1)
 		db().columnSetAutoSort(_id, _autoSortByValue); //Store autosort in db
+	
+	connect(this, &Column::manualEditMade,			data, &DataSet::manualEditMade				);
+	connect(this, &Column::dataSetShouldRefresh,	data, &DataSet::refresh						);
+	connect(this, &Column::columnChanged,			data, &DataSet::handleColumnChanged			);
+	connect(this, &Column::labelsReordered,			data, &DataSet::handleLabelsReordered		);
+	connect(this, &Column::labelFilterChanged,		data, &DataSet::labelFilterChanged			);
+	connect(this, &Column::showWarning,				data, &DataSet::showWarning					);
+	connect(this, &Column::labelChanged,			data, &DataSet::labelChanged				);
+	
 }
 
 Column::~Column()
 {
+	for(Label * label : _labels)
+		unregisterNode(label);
+	_labels.clear();
+	
 	delete _emptyValues;
+	
+	try
+	{
+		if(data() && data()->shownColumn() == this)
+			data()->setShownColumn(nullptr);
+	}
+	catch(...){}
 }
 
 void Column::dbCreate(int index)
@@ -56,10 +85,15 @@ void Column::dbLoad(int id, bool getValues)
 	
 	Json::Value			emptyVals;
 	int					dropLevelsTypeInt	= static_cast<int>(_dropLevels);
+	int					displayWidthRead	= -1;
 	std::string			oldError			= _error;
 	
-	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels);
+	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels, displayWidthRead);
+	_displayWidth = displayWidthRead > 0 ? displayWidthRead : -1;
 	db().columnGetComputedInfo(	_id, _analysisId, _invalidated, _codeType, _rCode, _error, _constructorJson, _computeFilter);
+	
+	if(oldError != _error)
+		emit errorChanged();
 	
 	try { _dropLevels = dropLevelsType(dropLevelsTypeInt); } catch(...){}
 	
@@ -73,9 +107,7 @@ void Column::dbLoad(int id, bool getValues)
 			db().columnGetValues(_id, _ints);
 		}
 		else
-		{
 			db().columnGetValues(_id, _dbls, _strs);
-		}
 	}
 
 	_resetLabelValueMap();
@@ -195,6 +227,8 @@ void Column::dbLoadIndex(int index, bool getValues)
 	JASPTIMER_SCOPE(Column::dbLoadIndex);
 
 	_id = db().columnIdForIndex(_data->id(), index);
+	
+	assert(_id != -1);
 
 	dbLoad(_id, getValues);
 }
@@ -233,6 +267,19 @@ void Column::invalidateDependents()
 			col->invalidate();
 }
 
+
+void Column::setNameManually(const QString & name)
+{
+	QString oldName = nameQ();
+	
+	if(setNameQ(name))
+	{
+		emit data()->manualEditMade();
+		emit data()->datasetChanged(data()->id(), {}, {}, QMap<QString, QString>({{oldName, name}}), false, false);
+		data()->refresh();
+	}
+}
+
 bool Column::setName(const std::string &name)
 {
 	JASPTIMER_SCOPE(Column::setName);
@@ -251,8 +298,15 @@ bool Column::setName(const std::string &name)
 
 	db().columnSetName(_id, _name);
 	incRevision();
+	
+	emit nameChanged();
 
 	return true;
+}
+
+bool Column::setNameQ(const QString &name)
+{
+	return setName(fq(name));
 }
 
 void Column::setTitle(const std::string &title)
@@ -265,6 +319,45 @@ void Column::setTitle(const std::string &title)
 	_title = _name != title ? title : "";
 	db().columnSetTitle(_id, _title);
 	incRevision();
+	
+	emit titleChanged();
+	
+	refresh();
+	data()->refresh(false);
+}
+
+void Column::setTitleQ(const QString &title)
+{
+	setTitle(fq(title));
+}
+
+int Column::displayWidth() const
+{
+	return _displayWidth;
+}
+
+void Column::setDisplayWidth(int width)
+{
+	//Presentation state: <= 0 means "auto fit". Deliberately no incRevision (that would re-run
+	//analyses for a purely visual change) and no undo command; it is persisted straight to the DB.
+	width = width > 0 ? width : -1;
+
+	if(_displayWidth == width)
+		return;
+
+	_displayWidth = width;
+
+	//Never touch the DB while a batched import is still writing: the other db-writing mutators
+	//guard on this, and a syncer-driven setDisplayWidth must not interleave with one.
+	if(!_data->writeBatchedToDB())
+		db().columnSetDisplayWidth(_id, _displayWidth);
+
+	if(data())
+	{
+		int columnIndex = data()->getColumnIndex(_name);
+		if(columnIndex >= 0)
+			emit data()->headerDataChanged(Qt::Orientation::Horizontal, columnIndex, columnIndex);
+	}
 }
 
 void Column::setDescription(const std::string &description)
@@ -277,6 +370,17 @@ void Column::setDescription(const std::string &description)
 	_description = description;
 	db().columnSetDescription(_id, _description);
 	incRevision();
+	
+	emit descriptionChanged();
+
+	refresh();
+	data()->refresh(false);	
+}
+
+
+void Column::setDescriptionQ(const QString &description)
+{
+	setDescription(fq(description));
 }
 
 void Column::setComputeFilter(const std::string &filter)
@@ -290,18 +394,48 @@ void Column::setComputeFilter(const std::string &filter)
 	invalidate();
 	db().columnSetComputeFilter(_id, _computeFilter);
 	incRevision();
+	
+	emit computeFilterChanged();
+
+	refresh();
+	data()->refresh(false);
+}
+
+QString Column::computeFilterQ() const
+{
+	return tq(computeFilter());
+}
+
+void Column::setComputeFilterQ(const QString & filter)
+{
+	setComputeFilter(fq(filter));
 }
 
 void Column::setType(columnType colType)
 {
 	JASPTIMER_SCOPE(Column::setType);
 
+	bool wasUnknown = _type == columnType::unknown;
+	
 	if(_type == colType)
 		return;
 	
 	_type = colType;
 	db().columnSetType(_id, _type);
 	incRevision();
+	
+	if(!wasUnknown)
+	{
+		emit columnTypeChanged();
+		emit data()->columnTypeChanged(nameQ());
+
+		data()->encoder().updateColumnTypesOnly(data()->getColumnTypesMap());
+
+		invalidate();
+	}
+	
+	refresh();
+	data()->refresh(false);
 }
 
 bool Column::hasCustomEmptyValues() const
@@ -322,6 +456,9 @@ void Column::setHasCustomEmptyValues(bool hasCustom)
 	nonFilteredCountersReset();
 	
 	incRevision();
+	
+	refresh();
+	data()->refresh(false);
 }
 
 bool Column::setCustomEmptyValues(const stringset& customEmptyValues)
@@ -338,13 +475,21 @@ bool Column::setCustomEmptyValues(const stringset& customEmptyValues)
 	
 	incRevision();
 	
+	refresh();
+	data()->refresh(false);
+	
 	return true;
 }
 
 void Column::dbUpdateComputedColumnStuff()
 {
+	std::string oldError = _error;
+	
 	db().columnSetComputedInfo(_id, _analysisId, _invalidated, _codeType, _rCode, _error, constructorJsonStr(), _computeFilter);
 	incRevision();
+	
+	if(oldError != _error)
+		emit errorChanged();
 }
 
 void Column::setInvalidated(bool invalidated)
@@ -379,6 +524,11 @@ void Column::setCodeType(computedColumnType codeType)
 	_codeType	= codeType;
 	
 	dbUpdateComputedColumnStuff();
+	
+	emit codeTypeChanged();
+	
+	refresh();
+	data()->refresh(false);
 }
 
 bool Column::setConstructorJson(const std::string & constructorJson)
@@ -387,6 +537,11 @@ bool Column::setConstructorJson(const std::string & constructorJson)
 	Json::Reader().parse(constructorJson, parsed);
 	
 	return setConstructorJson(parsed);
+}
+
+bool Column::setConstructorJsonQ(const QString &constructorJson)
+{
+	return setConstructorJson(fq(constructorJson));
 }
 
 void Column::setAutoSortByValue(bool sort)
@@ -400,6 +555,8 @@ void Column::setAutoSortByValue(bool sort)
 	
 	db().columnSetAutoSort(_id, _autoSortByValue);
 	
+	emit autoSortByValueChanged();
+
 	labelsHandleAutoSort();
 	
 	return;	
@@ -418,6 +575,8 @@ bool Column::setConstructorJson(const Json::Value &constructorJson)
 
 	dbUpdateComputedColumnStuff();
 	
+	emit constructorJsonChanged();
+	
 	return true;
 }
 
@@ -435,7 +594,16 @@ bool Column::setRCode(const std::string & rCode)
 	
 	dbUpdateComputedColumnStuff();
 	
+	emit rCodeChanged();
+	
+	checkForDependentColumnsToBeSent(true);
+	
 	return true;
+}
+
+bool Column::setRCodeQ(const QString &rCode)
+{
+	return setRCode(fq(rCode));
 }
 
 bool Column::setError(const std::string & error)
@@ -449,7 +617,14 @@ bool Column::setError(const std::string & error)
 	
 	dbUpdateComputedColumnStuff();
 	
+	emit errorChanged();
+	
 	return true;
+}
+
+bool Column::setErrorQ(const QString error)
+{
+	return setError(fq(error));
 }
 
 void Column::setAnalysisId(int analysisId)
@@ -537,8 +712,7 @@ columnTypeChangeResult Column::changeType(columnType colType)
 	}
 }
 
-
-void Column::setDefaultValues(enum columnType columnType)
+void Column::setDefaultValues(enum columnType columnType, bool emitSignals)
 {
 	JASPTIMER_SCOPE(Column::setDefaultValues);
 
@@ -552,6 +726,9 @@ void Column::setDefaultValues(enum columnType columnType)
 	labelsClear();
 	
 	dbUpdateValues();
+	
+	if(emitSignals)
+		data()->emitColumnChanged(nameQ());
 }
 
 void Column::setDropLevels(dropLevelsType dropEm)
@@ -566,6 +743,15 @@ void Column::setDropLevels(dropLevelsType dropEm)
 	db().columnSetDropLevels(_id, static_cast<int>(_dropLevels));
 	
 	incRevision();
+	
+	refresh();
+	data()->refresh(false);
+	
+	for(Filter * f : data()->filters())
+	{
+		emit data()->refreshAllAnalyses(f);
+		emit data()->refreshAllCompCols(f);
+	}
 }
 
 void Column::dbUpdateValues()
@@ -606,7 +792,6 @@ stringset Column::mergeOldMissingDataMap(const Json::Value &missingData)
 																					? nullptr									// Numbers dont need a label
 																					: labelByIntsId(labelsAdd(displayValue));	// And here we do, because where else are we going to store that string?
 									_ints[r]		= label ? label->intsId() : -1;
-									_dbls[r]		= dbl;
 		}
 	}
 	
@@ -680,16 +865,18 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 		}
 	
 		JASPTIMER_RESUME(Column::setValues call setValue and count integers);
-		
+
 		for(size_t i=0; i<rows; i++)
 		{
 			std::string	valueStr = valueLookup(i);
 			double		valueDbl = EmptyValues::missingValueDouble;
-			bool		isDouble = ColumnUtils::getDoubleValue(valueStr, valueDbl);
+			bool		isDouble = ColumnUtils::getDoubleValue(valueStr, valueDbl, useLocale); //useLocale is false whenever the values are not written the way the interface writes numbers but the way C does (R, the database, a csv with a locale of its own)
 
-			_maxWidthValue = std::max(_maxWidthValue, int(stringUtils::approximateVisualLength(valueStr)));
-		
-			if(setValue(i, valueDbl, isDouble ? "" : valueStr, false) && aChange)
+			//The width is that of the value as the data shows it, and a number written the way C does is shown written differently
+			_maxWidthValue = std::max(_maxWidthValue, int(stringUtils::approximateVisualLength(isDouble && !useLocale ? doubleToDisplayString(valueDbl) : valueStr)));
+
+			bool rowChanged = setValue(i, valueDbl, isDouble ? "" : valueStr, false);
+			if(rowChanged && aChange)
 				(*aChange) = true;
 					
 			if(!isDouble)
@@ -726,10 +913,9 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 		{
 			const std::string	value = valueLookup(i),
 								label = labelLookup(i);
-			
+
 			if(setValue(i, value, label, false, useLocale) && aChange)
-				(*aChange) = true;
-					
+				(*aChange) = true;					
 			if(value != "" || label != "")
 			{
 				if(ColumnUtils::getIntValue(value, tmpInt))
@@ -751,11 +937,13 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 	dbUpdateValues();
 
 	//Now determine what the most logical columntype would be given the current values AND empty values!
+	//The outer condition already restricts to ints.size() <= thresholdScale, so the previous trailing
+	//'return scale' inside this block was unreachable; columns with more distinct ints fall through to
+	//the onlyDoubles->scale branch below anyway. Keep nominal(2)/ordinal(<=threshold) here explicitly.
 	if(onlyInts && ints.size() <= thresholdScale && ints.size() > 0)
 	{
 		if(ints.size() == 2)				return columnType::nominal;
-		if(ints.size() <= thresholdScale)	return columnType::ordinal;
-		return columnType::scale;
+		return columnType::ordinal;
 	}
 	
 	if(onlyDoubles)
@@ -834,19 +1022,77 @@ bool Column::overwriteDataAndType(stringvec colData, columnType colType, bool co
 {
 	JASPTIMER_SCOPE(Column::overwriteDataAndType);
 	
-	if(computeFilter() != "")
+Filter * shown = data()->shownFilter();
+	assert(shown && shown->name() == computeFilter());
+
+	//The values R hands back are in the order its read delivered them. Computed-column results
+	//come from the unsorted compute environment: raw mask order, which is the scatter below
+	//does. A column written by an ANALYSIS (computed == false) was read through the shown
+	//filter's SortedData: its delivery order - mask AND sort. That order is resolved BEFORE the
+	//first mutation here: the write bumps the revisions, and with them the very order we need
+	//to scatter by. The CREATING accessor on purpose: even if this process never did a sorted
+	//read (so no SortedData exists yet), writing positionally under an active sort would
+	//silently scramble the values over the rows.
+	intvec deliveryOrder;
+	if(!computed && !shown->sortColumn().empty())
+		if(SortedData * sorted = shown->sortedData())
+			deliveryOrder = sorted->deliveryRows();
+
+	boolvec		fallbackFilter;
+	const boolvec * filtered = nullptr;
+	if(shown)
+		filtered = &shown->filtered();
+	else
 	{
-		Filter theFilter(data(), computeFilter(), false);
-		
-		const boolvec & filtered = theFilter.filtered();
-		stringvec		newData;
-						newData	 . reserve(filtered.size());
-		
-		for(size_t iFilter=0, iData=0; iFilter < filtered.size() && iData < colData.size(); iFilter++)
-			newData.push_back(filtered[iFilter] ? colData[iData++] : "");
-			
-		colData = newData;
+		//If shownFilter is unexpectedly null (e.g. during teardown) fall back to treating all rows as
+		//unfiltered rather than dereferencing null. Materialize the fallback as a real vector so no
+		//reference dangles once the temporary it used to point at went out of scope.
+		fallbackFilter = boolvec(static_cast<size_t>(rowCount()), true);
+		filtered = &fallbackFilter;
 	}
+
+	//Mirror the gates rbridge_readDataSetImpl applies when it decides to serve the sorted order:
+	//the mask must match the row count and the delivery order must fill exactly the row count the
+	//read's buffers were sized for. When the mask lags the dataset (rows added, the filter reply
+	//not in yet) the read fell back to the raw unfiltered order - scattering colData over the
+	//sorted delivery order would assign values to the wrong rows and wipe the rows beyond it
+	//(and the mask path would do the same through the stale mask). In that state the values must
+	//be written back positionally, one per raw row, exactly as they were delivered.
+	const size_t	rowsCount			= size_t(data()->rowCount());
+	const bool		maskMatchesRows		= filtered->size() == rowsCount;
+	const size_t	filteredRowCount	= maskMatchesRows && shown ? size_t(shown->filteredRowCount()) : rowsCount;
+	const bool		useDeliveryOrder	= maskMatchesRows
+										&& !deliveryOrder.empty()
+										&& deliveryOrder.size() == filteredRowCount;
+
+	stringvec		newData;
+
+	if(useDeliveryOrder)
+	{
+		//Unscramble: delivered position i holds the value for raw row deliveryOrder[i]; the rows
+		//the filter does not accept keep their empty value.
+		newData	. assign(rowsCount, "");
+
+		const size_t shared = std::min(deliveryOrder.size(), colData.size());
+
+		for(size_t i = 0; i < shared; i++)
+			newData[deliveryOrder[i]] = colData[i];
+	}
+	else if(maskMatchesRows)
+	{
+		newData	. reserve(filtered->size());
+
+		for(size_t iFilter=0, iData=0; iFilter < filtered->size() && iData < colData.size(); iFilter++)
+			newData.push_back((*filtered)[iFilter] ? colData[iData++] : "");
+	}
+	else
+	{
+		//Lagging mask: the read served all rows in storage order, so write them back in storage
+		//order too (positionally); the resize below pads/trims to the row count as before.
+		newData = std::move(colData);
+	}
+
+	colData = newData;
 	
 	Log::log() << "Column " << _name << " overwriteDataAndType(" << colData.size() << " rows of data, "<<columnTypeToString(colType)<<", bool computed=" << (computed ? "true" : "false") << ")" << std::endl;
 	
@@ -964,8 +1210,6 @@ void Column::_resetLabelValueMap()
 	_hasShadows		= false;
 	
 	_highestIntsId = 0;
-	
-	
 	
 	for(Label * label : _labels)
 		_labelMapIt(label);
@@ -1103,10 +1347,12 @@ int Column::labelsAdd(int value, const std::string & display, bool filterAllows,
 	if(_labelByValDis.count(valDisplay))
 		return _labelByValDis.at(valDisplay)->intsId();
 
-
 	Label * label = new Label(this, display, value, filterAllows, description, originalValue, order, id);
 	_labels.push_back(label);
 
+	if(hasLabelFilter())
+		emit labelFilterChanged();
+	
 	return _labelMapIt(label);
 }
 
@@ -1227,11 +1473,11 @@ int Column::nonFilteredNumericsCount()
 			{
 				Label * l = labelByIntsId(_ints[r]);
 				
-				if(_data->filter()->filtered()[r] && l && !l->isEmptyValue())
+				if(_data->getRowFilter(r) && l && !l->isEmptyValue())
 					numerics.insert(l->originalValueAsDouble());
 			}
 			else
-				if(_data->filter()->filtered()[r] && !isEmptyValue(_dbls[r]))
+				if(_data->getRowFilter(r) && !isEmptyValue(_dbls[r]))
 					numerics.insert(_dbls[r]);
 		}
 
@@ -1246,7 +1492,6 @@ int Column::nonFilteredNumericsCount()
 	return _nonFilteredNumericsCount;
 }
 
-
 int Column::nonFilteredNumericsCount() const
 {
 #ifdef JASP_DEBUG
@@ -1257,7 +1502,11 @@ int Column::nonFilteredNumericsCount() const
 	return _nonFilteredNumericsCount;
 }
 
-
+const stringvec & Column::nonFilteredLevels() const
+{
+	return _nonFilteredLevels;
+}
+ 
 const stringvec & Column::nonFilteredLevels() 
 {
 	if (_nonFilteredLevels.empty())
@@ -1269,7 +1518,7 @@ const stringvec & Column::nonFilteredLevels()
 			intset		collected;
 	
 			for(size_t r=0; r<data()->rowCount(); r++)
-				if(data()->filter()->filtered()[r])
+				if(data()->getRowFilter(r))
 					if(_ints[r] != Label::NO_LABEL)
 					{
 						if(!collected.count(_ints[r]))
@@ -1294,15 +1543,14 @@ const stringvec & Column::nonFilteredLevels()
 		else
 		{
 			intvec intVals;
-			_nonFilteredLevels = dataAsRLevels(intVals, data()->filter()->filtered());
+			const Filter * shownFilter = data()->shownFilter();
+			if(shownFilter)
+				_nonFilteredLevels = dataAsRLevels(intVals, shownFilter->filtered());
+			else //No shown filter (teardown): treat every row as unfiltered, bound to a real vector.
+				_nonFilteredLevels = dataAsRLevels(intVals, boolvec(static_cast<size_t>(data()->rowCount()), true));
 		}
 	}
 
-	return _nonFilteredLevels;
-}
-
-const stringvec & Column::nonFilteredLevels() const
-{
 	return _nonFilteredLevels;
 }
  
@@ -1349,12 +1597,90 @@ std::string Column::_getLabelDisplayStringByValue(int key, bool ignoreEmptyValue
 
 std::string Column::getDisplay(size_t row, bool fancyEmptyValue, bool sepas) const
 {
-	if(!_hasLabels)
-		getValue(row, fancyEmptyValue, false, sepas);
-	
+	//Note: for a scale column without labels getValue is computed exactly once here.
 	return _type == columnType::scale	
 		?	getValue(row, fancyEmptyValue, false, sepas)
 		:	getLabel(row, fancyEmptyValue, false, sepas);
+}
+
+intvec Column::matchingRows(const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords) const
+{
+	intvec matches;
+
+	if(searchText.isEmpty() || rowCount() == 0)
+		return matches;
+
+	const auto matchesDisplay = [&](const QString & display)
+	{
+		return	!wholeWords ? display.contains(searchText, caseSensitivity)
+							: containsWholeWordOccurrence(display, searchText, caseSensitivity);
+	};
+
+	if(_type == columnType::scale)
+	{
+		//A scale display is a formatted number, Inf/-Inf/NaN, or the missing marker: a search that
+		//contains no digit and equals none of those can never match - skip without touching a row.
+		//All four strings are computed through the very function the displays themselves use, so
+		//the allowlist is exact rather than guessed.
+		const QString marker	= tq(doubleToDisplayString(EmptyValues::missingValueDouble,		true, false, true));
+		const QString inf		= tq(doubleToDisplayString( std::numeric_limits<double>::infinity(),	true, false, true));
+		const QString nan		= tq(doubleToDisplayString( std::numeric_limits<double>::quiet_NaN(),	true, false, true));
+
+		const bool skipWholeColumn =	!std::any_of(searchText.cbegin(), searchText.cend(), [](QChar c){ return c.isDigit(); })
+									&&	searchText.compare(marker, Qt::CaseInsensitive) != 0
+									&&	searchText.compare(inf,    Qt::CaseInsensitive) != 0
+									&&	searchText.compare(nan,    Qt::CaseInsensitive) != 0;
+
+		if(skipWholeColumn)
+			return matches;
+
+		for(size_t row = 0; row < rowCount(); row++)
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+
+		return matches;
+	}
+
+	if(!_hasLabels)
+	{
+		//A non-scale column without labels displays its raw strings (or formatted doubles)
+		for(size_t row = 0; row < rowCount(); row++)
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+
+		return matches;
+	}
+
+	//Labeled: test each label display ONCE (the word borders live in the display string, so the
+	//whole-word test runs there too), then answer per row by ints-id - one int read and a set
+	//lookup, using the existing label maps.
+	std::unordered_set<int> matchedIds;
+
+	for(const Label * label : _labels)
+		if(label && matchesDisplay(tq(label->getDisplay(true, true))))
+			matchedIds.insert(label->intsId());
+
+	for(size_t row = 0; row < rowCount(); row++)
+	{
+		const int intsId = _ints[row];
+
+		if(intsId == EmptyValues::missingValueInteger)
+		{
+			//An empty cell shows the fancy missing display: compare its actual string. Usually a
+			//handful of rows; a fully-empty column degenerates to this per-row path.
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+		}
+		else if(matchedIds.count(intsId) > 0)
+			matches.push_back(int(row));
+		else if(!labelByIntsId(intsId)) //an orphaned ints entry displays the missing marker
+		{
+			if(matchesDisplay(tq(getDisplay(row, true, true))))
+				matches.push_back(int(row));
+		}
+	}
+
+	return matches;
 }
 
 std::string Column::getShadow(size_t row, bool fancyEmptyValue, bool sepas) const
@@ -1413,12 +1739,17 @@ std::string Column::getLabel(size_t row, bool fancyEmptyValue, bool ignoreEmptyV
 {
 	if(!_hasLabels)
 	{
-		const double		& _dbl = _dbls[row];
-		const std::string	& _str = _strs[row];
+		if (row < rowCount())
+		{
+			const double		& _dbl = _dbls[row];
+			const std::string	& _str = _strs[row];
 
-		return _str != ""
-				? (ignoreEmptyValue || !isEmptyValue(_str) ? _str : "")
-				: doubleToDisplayString(_dbl, fancyEmptyValue, ignoreEmptyValue, sepas);
+			return _str != ""
+					? (ignoreEmptyValue || !isEmptyValue(_str) ? _str : "")
+					: doubleToDisplayString(_dbl, fancyEmptyValue, ignoreEmptyValue, sepas);
+		}
+
+		return fancyEmptyValue ? EmptyValues::displayString() : "";
 	}
 	
 	if (row < rowCount() && _ints[row] != Label::NO_LABEL)
@@ -1427,6 +1758,38 @@ std::string Column::getLabel(size_t row, bool fancyEmptyValue, bool ignoreEmptyV
 	return fancyEmptyValue ? EmptyValues::displayString() : "";
 }
 
+
+std::string Column::getDisplayIndexNonEmpty(size_t row, bool fancyEmptyValue, bool sepas) const
+{
+	Label * label = labelByIndexNonEmpty(row);
+	
+	return label	? label->getDisplay(fancyEmptyValue, sepas) 
+					: fancyEmptyValue ? EmptyValues::displayString() : "";
+}
+
+std::string Column::getShadowIndexNonEmpty(size_t row, bool fancyEmptyValue, bool sepas) const
+{
+	Label * label = labelByIndexNonEmpty(row);
+	
+	return label	? label->getShadow(fancyEmptyValue, sepas) 
+					: fancyEmptyValue ? EmptyValues::displayString() : "";
+}
+
+std::string Column::getValueIndexNonEmpty(size_t row, bool fancyEmptyValue, bool ignoreEmptyValue, bool sepas, columnType asType) const
+{
+	Label * label = labelByIndexNonEmpty(row);
+	
+	return label	? label->getValue(fancyEmptyValue, ignoreEmptyValue, sepas, asType)
+					: fancyEmptyValue ? EmptyValues::displayString() : "";
+}
+
+std::string Column::getLabelIndexNonEmpty(size_t row, bool fancyEmptyValue, bool ignoreEmptyValue) const
+{
+	Label * label = labelByIndexNonEmpty(row);
+	
+	return label	? label->getLabel(ignoreEmptyValue)
+					: fancyEmptyValue ? EmptyValues::displayString() : "";
+}
 
 std::string Column::doubleToDisplayString(double dbl, bool fancyEmptyValue, bool ignoreEmptyValue, bool sepas) const
 {
@@ -1446,7 +1809,8 @@ stringvec Column::valuesAsStrings() const
 	JASPTIMER_SCOPE(Column::valuesAsStrings);
 	
 	stringvec returnMe;
-	returnMe.resize(_dbls.size());
+	
+	returnMe.resize(rowCount());
 	
 	for(size_t i=0; i<returnMe.size(); i++)
 		returnMe[i] = getValue(i);
@@ -1459,7 +1823,7 @@ stringvec Column::labelsAsStrings() const
 	JASPTIMER_SCOPE(Column::labelsAsStrings);
 	
 	stringvec returnMe;
-	returnMe.resize(_dbls.size());
+	returnMe.resize(rowCount());
 	
 	for(size_t i=0; i<returnMe.size(); i++)
 		returnMe[i] = getLabel(i);
@@ -1487,7 +1851,7 @@ stringvec Column::displaysAsStrings() const
 	JASPTIMER_SCOPE(Column::displaysAsStrings);
 	
 	stringvec returnMe;
-	returnMe.resize(_dbls.size());
+	returnMe.resize(rowCount());
 	
 	for(size_t i=0; i<returnMe.size(); i++)
 		returnMe[i] = getDisplay(i);
@@ -1503,6 +1867,9 @@ stringvec Column::dataAsRLevels(intvec & values, const boolvec & filter)
 
 	//We ignore emptyvalues and depending on whether filter is usable (length is data length) we filter out rows we dont need
 	const bool 	useFilter 	= filter.size() == rowCount();
+
+	if(filter.size() != 0 && !useFilter)
+		Log::log() << "Column::dataAsRLevels(" << name() << ") received a filter of size " << filter.size() << " but the data has " << rowCount() << " rows; ignoring the filter." << std::endl;
 
 	if(_hasLabels)
 	{
@@ -1567,11 +1934,17 @@ stringvec Column::dataAsRLevels(intvec & values, const boolvec & filter)
 		
 		for(size_t r=0; r<strs.size(); r++)
 			if(!useFilter || filter[r])
+			{
 				if(strs[r] == "")
 				{
-					strs[r] = doubleToDisplayString(_dbls[r], false, false, false);
-					weWereDoublesToBeginWith[strs[r]] = _dbls[r];
+					strs[r] = doubleToDisplayString(_dbls[r], false, false, false); //An empty value gives "", so it stays missing
+					
+					if(strs[r] != "")
+						weWereDoublesToBeginWith[strs[r]] = _dbls[r];
 				}
+				else if(isEmptyValue(strs[r]))
+					strs[r] = ""; //Without labels a text empty value (like "NA") is kept as it is, so it must be turned into a missing value here: https://github.com/jasp-stats/jasp-issues/issues/4536
+			}
 		
 		for(size_t r=0; r<strs.size(); r++)
 			if(!useFilter || filter[r])
@@ -1610,27 +1983,23 @@ doublevec Column::dataAsRDoubles(const boolvec &filter) const
 {
 	JASPTIMER_SCOPE(Column::dataAsRDoubles);
 	
-	if(!_hasLabels)
-	{
-		if(filter.size() == 0)
-			return _dbls;
-		
-		assert(filter.size() == rowCount());
-		
-		doublevec dbls;
-		for(size_t row=0; row<rowCount(); row++)
-			if(filter[row])
-				dbls.push_back(_dbls[row]);
-		return dbls;
-	}
-	
 	doublevec doubles;
 		
 	assert(filter.size() == rowCount() || filter.size() == 0);
 
 	//depending on whether filter is usable (length is data length) we filter out rows we dont need
 	bool useFilter = filter.size() == rowCount();
-	doubles.reserve(_ints.size());
+	doubles.reserve(rowCount());
+	
+	if(!_hasLabels)
+	{
+		//Without labels the values are kept as they are, so an empty value (like 9999) must be turned into a missing value here: https://github.com/jasp-stats/jasp-issues/issues/4536
+		for(size_t row=0; row<rowCount(); row++)
+			if(!useFilter || filter[row])
+				doubles.push_back(isEmptyValue(_dbls[row]) ? EmptyValues::missingValueDouble : _dbls[row]);
+		
+		return doubles;
+	}
 	
 	for(size_t row=0; row<rowCount(); row++)
 		if(!useFilter || filter[row])
@@ -1667,7 +2036,6 @@ void Column::labelValueChanged(Label *label, const Json::Value & previousOrigina
 	
 	dbUpdateValues();
 }
-
 
 void Column::_handleWidthChangeWithoutLabels()
 {
@@ -1926,7 +2294,7 @@ bool Column::setValue(size_t row, std::string value, const std::string & label, 
 	//if both are "" we just want to clear the cell
 	//the assumption is that this is not direct user-input, but internal jasp stuff.
 	if(value == "" && label == "")
-		return setValue(row, EmptyValues::missingValueInteger, writeToDB);
+		return _hasLabels ? setValue(row, EmptyValues::missingValueInteger, writeToDB) : setValue(row, EmptyValues::missingValueDouble, "", writeToDB);
 	
 	double	newDoubleToSet	= EmptyValues::missingValueDouble;
 	bool	itsADouble		= ColumnUtils::getDoubleValue(value, newDoubleToSet, useLocale);
@@ -1944,10 +2312,19 @@ bool Column::setValue(size_t row, std::string value, const std::string & label, 
 	}
 
 
-	Label	* newLabel		= justAValue ? labelByValue(value) : labelByValueAndDisplay(value, label);
+	auto labelFor = [&](const std::string & labelValue) { return justAValue ? labelByValue(labelValue) : labelByValueAndDisplay(labelValue, label); };
+
+	//Just like labelsAdd does, a label keeps a whole number as an int, and writes it without thousand separators (see Label::originalValueAsString).
+	//A label that was given one as a double before writes it the way the data writes numbers, which is how value is written.
+	int		wholeNumber;
+	bool	itsWhole		= itsADouble && ColumnUtils::getIntValue(newDoubleToSet, wholeNumber);
+	Label	* newLabel		= itsWhole ? labelFor(std::to_string(wholeNumber)) : nullptr;
 
 	if(!newLabel)
-		newLabel = labelByIntsId(labelsAdd((justAValue || labelIsValue) ? value : label, "", itsADouble ? Json::Value(newDoubleToSet) : value));
+		newLabel = labelFor(value);
+
+	if(!newLabel)
+		newLabel = labelByIntsId(labelsAdd((justAValue || labelIsValue) ? value : label, "", itsWhole ? Json::Value(wholeNumber) : itsADouble ? Json::Value(newDoubleToSet) : Json::Value(value)));
 
 	return setValue(row, newLabel->intsId(), writeToDB);
 }
@@ -1976,21 +2353,26 @@ bool Column::setValue(size_t row, int valueInt, bool writeToDB)
 bool Column::setValue(size_t row, double valueDbl,  const std::string & valueStr, bool writeToDB)
 {
 	assert(!_hasLabels);
-	
+
 	if(row >= _dbls.size())
 		return false;
-	
-	bool changed = _dbls[row] != valueDbl || _strs[row] != valueStr;
-	
+
+	//NaN == NaN is false, yet two missing values are of course identical: without special-casing
+	//them, every rewrite of a column that contains empty cells (e.g. an analysis repeatedly writing
+	//its computed selection indicator) is flagged as a change, which makes the desktop re-run the
+	//very analysis that wrote it, which writes the same values again, ad infinitum.
+	const bool	bothMissing	= std::isnan(_dbls[row]) && std::isnan(valueDbl);
+	bool		changed		= bothMissing ? _strs[row] != valueStr : (_dbls[row] != valueDbl || _strs[row] != valueStr);
+
 	_dbls[row] = valueDbl;
 	_strs[row] = valueStr;
-	
+
 	if(writeToDB && !_data->writeBatchedToDB())
 	{
 		db().columnSetValue(_id, row, valueDbl, valueStr);
 		incRevision();
 	}
-	
+
 	return changed;
 }
 
@@ -2134,8 +2516,7 @@ bool Column::labelsRemoveOrphans()
 }
 
 
-
-std::set<size_t> Column::labelsMoveRows(std::vector<size_t> rows, bool up)
+std::set<qsizetype> Column::labelsMoveRows(std::vector<qsizetype> rows, bool up)
 {
 	JASPTIMER_SCOPE(Column::labelsMoveRows);
 	
@@ -2157,13 +2538,13 @@ std::set<size_t> Column::labelsMoveRows(std::vector<size_t> rows, bool up)
             new_labels.push_back(label);
     }
 
-	for (size_t row : rows)
+	for (qsizetype row : rows)
 		if(int(row) + mod < 0 || int(row) + mod >= int(labelsNonEmptyCount()))
 			return {}; //Because we can't move *out* of our _labels for obvious reasons
 
-	std::set<size_t> rowsChanged;
+	std::set<qsizetype> rowsChanged;
 
-	for (size_t row : rows)
+	for (qsizetype row : rows)
 	{
 		std::iter_swap(new_labels.begin() + row, new_labels.begin() + (row + mod));
 		rowsChanged.insert(row);
@@ -2173,7 +2554,9 @@ std::set<size_t> Column::labelsMoveRows(std::vector<size_t> rows, bool up)
 	_labels = new_labels;
 
 	_dbUpdateLabelOrder();
-
+	
+	refresh();
+	
 	return rowsChanged;
 }
 
@@ -2183,6 +2566,7 @@ void Column::labelsReverse()
 	
 	std::reverse(_labels.begin(), _labels.end());
 	_dbUpdateLabelOrder();
+	refresh();
 }
 
 void Column::labelsOrderByValue(bool doDbUpdateEtc)
@@ -2216,6 +2600,39 @@ void Column::labelsOrderByValue(bool doDbUpdateEtc)
 	
 	if(doDbUpdateEtc)
 		_dbUpdateLabelOrder(false);
+	
+	refresh();
+}
+
+void Column::labelsOrderBy(const stringvec & valuesInOrder, bool doDbUpdateEtc)
+{
+	JASPTIMER_SCOPE(Column::labelsOrderBy);
+
+	if (valuesInOrder.empty() || _labels.empty())
+		return;
+
+	std::map<std::string, size_t> orderMap;
+	for (size_t i = 0; i < valuesInOrder.size(); i++)
+		orderMap.insert({valuesInOrder[i], i}); // the first occurrence counts
+
+	const size_t	given	= valuesInOrder.size();
+	size_t			other	= 0;
+
+	for (Label * label : _labels)
+	{
+		auto found = orderMap.find(label->originalValueAsString());
+		if (found == orderMap.end())
+			found = orderMap.find(label->label());
+
+		label->setOrder(found != orderMap.end() ? found->second : given + other++);
+	}
+
+	_sortLabelsByOrder();
+
+	if (doDbUpdateEtc)
+		_dbUpdateLabelOrder(false);
+
+	refresh();
 }
 
 doublevec Column::valuesNumericOrdered()
@@ -2318,7 +2735,7 @@ bool Column::allLabelsPassFilter() const
 	return true;
 }
 
-bool Column::hasFilter() const
+bool Column::hasLabelFilter() const
 {
 	return !allLabelsPassFilter();
 }
@@ -2356,15 +2773,15 @@ bool Column::checkForUpdates()
 		return false;
 
 	dbLoad();
+	refresh();
 	return true;
 }
 
-
-void Column::addLabelManually(std::string value, std::string label)
+void Column::addLabelManually(QString value, QString label)
 {
 	assert(_hasLabels);
 	
-	int labelIntsId = labelsAdd(label, value);
+	int labelIntsId = labelsAdd(fq(label), fq(value));
 	
 	labelByIntsId(labelIntsId)->setUserAdded(true);
 	
@@ -2373,18 +2790,67 @@ void Column::addLabelManually(std::string value, std::string label)
 	
 	labelsHandleAutoSort();
 	incRevision();
+	
+	refresh();
+	
+	data()->emitColumnChanged(nameQ());
+	data()->workspace()->setDataMode(true);
 }
 
 void Column::deleteLabelManually(int labelIndex)
 {
 	assert(_hasLabels);
-	
-	labelsRemove(labelIndex);
+
+	//labelIndex is a non-empty-label index (as used by the label model); resolve it to the
+	//actual Label before removing, otherwise empty-value labels make the raw _labels index wrong.
+	Label * label = labelByIndexNonEmpty(labelIndex);
+	if(!label)
+		return;
+
+	int intsId = label->intsId();
+
+	labelsRemoveByIntsId({intsId}, false);
+
+	for(size_t i=0; i<_ints.size(); i++)
+		if(_ints[i] == intsId)
+			_ints[i] = EmptyValues::missingValueInteger;
+
+	db().columnSetValues(_id, _ints);
+	nonFilteredCountersReset();
+	_dbUpdateLabelOrder();
 	incRevision();
+	
+	refresh();
+	
+	data()->emitColumnChanged(nameQ());
+	data()->workspace()->setDataMode(true);
 }
 
+bool Column::numberAt(size_t row, double & number) const
+{
+	if(!_hasLabels)
+	{
+		if(row >= _dbls.size())
+			return false;
 
-bool Column::isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals) const 
+		number = _dbls[row];
+		return (row >= _strs.size() || _strs[row].empty()) && !isEmptyValue(number);
+	}
+
+	if(row >= _ints.size())
+		return false;
+
+	//The value a label keeps says whether it is a number, its double does not: that one is also read from text, and in the locale of the interface
+	const Label * label = labelByRow(row);
+
+	if(!label || label->isEmptyValue() || !label->originalValue().isNumeric())
+		return false;
+
+	number = label->originalValue().asDouble();
+	return !isEmptyValue(number);
+}
+
+bool Column::isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<bool(size_t, double &)> numberLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals) const
 {
 	if(!(title == _title && strEmptyVals == emptyValues()->emptyStrings() || rows != rowCount()))
 			return true;
@@ -2399,14 +2865,50 @@ bool Column::isColumnDifferentFromStringLookUps(const std::string & title, size_
 		impoLab	= labelLookup(r);
 		dataLab = getLabel(r, false, true);
 
-		if(impoVal != dataVal || (impoLab != "" && impoLab != dataLab))
+		//A number is shown with thousand separators or without them depending on where it is (a label writes a whole number without,
+		//see Label::originalValueAsString), so two numbers are compared as numbers. Only numbers though: text is compared as text, also
+		//when the interface would read it as that number, because the import did not.
+		double impoNumber, dataNumber;
+		bool   sameValue	= impoVal == dataVal || (numberLookup(r, impoNumber) && numberAt(r, dataNumber) && impoNumber == dataNumber);
+
+		if(!sameValue || (impoLab != "" && impoLab != dataLab))
 			return true;
 
 	}
 	
 	return false;
 }
-	
+
+const QString Column::nameQ() const
+{
+	return tq(name());
+}
+
+const QString Column::titleQ() const
+{
+	return tq(title());
+}
+
+const QString Column::rCodeQ() const
+{
+	return tq(rCode());
+}
+
+const QString Column::descriptionQ() const
+{
+	return tq(description());
+}
+
+const QString Column::errorQ() const	
+{ 
+	return tq(_error);			
+}
+
+QString Column::constructorJsonQ() const	
+{ 
+	return tq(constructorJsonStr()); 
+}
+
 void Column::checkForLoopInDependencies(std::string code)
 {
 	stringset dependencies	= _data->findUsedColumnNames(code);
@@ -2430,7 +2932,7 @@ void Column::_checkForDependencyLoop(stringset foundNames, std::list<std::string
 		loopSS << "In the definitions of your computed columns the following loop was found:\n";
 		for(const std::string & l : loopList)
 			loopSS << l << " depends on ";
-		loopSS << name() << "..\nThis is not allowed, so change one of the formulas to break the circle.";
+		loopSS << name() << "..\nThese columns will keep recomputing themselves, so change one of the formulas to break the circle.";
 
 		throw std::logic_error(loopSS.str());
 	}
@@ -2465,6 +2967,29 @@ const stringset & Column::dependsOnColumns(bool refresh)
 	return _dependsOnColumns;
 }
 
+
+void Column::checkForDependentColumnsToBeSent(bool refreshMe)
+{
+	for(Column * col : data()->computedColumns())
+		if(	col->codeType() != computedColumnType::analysis				&&
+			col->codeType() != computedColumnType::analysisNotComputed	&&
+			(
+					col->dependsOn(name()) ||
+					(refreshMe && col == this)
+			) )
+			col->invalidate();
+
+	for(Column * col : data()->computedColumns())
+		if(	col->codeType() != computedColumnType::analysis				&&
+			col->codeType() != computedColumnType::analysisNotComputed	&&
+			col->iShouldBeSentAgain() )
+			col->tryAndRunComputedColumn();
+
+	emit data()->workspace()->checkForDependentAnalyses(this);
+}
+
+
+
 Json::Value Column::serialize() const
 {
 	Json::Value json(Json::objectValue);
@@ -2482,14 +3007,14 @@ Json::Value Column::serialize() const
 	json["error"]			= _error;
 	json["type"]			= int(_type);
 
-	Json::Value jsonDbls(Json::arrayValue);
-	for (double dbl : _dbls)
-		jsonDbls.append(dbl);
-
 	Json::Value jsonInts(Json::arrayValue);
 	for (int i : _ints)
 		jsonInts.append(i);
-	
+
+	Json::Value jsonDbls(Json::arrayValue);
+	for (double dbl : _dbls)
+		jsonDbls.append(dbl);
+		
 	Json::Value jsonStrs(Json::arrayValue);
 	for (const std::string & str : _strs)
 		jsonStrs.append(str);
@@ -2578,6 +3103,7 @@ void Column::deserializeLabelsForRevert(const Json::Value & labels)
 {
  	nonFilteredCountersReset();
 	
+	emit beginResetModel();
 	beginBatchedLabelsDB();
 	
 	//intset	updatedLbls;
@@ -2622,19 +3148,7 @@ void Column::deserializeLabelsForRevert(const Json::Value & labels)
 	
 	endBatchedLabelsDB();
 	
-	/* The following is already implied by endBatchedLabelsDB because it deletes all labels first anyway (There are some issues when an operation changed _labels though, in that case it might be better to deserialize the column!)
-	for(int id : missingLbls)
-	{
-		Label * deleteMe = 	_labelByIntsIdMap[id];
-		
-		for(size_t i=0;i<_labels.size(); i++)
-			if(_labels[i] == deleteMe)
-				_labels.erase(_labels.begin() + i);
-		
-		_labelByIntsIdMap.erase(id);
-		deleteMe->dbDelete();
-		delete deleteMe;	
-	}*/
+	emit endResetModel();
 	
 	incRevision();
 }
@@ -2647,43 +3161,35 @@ void Column::deserialize(const Json::Value &json)
 	std::string name	= json["name"].asString(),
 				title	= json["title"].asString();
 
-	_name				= getUniqueName(name);
-	db().columnSetName(_id, _name);
+	setName(name); //setName already de-duplicates against sibling columns, so no need to call getUniqueName upfront
 
 	// If title was equal to name, then they should still stay the same if the name is changed to be unique.
-	_title				= name == title ? _name : title;
-	db().columnSetTitle(_id, _title);
+	setTitle(								name == title ? _name : title);
+	setDescription(							json["description"]		.asString()	);
+	setType(			columnType(			json["type"]			.asInt())	);
+	setInvalidated(							json["invalidated"]		.asBool()	);
+	setCodeType(		computedColumnType(	json["codeType"]		.asInt())	);
+	setRCode(								json["rCode"]			.asString()	);
+	setError(								json["error"]			.asString()	);
+	setAnalysisId(							json["analysisId"]		.asInt()	);
+	setConstructorJson(						json["constructorJson"]				);
+	setAutoSortByValue(						json["autoSortByValue"]	.asBool()	);
+	setHasLabels(							json["hasLabels"]		.asBool()	);
 
-	_description		= json["description"].asString();
-	db().columnSetDescription(_id, _description);
-
-	_type				= columnType(json["type"].asInt());
-	db().columnSetType(_id, _type);
-
-	_invalidated		= json["invalidated"].asBool();
-	_codeType			= computedColumnType(json["codeType"].asInt());
-	_rCode				= json["rCode"].asString();
-	_error				= json["error"].asString();
-	_hasLabels			= json["hasLabels"].asBool();
-	_analysisId			= json["analysisId"].asInt();
-	_constructorJson	= json["constructorJson"];
-	_autoSortByValue	= json["autoSortByValue"].asBool();
-
-	db().columnSetComputedInfo(_id, _analysisId, _invalidated, _codeType, _rCode, _error, constructorJsonStr(), _computeFilter);
-	
 	deserializeLabelsForCopy(json["labels"]);
 
 	_emptyValues->fromJson(json["customEmptyValues"]);
-	
+
+	emit beginResetModel();
 	size_t i=0;
-	_dbls.resize(json["dbls"].size());
-	for (const Json::Value& dblJson : json["dbls"])
-		_dbls[i++] = dblJson.asDouble();
-	
-	i=0;
 	_ints.resize(json["ints"].size());
 	for (const Json::Value& intJson : json["ints"])
 		_ints[i++] = intJson.asInt();
+
+	i=0;
+	_dbls.resize(json["dbls"].size());
+	for (const Json::Value& dblJson : json["dbls"])
+		_dbls[i++] = dblJson.asDouble();
 	
 	i=0;
 	_strs.resize(json["strs"].size());
@@ -2691,35 +3197,30 @@ void Column::deserialize(const Json::Value &json)
 		_strs[i++] = strJson.asString();
 	
 	assert(_strs.size() == _dbls.size());
+	emit endResetModel();
 	
 	dbUpdateValues();
+	
+	refresh();
+	data()->refresh(false);
 }
 
 std::string Column::getUniqueName(const std::string &name) const
 {
-	std::string result	= name;
-	int	suffix			= 1;
-	bool foundSameName	= false;
+	stringset existing;
+	for(Column * col : _data->columns())
+		if(col != this)
+			existing.insert(col->name());
 
+	if(!existing.count(name))
+		return name;
+
+	int		suffix	= 1;
+	std::string result;
 	do
 	{
-		foundSameName	= false;
-		for(Column * col : _data->columns())
-		{
-			if (col != this && col->name() == result)
-			{
-				foundSameName = true;
-				break;
-			}
-		}
-
-		if (foundSameName)
-		{
-			suffix++;
-			result = name + " " + std::to_string(suffix);
-		}
-
-	} while (foundSameName);
+		result = name + " " + std::to_string(suffix++);
+	} while(existing.count(result));
 
 	return result;
 }
@@ -2783,7 +3284,7 @@ stringvec Column::previewTransform(columnType transformType)
 		std::stringstream someValues;
 		
 		
-		for(int count = 0; count < _ints.size() && count < showThisMany; count++)
+		for(int count = 0; count < rowCount() && count < showThisMany; count++)
 			someValues << (count > 0 ? ", " : "") << (transformType == columnType::scale ? getValue(count, true, false, true, transformType) : '"' + getLabel(count, true) + '"');
 		
 		if(_ints.size() > showThisMany)
@@ -2820,7 +3321,7 @@ stringvec Column::previewTransform(columnType transformType)
 	return out;
 }
 
-bool Column::initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue)
+bool Column::initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue, bool useLocale)
 {
 									setHasCustomEmptyValues(emptyValues.size());
 									setCustomEmptyValues(emptyValues);
@@ -2830,7 +3331,7 @@ bool Column::initFromLookups(const std::string & newName, size_t rows, const std
 	
 	bool		anyChanges		=	title != Column::title() || newName != name();
 	columnType	prevType		=	type(),
-				suggestedType	=	setValues(rows, valueLookup, labelLookup,	threshold, &anyChanges, true, !_hasLabels);  //If less unique integers than the thresholdScale then we think it must be ordinal: https://github.com/jasp-stats/INTERNAL-jasp/issues/270
+				suggestedType	=	setValues(rows, valueLookup, labelLookup,	threshold, &anyChanges, useLocale, !_hasLabels);  //If less unique integers than the thresholdScale then we think it must be ordinal: https://github.com/jasp-stats/INTERNAL-jasp/issues/270
 									setType(type() != columnType::unknown ? type() : desiredType == columnType::unknown ? suggestedType : desiredType);
 
 									
@@ -2861,6 +3362,405 @@ bool Column::initFromLookups(const std::string & newName, size_t rows, const std
 }
 
 
+int Column::rowCount(const QModelIndex &parent) const
+{
+	return parent.isValid() ? 0 : _hasLabels ? _ints.size() : _dbls.size();
+}
+
+int Column::columnCount(const QModelIndex &parent) const
+{
+	return parent.isValid() ? 0 : 1;
+}
+
+QVariant Column::headerData(int section, Qt::Orientation orientation, int role) const
+{
+
+	if (section < 0 || section >= (orientation == Qt::Horizontal ? columnCount() : rowCount()))
+		return QVariant();
+	
+	JASPTIMER_SCOPE(Column::headerData);
+	
+	if(orientation == Qt::Vertical)
+		switch(role)
+		{
+		default:
+			return QVariant();
+	
+		case int(dataPkgRoles::maxRowHeaderString):
+			return ""; //QString::number(rowCount()) + "XXX";
+	
+		case Qt::DisplayRole:
+			return QVariant(section + 1);
+		}
+	else
+	{
+		if(role == int(dataPkgRoles::maxColString) || role == int(dataPkgRoles::maxColumnHeaderString))
+			return QVariant();
+		
+		switch(section)
+		{
+		case 0:		return tr("Filter");
+		case 1:		return tr("Value");
+		case 2:		return tr("Label");
+		}
+	}
+	
+	return QVariant();
+}
+
+QVariant Column::data(const QModelIndex &index, int role) const
+{
+	JASPTIMER_SCOPE(Column::data);
+	
+	if(index.row() >= rowCount() || index.row() < 0 || index.column() >= columnCount() || index.column() < 0)
+		return QVariant();
+	
+	if(role == Qt::DisplayRole) //You can specifically ask for the role you want, but the default one will show something according with headerData
+		role = [](int c){ return int(c == 0 ? dataPkgRoles::filter : c == 1 ? dataPkgRoles::value : dataPkgRoles::label); }(index.column());
+	
+	Label * label = labelByIndexNonEmpty(index.row());
+	
+	if(!label)
+		return QVariant();
+	
+	switch(role)
+	{
+	case int(dataPkgRoles::nonFilteredNumericValuesCount):	return nonFilteredNumericsCount();
+	case int(dataPkgRoles::nonFilteredLevels):				return tq(nonFilteredLevels());
+	case int(dataPkgRoles::valuesDblList):					return getColumnValuesAsDoubleList();
+	case int(dataPkgRoles::description):					return tq(label->description());
+	case int(dataPkgRoles::filter):							return label->filterAllows();
+	case int(dataPkgRoles::value):							return tq(label->originalValueAsString());
+	case int(dataPkgRoles::lines):							return data()->getDataSetViewLines(index.row() == 0, index.column() == 0, true, true);
+	case int(dataPkgRoles::label):							[[fallthrough]];
+	case Qt::DisplayRole:									[[fallthrough]];
+	case int(dataPkgRoles::noSepaDisplay):					return tq(label->label());
+	default:												return QVariant();
+	}
+}
+
+bool Column::setData(const QModelIndex &index, const QVariant &value, int role)
+{
+	JASPTIMER_SCOPE(Column::setData);
+	
+	if(index.column() >= columnCount() || index.row() >= rowCount() || index.column() < 0 || index.row() < 0)
+		return false;
+
+
+	switch(role)
+	{
+	case int(dataPkgRoles::filter):
+		if(value.typeId() != QMetaType::Bool) 
+			return false;
+
+		return setLabelAllowFilter(index.row(), value.toBool());
+
+	case int(dataPkgRoles::description):
+		return setLabelDescription(index.row(), value.toString());
+
+	case int(dataPkgRoles::value):
+		return setLabelValue(index.row(),  value.toString());
+
+	case int(dataPkgRoles::label):
+		return setLabelDisplay(index.row(), value.toString());
+		
+	default:
+		return false;
+	}
+	  
+}
+
+void Column::refresh(bool doDataChanged)	
+{ 
+	beginResetModel();
+	
+	
+	if(doDataChanged)
+		data()->columnRefreshed(this);
+	
+	emit nameChanged();
+	emit titleChanged();
+	emit rCodeChanged();
+	emit columnTypeChanged();
+	emit codeTypeChanged();
+	emit hasLabelsChanged();
+	
+	endResetModel(); 
+}
+
+
+bool Column::setLabelDescription(int labelRow, const QString & newDescription)
+{
+	JASPTIMER_SCOPE(Column::setLabelDescription);
+
+	Label		*	label	= labelByIndexNonEmpty(labelRow);
+	if(!label)
+		return false;
+
+	label->setDescription(newDescription.toStdString());
+
+	emit dataChanged(index(labelRow, 0),	index(labelRow, columnCount()), {int(dataPkgRoles::description), Qt::DisplayRole});
+
+	return true;
+}
+
+bool Column::setLabelDisplay(int labelRow, const QString &newLabel)
+{
+	JASPTIMER_SCOPE(Column::setLabelDisplay);
+
+	Label			*	label		= labelByIndexNonEmpty(labelRow);
+	bool				aChange		= false,
+						setManual	= false;
+
+	if(!label)
+		return false;
+
+	if(label->setLabel(Label::processLabel(fq(newLabel), label->originalValueAsString())))
+	{
+		aChange = true;
+
+		if(data()->dataFileCanHaveLabels())
+			setManual = true;
+	}
+
+	if(aChange)
+	{
+		emit columnChanged(this);
+		emit dataSetShouldRefresh();
+
+		if(setManual)
+			emit manualEditMade();
+
+		emit dataChanged(index(labelRow, 0),	index(labelRow, columnCount()), {int(dataPkgRoles::label), Qt::DisplayRole});
+	}
+
+	return aChange;
+}
+
+bool Column::setLabelValue(int labelRow, const QString &newLabelValue)
+{
+	JASPTIMER_SCOPE(Column::setLabelValue);
+
+	Label			*	label		= labelByIndexNonEmpty(labelRow);
+	bool				aChange		= false,
+						aNumber		= false;
+
+	if(!label)
+		return false;
+
+	Json::Value originalValue = newLabelValue.toStdString();
+
+	int		anInteger;
+	double	aDouble;
+
+	if(	(aNumber =	ColumnUtils::getDoubleValue(newLabelValue.toStdString(), aDouble))	)	originalValue = aDouble;
+	if(				ColumnUtils::getIntValue(	newLabelValue.toStdString(), anInteger)	)	originalValue = anInteger;
+
+	{
+		// Here we will overwrite the original value with the new origval.
+		// but if the label is the same as the original value we want to make the users life easier and replace it as well.
+		// this makes sense if the user is changing a string or number. But if the user is recoding, so turning values from str => dbl
+		// then we dont want to do this, because then the label should be different afterwards.
+
+		//summarized:
+		// if orgval == label then:
+		// if (oldorigval == dbl && newOrigVal == dbl) || (olorigval != dbl && newOrigVal != dbl)  then replace both
+		// if neworigval == dbl and oldorigval != dbl then replace only value
+
+		// But only if we are allowed to change both because of https://github.com/jasp-stats/INTERNAL-jasp/issues/2680 (allow editing of only value/label and disable the other one for computed columns
+		// which means that if this column is a computed column of scale type we are only allowed to change the label and only the value for the other types.
+		// so in this case this means that if it is a computed column, and of type !scale we do *not* also update the label when updating the value. Because otherwise it would override the data from the computed column...
+
+		bool dontSetLabel = label->originalValueAsString(false) != label->labelDisplay() || (originalValue.isDouble() && !label->originalValue().isDouble());
+
+		if(!dontSetLabel && isComputed() && type() != columnType::scale)
+			dontSetLabel = true;
+
+		if(dontSetLabel)	aChange = label->setOriginalValue(originalValue)	||	aChange;
+		else				aChange = label->setOrigValLabel(originalValue)		||	aChange;
+	}
+
+	labelsHandleAutoSort();
+
+	if(aChange)
+	{
+		emit columnChanged(this);
+		emit manualEditMade();
+	}
+
+	return aChange;
+}
+
+bool Column::setLabelAllowFilter(int labelRow, bool newAllowValue)
+{
+	JASPTIMER_SCOPE(Column::setLabelAllowFilter);
+
+	Label			*	label = labelByIndexNonEmpty(labelRow);
+	bool	atLeastOneRemains = newAllowValue;
+
+	if(!label)
+		return false;
+
+	if(!atLeastOneRemains) //Do not let the user uncheck every single one because that is useless, the user wants to uncheck row so lets see if there is another one left after that. Empty-value labels do not count: they cannot be "kept filtered in".
+	{
+		if(!label->filterAllows())
+			return false; //The label is already disabled, nothing changes
+
+		for(Label * other : labels())
+		{
+			if(other->isEmptyValue() || other == label)
+				continue;
+			if(other->filterAllows())
+			{
+				atLeastOneRemains = true;
+				break;
+			}
+		}
+	}
+
+	atLeastOneRemains = atLeastOneRemains || (labelsNonEmptyCount() > labels().size());
+
+	if(atLeastOneRemains)
+	{
+		bool before = hasLabelFilter();
+		label->setFilterAllows(newAllowValue);
+
+		if(before != hasLabelFilter())
+			emit dataSetShouldRefresh();
+
+		emit labelFilterChanged();
+		emit dataChanged(index(labelRow, 0), index(labelRow, columnCount()), { int(dataPkgRoles::filter), Qt::DisplayRole });
+
+		return true;
+	}
+	else
+		return false;
+}
+
+QList<QVariant> Column::getColumnValuesAsDoubleList()	const
+{
+	QList<QVariant> list;
+
+	//For a labeled column the actual data rows live in _ints (intsId per row); for a no-label
+	//(scale) column the values live directly in _dbls. Return whichever actually stores the data.
+	if(_hasLabels)
+	{
+		for (int id : _ints)
+		{
+			Label * l = labelByIntsId(id);
+			list.append(l ? l->originalValueAsDouble() : EmptyValues::missingValueDouble);
+		}
+	}
+	else
+		for (double d : _dbls)
+			list.append(d);
+
+	return list;
+}
+
+std::string	Column::generateLabelFilter() const
+{
+	JASPTIMER_SCOPE(Column::generateLabelFilter);
+
+	boolvec				filterAllows	= getFilterAllows();
+	stringvec			labels			= nonEmptyLevelsStrings();
+	int					pos				= std::count_if(filterAllows.begin(), filterAllows.end(), [](bool f){ return f; }),
+						cnt				= 0;
+	bool				bePositive		= pos <= filterAllows.size() - pos;
+	std::stringstream	out;
+
+	auto rEscape = [](const std::string & s)
+	{
+		std::string escaped;
+		escaped.reserve(s.size());
+		for(char c : s)
+		{
+			if(c == '\\' || c == '"')
+				escaped.push_back('\\');
+			escaped.push_back(c);
+		}
+		return escaped;
+	};
+
+	for(size_t row=0; row<filterAllows.size(); row++)
+		if(filterAllows[row] == bePositive)
+			out << (cnt++ > 0 ? (bePositive ? " | " : " & ") : "")
+				<< name()
+				<< ".nominal"	//Also make sure we use .nominal because otherwise we might be comparing to the value instead...
+				<< (bePositive ? " == \"" : " != \"")
+				<< rEscape(labels[row]) << "\"";
+
+	if(cnt == 0)
+		return bePositive ? "(FALSE)" : "(TRUE)";
+
+	return "(" + out.str() + ")";
+}
+
+boolvec Column::getFilterAllows() const
+{
+	//Must stay aligned with the non-empty labels (as used by setLabelAllowFilter and
+	//nonEmptyLevelsStrings): empty-value labels cannot be toggled and must not be included.
+	boolvec list;
+	list.reserve(labelsNonEmptyCount());
+
+	for (const Label * label : labels())
+	{
+		if(label->isEmptyValue())
+			continue;
+		list.push_back(label->filterAllows());
+	}
+
+	return list;
+}
+
+void Column::resetFilterAllows()
+{
+	resetFilter();
+	nonFilteredCountersReset();
+
+	emit columnChanged(this);
+}
+
+int Column::filteredOut() const
+{
+
+	int			filteredOut = 0;
+
+	for(const Label * label : _labels)
+		if(!label->filterAllows() && !label->isEmptyValue())
+			filteredOut++;
+
+	return filteredOut;
+}
+
+void Column::tryAndRunComputedColumn()
+{
+	const std::string code = rCodeStripped();
+	
+	if(code.empty())
+		return;
+
+	//A loop in the dependencies is not fatal anymore: warn the user that the columns involved will
+	//keep recomputing themselves, but let them be free to do it anyway.
+	try
+	{
+		checkForLoopInDependencies(code);
+	}
+	catch(std::logic_error & e)
+	{
+		emit showWarning(tr("Loop in computed columns"), tq(e.what()));
+	}
+
+	data()->runComputedColumn(nameQ(), tq(code), type());
+}
+
+void Column::showAnalysisForm()
+{
+	if(_analysisId != -1)
+		emit data()->workspace()->showAnalysis(_analysisId);
+}
+
+
 
 void Column::setHasLabels(bool haveLabels)
 {
@@ -2874,6 +3774,9 @@ void Column::setHasLabels(bool haveLabels)
 
 void Column::labelsToNoLabels(bool signalOthers)
 {
+	if (!_hasLabels)
+		return;
+
 	const auto size = _ints.size();
 	
 	if(signalOthers)
@@ -2936,7 +3839,20 @@ void Column::noLabelsToLabels()
 	_ints.reserve(size);
 	
 	for(size_t row=0; row<size; row++)
-		_ints.push_back(_strs[row].empty() ? labelsAdd(_dbls[row]) : labelsAdd(_strs[row]));
+	{
+		//A number
+		if(_strs[row].empty())
+			_ints.push_back(labelsAdd(_dbls[row]));
+
+		//Text that setValues kept as text, and so it stays: reading it again (as labelsAdd(display) does) could take it
+		//for a number after all, when setValues read it without the locale of the interface (see initFromLookups)
+		else if(std::isnan(_dbls[row]))
+			_ints.push_back(labelsAdd(_strs[row], "", Json::Value(_strs[row])));
+
+		//The display of a label next to its value (see labelsToNoLabels), read again to get that value back
+		else
+			_ints.push_back(labelsAdd(_strs[row]));
+	}
 	
 	_dbls.clear();
 	_strs.clear();
@@ -2950,5 +3866,23 @@ void Column::noLabelsToLabels()
 	
 	db().transactionWriteEnd();
 	
+	emit hasLabelsChanged();
+	emit labelFilterChanged();
 	incRevision();
+	
+	refresh();
+}
+
+QString Column::columnTypeFriendlyName(computedColumnType compColT)
+{
+	switch(compColT)
+	{
+	case computedColumnType::notComputed:			return QObject::tr("Not computed");					break;
+	case computedColumnType::rCode:					return QObject::tr("Computed with R code");			break;
+	case computedColumnType::constructorCode:		return QObject::tr("Computed with drag-and-drop");	break;
+	case computedColumnType::analysis:				return QObject::tr("Column generated by analysis");	break;
+	case computedColumnType::analysisNotComputed:	return QObject::tr("Column added by analysis");		break;
+	};
+	
+	return "";
 }

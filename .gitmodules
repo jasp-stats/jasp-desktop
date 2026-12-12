@@ -12,3 +12,6 @@
 [submodule "Engine/jaspRoboReport"]
 	path = Engine/jaspRoboReport
 	url = https://github.com/jasp-stats/jaspRoboReport.git
+[submodule "Tests/gatetest/jasp-mcp"]
+	path = Tests/gatetest/jasp-mcp
+	url = https://github.com/jasp-stats/jasp-mcp

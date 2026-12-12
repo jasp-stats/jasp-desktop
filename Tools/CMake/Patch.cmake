@@ -348,7 +348,7 @@ else()
       )
 
       # Changing the `R_HOME/opt/jags/lib` prefix
-      # This only applies on .so inside the /opt/jags/lib/JAGS/modules-4/
+      # This only applies on .so inside the /opt/jags/lib/JAGS/modules-5/
       execute_process(
         # COMMAND_ECHO STDOUT
         ERROR_QUIET OUTPUT_QUIET
@@ -359,7 +359,9 @@ else()
           "${FRAMEWORK_RESOURCES}/opt/jags/lib"
       )
 
-      if(R_DIR_NAME MATCHES "arm64")
+      # R 4.6+ arm64 dropped the "-arm64" suffix from R_DIR_NAME (e.g., "4.6"),
+      # so check CMAKE_OSX_ARCHITECTURES instead of matching on R_DIR_NAME.
+      if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR (NOT CMAKE_OSX_ARCHITECTURES AND R_DIR_NAME MATCHES "arm64"))
 
         execute_process(
           # COMMAND_ECHO STDOUT

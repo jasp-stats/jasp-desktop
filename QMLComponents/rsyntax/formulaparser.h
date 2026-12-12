@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include "models/terms.h"
 
+class VariableInfoProvider;
+
 class FormulaParser
 {
 	Q_DECLARE_TR_FUNCTIONS(FormulaParser)
@@ -29,14 +31,20 @@ public:
 	static const char interactionSeparator;
 	static const char allInterationsSeparator;
 
-	static bool			parse(const Json::Value& formula, bool isLhs, ParsedTerms& parsedTerms, QString& error);
-	static Terms		parseTerm(QString term);
-	static Terms		parseTerm(const Json::Value& jsonString);
-	static Terms		parseTerms(const Json::Value& json);
+	static bool			parse(const Json::Value& formula, bool isLhs, ParsedTerms& parsedTerms, QString& error, VariableInfoProvider * provider);
+	static Terms		parseTerm(QString term,																	VariableInfoProvider * provider);
+	static Terms		parseTerm(const Json::Value& jsonString,												VariableInfoProvider * provider);
+	static Terms		parseTerms(const Json::Value& json,														VariableInfoProvider * provider);
 //	static ParsedTerm	parseTerm(const QString& term, const ParsedTerms& conditionalParsedTerms, bool isCorrelated);
 //	static ParsedTerm	parseTerm(const ParsedTerm& term, const ParsedTerms& conditionalParsedTerms, bool isCorrelated);
 
-	static QString		transformToFormulaTerm(const Term& term, const Json::Value& changedType = Json::nullValue, char join = FormulaParser::allInterationsSeparator, bool withCrossCombinations = false);
+	// `contextFilterId` is the default namespace bare names resolve in at run
+	// time (the analysis' own filter). A term stamped with a DIFFERENT live filter id renders
+	// as the qualified minimal form (renderQualifiedColumnRef: bare inside the context,
+	// "DS"."Col" / "F"."Col" / full form outside it) - qualification never happens for -1
+	// (unqualified) terms, so every legacy emission stays byte-identical. The default -1 keeps
+	// every caller that cannot know a context on the legacy path.
+	static QString		transformToFormulaTerm(const Term& term, const Json::Value& changedType = Json::nullValue, char join = FormulaParser::allInterationsSeparator, bool withCrossCombinations = false, int contextFilterId = -1);
 
 private:
 	static ParsedTerms	squeezeConditionalTerms(const ParsedTerms& terms);

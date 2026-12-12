@@ -26,7 +26,7 @@
 #include <QPainter>
 #endif
 
-#include "utilities/qutils.h"
+#include "qutils.h"
 #include "gui/aboutmodel.h"
 #include "tempfiles.h"
 #include "utilities/appdirs.h"
@@ -87,7 +87,7 @@ void ResultsJsInterface::setResultsLoaded(bool resultsLoaded)
 
 		runJavaScript("window.setAppVersion('" + version + "')");
 #ifdef INTERACTIVE_PLOTS
-		runJavaScript("window.setInteractivePlots(true)");
+		runJavaScript("window.setUseInteractivePlots(true)");
 #endif
 
 		setGlobalJsValues();
@@ -148,6 +148,11 @@ void ResultsJsInterface::setGlobalJsValues()
 	js +=			"; window.globSet.decimals = "					+ PreferencesModel::prefs()->fixedDecimalsForJS();
 	js +=			"; window.globSet.tempFolder = '"				+ tempFolder + "/'";
 	js +=			"; window.globSet.showInteractiveDefault = "	+ showInteractiveDefaultString;
+	
+	_currencyCode	= PreferencesModel::prefs()->currencyCode();
+	_currencySymbol	= PreferencesModel::prefs()->currencySymbol();
+	js +=			"; window.setCurrency('"						+ escapeJavascriptString(_currencyCode) + "', '" + escapeJavascriptString(_currencySymbol) + "')";
+	
 	runJavaScript(js);
 }
 
@@ -172,6 +177,7 @@ void ResultsJsInterface::saveTempImage(int id, QString path, QByteArray data)
 void ResultsJsInterface::analysisImageEditedHandler(Analysis *analysis)
 {
 	Json::Value imgJson = analysis->imgResults();
+
 	QString	results = tq(imgJson.toStyledString());
 	results = escapeJavascriptString(results);
 	results = "window.refreshEditedImage(" + QString::number(analysis->id()) + ", JSON.parse('" + results + "'));";
@@ -180,9 +186,9 @@ void ResultsJsInterface::analysisImageEditedHandler(Analysis *analysis)
 	return;
 }
 
-void ResultsJsInterface::cancelImageEdit(int id)
+void ResultsJsInterface::cancelImageEdit(int id, const QString &name)
 {
-	runJavaScript("window.cancelImageEdit(" + QString::number(id) + ");");
+	runJavaScript("window.cancelImageEdit(" + QString::number(id) + ", '" + escapeJavascriptString(name) + "');");
 }
 
 void ResultsJsInterface::menuHiding()
@@ -279,6 +285,14 @@ void ResultsJsInterface::changeTitle(Analysis *analysis)
 	Log::log() << " void ResultsJsInterface::changeTitle(Analysis *analysis)" << std::endl;
 
     runJavaScript("window.changeTitle(" + QString::number(id) + ", '" + escapeJavascriptString(title) + "')");
+}
+
+void ResultsJsInterface::changeDataSpec(Analysis *analysis)
+{
+	int		id			= analysis->id();
+	QString	dataSpec	= analysis->dataSpec();
+
+	runJavaScript("window.changeDataSpec(" + QString::number(id) + ", '" + escapeJavascriptString(dataSpec) + "')");
 }
 
 void ResultsJsInterface::overwriteUserdata(Analysis *analysis)
@@ -456,9 +470,31 @@ void ResultsJsInterface::setFontFamily()
 	}
 }
 
+void ResultsJsInterface::jsLog(QString msg)
+{
+	Log::log() << "JS: " << msg.toStdString() << std::endl;
+}
+
 void ResultsJsInterface::setLocale(QString localeId, bool thousandSeps)
 {
 	runJavaScript("window.setLocale('" + escapeJavascriptString(localeId) + "', " + (thousandSeps ? "true" : "false") + ");");
+}
+
+void ResultsJsInterface::setCurrency(QString code, QString symbol)
+{
+	//Monetary columns are formatted by the results page itself, so when the currency really changed it has to re-render them
+	const bool changed = code != _currencyCode || symbol != _currencySymbol;
+
+	if(!changed && _resultsLoaded)
+		return;	//nothing new to tell the page, and the re-render would only burn CPU per analysis change
+
+	_currencyCode	= code;
+	_currencySymbol	= symbol;
+
+	runJavaScript("window.setCurrency('" + escapeJavascriptString(code) + "', '" + escapeJavascriptString(symbol) + "');");
+
+	if(changed && _resultsLoaded)
+		runJavaScript("window.reRenderAnalyses();");
 }
 
 void ResultsJsInterface::runJavaScript(const QString & js)

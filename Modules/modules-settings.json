@@ -16,6 +16,7 @@
 		"jaspBfpack",
 		"jaspBsts",
 		"jaspCircular",
+		"jaspClassicalTests",
 		"jaspCochrane",
 		"jaspDistributions",
 		"jaspEquivalenceTTests",
@@ -40,4 +41,4 @@
 		"jaspVisualModeling",
 		"jaspTestModule"
     ]
-    }
+}

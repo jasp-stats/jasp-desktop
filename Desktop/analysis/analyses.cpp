@@ -29,10 +29,14 @@
 #include <QSet>
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QPointer>
 #include <QRegularExpression>
 #include <json/value.h>
 #include "log.h"
 #include "rpc/jasprpcdispatcher.h"
+#include "data/exporters/jaspexporter.h"	// jaspArchiveVersion gates the legacy result decode
+#include "columnencoder.h"				// decodeJsonLegacyTokens
+#include "dataset.h"					// getColumnTypesMap
 #include "ai/agentstatetracker.h"
 #include <vector>
 
@@ -61,7 +65,7 @@ void Analyses::destroyAllForms()
 }
 
 
-Analysis* Analyses::createFromJaspFileEntry(Json::Value analysisData, RibbonModel* ribbonModel)
+Analysis* Analyses::createFromJaspFileEntry(Json::Value analysisData, RibbonModel* ribbonModel, Version doUpgradeFrom)
 {
 	Log::log() << "Analyses::createFromJaspFileEntry" << std::endl;
 
@@ -74,10 +78,21 @@ Analysis* Analyses::createFromJaspFileEntry(Json::Value analysisData, RibbonMode
 
 	if(_nextId <= id) _nextId = id + 1;
 
-
 	Modules::UpgradeMsgs		msgs;
-	bool						wasUpgraded		= Upgrader::upgrader()->upgradeAnalysisData(DynamicModules::dynMods()->modules(), analysisData, msgs);
+	//The Upgrader is MainWindow-owned in the shipped app; guard anyway (a null deref here would
+	//take down the whole load loop - the standalone test harness owns one locally instead).
+	bool						wasUpgraded		= false;
+	if(Upgrader * upgrader = Upgrader::upgrader())
+		wasUpgraded = upgrader->upgradeAnalysisData(DynamicModules::dynMods() ? DynamicModules::dynMods()->modules() : Modules::ModulesMap(), analysisData, msgs);
+	else
+		Log::log() << "Analyses::createFromJaspFileEntry: no Upgrader in this process - option upgrades skipped." << std::endl;
 	Json::Value				&	optionsJson		= analysisData["options"];
+
+	// released files' stored results can still carry old bare-prefix
+	//`JaspColumn_<i>_Encoded` tokens - best-effort decode them from the current column
+	//order before the results tree is loaded (and only there: live decoding stays strict-table
+	//and the legacy map registers nowhere; churned/removed columns leave tokens raw).
+	decodeLegacyResultTokens(analysisData, doUpgradeFrom);
 	std::string					title			= analysisData.get("title", "").asString();
 
 	// Reports have no module — create via report constructor, no module resolution needed
@@ -99,16 +114,13 @@ Analysis* Analyses::createFromJaspFileEntry(Json::Value analysisData, RibbonMode
 		return nullptr;
 	}
 
-	Analysis				*	analysis		= create(analysisData, analysisEntry, id, status, false, title, analysisData["dynamicModule"]["moduleVersion"].asString(), optionsJson);
+	Analysis				*	analysis		= create(analysisData, analysisEntry, id, status, false, title, analysisData["dynamicModule"]["moduleVersion"].asString(), optionsJson, wasUpgraded ? &msgs : nullptr);
 
 	if(msgs.count(Modules::analysisLog))
 	{
 		QStringList msgAna = tq(msgs[Modules::analysisLog]);
 		analysis->setErrorInResults(fq(msgAna.join("\n")));
 	}
-
-	if(wasUpgraded)
-		analysis->setUpgradeMsgs(msgs);
 
 	if(!TempFiles::stateFileExists(id))
 		analysis->_storedWithoutState = true; //This will trigger the "you need a refresh" on resize
@@ -133,9 +145,13 @@ Analysis* Analyses::create(Modules::AnalysisEntry * analysisEntry, const Json::V
 	return create(Json::nullValue, analysisEntry, _nextId++, Analysis::Empty, true, "", "", options);
 }
 
-Analysis* Analyses::create(const Json::Value & analysisData, Modules::AnalysisEntry * analysisEntry, size_t id, Analysis::Status status, bool notifyAll, const std::string & title, const Version & optionsVersion, const Json::Value & options)
+Analysis* Analyses::create(const Json::Value & analysisData, Modules::AnalysisEntry * analysisEntry, size_t id, Analysis::Status status, bool notifyAll, const std::string & title, const Version & optionsVersion, const Json::Value & options, const Modules::UpgradeMsgs * upgradeMsgs)
 {
 	Analysis *analysis = new Analysis(id, analysisEntry, title, optionsVersion, options);
+
+	//The upgrade messages must be set before storeAnalysis, because the form may be created (and read them in AnalysisForm::bindTo) from there on
+	if(upgradeMsgs)
+		analysis->setUpgradeMsgs(*upgradeMsgs);
 
 	analysis->checkDefaultTitleFromJASPFile(analysisData);
 
@@ -182,6 +198,7 @@ void Analyses::bindAnalysisHandler(Analysis* analysis)
 	connect(analysis,	&Analysis::sendRScriptSignal,					this, &Analyses::sendRScriptHandler					);
 	connect(analysis,	&Analysis::sendFilterSignal,					this, &Analyses::sendFilterHandler					);
 	connect(analysis,	&Analysis::titleChanged,						this, &Analyses::setChangedAnalysisTitle			);
+	connect(analysis,	&AnalysisBase::dataSpecChanged,					this, &Analyses::setChangedAnalysisDataSpec			);
 	connect(analysis,	&Analysis::imageSavedSignal,					this, &Analyses::analysisImageSaved					);
 	connect(analysis,	&Analysis::imageEditedSignal,					this, &Analyses::analysisImageEdited				);
 	connect(analysis,	&Analysis::requestColumnCreation,				this, &Analyses::requestColumnCreation				);
@@ -208,7 +225,7 @@ void Analyses::clear()
 		analysis->remove();
 
 		emit analysisRemoved(analysis);
-		delete analysis;
+		analysis->deleteLater(); //Deferred: see Analyses::removeAnalysis for the QV4 GC rationale.
 	}
 
 	_analysisMap.clear();
@@ -266,7 +283,7 @@ Json::Value Analyses::asJson() const
 	Json::Value analysesJson		= Json::objectValue,
 				analysesDataList	= Json::arrayValue;;
 
-	applyToAll([&analysesDataList](const Analysis * analysis)
+	applyToAll([&analysesDataList](Analysis * analysis)
 		{ analysesDataList.append(analysis->asJSON(true)); });
 
 	analysesJson["analyses"]	= analysesDataList;
@@ -283,13 +300,25 @@ void Analyses::saveAnalysesJsonForReload()
 
 	destroyAllForms();
 
+	std::vector<Analysis*> oldAnalyses;
 	for(auto & idAnalysis : _analysisMap)
-		delete idAnalysis.second;
+		oldAnalyses.push_back(idAnalysis.second);
 
 	_analysisMap.clear();
 	_orderedIds.clear();
 
 	endResetModel();
+
+	//Deferred like in clear() and removeAnalysis(): destroyAllForms() only deleteLater()s the forms, so a
+	//synchronous delete here would leave each pending form with a dangling _analysis, and the delegates the
+	//model reset tears down still hold JS references to these analyses (see removeAnalysis for the QV4 GC).
+	//Queued calls still pending for them (e.g. a createForm from reloadForm) are dropped first, as a delete
+	//would: their module is being replaced and may already be gone by the time those calls would run.
+	for(Analysis * analysis : oldAnalyses)
+	{
+		QCoreApplication::removePostedEvents(analysis);
+		analysis->deleteLater();
+	}
 }
 
 void Analyses::reloadSavedAnalysesJson()
@@ -301,7 +330,10 @@ void Analyses::reloadSavedAnalysesJson()
 
 	bool errorFound;
 	std::stringstream errors;
-	loadAnalysesFromJaspFileJson(_tempSave["analyses"], _tempSave["meta"], errorFound, errors, RibbonModel::singleton());
+	// _tempSave is OUR OWN generated tree (asJson of the live analyses) - it can
+	//never hold legacy bare-prefix tokens, so hand the loader our current archive version and the
+	//legacy decode gate skips it.
+	loadAnalysesFromJaspFileJson(_tempSave["analyses"], _tempSave["meta"], errorFound, errors, RibbonModel::singleton(), JASPExporter::jaspArchiveVersion);
 
 	//applyToAll([](Analysis * a){ a->setBeingTranslated(true); });
 	endResetModel();
@@ -344,7 +376,13 @@ void Analyses::removeAnalysis(Analysis *analysis)
 	emit analysisRemoved(analysis);
 	emit somethingModified();
 
-	delete analysis;
+	//Deferred delete: the AnalysisFormExpander delegate (a Repeater child) is torn down
+	//deferred by beginRemoveRows/endRemoveRows and still holds JS wrappers of this
+	//Analysis (myAnalysis: model.analysis) plus of its form. A synchronous delete here
+	//frees them under the QV4 incremental GC's feet -> intermittent EXC_BAD_ACCESS in
+	//QV4::markDrain. deleteLater runs the destruction at the next quiet point, after
+	//those references are invalidated. (~Analysis then synchronously deletes the form.)
+	analysis->deleteLater();
 }
 
 
@@ -397,10 +435,16 @@ void Analyses::rescanAnalysisEntriesOfDynamicModule(Modules::DynamicModule * mod
 
 				//This function is called once after 300 ms upon translation due to delayedUpdate in description
 				//and causes the set analysis options to be cleared without this additional flag check set at the start of translations
-				if(a->readyToCreateForm() && !a->beingTranslated())
-				{
+				// only (re)create forms that are actually missing or broken. A description
+				//rescan (any Description.qml property change - e.g. the dev module's own live-JS title
+				//updates) used to destroyAndRecreate EVERY form of the module here; the fresh
+				//setAnalysisUp then consumed only the last-sent options delta as pending and every
+				//un-sent option reset to its default - silently wiping user state mid-session. QML edits
+				//need no rescan-driven recreation: each Analysis watches its own qml file since
+				//construction (watchQmlForm in the ctor, analysisQMLFileChanged -> reloadForm), and the
+				//pointer correction this rescan exists for happens in checkAnalysisEntry above.
+				if(a->readyToCreateForm() && !a->beingTranslated() && (!a->form() || !a->form()->formCompleted() || a->qmlError() != ""))
 					a->createForm();
-				}
 				a->setBeingTranslated(false);
 			}
 		}
@@ -414,6 +458,13 @@ void Analyses::reloadQmlAnalysesDynamicModule(Modules::DynamicModule * module)
 	for(auto idAnalysis : _analysisMap)
 		if(idAnalysis.second->dynamicModule() == module)
 			idAnalysis.second->analysisQMLFileChanged();
+}
+
+void Analyses::refreshAllAnalysesOfFilter(Filter * f)
+{
+	for(auto idAnalysis : _analysisMap)
+		if(idAnalysis.second->filter() == f)
+			idAnalysis.second->refresh();
 }
 
 void Analyses::refreshAllAnalyses()
@@ -449,7 +500,35 @@ void Analyses::setAnalysesUserData(Json::Value userData)
 	}
 }
 
-void Analyses::loadAnalysesFromDatasetPackage(bool & errorFound, stringstream & errorMsg, RibbonModel * ribbonModel)
+// the load-time gate for the legacy-prefix result decode (do019Fix-style, see the
+//header). The archive version is what distinguishes released files (bare-prefix tokens possible)
+//from this branch's own output (D-namespaces only): < 7.0.0 (or absent -> major()==0) decodes,
+//7.x skips. The sweep takes the SHOWN dataset's current columns - released files are
+//single-dataset by construction; multi-dataset files are 7.x and never reach this. Best-effort
+//and read-side only either way: ColumnEncoder::decodeJsonLegacyTokens registers nothing, and an
+//unresolvable token (column churned since save) simply stays raw.
+void Analyses::decodeLegacyResultTokens(Json::Value & analysisData, const Version & doUpgradeFrom)
+{
+	if(doUpgradeFrom.major() >= JASPExporter::jaspArchiveVersion.major())
+		return;
+
+	if(!analysisData.isObject() || !analysisData.isMember("results"))
+		return;
+
+	DataSet * ds = DataSetPackage::pkg() ? DataSetPackage::pkg()->dataSet() : nullptr;
+	if(!ds)
+		return;
+
+	const ColumnEncoder::colTypeMap names = ds->getColumnTypesMap();
+	if(names.empty())
+		return;
+
+	ColumnEncoder::decodeJsonLegacyTokens(analysisData["results"], names);
+	Log::log() << "Analyses::decodeLegacyResultTokens: swept stored results against the legacy bare-prefix namespace ("
+	           << names.size() << " columns, file archive " << (doUpgradeFrom.isEmpty() ? std::string("<none>") : doUpgradeFrom.asString()) << ")" << std::endl;
+}
+
+void Analyses::loadAnalysesFromDatasetPackage(bool & errorFound, stringstream & errorMsg, RibbonModel * ribbonModel, Version doUpgradeFrom)
 {
 	if (DataSetPackage::pkg()->hasAnalyses())
 	{
@@ -476,11 +555,11 @@ void Analyses::loadAnalysesFromDatasetPackage(bool & errorFound, stringstream & 
 			}
 		}
 
-		loadAnalysesFromJaspFileJson(analysesDataList, meta, errorFound, errorMsg, ribbonModel);
+		loadAnalysesFromJaspFileJson(analysesDataList, meta, errorFound, errorMsg, ribbonModel, doUpgradeFrom);
 	}
 }
 
-void Analyses::loadAnalysesFromJaspFileJson(const Json::Value & analysesDataList, const Json::Value & meta, bool & errorFound, stringstream & errorMsg, RibbonModel * ribbonModel)
+void Analyses::loadAnalysesFromJaspFileJson(const Json::Value & analysesDataList, const Json::Value & meta, bool & errorFound, stringstream & errorMsg, RibbonModel * ribbonModel, Version doUpgradeFrom)
 {
 	int				corruptAnalyses = 0;
 	stringstream	corruptionStrings;
@@ -492,7 +571,7 @@ void Analyses::loadAnalysesFromJaspFileJson(const Json::Value & analysesDataList
 	{
 		try
 		{
-			createFromJaspFileEntry(analysisData, ribbonModel);
+			createFromJaspFileEntry(analysisData, ribbonModel, doUpgradeFrom);
 		}
 		catch (Modules::ModuleException modProb)
 		{
@@ -622,11 +701,11 @@ void Analyses::rCodeReturned(QString result, int requestId, bool hasError)
 		Log::log()  << "Unknown Returned Rcode request ID " << requestId << std::endl;
 }
 
-void Analyses::filterByNameDone(QString name, QString error)
+void Analyses::filterByNameDone(int dataSetId, QString name, QString error)
 {
 	applyToAll([&](Analysis * a)
 	{
-		a->filterByNameDone(name, error);
+		a->filterByNameDone(dataSetId, name, error);
 	});
 }
 
@@ -635,12 +714,21 @@ void Analyses::sendRScriptHandler(QString script, QString controlName, bool whit
 	Analysis* analysis = qobject_cast<Analysis*>(sender());
 	_scriptIDMap[_scriptRequestID] = qMakePair(analysis, controlName);
 
-	emit sendRScript(script, _scriptRequestID++, whiteListedVersion, module);
+	//An analysis can exist without a filter (created before any dataset, or via RPC): resolve the
+	//dataset id defensively rather than dereferencing a possibly-null filter/DataSet.
+	Filter * filter = analysis ? analysis->filter() : nullptr;
+	int dsId = filter ? filter->data()->id() : -1;
+
+	emit sendRScript(dsId, script, _scriptRequestID++, whiteListedVersion, module);
 }
 
 void Analyses::sendFilterHandler(QString name, QString module)
 {
-	emit sendFilterByName(name, module);
+	Analysis* analysis = qobject_cast<Analysis*>(sender());
+	Filter * filter = analysis ? analysis->filter() : nullptr;
+	int dsId = filter ? filter->data()->id() : -1;
+
+	emit sendFilterByName(dsId, name, module);
 }
 
 void Analyses::selectAnalysis(Analysis * analysis)
@@ -652,6 +740,12 @@ void Analyses::selectAnalysis(Analysis * analysis)
 			emit showAnalysisInResults(analysis->id());
 			return;
 		}
+}
+
+void Analyses::selectAnalysisById(int analysisId)
+{
+	if(_analysisMap.count(analysisId))
+		selectAnalysis(_analysisMap.at(analysisId));
 }
 
 void Analyses::setCurrentAnalysisIndex(int currentAnalysisIndex)
@@ -823,6 +917,14 @@ void Analyses::setChangedAnalysisTitle()
 		emit analysisTitleChanged(analysis);
 }
 
+void Analyses::setChangedAnalysisDataSpec()
+{
+	Analysis * analysis = dynamic_cast<Analysis*>(QObject::sender());
+
+	if (analysis != nullptr)
+		emit analysisDataSpecChanged(analysis);
+}
+
 Analysis* Analyses::duplicateAnalysis(size_t id, bool isReport)
 {
 	if(!get(id)) return nullptr;
@@ -877,7 +979,9 @@ void Analyses::languageChangedHandler()
 		a->setRefreshBlocked(false);
 		emit a->form()->languageChanged();
 	});
+	
 	refreshAllAnalyses();
+	
 	emit setResultsMeta(tq(_resultsMeta.toStyledString()));
 }
 
@@ -913,11 +1017,96 @@ Analysis* Analyses::_rpcResolveAnalysis(int analysisId, Json::Value& errorRespon
 	return a;
 }
 
+bool Analyses::_rpcWaitWhileExists(Analysis* a, int timeoutMs, const std::function<void(QEventLoop&)>& setup)
+{
+	const size_t		id = a->id();
+	QPointer<Analysis>	alive(a);
+
+	JaspRpcDispatcher::waitAndProcessEvents(timeoutMs,
+		[&](QEventLoop& loop, QTimer&)
+		{
+			setup(loop);
+			QObject::connect(a, &QObject::destroyed, &loop, &QEventLoop::quit);
+		});
+
+	//The second check: removed, but its deleteLater did not run yet when the timeout ended the wait.
+	return alive && analyses()->get(id) == a;
+}
+
+bool Analyses::_rpcWaitUntilFinished(Analysis* a, int timeoutMs)
+{
+	return _rpcWaitWhileExists(a, timeoutMs,
+		[a](QEventLoop& loop)
+		{
+			QObject::connect(a, &Analysis::statusChanged, &loop,
+				[&loop](Analysis* analysis) {
+					if (analysis->isFinished())
+						loop.quit();
+				});
+		});
+}
+
+Json::Value Analyses::_rpcAnalysisRemovedError(int analysisId)
+{
+	return JaspRpcDispatcher::errorResult("Analysis " + std::to_string(analysisId) + " was removed while waiting for it");
+}
+
+bool Analyses::_rpcWaitForFormInitialized(Analysis* a, int timeoutMs)
+{
+	//Pre-check before entering: between here and the connects below no event is processed,
+	//so the state cannot change under us. A form that is already up (or a QML that already
+	//failed) needs no wait at all.
+	if ((a->form() && a->form()->initialized()) || a->qmlError() != "")
+		return true;
+
+	return _rpcWaitWhileExists(a, timeoutMs,
+		[a](QEventLoop& loop)
+		{
+			auto settle = [&loop, a]()
+			{
+				if ((a->form() && a->form()->initialized()) || a->qmlError() != "")
+					loop.quit();
+			};
+
+			//The form attaches through AnalysisBase::createForm (formItemChanged); initialized()
+			//may flip right there, or later through AnalysisForm::formCompletedHandler - hence
+			//the second connect, wired the moment the form exists.
+			QObject::connect(a, &Analysis::formItemChanged, &loop, [&loop, a, settle]()
+			{
+				settle();
+				if (a->form())
+					QObject::connect(a->form(), &AnalysisForm::initializedChanged, &loop, settle);
+			});
+			QObject::connect(a, &Analysis::qmlErrorChanged, &loop, settle);
+		});
+}
+
 void Analyses::_rpcWriteIdentity(Json::Value& response, Analysis* a)
 {
 	response["analysisId"] = static_cast<int>(a->id());
 	response["module"]     = a->module();
 	response["analysis"]   = a->name();
+	response["dataSetId"]  = a->dataSet() ? a->dataSet()->id() : -1;
+	response["filterId"]   = a->filterId();
+
+	//For multi-dataset aware analyses: which datasets does this one actually run on (primary plus every
+	//one referenced through the .meta provenance of its options)?
+	if (a->multiDataSetAware())
+	{
+		response["multiDataSetAware"] = true;
+
+		Json::Value dataSetIds(Json::arrayValue);
+		int primaryDataSetId = a->dataSet() ? a->dataSet()->id() : -1;
+
+		if (primaryDataSetId >= 0)
+			dataSetIds.append(primaryDataSetId);
+
+		for (const auto & dataSetFilter : a->referencedDataSets())
+			if (dataSetFilter.first != primaryDataSetId)
+				dataSetIds.append(dataSetFilter.first);
+
+		response["dataSetIds"] = dataSetIds;
+	}
 }
 
 void Analyses::_rpcWriteStatus(Json::Value& response, Analysis* a)
@@ -927,7 +1116,12 @@ void Analyses::_rpcWriteStatus(Json::Value& response, Analysis* a)
 
 void Analyses::_rpcWriteOptions(Json::Value& response, Analysis* a, bool includeDesc)
 {
-	response["options"]    = a->boundValues();
+	// the RPC options report the GENERATED Engine tree (component state) with
+	//the transient `.filterIds` sidecar stripped - verifier-compatible with the old mirror output
+	//minus the documented-dead provenance keys (kept out of `.meta` anyway).
+	Json::Value options = a->createOptionsJson(BoundControl::Engine);
+	AnalysisBase::stripTransientSidecar(options);
+	response["options"]    = options;
 	response["optionMeta"] = a->form() ? a->form()->optionMeta(includeDesc) : Json::Value(Json::objectValue);
 }
 
@@ -1003,7 +1197,10 @@ static Json::Value _diffOptionMeta(const Json::Value& oldMeta, const Json::Value
 
 void Analyses::_rpcWriteOptionsDelta(Json::Value& response, Analysis* a, bool includeDesc, bool forceFull)
 {
-	response["options"] = a->boundValues();
+	// generated Engine tree, sidecar stripped (see _rpcWriteOptions).
+	Json::Value options = a->createOptionsJson(BoundControl::Engine);
+	AnalysisBase::stripTransientSidecar(options);
+	response["options"] = options;
 
 	Json::Value fullMeta = a->form() ? a->form()->optionMeta(includeDesc) : Json::Value(Json::objectValue);
 
@@ -1251,11 +1448,48 @@ void Analyses::registerRpcHandlers()
 		QString module   = QString::fromStdString(params["module"].asString());
 		QString analysis = QString::fromStdString(params["analysis"].asString());
 
+		// Resolve and validate the target dataset up front so we never create (and register) an
+		// analysis and then delete it, which would leave a dangling pointer in the inventory.
+		Filter * bindFilter = nullptr;
+		if (params.isMember("filterId"))
+		{
+			//Selecting a dataset is selecting one of its filters; multi-dataset aware analyses (and any
+			//other analysis that should run on a non-default filter) pass the filter id to bind to here.
+			Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr;
+			bindFilter = ws ? ws->filterById(params["filterId"].asInt()) : nullptr;
+			if (!bindFilter)
+				return JaspRpcDispatcher::errorResult(
+					"Filter not found for filterId: " + std::to_string(params["filterId"].asInt()));
+
+			if (params.isMember("dataSetId") && bindFilter->data()->id() != params["dataSetId"].asInt())
+				return JaspRpcDispatcher::errorResult(
+					"filterId " + std::to_string(params["filterId"].asInt()) + " belongs to dataset " +
+					std::to_string(bindFilter->data()->id()) + ", not the requested dataSetId " +
+					std::to_string(params["dataSetId"].asInt()));
+		}
+		else if (params.isMember("dataSetId"))
+		{
+			Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr;
+			DataSet   * ds = ws ? ws->dataSetById(params["dataSetId"].asInt()) : nullptr;
+			if (!ds)
+				return JaspRpcDispatcher::errorResult(
+					"Dataset not found for dataSetId: " + std::to_string(params["dataSetId"].asInt()));
+
+			bindFilter = ds->defaultFilter() ? ds->defaultFilter() : ds->shownFilter();
+			if (!bindFilter)
+				return JaspRpcDispatcher::errorResult(
+					"Dataset has no filter to bind analysis to (dataSetId: " + std::to_string(params["dataSetId"].asInt()) + ")");
+		}
+
 		Analysis* a = Analyses::analyses()->createAnalysis(module, analysis);
 		if (!a)
 			return JaspRpcDispatcher::errorResult(
 				"Failed to create analysis: " + module.toStdString() +
 				"::" + analysis.toStdString());
+
+		// If the caller explicitly targets a dataset, associate the new analysis with it.
+		if (bindFilter)
+			a->setFilterId(bindFilter->id());
 
 		// Optional custom title; mark AI-created analyses with " (AI)" unless aiLabel is false
 		// (deterministic report scripts pass aiLabel = false)
@@ -1266,6 +1500,15 @@ void Analyses::registerRpcHandlers()
 		if (aiLabel)
 			title += " (AI)";
 		a->setTitle(title);
+
+		//The form is instantiated by the QML delegate a few event-loop passes from now: wait for
+		//it (bounded) so the identity reports the live multiDataSetAwareness - decided by the
+		//form's selection hosts - and options/meta come from real component state. A QML error
+		//ends the wait immediately, exactly like a timeout would.
+		int timeoutMs = params.isMember("timeoutMs") ? params["timeoutMs"].asInt() : 10000;
+		const int analysisId = static_cast<int>(a->id());
+		if (!_rpcWaitForFormInitialized(a, timeoutMs))
+			return _rpcAnalysisRemovedError(analysisId);
 
 		Json::Value response = JaspRpcDispatcher::successResult();
 		_rpcWriteIdentity(response, a);
@@ -1278,6 +1521,58 @@ void Analyses::registerRpcHandlers()
 		// Agent just observed this analysis's full state — clear dirty flags
 		AgentStateTracker::notifyAnalysisObserved(a->id());
 
+		return response;
+	});
+
+	//NOTE: no analysis_getOptions method: get_analyses_state with a single analysisId
+	//already returns the identity, lifecycle status, options and optionMeta of an
+	//existing analysis (include_options=true, options_meta_diff=false for the full meta).
+
+	disp->registerMethodByName("analysis_remove", [](const Json::Value& params) -> Json::Value
+	{
+		int analysisId = params["analysisId"].asInt();
+
+		Json::Value error;
+		Analysis* a = _rpcResolveAnalysis(analysisId, error);
+		if (!a) return error;
+
+		// Take the identity before removal, the Analysis object is deleted inside.
+		std::string module   = a->module();
+		std::string analysis = a->name();
+		int         id       = static_cast<int>(a->id());
+
+		// Analyses::removeAnalysis emits analysisRemoved, which AgentStateTracker
+		// listens to (markAnalysisRemoved), so the workspace-dirty bookkeeping is handled there.
+		Analyses::analyses()->removeAnalysisById(static_cast<size_t>(analysisId));
+
+		Json::Value response = JaspRpcDispatcher::successResult();
+		response["analysisId"] = id;
+		response["module"]     = module;
+		response["analysis"]   = analysis;
+		return response;
+	});
+
+	disp->registerMethodByName("analysis_setFilter", [](const Json::Value& params) -> Json::Value
+	{
+		int analysisId = params["analysisId"].asInt();
+
+		Json::Value error;
+		Analysis* a = _rpcResolveAnalysis(analysisId, error);
+		if (!a) return error;
+
+		//Selecting a dataset is selecting one of its filters (filter ids are workspace-wide unique);
+		//this mirrors what the VariablesForm dataset/filter selection does in the UI and what
+		//analysis_create's filterId does at creation time.
+		Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr;
+		Filter * filter = ws ? ws->filterById(params["filterId"].asInt()) : nullptr;
+		if (!filter)
+			return JaspRpcDispatcher::errorResult(
+				"Filter not found for filterId: " + std::to_string(params["filterId"].asInt()));
+
+		a->setFilterId(filter->id());
+
+		Json::Value response = JaspRpcDispatcher::successResult();
+		_rpcWriteIdentity(response, a);
 		return response;
 	});
 
@@ -1294,8 +1589,8 @@ void Analyses::registerRpcHandlers()
 			return JaspRpcDispatcher::errorResult(
 				"Analysis form not available for analysis " + std::to_string(analysisId));
 
-		if (params.isMember("relaxInputConstraints"))
-			form->setRelaxInputConstraints(params["relaxInputConstraints"].asBool());
+		// The options are not typed in by a user here, so by default the input constraints (like the number of decimals) are relaxed.
+		form->setRelaxInputConstraints(params.get("relaxInputConstraints", true).asBool());
 
 		Json::Value parsedOptions;
 		std::string errorMsg;
@@ -1351,14 +1646,8 @@ void Analyses::registerRpcHandlers()
 		}
 
 		// Blocking wait for R engine to finish
-		JaspRpcDispatcher::waitAndProcessEvents(timeoutMs,
-			[&](QEventLoop& loop, QTimer&) {
-				QObject::connect(a, &Analysis::statusChanged, &loop,
-					[&loop](Analysis* analysis) {
-						if (analysis->isFinished())
-							loop.quit();
-					});
-			});
+		if (!_rpcWaitUntilFinished(a, timeoutMs))
+			return _rpcAnalysisRemovedError(analysisId);
 
 		Json::Value response = JaspRpcDispatcher::successResult();
 		_rpcWriteIdentity(response, a);
@@ -1449,14 +1738,8 @@ void Analyses::registerRpcHandlers()
 					"Analysis has form validation errors: " + formErrorMsg);
 		}
 
-		JaspRpcDispatcher::waitAndProcessEvents(timeoutMs,
-			[&](QEventLoop& loop, QTimer&) {
-				QObject::connect(a, &Analysis::statusChanged, &loop,
-					[&loop](Analysis* analysis) {
-						if (analysis->isFinished())
-							loop.quit();
-					});
-			});
+		if (!_rpcWaitUntilFinished(a, timeoutMs))
+			return _rpcAnalysisRemovedError(analysisId);
 
 		// Build response — may be finished or still running if timeout fired
 		Json::Value response = JaspRpcDispatcher::successResult();
@@ -1604,6 +1887,7 @@ void Analyses::registerRpcHandlers()
 			dup->setResults(dup->results(), status); // apply status without changing content
 
 		Json::Value response = JaspRpcDispatcher::successResult();
+		_rpcWaitForFormInitialized(dup, params.isMember("timeoutMs") ? params["timeoutMs"].asInt() : 10000);
 		_rpcWriteIdentity(response, dup);
 		_rpcWriteStatus(response, dup);
 		return response;
@@ -1672,6 +1956,9 @@ void Analyses::registerRpcHandlers()
 					Json::Value a;
 					a["name"]  = entry->function();
 					a["title"] = entry->title();
+					//No multiDataSetAware here: awareness is decided by the analysis' loaded form
+					//(AnalysisBase, via HostFilterSelection), not by the module entry. Live analyses
+					//report it through analyses_list / the identity writers.
 					analyses.append(a);
 				}
 				m["analyses"] = analyses;
@@ -1684,20 +1971,41 @@ void Analyses::registerRpcHandlers()
 		return result;
 	});
 
-	disp->registerMethodByName("analyses_list", [](const Json::Value&) -> Json::Value
+	disp->registerMethodByName("analyses_list", [](const Json::Value& params) -> Json::Value
 	{
 		auto* ans = Analyses::analyses();
+		int   filterDataSetId = params.isMember("dataSetId") ? params["dataSetId"].asInt() : -1;
 		Json::Value analysesArr(Json::arrayValue);
 
-		ans->applyToAll([&analysesArr](Analysis* a)
+		ans->applyToAll([&analysesArr, filterDataSetId](Analysis* a)
 		{
 			if (a->isReport()) return; // skip reports — they have no module to reference
 
+			int dataSetId = a->dataSet() ? a->dataSet()->id() : -1;
+			if (filterDataSetId >= 0 && dataSetId != filterDataSetId)
+				return;
+
 			Json::Value entry;
-			entry["id"]       = static_cast<int>(a->id());
-			entry["module"]   = a->module();
-			entry["analysis"] = a->name();
-			entry["title"]    = a->title();
+			entry["id"]         = static_cast<int>(a->id());
+			entry["module"]     = a->module();
+			entry["analysis"]   = a->name();
+			entry["title"]      = a->title();
+			entry["dataSetId"]  = dataSetId;
+
+			//Multi-dataset aware analyses may run on more than their own dataset: report the full set.
+			if (a->multiDataSetAware())
+			{
+				entry["multiDataSetAware"] = true;
+
+				Json::Value dataSetIds(Json::arrayValue);
+				if (dataSetId >= 0)
+					dataSetIds.append(dataSetId);
+				for (const auto & dataSetFilter : a->referencedDataSets())
+					if (dataSetFilter.first != dataSetId)
+						dataSetIds.append(dataSetFilter.first);
+
+				entry["dataSetIds"] = dataSetIds;
+			}
 			analysesArr.append(entry);
 		});
 
@@ -1806,5 +2114,28 @@ void Analyses::registerRpcHandlers()
 		response["reportId"] = static_cast<int>(report->id());
 		response["title"]    = report->title();
 		return response;
+	});
+}
+
+void Analyses::checkForDependentAnalyses(Column * column)
+{
+	applyToAll([&](Analysis * analysis)
+	{
+		stringset	usedCols	= analysis->usedVariables(),
+					createdCols = analysis->createdVariables();
+
+		//Dont create an infinite loop please, but do this only for non-computed columns created by an analysis (aka distributions, because otherwise it breaks things like planning from audit)
+		if(usedCols.count(column->name()) && (!createdCols.count(column->name()) || column->codeType() != computedColumnType::analysisNotComputed))
+		{
+			bool allColsValidated = true;
+
+			for(DataSet * dataSet : column->data()->workspace()->dataSets())
+				for(Column * col : dataSet->computedColumns())
+					if(usedCols.count(col->name()) > 0 && col->invalidated())
+						allColsValidated = false;
+
+			if(allColsValidated)
+				analysis->refresh();
+		}
 	});
 }
