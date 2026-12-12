@@ -63,7 +63,7 @@ macro(patch_r)
       "s/LIBR =.*/LIBR = -F$(R_HOME)\\/..\\/..\\/..\\/..\\/ -framework R/g"
       Makeconf)
 
-  if(R_HOME_PATH MATCHES "arm64")
+  if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
 
     # They are setting the minimum target flag. We might not need these anymore
     # if R team actually fixes this. It's basically their job to set it, but they
@@ -71,56 +71,56 @@ macro(patch_r)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
-      COMMAND sed -i.bak -e "/CC = clang / s/$/ -mmacosx-version-min=11.0/"
+      COMMAND sed -i.bak -e "/CC = clang / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/"
               Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
-      COMMAND sed -i.bak -e "/CXX = clang++ / s/$/ -mmacosx-version-min=11.0/"
+      COMMAND sed -i.bak -e "/CXX = clang++ / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/"
               Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
       COMMAND sed -i.bak -e
-              "/CXX11 = clang++ / s/$/ -mmacosx-version-min=11.0/" Makeconf)
+              "/CXX11 = clang++ / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/" Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
       COMMAND sed -i.bak -e
-              "/CXX14 = clang++ / s/$/ -mmacosx-version-min=11.0/" Makeconf)
+              "/CXX14 = clang++ / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/" Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
       COMMAND sed -i.bak -e
-              "/CXX17 = clang++ / s/$/ -mmacosx-version-min=11.0/" Makeconf)
+              "/CXX17 = clang++ / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/" Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
       COMMAND sed -i.bak -e
-              "/CXX20 = clang++ / s/$/ -mmacosx-version-min=11.0/" Makeconf)
+              "/CXX20 = clang++ / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/" Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
       COMMAND
         sed -i.bak -e
-        "/FC = \\/opt\\/R\\/arm64\\/bin\\/gfortran / s/$/ -mmacosx-version-min=11.0/"
+        "/FC = .*gfortran / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/"
         Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
-      COMMAND sed -i.bak -e "/OBJC = clang / s/$/ -mmacosx-version-min=11.0/"
+      COMMAND sed -i.bak -e "/OBJC = clang / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/"
               Makeconf)
 
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
-      COMMAND sed -i.bak -e "/OBJCXX = / s/$/ -mmacosx-version-min=11.0/"
+      COMMAND sed -i.bak -e "/OBJCXX = / s/$/ -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}/"
               Makeconf)
 
   endif()
 
   # If this fails, I might need to have a quote aruond "$(R_HOME)",
   # or the whole line including it. I'm not sure yet.
-  if(R_HOME_PATH MATCHES "arm64")
+  if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
     execute_process(
       WORKING_DIRECTORY ${R_HOME_PATH}/etc
       COMMAND sed -i.bak -e
@@ -166,7 +166,7 @@ macro(patch_r)
       Info.plist)
 
   # Removing things...
-  if(R_HOME_PATH MATCHES "arm64")
+  if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
 
     execute_process(WORKING_DIRECTORY "${R_FRAMEWORK_PATH}"
                     COMMAND rm -rf R.framework/Resources.old)
