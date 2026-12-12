@@ -26,6 +26,23 @@
 					"schema": {
 						"type": "string"
 					}
+				},
+				{
+					"name": "title",
+					"required": false,
+					"description": "Optional custom title for the analysis. Defaults to the analysis's own default title.",
+					"schema": {
+						"type": "string"
+					}
+				},
+				{
+					"name": "aiLabel",
+					"required": false,
+					"description": "If true (default), ' (AI)' is appended to the title to mark the analysis as AI-created. Deterministic report scripts pass false.",
+					"schema": {
+						"type": "boolean",
+						"default": true
+					}
 				}
 			],
 			"result": {
@@ -865,6 +882,15 @@
 					"schema": {
 						"type": "string",
 						"default": "complete"
+					}
+				},
+				{
+					"name": "readOnly",
+					"required": false,
+					"description": "If true, the target analysis becomes a read-only report: its form is disabled and it is never run again, so the composed results cannot be overwritten by an option change or refresh. Meant for deterministic report scripts that compose into an analysis they created and ran themselves; unlike an annotation of another analysis, the analysis keeps its own results and plot files. The target must be finished (not running). Defaults to false.",
+					"schema": {
+						"type": "boolean",
+						"default": false
 					}
 				}
 			],

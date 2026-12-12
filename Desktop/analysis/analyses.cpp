@@ -1257,8 +1257,15 @@ void Analyses::registerRpcHandlers()
 				"Failed to create analysis: " + module.toStdString() +
 				"::" + analysis.toStdString());
 
-		// Mark AI-created analyses in the title
-		a->setTitle(a->title() + " (AI)");
+		// Optional custom title; mark AI-created analyses with " (AI)" unless aiLabel is false
+		// (deterministic report scripts pass aiLabel = false)
+		std::string title   = params.get("title", "").asString();
+		bool        aiLabel = params.get("aiLabel", true).asBool();
+		if (title.empty())
+			title = a->title();
+		if (aiLabel)
+			title += " (AI)";
+		a->setTitle(title);
 
 		Json::Value response = JaspRpcDispatcher::successResult();
 		_rpcWriteIdentity(response, a);
@@ -1503,6 +1510,13 @@ void Analyses::registerRpcHandlers()
 			return JaspRpcDispatcher::errorResult(
 				"Analysis not found: " + std::to_string(analysisId));
 
+		// A pending engine reply would overwrite the composed results, so only finished analyses can be frozen
+		bool readOnly = params.get("readOnly", false).asBool();
+		if (readOnly && !a->isFinished())
+			return JaspRpcDispatcher::errorResult(
+				"Analysis " + std::to_string(analysisId) + " is not finished (status '" +
+				Analysis::statusToString(a->status()) + "'); wait for it before composing it read-only");
+
 		Json::Value error;
 		Json::Value composed = Analyses::composeResultJSON(params["elements"], analysisId, error);
 		if (composed.isNull())
@@ -1511,6 +1525,15 @@ void Analyses::registerRpcHandlers()
 		Analysis::Status status = Analysis::Complete;
 		if (params.isMember("status") && params["status"].asString() == "fatalError")
 			status = Analysis::FatalError;
+
+		// readOnly: turn the target into a read-only report, like analysis_createAnnotation does with
+		// its duplicate: it never runs again (setReport) and its form controls are disabled (setIsAnnotated).
+		// Flags are set before setResults so nothing triggered by the status change can re-run it.
+		if (readOnly)
+		{
+			a->setReport(true);
+			a->setIsAnnotated(true);
+		}
 
 		a->setResults(composed, status);
 
