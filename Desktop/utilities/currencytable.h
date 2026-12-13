@@ -34,6 +34,7 @@ namespace CurrencyTable
 	bool		isValidCode(const QString & code);
 	QString		symbolForCode(const QString & code);	///< The usual symbol of the code, "" when it is unknown
 	QString		codeForSymbol(const QString & symbol);	///< The first code that goes by the symbol, "" when none does
+	QString		uniqueCodeForSymbol(const QString & symbol);	///< The one code that goes by the symbol, but only when exactly one does (shared symbols like "$" and "kr" identify nothing): "" otherwise
 }
 
 #endif // CURRENCYTABLE_H

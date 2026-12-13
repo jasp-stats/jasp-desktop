@@ -613,6 +613,9 @@ QString LanguageModel::exampleFormatting() const
 	examples.push_back(QColumnUtils::doubleToString(12345.67890));
 	examples.push_back(QColumnUtils::doubleToString(1234567890));
 	examples.push_back(QColumnUtils::currencyString(10000000.10, currencySymbol()));
+	//Dates and datetimes render through the interface locale, exactly the way the data editor shows them:
+	examples.push_back(tq(ColumnUtils::dateToString(19737,		false,	"",	true)));	//a date: 2024-01-15
+	examples.push_back(tq(ColumnUtils::dateToString(1705314600,	true,	"",	true)));	//a datetime: 2024-01-15 10:30 (UTC)
 	
 	return examples.join("\n");
 	
@@ -682,18 +685,39 @@ void LanguageModel::setCurrencyOverride(bool overrideIt)
 	
 	if(_currencyOverride)
 	{
-		//Seed the fields with the currency the locale brings, so the user starts editing from there
-		_currencyCode		= derivedCode;
-		_currencySymbol		= derivedSymbol;
-		
-		Settings::setValue(Settings::CURRENCY_CODE,		_currencyCode);
-		Settings::setValue(Settings::CURRENCY_SYMBOL,	_currencySymbol);
+		//Seed the fields with the currency the locale brings, so the user starts editing from
+		//there - except what an admin forced: those values were loaded by initialize() and
+		//Settings::setValue refuses the write, so seeding would silently replace them in memory
+		//for the whole session (review of the currency-preference PR).
+		if(!Settings::isForced(Settings::CURRENCY_CODE))
+		{
+			_currencyCode = derivedCode;
+			Settings::setValue(Settings::CURRENCY_CODE, _currencyCode);
+		}
+		if(!Settings::isForced(Settings::CURRENCY_SYMBOL))
+		{
+			_currencySymbol = derivedSymbol;
+			Settings::setValue(Settings::CURRENCY_SYMBOL, _currencySymbol);
+		}
 	}
 	
 	Settings::setValue(Settings::CURRENCY_OVERRIDE, _currencyOverride);
 	
 	emit currencyOverrideChanged(_currencyOverride);
 	_emitCurrencyChanged();
+}
+
+QString LanguageModel::codeFollowingSymbol(const QString & currentCode, const QString & newSymbol)
+{
+	//When the symbol is the usual one for the current code, or is shared by several codes (like
+	//"$" or "kr"), the code stays: only a symbol that identifies exactly one code switches it.
+	//codeForSymbol returns the *first* match, so following it blindly turned DKK into SEK on
+	//"kr" and CAD into USD on "$" (review of the currency-preference PR).
+	if(CurrencyTable::symbolForCode(currentCode) == newSymbol)
+		return currentCode;
+
+	const QString code = CurrencyTable::uniqueCodeForSymbol(newSymbol);
+	return code.isEmpty() ? currentCode : code;
 }
 
 bool LanguageModel::setCurrencyCode(const QString & newCode)
@@ -734,16 +758,16 @@ bool LanguageModel::setCurrencySymbol(const QString & newSymbol)
 		return true;
 	
 	_currencySymbol = symbol;
-	
-	//When the symbol belongs to a known currency the code follows it, when it is shared by several (like "$") or unknown the code stays
-	const QString code = CurrencyTable::codeForSymbol(symbol);
-	
-	if(!code.isEmpty() && code != _currencyCode)
+
+	//The code follows only a symbol that identifies exactly one currency (see codeFollowingSymbol)
+	const QString code = codeFollowingSymbol(_currencyCode, symbol);
+
+	if(code != _currencyCode)
 	{
 		_currencyCode = code;
 		Settings::setValue(Settings::CURRENCY_CODE, _currencyCode);
 	}
-	
+
 	Settings::setValue(Settings::CURRENCY_SYMBOL, _currencySymbol);
 	
 	_emitCurrencyChanged();
