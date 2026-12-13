@@ -667,6 +667,19 @@ FocusScope
 						visible:				text !== ""
 						font:					jaspTheme.font
 						color:					jaspTheme.textEnabled
+
+						MouseArea
+						{
+							anchors.fill:		parent
+							acceptedButtons:	Qt.NoButton
+							hoverEnabled:		true
+
+							//Only when the stats do not fit the status bar row: no tooltip for the common case.
+							ToolTip.visible:		containsMouse
+												&& selectionStatsText.mapToItem(dataStatusBar, 0, 0).x + selectionStatsText.width
+												   > dataStatusBar.width - jaspTheme.generalAnchorMargin
+							ToolTip.text:		selectionStatsText.text
+						}
 					}
 					
 	

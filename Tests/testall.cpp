@@ -10491,6 +10491,8 @@ void TestAll::testSelectionStats()
 	QVERIFY(view.selectionStats().contains("Missing: 1"));
 	QVERIFY(view.selectionStats().contains("Sum: 6"));
 	QVERIFY(view.selectionStats().contains("Mean: 2"));
+	QVERIFY(view.selectionStats().contains("Min: 1"));
+	QVERIFY(view.selectionStats().contains("Max: 3"));
 
 	//Deselecting clears the statistics again
 	view.selectionClear();
