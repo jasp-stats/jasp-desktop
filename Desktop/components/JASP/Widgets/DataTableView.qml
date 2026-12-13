@@ -427,10 +427,11 @@ FocusScope
 					TextField
 					{
 						id:						goToInput
-						placeholderText:		qsTr("Go to")
+						placeholderText:		"🔍 " + qsTr("Go to...")
 						font:					jaspTheme.font
 						color:					jaspTheme.textEnabled
 						height:					rowLayoutStatusBar.height
+						width:					150 * jaspTheme.uiScale
 						padding:				0
 						
 						hoverEnabled:				true
