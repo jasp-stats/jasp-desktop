@@ -112,6 +112,20 @@ int DataBridge::getColumnOriginalIndex(const std::string &columnName)
 	return provideAndUpdateDataSet()->getColumnIndex(columnName);
 }
 
+std::string DataBridge::getColumnCurrencyCode(const std::string &columnName)
+{
+	return !isColumnNameOk(columnName)
+		? ""
+		: provideAndUpdateDataSet()->column(columnName)->currencyCode();
+}
+
+std::string DataBridge::getColumnTimezone(const std::string &columnName)
+{
+	return !isColumnNameOk(columnName)
+		? ""
+		: provideAndUpdateDataSet()->column(columnName)->timezone();
+}
+
 Workspace * DataBridge::resolveWorkspace()
 {
 	//Workspace is a process-wide singleton. In the engine we are its only owner, but when we run inside
@@ -397,6 +411,15 @@ bool DataBridge::setDataSet(const std::string & datasetName, const std::vector<s
 		col->setDefaultValues(columnTypes[i], false);
 		col->setValues(columnData[i], columnData[i], 0);
 		col->setType(columnTypes[i]);
+
+		//A character/factor result arrives as strings that setValues keeps as text (values ==
+		//labels, so its labels branch never triggers): the engine decided this column is
+		//nominal, so its strings must become labels - otherwise the gui shows an empty column.
+		if((columnTypes[i] == columnType::nominal || columnTypes[i] == columnType::ordinal) && !col->hasLabels())
+		{
+			Log::log() << "setDataSet: converting string-stored column '" << columnNames[i] << "' to labels (" << columnData[i].size() << " rows)" << std::endl;
+			col->noLabelsToLabels();
+		}
 	}
 
 	ds->incRevision();
