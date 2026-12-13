@@ -64,7 +64,7 @@ PrefsGroupRect
 		label:						qsTr("Use an alternative language and territory dependent display for numbers")
 		checked:					languageModel.useAlternativeLocale
 		onCheckedChanged:			languageModel.useAlternativeLocale = checked
-		toolTip:					qsTr("Use the locale specified below for display of numbers and currency.") //dates and times will have to be added later
+		toolTip:					qsTr("Use the locale specified below for display of numbers, currency, dates and times.")
 
 		KeyNavigation.tab:			alternativeLocaleTerritory
 	}
@@ -197,7 +197,7 @@ PrefsGroupRect
 			enabled:			!preferencesModel.settingIsForced("currencyOverride")
 			label:				qsTr("Override default currency")
 			checked:			languageModel.currencyOverride
-			onCheckedChanged:	languageModel.currencyOverride = checked
+			onCheckedChanged:	{ languageModel.currencyOverride = checked; checked = languageModel.currencyOverride; } //the write can be silently ignored (results-test mode, forced key): the binding only re-fires when the model value changes, so re-assign checked from it to undo an ignored click
 			toolTip:			qsTr("Use a currency of your own choosing instead of the one that belongs to the language and territory selected above.")
 
 			KeyNavigation.tab:	nextTabItem ? nextTabItem : undefined

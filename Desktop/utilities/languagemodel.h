@@ -48,6 +48,7 @@ class LanguageModel : public QAbstractListModel
 
 public:
 	static LanguageModel * lang() { return _singleton; }
+	static QString codeFollowingSymbol(const QString & currentCode, const QString & newSymbol); ///< The code that should follow a chosen symbol: its own code when it identifies exactly one currency, the current code when the symbol is the usual one for it or is shared (see CurrencyTable::uniqueCodeForSymbol - codeForSymbol's first match would steal DKK on "kr" and CAD on "$")
 
 	enum {
 		NameRole = Qt::UserRole + 1,

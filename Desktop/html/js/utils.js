@@ -18,10 +18,21 @@ function setCurrentLocaleID(id, useThousandsSeps)
 
 function setCurrency(code, symbol)
 {
+	//A locale without a currency hands us two empty strings (LanguageModel::currencyCode() and
+	//currencySymbol() return '' then), and silently keeping whatever the page had would disagree
+	//with what the engines run with (they receive the empty string as-is): reset to the page's
+	//defined default instead.
 	if (typeof code === "string" && code !== "")
+	{
 		currencyCode = code
-	if (typeof symbol === "string" && symbol !== "")
-		currencySymbol = symbol
+		if (typeof symbol === "string" && symbol !== "")
+			currencySymbol = symbol
+	}
+	else
+	{
+		currencyCode	= "EUR"
+		currencySymbol	= "€"
+	}
 }
 
 /*
