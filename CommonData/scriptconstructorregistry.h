@@ -48,6 +48,8 @@ struct ScriptFunctionDef
 	std::string						barAfter;						///< operator bar: insert directly after this operator; empty with operatorBarOnly means "append after the operator list"
 	bool							inFilterPalette	= true;			///< listed in the function palette in Filter mode
 	bool							inColumnPalette	= true;			///< listed in the function palette in ComputedColumn/ComputedDataSet
+	bool							datasetOnly		= false;		///< row function offered only in the ComputedDataSet palette (data.frame); its slots accept any column expression
+	bool							naRmSuffixInR	= true;			///< RowFunction nodes emit "<name>NaRm(" (the jaspR helpers); false emits the plain base-R name (data.frame)
 
 	stringvec						dragKeys() const					{ return dragKeysData; }
 	bool							addsNaRm() const						{ return naRm; }
@@ -94,6 +96,9 @@ public:
 	const ScriptFunctionDef		* rowFunctionDef(const std::string & name)	const;
 
 	std::vector<ScriptFunctionDef>	functionsForMode(ScriptConstructorMode mode) const;
+	///< The row functions offered in `mode`'s function palette: all of them, except the
+	/// datasetOnly ones (data.frame), which join only in ComputedDataSet mode.
+	std::vector<ScriptFunctionDef>	rowFunctionsForMode(ScriptConstructorMode mode) const;
 	std::vector<ScriptOperatorDef>	operatorsForMode(ScriptConstructorMode mode) const;
 
 	static stringvec				dropKeysForColumnType(int columnType);
