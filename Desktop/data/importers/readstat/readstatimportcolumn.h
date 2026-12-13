@@ -7,6 +7,10 @@
 
 class ReadStatImportDataSet;
 
+/// Which stats-package family the file comes from: identical print formats mean different epochs
+/// there (SPSS "DATE" is seconds since 1582-10-14, SAS/Stata "DATE9." days since 1960-01-01).
+enum class readstatFamily { spss, sas, stata };
+
 ///
 /// Stores relevant information for a column being imported through ReadStat.
 /// Tries to stay true to the datatypes as defined in the sourcefile
@@ -14,6 +18,15 @@ class ReadStatImportDataSet;
 class ReadStatImportColumn : public ImportColumn
 {
 public:
+
+	static	double				spssEpochOffsetSeconds();	///< seconds between 1582-10-14 and 1970-01-01
+	static	double				sasEpochOffsetDays();		///< days between 1960-01-01 and 1970-01-01
+	/// Classifies a readstat print format (e.g. "DATE11", "DOLLAR12.2", "%td", "MMDDYY10.") into a
+	/// JASP column type plus a linear conversion (canonical = raw * valueScale + valueOffset; note
+	/// valueOffset is in the same unit the scale converts TO). The family matters because the same
+	/// format spellings mean different epochs per package. Unknown formats change nothing: the
+	/// measure-based type and the raw values are kept.
+	static	void				classifyReadStatFormat(const std::string & format, readstatFamily family, columnType & colType, std::string & currencyCode, bool & convert, double & valueOffset, double & valueScale);
 
                 ReadStatImportColumn(readstat_variable_t * readstat_var, ReadStatImportDataSet* importDataSet, std::string name, std::string title, std::string labelsID, columnType columnType = columnType::unknown);
 				~ReadStatImportColumn()							override;
@@ -35,6 +48,14 @@ public:
 			void				addMissingValue(const std::string & missing);
 			void				setType(columnType newType);
 
+			/// Date/datetime values arrive as raw numbers in the source package's own epoch
+			/// (SPSS: seconds since 1582-10-14, SAS/Stata: days or ms since 1960-01-01). Setting
+			/// a linear conversion makes addValue rewrite each numeric value to JASP's canonical
+			/// days-since-1970 / seconds-since-1970-UTC: canonical = raw * valueScale + valueOffset.
+			void				setNumericConversion(double valueOffset, double valueScale);
+			std::string			currencyCode()		const	override	{ return _currencyCode; }
+			void				setCurrencyCode(const std::string & code)	{ _currencyCode = code; }
+
 
 			std::string			valueAsString(size_t row)	const;
 	static	std::string			readstatValueToString(const readstat_value_t & val);
@@ -54,6 +75,10 @@ private:
 	stringvec					_values;
 	stringset					_missing;
 	strstrmap					_strLabelsMap;
+	bool						_convertValues	= false;
+	double						_valueOffset	= 0.0,
+								_valueScale		= 1.0;
+	std::string					_currencyCode;
 	//stringvec					_labels;
 };
 

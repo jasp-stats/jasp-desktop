@@ -61,6 +61,15 @@ public:
 		};
 
         _column->db().preloadInterfaceForThread();
+
+		//Data-fact metadata the import knows but the sniffing cannot derive. It goes in *before* the
+		//values: initFromLookups measures the column widths with the decided type applied (see
+		//Column::setType), and that measurement must render with the final metadata - a currency
+		//column with code SEK shows "kr", not the interface locale's own symbol.
+		if(!_importColumn->currencyCode().empty())
+			_column->setCurrencyCode(_importColumn->currencyCode());
+		if(!_importColumn->timezone().empty())
+			_column->setTimezone(_importColumn->timezone());
 		
 		_column->initFromLookups(
 					_importColumn->name(),
@@ -72,8 +81,9 @@ public:
 					_importColumn->allEmptyValuesAsStrings(),
 					DataSetPackage::thresholdScale(),
 					DataSetPackage::orderByValueByDefault(),
-					_importColumn->valuesUseLocale());
-		
+					_importColumn->valuesUseLocale(),
+					_importColumn->readNumbersAs());
+
 		_importColumn->finish(!_progressCells);
 	}
 		
@@ -276,8 +286,9 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 				importColumn->size(),
 				[&importColumn](size_t r){ return importColumn->valueLookupAsShown(r); },
 				[&importColumn](size_t r, double & number){ return ColumnUtils::getDoubleValue(importColumn->valueLookup(r), number, importColumn->valuesUseLocale()); }, //Just like Column::setValues reads it
-				[&importColumn](size_t r){ return importColumn->labelLookup(r); }, 
-				importColumn->allEmptyValuesAsStrings()
+				[&importColumn](size_t r){ return importColumn->labelLookup(r); },
+				importColumn->allEmptyValuesAsStrings(),
+				importColumn->readNumbersAs()
 				))
 			{				
 				InitColumnTask	* task			= new InitColumnTask(importColumn, dataSetColumn, totalCellsCallback);

@@ -14,6 +14,8 @@ public:
 	size_t							size()									const	override;
 	const stringvec					allValuesAsStrings()					const	override;
 	std::string						valueLookup(size_t row)					const override;
+	columnType						getColumnType()							const	override;
+	std::string						timezone()								const	override;
 	void							addValue(const QVariant & value);
 	const std::vector<QVariant> &	getValues()								const;
 	QMetaType						type()									const { return _type; }

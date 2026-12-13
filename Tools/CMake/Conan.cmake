@@ -61,11 +61,11 @@ build_type=${CMAKE_BUILD_TYPE}
   # We use our own recipe with some patches to cook up a functional version of freexl, so get the recipe:
   if(NOT JASP_SYNTAX_INTERFACE_ONLY)
     message(STATUS "Cloning freexl dependency")
-    set(FREEXL_VERSION "2.0.99.cci.20260225")
+    set(FREEXL_VERSION "2.0.99.cci.20261210")
     FetchContent_Declare(
       freexl
       GIT_REPOSITORY   https://github.com/jasp-stats/conan-recipes.git
-      GIT_TAG          620019a56c6ba94936c9844ab5c79e8db9baa06b
+      GIT_TAG          a44bdd1b93ab8b1ef6c6d7eeb37a9d2ff5cc1b0f
     )
     FetchContent_MakeAvailable(freexl)
   endif()
