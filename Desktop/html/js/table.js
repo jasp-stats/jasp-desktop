@@ -860,7 +860,11 @@ chunks.push('</table>');
 
 		let attrObj = $elObj.prop("attributes");
 		$.each(attrObj, function() {
-			attrs += this.name + '="' + this.value + '" ';
+			//Re-escape the value: the DOM holds the *parsed* attribute value, and
+			//re-serializing it raw emits e.g. aria-label="4.337×10<sup>+5</sup>",
+			//which is malformed markup (and unparseable for the results-comparison
+			//machinery in Desktop/resultstesting).
+			attrs += this.name + '="' + escapeHTML(this.value) + '" ';
 		});
 
 		if (style)
