@@ -74,7 +74,7 @@ QString AppDirs::userRLibrary()
 QString AppDirs::userModulesDir()
 {
 	QString path = appData();
-	path += "/Modules/";
+	path += "/Modules/" + QString::fromStdString(AppInfo::getMinCompatVersion()) + "/";
 
 	return path;
 }

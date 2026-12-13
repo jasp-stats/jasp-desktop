@@ -39,7 +39,7 @@ namespace
 		QString lib = qgetenv("JASP_TEST_MODULE_LIB");
 
 		if(lib.isEmpty()) //The library of the installed jaspDescriptives module, as AppDirs::userModulesLibDir() gives it in JASP itself
-			lib = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/JASP/JASP/Modules/module_libs/jaspDescriptives";
+			lib = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/JASP/JASP/Modules/" + QString::fromStdString(AppInfo::getMinCompatVersion()) + "/module_libs/jaspDescriptives";
 
 		return QDir(lib + "/jaspBase").exists() && QDir(lib + "/jsonlite").exists() ? lib : QString();
 	}

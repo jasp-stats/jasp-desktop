@@ -1,4 +1,5 @@
 #include "installedmodules.h"
+#include "appinfo.h"
 #include "utilities/appdirs.h"
 #include <QString>
 #include <QDir>
@@ -51,6 +52,17 @@ void InstalledModules::parseModuleInfo(const std::string& path, InstalledModules
 
 	info.name = root["name"].asString();
 	info.version = BundleVersion(strVersion);
+
+	if(root.isMember("minJaspVersion")) {
+		std::string strMinJasp = _versionAsString(root["minJaspVersion"]);
+		if(!strMinJasp.empty() && strMinJasp[0] == 'v')
+			strMinJasp.erase(0, 1);
+		auto suffixPos = strMinJasp.find_first_of("-+");
+		if(suffixPos != std::string::npos)
+			strMinJasp = strMinJasp.substr(0, suffixPos);
+		if(!strMinJasp.empty())
+			info.minJaspVersion = Version(strMinJasp);
+	}
 }
 
 std::vector<InstalledModules::ModuleInfo> InstalledModules::getAllAvailableModules() {
@@ -71,6 +83,12 @@ std::vector<InstalledModules::ModuleInfo> InstalledModules::getAllAvailableModul
 			catch(std::exception & e) { 
 				Log::log() << "Could not parse module manifest, error: " << e.what() << std::endl;
 				continue; 
+			}
+			if(!bundled && !info.minJaspVersion.isEmpty() && AppInfo::version < info.minJaspVersion) {
+				Log::log() << "Skipping module " << info.name << " (requires JASP >= "
+						   << info.minJaspVersion.asString(3) << ", running "
+						   << AppInfo::version.asString(3) << ")" << std::endl;
+				continue;
 			}
 			info.libpath = QDir(path.c_str()).filePath(info.name.c_str()).toStdString();
 			info.bundled = bundled;

@@ -46,6 +46,7 @@ public:
 		bool			common	= false,
 						bundled	= false;
 		BundleVersion	version;
+		Version			minJaspVersion;
 
 	};
 

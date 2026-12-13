@@ -57,6 +57,11 @@ std::string AppInfo::getArchLabel()
 	return "@ARCH_LABEL@";
 }
 
+std::string AppInfo::getMinCompatVersion()
+{
+	return "@JASP_MIN_COMPAT_VERSION@";
+}
+
 long long AppInfo::getSimpleCryptKey()
 {
 	return @CRYPT_KEY@;
