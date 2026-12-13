@@ -25,6 +25,7 @@ private slots:
     void    testComputedColumns();
 	void    testComputedColumnCascade();
 	void    testComputedDataSet();
+    void    testComputedDataSetRecipes();
     void    testVariableInfoPerFilter();
 	void    testEngineRegistryPropagatesColumnMutations();
 	void	testScriptConstructorFuzz();
@@ -32,6 +33,7 @@ private slots:
 	void	testQualifiedConstructorReferencesEndToEnd();
 	void    testBatchAnalysis();
 	void    testBatchCreationGate();
+	void	testDateDatetimeNativeDelivery();
 
 private:
 	EngineSync				*	_engines	= nullptr;

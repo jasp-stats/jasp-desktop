@@ -1034,9 +1034,9 @@ void TestColumnEncoderContext::filterViewsMintDistinctTokensThatBothDecode()
 	const std::string tokenOne = viewOne->encode("Score");
 	const std::string tokenTwo = viewTwo->encode("Score");
 
-	// The token shape + the classic alphabetical mint (Group owns 0-2 with bare->2, Score 3-5 with bare->3):
-	QCOMPARE(tokenOne, std::string("JASPColumn_D1_F11_3_Encoded"));
-	QCOMPARE(tokenTwo, std::string("JASPColumn_D1_F12_3_Encoded"));
+	// The token shape + the alphabetical mint (Group owns 0-5 with bare->2, Score 6-11 with bare->6):
+	QCOMPARE(tokenOne, std::string("JASPColumn_D1_F11_6_Encoded"));
+	QCOMPARE(tokenTwo, std::string("JASPColumn_D1_F12_6_Encoded"));
 	QVERIFY2(tokenOne != tokenTwo, "the same name in two filters of one dataset must mint distinct tokens");
 
 	// Both decode through the one global table, context-free:
@@ -1046,8 +1046,8 @@ void TestColumnEncoderContext::filterViewsMintDistinctTokensThatBothDecode()
 	QVERIFY2(ColumnEncoder::shouldDecode(tokenTwo), "decode is context-free: the table resolves foreign live tokens too");
 
 	// Qualified variants get their own index and type:
-	QCOMPARE(viewTwo->encode("Score.nominal"), std::string("JASPColumn_D1_F12_5_Encoded"));
-	QCOMPARE(ColumnEncoder::columnTypeFromEncoded(std::string("JASPColumn_D1_F12_5_Encoded")), columnType::nominal);
+	QCOMPARE(viewTwo->encode("Score.nominal"), std::string("JASPColumn_D1_F12_8_Encoded"));
+	QCOMPARE(ColumnEncoder::columnTypeFromEncoded(std::string("JASPColumn_D1_F12_8_Encoded")), columnType::nominal);
 	QCOMPARE(ColumnEncoder::decode(std::string("JASPColumn_D1_F12_0_Encoded")), std::string("Group"));
 
 	// shouldEncode is canonical membership, not a per-view map:
@@ -1056,6 +1056,38 @@ void TestColumnEncoderContext::filterViewsMintDistinctTokensThatBothDecode()
 
 	delete viewTwo;
 	delete viewOne;
+	delete canonical;
+}
+
+void TestColumnEncoderContext::newTypesMintVariantsAndLegacyDecoderKeepsReleasedTriple()
+{
+	// Alphabetical mint with the appended variants: Group owns 0-5 (scale, ordinal, nominal,
+	// currency, date, datetime), Salary 6-11. The bare name follows the column's own type.
+	ColumnEncoder * canonical = ColumnEncoder::createCanonical();
+	canonical->setCurrentNames(names({{"Group", columnType::nominal}, {"Salary", columnType::currency}}));
+
+	ColumnEncoder * view = ColumnEncoder::createView(canonical, "JASPColumn_D1_F11_");
+
+	QCOMPARE(view->encode("Salary"), std::string("JASPColumn_D1_F11_9_Encoded"));	//bare -> its own type (currency)
+	QCOMPARE(view->encode("Salary.currency"), std::string("JASPColumn_D1_F11_9_Encoded"));
+	QCOMPARE(view->encode("Group.date"), std::string("JASPColumn_D1_F11_4_Encoded"));
+	QCOMPARE(view->encode("Group.datetime"), std::string("JASPColumn_D1_F11_5_Encoded"));
+
+	QCOMPARE(ColumnEncoder::columnTypeFromEncoded(std::string("JASPColumn_D1_F11_9_Encoded")), columnType::currency);
+	QCOMPARE(ColumnEncoder::columnTypeFromEncoded(std::string("JASPColumn_D1_F11_4_Encoded")), columnType::date);
+	QCOMPARE(ColumnEncoder::columnTypeFromEncoded(std::string("JASPColumn_D1_F11_5_Encoded")), columnType::datetime);
+	QCOMPARE(ColumnEncoder::decode(std::string("JASPColumn_D1_F11_5_Encoded")), std::string("Group"));
+
+	// The legacy result decoder must keep the RELEASED triple: with {Group: 0-2, Salary: 3-5}
+	// the persisted token index 4 belongs to Salary - under the current 6-variant mint it would
+	// belong to Group.date, which would mis-decode every pre-7.x result token after index 2.
+	Json::Value json(Json::objectValue);
+	json["JaspColumn_4_Encoded"] = "payload";
+	ColumnEncoder::decodeJsonLegacyTokens(json, names({{"Group", columnType::nominal}, {"Salary", columnType::currency}}));
+	QCOMPARE(QString::fromStdString(json["Salary"].asString()), QString("payload"));
+	QVERIFY2(json.isMember("JaspColumn_4_Encoded") == false, "the legacy token must be replaced, not left raw");
+
+	delete view;
 	delete canonical;
 }
 
