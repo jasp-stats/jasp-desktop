@@ -16,6 +16,7 @@
 // <http://www.gnu.org/licenses/>.
 //
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import JASP.Controls as JC
 import JASP.Widgets
@@ -301,20 +302,29 @@ Window
 
 			delegate:					Rectangle
 			{
-				implicitHeight:			theText.contentHeight + jaspTheme.generalAnchorMargin
-				implicitWidth:			theText.contentWidth  + jaspTheme.generalAnchorMargin
+				id:						cellRoot
+
+				implicitHeight:			cellColumn.implicitHeight + jaspTheme.generalAnchorMargin
+				implicitWidth:			cellColumn.implicitWidth  + jaspTheme.generalAnchorMargin
 
 				color:					jaspTheme.white
 				border.width:			1
 				border.color:			jaspTheme.uiBorder
 
-				Text
+				Column
 				{
-					id:					theText
-					text:				modelData
-					color:				jaspTheme.textEnabled
-					font:				jaspTheme.font
+					id:					cellColumn
 					anchors.centerIn:	parent
+					spacing:			jaspTheme.generalAnchorMargin / 4
+
+					Text
+					{
+						id:					theText
+						text:				model.display
+						color:				jaspTheme.textEnabled
+						font:				jaspTheme.font
+						anchors.horizontalCenter: parent.horizontalCenter
+					}
 				}
 			}
 		}
