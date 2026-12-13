@@ -628,6 +628,7 @@ FocusScope
 
 									Text
 									{
+										id:					goToMatchText
 										anchors.fill:			parent
 										anchors.margins:		4 * jaspTheme.uiScale
 										verticalAlignment:		Text.AlignVCenter
@@ -644,6 +645,9 @@ FocusScope
 										hoverEnabled:		true
 										anchors.fill:		parent
 										onClicked:			goToInput.acceptSuggestion(index)
+
+										ToolTip.visible:	containsMouse && goToMatchText.truncated
+										ToolTip.text:		modelData.text
 									}
 								}
 							}

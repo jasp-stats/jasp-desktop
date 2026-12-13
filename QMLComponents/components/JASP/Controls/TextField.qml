@@ -127,6 +127,29 @@ TextInputBase
 		editingFinished();
 	}
 
+	//The one Enter handler, called from the inner control's Keys.onReturnPressed. A valid value
+	//finishes the edit (moves the focus when moveFocusOnEdit is set, otherwise emits editingFinished
+	//directly); an invalid bound value runs checkValue() to show the error and keeps the focus.
+	function doReturnPressed()
+	{
+		//Unbound text fields (the data editor's name/title) have no bound value to check:
+		//checkValue() returns false for them, so only gate the finish on bound fields.
+		if (isBound && !checkValue(false, false))
+			return
+
+		var nextItem = nextItemInFocusChain();
+
+		if (nextItem && moveFocusOnEdit)
+		{
+			nextItem.forceActiveFocus();
+
+			if (!control.activeFocus)
+				return;
+		}
+
+		doEditingFinished();
+	}
+
 	function undo() {
 		if (undoModel) {
 			undoModel.undo()
@@ -288,6 +311,13 @@ TextInputBase
 		// In not in focus, the acceptableInput can be changed because another control has changed the constraint of this control: in this case, the error should be displayed.
 		onAcceptableInputChanged: checkValue(false, true)
 
+		//All Return presses land here, valid or invalid, before QTC.TextField handles the key.
+		Keys.onReturnPressed: (event) =>
+		{
+			textField.doReturnPressed();
+			event.accepted = true;
+		}
+
 		background: Rectangle
 		{
 			id:					controlBackground
@@ -324,19 +354,6 @@ TextInputBase
 			else
 				// When going out of focus, the value must be checked. If the value is wrong, the last valid value should replace the wrong value.
 				checkValue(true, false)
-		}
-
-		Keys.onReturnPressed: (event)=>
-		{
-			// When pressing the return key, the value should be checked: if the value is wrong, an error should appear and the focus should stay on this control.
-			if (checkValue(false, false))
-			{
-				var nextItem = nextItemInFocusChain();
-				if (nextItem && moveFocusOnEdit)
-					nextItem.forceActiveFocus();
-
-				event.accepted = false;
-			}
 		}
 
 		Keys.onPressed: (event) =>
