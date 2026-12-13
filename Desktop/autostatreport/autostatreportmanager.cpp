@@ -8,6 +8,7 @@
 #include "analysis/analysis.h"
 #include "engine/enginesync.h"
 #include "engine/enginerepresentation.h"
+#include "gui/preferencesmodel.h"
 #include "mainwindow.h"
 #include "modules/dynamicmodules.h"
 #include "rpc/jasprpcserver.h"
@@ -72,6 +73,7 @@ void AutostatReportManager::runForAnalysis(int analysisId)
 	}
 
 	_singleton->_runForAnalysis(analysisId);
+	_singleton->_releaseRpcServer(); // no-op while the report runs or is queued
 }
 
 void AutostatReportManager::_runForAnalysis(int analysisId)
@@ -328,6 +330,8 @@ void AutostatReportManager::_ensureEngine()
 					Log::log() << "[AutostatReport] Script completed for analysis " << finishedId << std::endl;
 					emit scriptFinished(finishedId, true, QString());
 				}
+
+				_releaseRpcServer();
 			});
 
 		// The RCmdEngine reports a finished script through rCodeReturnedLog; rCodeReturned only reaches
@@ -371,6 +375,7 @@ void AutostatReportManager::_tryRunPending(bool giveUp)
 		Log::log() << "[AutostatReport] RCmdEngine ready — running queued Autostat Report for analysis "
 				  << analysisId << "." << std::endl;
 		_runForAnalysis(analysisId); // re-resolves analysis + script; the engine is idle now
+		_releaseRpcServer();		 // no-op when the report is running now
 		return;
 	}
 
@@ -382,6 +387,7 @@ void AutostatReportManager::_tryRunPending(bool giveUp)
 	Log::log() << "[AutostatReport] RCmdEngine did not become ready (state "
 			  << (_engine ? engineStateToString(_engine->state()) : std::string("destroyed"))
 			  << ") — dropping queued Autostat Report for analysis " << analysisId << "." << std::endl;
+	_releaseRpcServer();
 	MessageForwarder::showWarning(tr("Autostat Report"),
 		tr("The R engine did not start in time, so the report was not created. Please try again."));
 	emit scriptFinished(analysisId, false, "R engine did not become ready");
@@ -396,6 +402,7 @@ void AutostatReportManager::_failActive(const QString& reason)
 	_activeId = -1;
 
 	Log::log() << "[AutostatReport] Script failed for analysis " << failedId << ": " << reason.toStdString() << std::endl;
+	_releaseRpcServer();
 	MessageForwarder::showWarning(tr("Autostat Report failed"), reason);
 	emit scriptFinished(failedId, false, reason);
 }
@@ -438,8 +445,29 @@ quint16 AutostatReportManager::_ensureRpcServer()
 	}
 
 	port = srv->serverPort();
+	_startedRpcServer = true;
 	Log::log() << "[AutostatReport] Started JASP-RPC server on port " << port << std::endl;
 	return port;
+}
+
+void AutostatReportManager::_releaseRpcServer()
+{
+	// Only a server this manager started, and only once no report runs or waits for the engine.
+	if (!_startedRpcServer || _activeId >= 0 || _pendingId >= 0)
+		return;
+
+	_startedRpcServer = false;
+
+	// Switched on in the preferences in the meantime: the user wants it running.
+	if (PreferencesModel::prefs()->rpcServerEnabled())
+		return;
+
+	MainWindow* mw = MainWindow::singleton();
+	if (mw && mw->rpcServer())
+	{
+		mw->rpcServer()->stop();
+		Log::log() << "[AutostatReport] Stopped the JASP-RPC server started for the report." << std::endl;
+	}
 }
 
 QString AutostatReportManager::_buildRWrapper(const QString& scriptPath, int analysisId,

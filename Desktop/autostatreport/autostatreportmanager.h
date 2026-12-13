@@ -115,11 +115,16 @@ private:
 	/// Returns the port in use, or 0 on failure.
 	quint16 _ensureRpcServer();
 
+	/// Stop the JASP-RPC server again if _ensureRpcServer started it and no report runs or waits any more
+	/// (not when the user enabled the server in the preferences meanwhile).
+	void _releaseRpcServer();
+
 	/// Build the R wrapper code that calls jaspAutostatReport::run_script().
 	QString _buildRWrapper(const QString& scriptPath, int analysisId,
 	                       const QString& rpcHost, quint16 rpcPort) const;
 
 	QPointer<EngineRepresentation>	_engine;					///< nulls itself if EngineSync destroys the engine
+	bool							_startedRpcServer = false;	///< this manager started the JASP-RPC server (it was off)
 	bool							_wired			= false;	///< signals connected to _engine
 	int								_activeId		= -1;		///< analysisId currently running, or -1
 	int								_pendingId		= -1;		///< analysisId waiting for the engine to finish starting up, or -1
