@@ -40,6 +40,9 @@ class ColumnModel : public QIdentityProxyModel
     Q_PROPERTY(bool			hasSeveralNumericValues		READ hasSeveralNumericValues                                    NOTIFY hasSeveralNumericValuesChanged	) //Only works when autosort is on
 	Q_PROPERTY(int			rowsTotal					READ rowsTotal													NOTIFY rowsTotalChanged					)
     Q_PROPERTY(QString		dropLevels					READ dropLevels					WRITE setDropLevels				NOTIFY dropLevelsChanged                )
+	Q_PROPERTY(QString		currencyCode				READ currencyCodeQ				WRITE setCurrencyCodeQ			NOTIFY currencyCodeChanged				)
+	Q_PROPERTY(QString		currencySymbol				READ currencySymbolQ											NOTIFY currencyCodeChanged				)
+	Q_PROPERTY(QString		timezone					READ timezoneQ					WRITE setTimezoneQ				NOTIFY timezoneChanged					)
 	
 	
 
@@ -130,6 +133,12 @@ public:
 	void setAutoSort(				bool				newAutoSort);
 	void setComputeFilter(			const QString &		newComputeFilter);
 
+	QString currencyCodeQ() const;
+	void	setCurrencyCodeQ(const QString & currencyCode);
+	QString currencySymbolQ() const;
+	QString timezoneQ() const;
+	void	setTimezoneQ(const QString & timezone);
+
 	QVariantList tabs()		const;
 
 	bool columnIsFiltered() const;
@@ -175,6 +184,8 @@ signals:
 	void 		computedTypeChanged();
 	void 		isComputedChanged();
 	void		hasLabelsChanged();
+	void 		currencyCodeChanged();
+	void 		timezoneChanged();
 	void 		computedTypeEditableChanged();
 	void 		computedTypeValuesChanged();
 	void 		columnTypeValuesChanged();

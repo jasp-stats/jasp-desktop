@@ -58,7 +58,10 @@ QVariantList ColumnModel::columnTypeValues() const
 	return {
 		localMap({ std::make_pair("value", columnTypeToQString(columnType::scale)),				std::make_pair("label", QObject::tr("Scale")),		std::make_pair("columnTypeIcon", JaspTheme::currentIconPath() + "variable-scale.svg")	}),
 		localMap({ std::make_pair("value", columnTypeToQString(columnType::ordinal)),			std::make_pair("label", QObject::tr("Ordinal")),	std::make_pair("columnTypeIcon", JaspTheme::currentIconPath() + "variable-ordinal.svg")	}),
-		localMap({ std::make_pair("value", columnTypeToQString(columnType::nominal)),			std::make_pair("label", QObject::tr("Nominal")),	std::make_pair("columnTypeIcon", JaspTheme::currentIconPath() + "variable-nominal.svg")	})
+		localMap({ std::make_pair("value", columnTypeToQString(columnType::nominal)),			std::make_pair("label", QObject::tr("Nominal")),	std::make_pair("columnTypeIcon", JaspTheme::currentIconPath() + "variable-nominal.svg")	}),
+		localMap({ std::make_pair("value", columnTypeToQString(columnType::currency)),			std::make_pair("label", QObject::tr("Currency")),	std::make_pair("columnTypeIcon", JaspTheme::currentIconPath() + "variable-currency.svg")	}),
+		localMap({ std::make_pair("value", columnTypeToQString(columnType::date)),				std::make_pair("label", QObject::tr("Date")),		std::make_pair("columnTypeIcon", JaspTheme::currentIconPath() + "variable-date.svg")		}),
+		localMap({ std::make_pair("value", columnTypeToQString(columnType::datetime)),			std::make_pair("label", QObject::tr("Date & time")),std::make_pair("columnTypeIcon", JaspTheme::currentIconPath() + "variable-datetime.svg")	})
 	};
 }
 
@@ -363,6 +366,48 @@ void ColumnModel::setComputeFilter(const QString &newComputeFilter)
 		undoStack()->pushCommand(new SetColumnPropertyCommand(column(), newComputeFilter, SetColumnPropertyCommand::ColumnProperty::ComputeFilter));
 
 	emit tabsChanged();
+}
+
+QString ColumnModel::currencyCodeQ() const
+{
+	if (_virtual || !column())
+		return QString();
+
+	return column()->currencyCodeQ();
+}
+
+void ColumnModel::setCurrencyCodeQ(const QString & currencyCode)
+{
+	if (_beingRefreshed || _virtual || !column() || column()->currencyCodeQ() == currencyCode)
+		return;
+
+	undoStack()->pushCommand(new SetColumnPropertyCommand(column(), currencyCode, SetColumnPropertyCommand::ColumnProperty::CurrencyCode));
+	emit currencyCodeChanged();
+}
+
+QString ColumnModel::currencySymbolQ() const
+{
+	if (_virtual || !column())
+		return QString();
+
+	return tq(ColumnUtils::currencySymbolForCode(column()->currencyCode()));
+}
+
+QString ColumnModel::timezoneQ() const
+{
+	if (_virtual || !column())
+		return QString();
+
+	return column()->timezoneQ();
+}
+
+void ColumnModel::setTimezoneQ(const QString & timezone)
+{
+	if (_beingRefreshed || _virtual || !column() || column()->timezoneQ() == timezone)
+		return;
+
+	undoStack()->pushCommand(new SetColumnPropertyCommand(column(), timezone, SetColumnPropertyCommand::ColumnProperty::Timezone));
+	emit timezoneChanged();
 }
 
 void ColumnModel::setColumnType(QString type)
@@ -763,6 +808,8 @@ void ColumnModel::notifyColumnChanged()
 	emit emptyValuesChanged();
 	emit dropLevelsChanged();
 	emit columnIsFilteredChanged();
+	emit currencyCodeChanged();
+	emit timezoneChanged();
 }
 
 void ColumnModel::setSelected(int row, int modifier)

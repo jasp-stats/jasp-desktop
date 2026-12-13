@@ -425,9 +425,10 @@ bool JASPListControl::_checkLevelsConstraintsForVariable(const QString& variable
 		addControlErrorPermanent(tr("Maximum number of levels is %1. Variable %2 has %3 levels.").arg(_maxLevels).arg(variable).arg(nbLevels));
 		return false;
 	}
-	else if (_maxLevels < 0 && noScaleAllowed && type == columnType::scale && nbLevels > maxScaleLevels)
+	else if (_maxLevels < 0 && noScaleAllowed && columnTypeIsNumeric(type) && nbLevels > maxScaleLevels)
 	{
-		// This is the case when a scale variable is transformed into a nominal or ordinal, and the variable has more than the default maximum number of levels
+		// This is the case when a scale(-like) variable is transformed into a nominal or ordinal, and the variable has more than the default maximum number of levels
+		// Currency/date/datetime columns are numeric storage too, so they get the same guard.
 		// This should not be checked if maxLevels is explicitly set (that is if _maxLevels >= 0)
 		addControlErrorPermanent(tr("Attempt to transform scale variable %1 into a %2 variable, but its number of levels %3 exceeds the maximum %4. If you still want to use this variable, either change its type, or change 'Maximum allowed levels for scale' in Preferences / Data menu")
 								 .arg(variable).arg(columnTypeToQString(_allowedTypesModel->defaultType())).arg(nbLevels).arg(maxScaleLevels));

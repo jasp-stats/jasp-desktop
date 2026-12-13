@@ -838,11 +838,19 @@
 									},
 									"type": {
 										"type": "string",
-										"description": "Column type: unknown, scale, ordinal, nominal, or nominalText."
+										"description": "Column type: unknown, scale, ordinal, nominal, nominalText, currency, date, or datetime."
 									},
 									"distinctCount": {
 										"type": "integer",
 										"description": "Number of distinct values (nominal/ordinal columns only)."
+									},
+									"currencyCode": {
+										"type": "string",
+										"description": "ISO 4217 currency code (currency columns only)."
+									},
+									"timezone": {
+										"type": "string",
+										"description": "IANA timezone id (datetime columns only)."
 									}
 								},
 								"required": ["name", "type"]
@@ -1024,6 +1032,14 @@
 									"distinctCount": {
 										"type": "integer",
 										"description": "Number of distinct values (nominal/ordinal columns only)."
+									},
+									"currencyCode": {
+										"type": "string",
+										"description": "ISO 4217 currency code (currency columns only)."
+									},
+									"timezone": {
+										"type": "string",
+										"description": "IANA timezone id (datetime columns only)."
 									}
 								},
 								"required": ["name", "type"]
