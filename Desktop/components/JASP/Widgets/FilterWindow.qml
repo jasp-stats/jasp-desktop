@@ -54,102 +54,6 @@ FocusScope
 		z:				-100
 	}
 	
-	Rectangle
-	{
-		id:				backgroundFiltersTabs
-		color:			jaspTheme.uiBackground
-		border.width:	1
-		border.color:	jaspTheme.buttonBorderColor
-		z:				1
-		height:			filtersTabs.height + jaspTheme.generalAnchorMargin + 1 //+1 for line on the bottom
-		anchors
-		{
-			top:		parent.top
-			left:		parent.left
-			right:		parent.right
-		}
-		clip:			true
-		
-		Flickable
-		{
-			id:				filtersScroller
-			anchors
-			{
-				top:			backgroundFiltersTabs.top
-				left:			backgroundFiltersTabs.left
-				right:			backgroundFiltersTabs.right
-				margins:		jaspTheme.generalAnchorMargin
-			}
-			
-			implicitHeight:		filtersTabs.height
-			height:				filtersTabs.height
-			
-			contentHeight:		filtersTabs.height
-			contentWidth:		filtersTabs.width
-		
-			RowLayout
-			{
-				id:		filtersTabs
-				z:		2
-				width:	Math.max(implicitWidth, filtersScroller.width)
-				
-				Repeater
-				{
-					model:	filterModel.filterDropDownList
-					
-					FilterWindowTabButton
-					{
-						property string labelText:	modelData["label"]
-						property string valueText:	modelData["value"]
-						
-						text:			doSeparator ? "" : labelText
-						
-						onClicked:		
-						{
-							if(!doSeparator)
-							{
-								filterContainer.askIfChanged(function() { filterModel.currentFilterId = valueText } )
-							}
-							else
-							{
-								filterContainer.askIfChanged(function() {  filterModel.addFilter(labelText) } )
-							}
-						}
-						
-						buttonActive:	!hideButtoness && filterModel.currentFilterId  == valueText
-						showTextField:	buttonActive && filterModel.currentFilter != "DEFAULT_FILTER"
-						doSeparator:	valueText == "---"
-						hideButtoness:	valueText == "-" || valueText == "*"
-						hideButtonCol:	valueText == "*" ? jaspTheme.textEnabled : jaspTheme.textDisabled
-						
-						theButton.color:		doSeparator ||  hideButtoness ? jaspTheme.uiBackground		: !buttonActive ? theButton.defaultColor : jaspTheme.white
-						theButton.border.width:	doSeparator ||  hideButtoness ? 0							: 1
-						theButton.border.color:	doSeparator ||  hideButtoness ? jaspTheme.buttonBorderColor	: theButton.defaultBorderColor
-						
-						//Component.onCompleted: {
-						//	messages.log("FilterWindowTabButton")
-						//	messages.log( JSON.stringify(modelData ))	
-						//}
-						
-					}
-				}
-				
-				//FilterWindowTabButton
-				//{
-				//	id:					addFilterButtonEasy
-				//	iconSource:			jaspTheme.iconPath + "/round_addition.png"
-				//	onClicked:			
-				//	theButton.width:	theButton.height
-				//}
-				
-				Item
-				{
-					Layout.fillWidth: true	
-				}
-			}
-		}
-	}
-	
 	Item
 	{
 		id:				minWidthCollector
@@ -158,7 +62,7 @@ FocusScope
 
 		anchors
 		{
-			top:			backgroundFiltersTabs.bottom
+			top:			parent.top
 			left:			parent.left
 			right:			parent.right
 			bottom:			parent.bottom

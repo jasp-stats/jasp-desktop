@@ -47,6 +47,11 @@ class ScriptConstructorView : public QQuickItem, public ScriptColumnTypeProvider
 	///  own columns are already offered as the plain prototypes above it, so only non-bare
 	///  entries join the palette. -1 = no context: every candidate renders qualified.
 	Q_PROPERTY( int					contextFilterId			READ contextFilterId		WRITE setContextFilterId	NOTIFY contextFilterIdChanged	)
+	///< When set (ComputedDataSet constructor): the bare column prototypes are the CONTEXT
+	///  dataset's columns (they arrive as isBare entries of the picker catalog) instead of the
+	///  bound columns model - that model is the shown OUTPUT dataset here, whose columns the
+	///  generated code cannot reference (the run reads the input slice only).
+	Q_PROPERTY( bool				bareColumnsFromContext	READ bareColumnsFromContext	WRITE setBareColumnsFromContext	NOTIFY bareColumnsFromContextChanged )
 
 public:
 	explicit ScriptConstructorView(QQuickItem * parent = nullptr);
@@ -105,6 +110,9 @@ public:
 	int					contextFilterId() const { return _contextFilterId; }
 	void				setContextFilterId(int id);
 
+	bool				bareColumnsFromContext() const { return _bareColumnsFromContext; }
+	void				setBareColumnsFromContext(bool v);
+
 	// Builds the chrome (idempotent). Called at completion when visible or deferred
 	// until the view first becomes visible (deferUntilVisible).
 	void				ensureChromeBuilt();
@@ -156,6 +164,7 @@ public:
 	void				canRedoChanged();
 	void				deferUntilVisibleChanged();
 	void				contextFilterIdChanged();
+	void				bareColumnsFromContextChanged();
 
 	/// Emitted when the user applies a valid formula. The surrounding window persists it
 	/// (FilterModel::applyConstructorJson or Column::setConstructorJson/setRCode).
@@ -250,6 +259,7 @@ private:
 											_showGeneratedRCode	= false,
 											_chromeBuilt			= false,
 											_deferUntilVisible		= false,
+											_bareColumnsFromContext	= false,
 											_componentComplete		= false;
 	int										_contextFilterId		= -1;
 	QString									_lastAppliedJson;
