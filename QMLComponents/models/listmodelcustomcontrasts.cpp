@@ -73,7 +73,7 @@ void ListModelCustomContrasts::getVariablesAndLabels(Terms& variables, QVector<Q
 			labels = _factors[newVariable.value()];
 		else
 		{
-			if (newVariable.type() == columnType::scale)
+			if (newVariable.type() == columnType::scale || newVariable.type() == columnType::currency)
 			{
 				if (_scaleFactor == 0)
 					labels = {"0"};
@@ -370,7 +370,7 @@ void ListModelCustomContrasts::scaleFactorChanged()
 	Terms scaleVariables;
 	for (const Term& variable : _tableTerms.variables)
 	{
-		if (variable.type() == columnType::scale)
+		if (variable.type() == columnType::scale || variable.type() == columnType::currency)
 			scaleVariables.add(variable);
 	}
 

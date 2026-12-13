@@ -26,7 +26,7 @@ class Label : public DataSetBaseNode
 friend Column;
 
 protected:
-								Label(Column * column, const std::string & label, int value, bool filterAllows = true, const std::string & description = "", const Json::Value & originalValue = Json::nullValue, int order = -1, int id = -1); 
+								Label(Column * column, const std::string & label, int value, bool filterAllows = true, const std::string & description = "", const Json::Value & originalValue = Json::nullValue, int order = -1, int id = -1, ValueMarker marker = ValueMarker::Plain);
 
 public:	
 	friend Column;
@@ -54,6 +54,8 @@ public:
 			bool				filterAllows()				const	{ return _filterAllows;		}
 	const	Json::Value		&	originalValue()				const	{ return _originalValue;	}
 			double				originalValueAsDouble()		const	{ return _dblValue;			}
+			ValueMarker			marker()					const	{ return _marker;			}	///< storage v2: the unit a numeric original carries (Plain for text originals and legacy labels)
+			void				setMarker(					ValueMarker marker)	{ _marker = marker;			}	///< persisted by the next dbUpdate / labelsWrite
 			std::pair<std::string
 			,std::string>			origValDisplay()			const;
 	std::pair<std::string
@@ -81,7 +83,7 @@ public:
 			bool				setDescription(		const std::string & description);
 			bool				setFilterAllows(	bool allowFilter);
 			void				setUserAdded(		bool userAddedIt);
-			void				setInformation(Column * column, int id, int order, const std::string &label, int value, bool filterAllows, const std::string & description, const Json::Value & originalValue);
+			void				setInformation(Column * column, int id, int order, const std::string &label, int value, bool filterAllows, const std::string & description, const Json::Value & originalValue, ValueMarker marker = ValueMarker::Plain);
 
 			Json::Value			serialize(bool forCompare = false)	const;
 
@@ -99,7 +101,7 @@ private:
 	Column		*	_column;
 
 	Json::Value		_originalValue	= Json::nullValue;	///< Could contain integers, floats or strings. Arrays and objects are undefined.
-	
+
 	int				_dbId			= -1,	///< Database id
 					_order			= -1,	///< Should correspond to its position in Column::_labels
 					_intsId			= -1;	///< value of label, should always map to Column::_ints
@@ -108,6 +110,7 @@ private:
 	bool			_filterAllows	= true,	///< Used in generating filters for when users disable and enable certain labels/levels
 					_userAdded		= false;
 	double			_dblValue;
+	ValueMarker		_marker			= ValueMarker::Plain;	///< storage v2: the unit a numeric original carries (the label-side sibling of the value-storage marker); text originals keep Plain and parse lazily
 	
 	std::pair<std::string,std::string>	_lastValDisMapping;
 };

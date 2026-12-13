@@ -2891,6 +2891,7 @@ QQmlContext * DataSetViewBase::setStyleDataColumnHeader(QQmlContext * previousCo
 	previousContext->setContextProperty("columnIsFiltered",		isFiltered);
 	previousContext->setContextProperty("columnError",			computedError);
 	previousContext->setContextProperty("columnType",			columnType);
+	previousContext->setContextProperty("columnCurrencySymbol",	_model->headerData(column, Qt::Horizontal, getRole("columnCurrencySymbol")));
 	previousContext->setContextProperty("virtual",				isColumnVirtual(column));
 
 	return previousContext;

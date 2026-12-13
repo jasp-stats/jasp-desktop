@@ -196,17 +196,29 @@ public:
 
 	/// The deterministic mint over a raw column map: index -> (originalName, type), exactly
 	/// what buildMint() stores and every block is written from. Pure - no instance, no table.
-	static	std::vector<std::pair<std::string, columnType>>	mintReverseOf(const colTypeMap & namesWithTypes);
+	/// `variants` defaults to the live variant set; decodeJsonLegacyTokens pins the released
+	/// triple so pre-7.x persisted result tokens keep resolving to the same indices.
+	static	std::vector<std::pair<std::string, columnType>>	mintReverseOf(const colTypeMap & namesWithTypes, const std::vector<columnType> & variants = _typedVariants);
+	/// The (name, type) variants minted per typed column, in mint order. Append-only: newer
+	/// types must come after the older ones so existing (name, type) -> index assignments
+	/// never shift (tokens are session-internal, but the deterministic-mint contract makes
+	/// desktop/engine/syntax-bridge agree on these).
+	static	const std::vector<columnType>	_typedVariants;
 	/// raw name (bare or `name.type`) -> `prefix + <mint index> + postfix` token under the
 	/// deterministic mint of `names` ("" if `in` is not part of that mint). The pure-function
 	/// form of encode(): used by the scoped replay blocks and by the token-shape contract tests,
-	/// never a substitute for an encoder instance on live paths.
-	static	std::string			tokenForNameInNames(const colTypeMap & names, const std::string & in, const std::string & prefix, const std::string & postfix = "_Encoded");
+	/// never a substitute for an encoder instance on live paths. `variants` defaults to the live
+	/// set; the legacy-result tests pin the released triple to match decodeJsonLegacyTokens.
+	static	std::string			tokenForNameInNames(const colTypeMap & names, const std::string & in, const std::string & prefix, const std::string & postfix = "_Encoded", const std::vector<columnType> & variants = _typedVariants);
 
 	/// The pre-multi-dataset encode prefix every released JASP used (the class default from
 	/// before the D<ds>_F<filter> namespaces): released .jasp files can still hold
 	/// `JaspColumn_<i>_Encoded` tokens inside PERSISTED results. See decodeJsonLegacyTokens.
 	static constexpr const char * LEGACY_DEFAULT_PREFIX = "JaspColumn_";
+	/// The variant triple released JASP minted per typed column. decodeJsonLegacyTokens and the
+	/// legacy-result tests pin this so pre-7.x persisted token indices keep resolving correctly
+	/// even though the live mint now has more variants per column.
+	static const std::vector<columnType> LEGACY_TYPED_VARIANTS;
 
 	/// best-effort legacy-prefix result decoder for PRE-EXISTING persisted results.
 	/// Materializes the released namespace - `LEGACY_DEFAULT_PREFIX + <i> + "_Encoded"` over the

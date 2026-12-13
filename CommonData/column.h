@@ -4,8 +4,10 @@
 #include "datasetbasenode.h"
 #include "label.h"
 #include "columntype.h"
+#include "columnutils.h"
 #include "utils.h"
 #include <list>
+#include <optional>
 #include "emptyvalues.h"
 #include <cmath>
 
@@ -46,6 +48,8 @@ class Column : public DataSetBaseNode
 	Q_PROPERTY(QString				name				READ nameQ					WRITE setNameQ					NOTIFY nameChanged				)
 	Q_PROPERTY(QString				title				READ titleQ					WRITE setTitleQ					NOTIFY titleChanged				)
 	Q_PROPERTY(QString				description			READ descriptionQ			WRITE setDescriptionQ			NOTIFY descriptionChanged		)
+	Q_PROPERTY(QString				currencyCode		READ currencyCodeQ			WRITE setCurrencyCodeQ			NOTIFY currencyCodeChanged		)
+	Q_PROPERTY(QString				timezone			READ timezoneQ				WRITE setTimezoneQ				NOTIFY timezoneChanged			)
 	Q_PROPERTY(QString				computeFilter		READ computeFilterQ			WRITE setComputeFilterQ			NOTIFY computeFilterChanged		)
 	Q_PROPERTY(bool					autoSortByValue		READ autoSortByValue								NOTIFY autoSortByValueChanged	)
 	Q_PROPERTY(QString				error				READ errorQ					WRITE setErrorQ					NOTIFY errorChanged				)
@@ -102,6 +106,11 @@ public:
 			void					setTitleQ(			const QString	  & title			);
 			int						displayWidth()							const;
 			void					setDisplayWidth(	int					width			); ///< User-dragged column width in pixels, <= 0 means auto. Presentation state: persisted but not undoable and never re-runs analyses.
+			void					setCurrencyCode(	const std::string & currencyCode	);
+			void					setCurrencyCodeQ(	const QString	  & currencyCode	);
+			void					refreshForCurrencyPreferenceChange(); ///< The default-currency preference changed: a currency column without its own code renders through it, so re-measure and re-announce like a code change does (see setCurrencyCode)
+			void					setTimezone(		const std::string & timezone		);
+			void					setTimezoneQ(		const QString	  & timezone		);
 			void					setHasLabels(		bool				haveLabels		);
 			bool					setRCode(			const std::string & rCode			);
 			bool					setRCodeQ(			const QString	  & rCode			);
@@ -128,7 +137,7 @@ public:
 			bool					setAsNominalOrOrdinal(	const intvec	& values,									bool	is_ordinal = false);
 			bool					setAsNominalOrOrdinal(	const intvec	& values, intstrmap uniqueValues,			bool	is_ordinal = false);
 
-			bool					initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue, bool useLocale = true); ///< useLocale false: numbers in valueLookup are written the way C writes them
+			bool					initFromLookups(const std::string & newName, size_t rows, const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, const std::string & title, columnType desiredType, const stringset & emptyValues, int threshold, bool orderLabelsByValue, bool useLocale = true, ColumnUtils::toDoubleF readNumbersAs = nullptr); ///< useLocale false: numbers in valueLookup are written the way C writes them; readNumbersAs reads them in the locale the file was imported with (see CSVImportColumn)
 			bool					overwriteDataAndType(	stringvec		data, columnType colType, bool computed);
 			void					labelsToNoLabels(bool signalOthers = true);
 			void					noLabelsToLabels();
@@ -141,7 +150,7 @@ public:
 			void					addLabelManually(QString value, QString label);
 			void					deleteLabelManually(int labelIndex);
 
-			bool					isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<bool(size_t, double &)> numberLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals) const; ///< valueLookup as the data shows it, numberLookup the number an import reads there (false for text)
+			bool					isColumnDifferentFromStringLookUps(const std::string & title, size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<bool(size_t, double &)> numberLookup, const std::function<std::string(size_t)> labelLookup, const stringset & strEmptyVals, ColumnUtils::toDoubleF readNumbersAs = nullptr) const; ///< valueLookup as the data shows it, numberLookup the number an import reads there (false for text); readNumbersAs reads a number the way the importing file wrote it, for the type-aware fallback
 
 			columnType				type()					const	{ return _type;				}
 			int						id()					const	{ return _id;				}
@@ -160,6 +169,10 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			const QString			rCodeQ()				const;
 			const QString			descriptionQ()			const;			
 			const std::string	&	title()					const	{ return _title.empty() ? _name : _title;	}
+			const std::string	&	currencyCode()			const	{ return _currencyCode;		}
+			const QString			currencyCodeQ()			const;
+			const std::string	&	timezone()				const	{ return _timezone;			}
+			const QString			timezoneQ()				const;
 			const std::string	&	error()					const	{ return _error;			}
 			const QString			errorQ()				const;
 			const std::string	&	rCode()					const	{ return _rCode;			}
@@ -172,8 +185,23 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			const Json::Value	&	constructorJson()		const	{ return _constructorJson;	}
 			const intvec		&	ints()					const	{ return _ints; }
 			const doublevec		&	dbls()					const	{ return _dbls; }
+			const std::vector<ValueMarker> & markers()			const	{ return _markers; } ///< parallel to _dbls/_strs; only meaningful where dbls()[row] != NaN (storage v2)
 			bool					numberAt(size_t row, double & number)	const;	///< The number row holds, false when it holds text or nothing
 			const stringvec		&	strs()					const	{ return _strs;	}
+			
+			struct	Cell																				///< One place that reads the value-storage tri-array (storage v2): the marker is only meaningful when number is not NaN, in which case text is empty. Text rows keep marker Plain (unused there).
+					{
+						ValueMarker			marker	= ValueMarker::Plain;
+						double				number	= EmptyValues::missingValueDouble;
+						const std::string	*	text	= nullptr;	///< points into the column's _strs, valid while the column lives and is not resized
+					};
+			Cell					cell(				size_t row)										const; ///< the tri-array read the new code should go through
+
+			//Storage v2's shared read-engine, public because Label renders through it too (the
+			//label-index views must show exactly what the data grid shows):
+			bool					_parseStoredStringForType(const std::string & raw, columnType newType, double & parsed, ColumnUtils::toDoubleF readNumbersAs = nullptr) const; ///< one shared parse-engine call for the target type; readNumbersAs reads an amount the way the importing file wrote it
+			double					_interpretCellAsType(double number, ValueMarker marker, columnType asType) const; ///< storage v2 (interpretation at read): what a stored cell means when the column is read as `asType` - cross-unit marked cells convert in the column's timezone, nothing is rewritten
+			ValueMarker				_defaultMarkerForType()						const; ///< the marker rows of this column's value storage (and labels' numeric originals) are written with (Days/Seconds for date/datetime, Plain otherwise)
 			
 			void					labelsClear(bool doIncRevision=true);
 			int						labelsAdd(			int					display);
@@ -181,9 +209,9 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			int						labelsAdd(			const std::string & display);
 			int						labelsAdd(			const std::string &	display, const std::string & value);
 			int						labelsAdd(			const std::string & display, const std::string & description, const Json::Value & originalValue);
-			int						labelsAdd(			int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1);
+			int						labelsAdd(			int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1, std::optional<ValueMarker> marker = std::nullopt); ///< marker nullopt = derive it from the original (numeric originals of a date/datetime column carry that column's unit); an explicit value is for deserialize paths
 			void					labelsRemove(		int labelIndex);
-			int						labelsSet(int lbId,	int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1);
+			int						labelsSet(int lbId,	int value, const std::string & display, bool filterAllows, const std::string & description, const Json::Value & originalValue, int order=-1, int id=-1, ValueMarker marker = ValueMarker::Plain);
 			void					labelsRemoveByIntsId(	intset valuesToRemove, bool updateOrder = true);
 			void					labelsShrinkOnlyToSize( size_t highestToKeep);
 			
@@ -233,8 +261,10 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			bool					setValue(					size_t row,		  std::string   value, const std::string & label,	bool writeToDB = true, bool useLocale = true);
 			bool					setValue(					size_t row, int					value,								bool writeToDB = true);
 			bool					setValue(					size_t row, double valueDbl,  const std::string & valueStr,			bool writeToDB = true);
+			bool					setValue(					size_t row, double valueDbl,  const std::string & valueStr,	ValueMarker marker,	bool writeToDB = true); ///< storage v2: `marker` is the semantic unit the stored cell carries (Days/Seconds for date/datetime edits, Plain otherwise)
+			void					setCellMarker(				size_t row, ValueMarker marker); ///< (re)labels an already-stored number row without touching the value
 			columnType				setValues(				const stringvec &	values, const stringvec &	labels, int thresholdScale, bool * changedSomething = nullptr, bool useLocale = true, bool determineWhetherOneWantsLabels = false); ///< Returns what would be the most sensible columntype
-			columnType				setValues(size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, int thresholdScale, bool * changedSomething = nullptr, bool useLocale = true, bool determineWhetherOneWantsLabels = false); ///< Returns what would be the most sensible columntype
+			columnType				setValues(size_t rows,	const std::function<std::string(size_t)> valueLookup, const std::function<std::string(size_t)> labelLookup, int thresholdScale, bool * changedSomething = nullptr, bool useLocale = true, bool determineWhetherOneWantsLabels = false, columnType parseAsType = columnType::unknown, ColumnUtils::toDoubleF readNumbersAs = nullptr); ///< Returns what would be the most sensible columntype. parseAsType: when the column is (or declares itself) currency/date/datetime, incoming strings are parsed the way the column reads them - the same engine a user edit goes through - so import, sync and edits interpret identically; readNumbersAs reads an amount the way the importing file wrote it
 			
 			bool					setDescriptions(	strstrmap labelToDescriptionMap); ///<Returns any changes
 			void					rowInsertEmptyVal(size_t row);
@@ -290,7 +320,7 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			void					deserializeLabelsForCopy(	const Json::Value & info);
 			void					deserializeLabelsForRevert(	const Json::Value & info);
 			std::string				getUniqueName(const std::string& name)									const;
-			std::string				doubleToDisplayString(	double dbl, bool fancyEmptyValue = true, bool ignoreEmptyValues = false, bool sepas=true)	const; ///< fancyEmptyValue is the user-settable empty value label, for saving to csv this might be less practical though, so turn it off
+			std::string				doubleToDisplayString(	double dbl, bool fancyEmptyValue = true, bool ignoreEmptyValues = false, bool sepas=true, columnType asType = columnType::unknown)	const; ///< fancyEmptyValue is the user-settable empty value label, for saving to csv this might be less practical though, so turn it off. asType unknown means "render as this column's own type"
 			stringvec				previewTransform(columnType transformType);
 			
 			bool					hasCustomEmptyValues()													const;
@@ -329,14 +359,18 @@ protected:
 			columnTypeChangeResult	_changeColumnToScale();
 			void					_convertVectorIntToDouble(intvec & intValues, doublevec & doubleValues);
 			void					_resetLabelValueMap();
+			void					_promoteStoredStringsAfterLoad();			///< storage v2: quoted strings in currency/date/datetime columns crystallize into their canonical number after a DB load (in memory only; the next write stores the marked form)
 
 			int						_labelMapIt(Label *label);
 			void					_labelMapUpdates(Label *label, const std::string & previousDisplay, const std::string & previousOriginal);
 			void					_handleWidthChangeWithoutLabels();
+			void					_recomputeWidthCaches();	///< label-safe width-cache recompute, see setType
 
 signals:
 			void					constructorJsonChanged();
 			void					manualEditMade();
+			void					currencyCodeChanged();
+			void					timezoneChanged();
 			void					dataSetShouldRefresh(bool doColumnsToo=true);
 			void					columnChanged(Column * c);
 			void					labelsReordered(	const Column * column);
@@ -375,6 +409,8 @@ private:
 			std::string				_name,
 									_title,
 									_description,
+									_currencyCode,
+									_timezone,
 									_error,
 									_rCode,
 									_computeFilter				= "";
@@ -382,6 +418,7 @@ private:
 			intvec					_ints; ///For when there are labels
 			stringvec				_strs; ///For when there are no labels
 			doublevec				_dbls; ///For when there are no labels
+			std::vector<ValueMarker> _markers; ///Parallel to _dbls/_strs (storage v2): the semantic unit each stored number carries (Plain/Days/Seconds). Only meaningful where _dbls[row] != NaN; text rows keep Plain (unused there).
 			stringset				_dependsOnColumns;
 			std::map<int, Label*>	_labelByIntsIdMap,
 									_labelByNonEmptyIndex;
