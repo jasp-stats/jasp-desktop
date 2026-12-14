@@ -34,6 +34,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QLibraryInfo>
 #include <QMutex>
 #include <QMutexLocker>
 
@@ -65,6 +66,7 @@ struct AppContainerIdentity
 
 QMutex g_aclCacheMutex;
 std::set<std::pair<std::wstring, bool>> g_grantedAcls;
+std::set<std::wstring> g_grantedAppPkgAcls;
 
 QMutex g_traverseCacheMutex;
 std::set<std::wstring> g_traverseGrantedAcls;
@@ -228,6 +230,45 @@ ACCESS_MASK expandGenericFileRights(ACCESS_MASK mask)
 	return mask;
 }
 
+bool daclGrantsSid(PACL dacl, PSID targetSid, bool isDir, ACCESS_MASK requiredMask)
+{
+	if (!dacl || !targetSid)
+		return false;
+
+	ACL_SIZE_INFORMATION aclInfo{};
+	if (!::GetAclInformation(dacl, &aclInfo, sizeof(aclInfo), AclSizeInformation))
+		return false;
+
+	ACCESS_MASK selfMask  = 0;
+	ACCESS_MASK childMask = 0;
+
+	for (DWORD i = 0; i < aclInfo.AceCount; ++i)
+	{
+		LPVOID acePtr = nullptr;
+		if (!::GetAce(dacl, i, &acePtr) || !acePtr)
+			continue;
+
+		const auto * header = static_cast<const ACE_HEADER *>(acePtr);
+		if (header->AceType != ACCESS_ALLOWED_ACE_TYPE)
+			continue;
+
+		const auto * ace = static_cast<const ACCESS_ALLOWED_ACE *>(acePtr);
+		PSID aceSid = const_cast<PSID>(reinterpret_cast<const void *>(&ace->SidStart));
+		if (::EqualSid(aceSid, targetSid) == FALSE)
+			continue;
+
+		const ACCESS_MASK expanded = expandGenericFileRights(ace->Mask);
+		if ((header->AceFlags & INHERIT_ONLY_ACE) == 0)
+			selfMask |= expanded;
+		if (isDir && (header->AceFlags & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)) == (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE))
+			childMask |= expanded;
+	}
+
+	const bool selfOk  = (selfMask & requiredMask) == requiredMask;
+	const bool childOk = !isDir || ((childMask & requiredMask) == requiredMask);
+	return selfOk && childOk;
+}
+
 bool daclAlreadyGrantsMask(const std::wstring & cleanPath, PSID appContainerSid, bool isDir, ACCESS_MASK requiredMask, bool includeWellKnownReaders)
 {
 	PACL oldDacl = nullptr;
@@ -250,71 +291,183 @@ bool daclAlreadyGrantsMask(const std::wstring & cleanPath, PSID appContainerSid,
 
 	auto freeSd = std::unique_ptr<void, decltype(&::LocalFree)>(sd, &::LocalFree);
 
-	BYTE anyPkgBuf[SECURITY_MAX_SID_SIZE]{};
-	DWORD anyPkgSize = sizeof(anyPkgBuf);
-	PSID anyPkgSid = nullptr;
-	if (includeWellKnownReaders && ::CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, anyPkgBuf, &anyPkgSize))
-		anyPkgSid = reinterpret_cast<PSID>(anyPkgBuf);
+	if (daclGrantsSid(oldDacl, appContainerSid, isDir, requiredMask))
+		return true;
 
-	// Well-known principals whose ACEs apply to every process (Everyone, Authenticated
-	// Users, Builtin Users): a traverse/read grant to any of them already covers the
-	// container, so the grant can be skipped (keeps us off C:\, C:\Users, Program Files...).
-	BYTE worldBuf[SECURITY_MAX_SID_SIZE]{}, authBuf[SECURITY_MAX_SID_SIZE]{}, usersBuf[SECURITY_MAX_SID_SIZE]{};
-	DWORD worldSize = sizeof(worldBuf), authSize = sizeof(authBuf), usersSize = sizeof(usersBuf);
-	PSID wellKnownSids[3] = { nullptr, nullptr, nullptr };
 	if (includeWellKnownReaders)
 	{
-		if (::CreateWellKnownSid(WinWorldSid, nullptr, worldBuf, &worldSize))
-			wellKnownSids[0] = reinterpret_cast<PSID>(worldBuf);
-		if (::CreateWellKnownSid(WinAuthenticatedUserSid, nullptr, authBuf, &authSize))
-			wellKnownSids[1] = reinterpret_cast<PSID>(authBuf);
-		if (::CreateWellKnownSid(WinBuiltinUsersSid, nullptr, usersBuf, &usersSize))
-			wellKnownSids[2] = reinterpret_cast<PSID>(usersBuf);
+		BYTE sidBuf[SECURITY_MAX_SID_SIZE]{};
+		for (WELL_KNOWN_SID_TYPE wk : { WinBuiltinAnyPackageSid, WinWorldSid, WinAuthenticatedUserSid, WinBuiltinUsersSid })
+		{
+			DWORD sidSize = sizeof(sidBuf);
+			if (::CreateWellKnownSid(wk, nullptr, sidBuf, &sidSize)
+				&& daclGrantsSid(oldDacl, reinterpret_cast<PSID>(sidBuf), isDir, requiredMask))
+				return true;
+		}
 	}
 
-	ACL_SIZE_INFORMATION aclInfo{};
-	if (!::GetAclInformation(oldDacl, &aclInfo, sizeof(aclInfo), AclSizeInformation))
+	return false;
+}
+
+// Shared executable / Qt runtime directories (e.g. an extracted portable ZIP in Downloads or QTDIR/bin)
+// are loaded by both JASPEngine.exe (our AppContainer) and QtWebEngineProcess.exe (Chromium's own
+// AppContainer / LPAC sandbox). Adding only JASP's single AppContainer SID to such a directory without
+// ALL APPLICATION PACKAGES (S-1-15-2-1) and ALL RESTRICTED APP PACKAGES (S-1-15-2-2) breaks Chromium's
+// sandboxed renderer with 0xC0000135 (STATUS_DLL_NOT_FOUND). Granting both standard package SIDs RX
+// matches C:\Program Files' default ACL while leaving user/session directories scoped strictly to JASP's SID.
+bool isSharedRuntimeBinaryDir(const QString & rawPath)
+{
+	const QFileInfo fi(rawPath);
+	if (!fi.exists() || !fi.isDir())
 		return false;
 
-	ACCESS_MASK selfMask  = 0;
-	ACCESS_MASK childMask = 0;
+	const std::wstring target = canonicalWindowsPath(rawPath);
+	if (target.empty())
+		return false;
 
-	for (DWORD i = 0; i < aclInfo.AceCount; ++i)
+	auto matchesCanonical = [&target](const QString & candidate) -> bool
 	{
-		LPVOID acePtr = nullptr;
-		if (!::GetAce(oldDacl, i, &acePtr) || !acePtr)
-			continue;
+		if (candidate.isEmpty())
+			return false;
+		const std::wstring c = canonicalWindowsPath(candidate);
+		return !c.empty() && equalsIgnoreCase(target, c.c_str());
+	};
 
-		const auto * header = static_cast<const ACE_HEADER *>(acePtr);
-		if (header->AceType != ACCESS_ALLOWED_ACE_TYPE)
-			continue;
+	if (matchesCanonical(AppDirs::programDir().absolutePath())
+		|| matchesCanonical(QLibraryInfo::path(QLibraryInfo::LibrariesPath))
+		|| matchesCanonical(QLibraryInfo::path(QLibraryInfo::PluginsPath))
+		|| matchesCanonical(QLibraryInfo::path(QLibraryInfo::BinariesPath)))
+		return true;
 
-		const auto * ace = static_cast<const ACCESS_ALLOWED_ACE *>(acePtr);
-		PSID aceSid = const_cast<PSID>(reinterpret_cast<const void *>(&ace->SidStart));
-
-		const bool matchesApp = ::EqualSid(aceSid, appContainerSid) != FALSE;
-		const bool matchesAny = (anyPkgSid && ::EqualSid(aceSid, anyPkgSid) != FALSE);
-		bool matchesWellKnown = false;
-		if (includeWellKnownReaders && !matchesApp && !matchesAny)
-			for (PSID wk : wellKnownSids)
-				if (wk && ::EqualSid(aceSid, wk) != FALSE)
-				{
-					matchesWellKnown = true;
-					break;
-				}
-		if (!matchesApp && !matchesAny && !matchesWellKnown)
-			continue;
-
-		const ACCESS_MASK expanded = expandGenericFileRights(ace->Mask);
-		if ((header->AceFlags & INHERIT_ONLY_ACE) == 0)
-			selfMask |= expanded;
-		if (isDir && (header->AceFlags & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)) == (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE))
-			childMask |= expanded;
+	const QString qtDirEnv = qEnvironmentVariable("QTDIR");
+	if (!qtDirEnv.isEmpty())
+	{
+		const QDir qtDir(qtDirEnv);
+		if (matchesCanonical(qtDir.absolutePath())
+			|| matchesCanonical(qtDir.absoluteFilePath(QStringLiteral("bin")))
+			|| matchesCanonical(qtDir.absoluteFilePath(QStringLiteral("lib"))))
+			return true;
 	}
 
-	const bool selfOk  = (selfMask & requiredMask) == requiredMask;
-	const bool childOk = !isDir || ((childMask & requiredMask) == requiredMask);
-	return selfOk && childOk;
+	const QDir dir(rawPath);
+	return QFileInfo::exists(dir.filePath(QStringLiteral("QtWebEngineProcess.exe")))
+		|| QFileInfo::exists(dir.filePath(QStringLiteral("Qt6WebEngineCore.dll")))
+		|| QFileInfo::exists(dir.filePath(QStringLiteral("Qt6Core.dll")));
+}
+
+bool ensureAppPackagesReadAccess(const QString & rawPath)
+{
+	if (rawPath.isEmpty())
+		return true;
+
+	const QFileInfo fi(rawPath);
+	if (!fi.exists())
+		return true;
+
+	const bool isDir = fi.isDir();
+	const std::wstring cleanPath = canonicalWindowsPath(rawPath);
+	if (cleanPath.empty())
+		return true;
+
+	{
+		QMutexLocker lock(&g_aclCacheMutex);
+		if (g_grantedAppPkgAcls.count(cleanPath) > 0)
+			return true;
+	}
+
+	PSID anyPkgSid        = nullptr;
+	PSID restrictedPkgSid = nullptr;
+	const bool haveAny        = ::ConvertStringSidToSidW(L"S-1-15-2-1", &anyPkgSid) != FALSE && anyPkgSid != nullptr;
+	const bool haveRestricted = ::ConvertStringSidToSidW(L"S-1-15-2-2", &restrictedPkgSid) != FALSE && restrictedPkgSid != nullptr;
+	auto freeAny        = std::unique_ptr<void, decltype(&::LocalFree)>(anyPkgSid, &::LocalFree);
+	auto freeRestricted = std::unique_ptr<void, decltype(&::LocalFree)>(restrictedPkgSid, &::LocalFree);
+
+	if (!haveAny)
+		return false;
+
+	PACL oldDacl = nullptr;
+	PSECURITY_DESCRIPTOR sd = nullptr;
+	DWORD status = ::GetNamedSecurityInfoW(
+		cleanPath.c_str(),
+		SE_FILE_OBJECT,
+		DACL_SECURITY_INFORMATION,
+		nullptr,
+		nullptr,
+		&oldDacl,
+		nullptr,
+		&sd);
+
+	if (status != ERROR_SUCCESS)
+	{
+		if (sd)
+			::LocalFree(sd);
+		Log::log() << "WinContainerManager: GetNamedSecurityInfoW failed on '"
+				   << fq(QString::fromStdWString(cleanPath)) << "' (err=" << status << ")" << std::endl;
+		return false;
+	}
+
+	auto freeSd = std::unique_ptr<void, decltype(&::LocalFree)>(sd, &::LocalFree);
+
+	if (!oldDacl) // a NULL DACL already grants everyone everything; adding an ACE would restrict it
+		return true;
+
+	const bool anyOk        = daclGrantsSid(oldDacl, anyPkgSid, isDir, kRoAccessMask);
+	const bool restrictedOk = !haveRestricted || daclGrantsSid(oldDacl, restrictedPkgSid, isDir, kRoAccessMask);
+	if (anyOk && restrictedOk)
+	{
+		QMutexLocker lock(&g_aclCacheMutex);
+		g_grantedAppPkgAcls.insert(cleanPath);
+		g_grantedAcls.insert(std::make_pair(cleanPath, false));
+		return true;
+	}
+
+	std::vector<EXPLICIT_ACCESSW> entries;
+	auto appendGrant = [&](PSID sid)
+	{
+		EXPLICIT_ACCESSW access{};
+		access.grfAccessMode                    = GRANT_ACCESS;
+		access.grfAccessPermissions             = kRoAccessMask;
+		access.grfInheritance                   = isDir ? (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE) : NO_INHERITANCE;
+		access.Trustee.MultipleTrusteeOperation = NO_MULTIPLE_TRUSTEE;
+		access.Trustee.pMultipleTrustee         = nullptr;
+		access.Trustee.TrusteeForm              = TRUSTEE_IS_SID;
+		access.Trustee.TrusteeType              = TRUSTEE_IS_WELL_KNOWN_GROUP;
+		access.Trustee.ptstrName                = reinterpret_cast<LPWSTR>(sid);
+		entries.push_back(access);
+	};
+
+	if (!anyOk)
+		appendGrant(anyPkgSid);
+	if (haveRestricted && !restrictedOk)
+		appendGrant(restrictedPkgSid);
+
+	PACL newDacl = nullptr;
+	status = ::SetEntriesInAclW(static_cast<ULONG>(entries.size()), entries.data(), oldDacl, &newDacl);
+	if (status == ERROR_SUCCESS && newDacl)
+	{
+		std::wstring mutablePath = cleanPath;
+		status = ::SetNamedSecurityInfoW(
+			mutablePath.data(),
+			SE_FILE_OBJECT,
+			DACL_SECURITY_INFORMATION,
+			nullptr,
+			nullptr,
+			newDacl,
+			nullptr);
+		::LocalFree(newDacl);
+	}
+
+	if (status == ERROR_SUCCESS)
+	{
+		QMutexLocker lock(&g_aclCacheMutex);
+		g_grantedAppPkgAcls.insert(cleanPath);
+		g_grantedAcls.insert(std::make_pair(cleanPath, false));
+		return true;
+	}
+
+	Log::log() << "WinContainerManager: SetNamedSecurityInfoW (AppPackages RO) failed on '"
+			   << fq(QString::fromStdWString(cleanPath)) << "' (err=" << status << ")" << std::endl;
+	return false;
 }
 
 bool daclAlreadyGrants(const std::wstring & cleanPath, PSID appContainerSid, bool isDir, bool writable)
@@ -834,9 +987,11 @@ SandboxStatus WinContainerManager::probe()
 
 	const bool efsEncrypted = checkAnyPathEfsEncrypted({ programDir, tempDir, sandboxDocs, rtmpDir });
 
-	// Ensure minimal ACLs before probing (daclAlreadyGrants makes repeated runs / Program Files instant)
+	// Ensure minimal ACLs before probing (daclAlreadyGrants makes repeated runs / Program Files instant).
+	// programDir holds QtWebEngineProcess.exe and Qt DLLs, so grant ALL APPLICATION PACKAGES +
+	// ALL RESTRICTED APP PACKAGES RX rather than only JASP's single engine AppContainer SID.
 	if (!id.packaged)
-		ensureAccess(id.sid, programDir, /*writable=*/false);
+		ensureAppPackagesReadAccess(programDir);
 	for (const QString & rw : { tempDir, sandboxDocs, rtmpDir })
 		ensureAccess(id.sid, rw, /*writable=*/true);
 
@@ -887,14 +1042,23 @@ bool WinContainerManager::launchSandboxedEngine(QProcess * engineProcess,
 		return false;
 	}
 
-	// Narrow RO grants (cached + daclAlreadyGrants pre-check avoids touching system-owned Program Files / WindowsApps)
-	ensureAccess(id.sid, engineExe, /*writable=*/false);
+	// Narrow RO grants (cached + daclAlreadyGrants pre-check avoids touching system-owned Program Files / WindowsApps).
+	// Process shared runtime binary dirs (programDir, QTDIR/bin, etc.) first using ALL APPLICATION PACKAGES +
+	// ALL RESTRICTED APP PACKAGES RX so Chromium's sandboxed QtWebEngineProcess.exe can load Qt DLLs too, and so
+	// engineExe inherits S-1-15-2-1 without adding a lone engine-only ACE.
+	const QString programDirPath = QDir::cleanPath(AppDirs::programDir().absolutePath());
 	for (const QString & ro : policy.roPaths)
 	{
-		if (id.packaged && QDir::cleanPath(ro) == QDir::cleanPath(AppDirs::programDir().absolutePath()))
+		const QString cleanRo = QDir::cleanPath(ro);
+		if (id.packaged && (cleanRo.compare(programDirPath, Qt::CaseInsensitive) == 0
+							|| cleanRo.startsWith(programDirPath + QLatin1Char('/'), Qt::CaseInsensitive)))
 			continue;
-		ensureAccess(id.sid, ro, /*writable=*/false);
+		if (isSharedRuntimeBinaryDir(ro))
+			ensureAppPackagesReadAccess(ro);
+		else
+			ensureAccess(id.sid, ro, /*writable=*/false);
 	}
+	ensureAccess(id.sid, engineExe, /*writable=*/false);
 
 	// Narrow RW grants (DELETE + FILE_GENERIC_*, never FILE_ALL_ACCESS, never wholesale appData)
 	for (const QString & rw : policy.rwPaths)
