@@ -42,6 +42,23 @@ function formatFixed(value, fixIt)
 }*/
 
 
+//Formats amount as currency with an arbitrary symbol, at the placement the locale prescribes.
+//A placeholder currency is formatted and its currency part swapped for the symbol. Whether ICU puts a space between
+//currency and digits depends on the class of the currency's adjacent character (CLDR currencySpacing: letters get one,
+//symbols like € do not), so the placeholder must be of the same class as the symbol: "€" narrow-symbol for a symbol,
+//the ISO code "XXX" for letters. Plain 'XXX' renders as "¤" or "XXX" depending on the ICU version, which made the spacing ICU-dependent.
+function placeCurrencySymbol(symbol, amount, options) {
+	const asSymbol	= new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: 'EUR', currencyDisplay: 'narrowSymbol', ...options }).formatToParts(amount)
+	const curIdx	= asSymbol.findIndex(part => part.type === "currency")
+	const intIdx	= asSymbol.findIndex(part => part.type === "integer" || part.type === "nan" || part.type === "infinity")
+	const adjacent	= curIdx < intIdx ? symbol.slice(-1) : symbol.charAt(0)
+	const parts		= /\p{S}/u.test(adjacent)
+		? asSymbol
+		: new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: 'XXX', currencyDisplay: 'code', ...options }).formatToParts(amount)
+
+	return parts.map(part => part.type === "currency" ? symbol : part.value).join("")
+}
+
 function formatMoney(_currency, amount, thousands=true, _symbol="") {
 	if (typeof _currency !== "string" || _currency === "")
 		_currency = currencyCode
@@ -51,16 +68,12 @@ function formatMoney(_currency, amount, thousands=true, _symbol="") {
 	
 	const options = { trailingZeroDisplay: 'stripIfInteger', useGrouping: useThousandsSeparators || thousands }
 	
-	//The preferred currency always shows the symbol the user chose, at the placement the locale prescribes: format
-	//with the ISO code for "no currency" (XXX) and swap its currency part for the symbol (what XXX renders as differs per locale).
+	//The preferred currency always shows the symbol the user chose, at the placement the locale prescribes
 	if (_symbol === "" && _currency === currencyCode)
 		_symbol = currencySymbol
 	
 	if (_symbol !== "")
-	{
-		const placer = new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: 'XXX', ...options })
-		return placer.formatToParts(amount).map(part => part.type === "currency" ? _symbol : part.value).join("")
-	}
+		return placeCurrencySymbol(_symbol, amount, options)
 	
 	try {
 		const formatter = new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: _currency, ...options })
@@ -68,8 +81,7 @@ function formatMoney(_currency, amount, thousands=true, _symbol="") {
 	}
 	catch (e) {
 		//Not a currency Intl knows (a historic code perhaps): fall back to the code as its own symbol
-		const placer = new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: 'XXX', ...options })
-		return placer.formatToParts(amount).map(part => part.type === "currency" ? _currency : part.value).join("")
+		return placeCurrencySymbol(_currency, amount, options)
 	}
 }
 
