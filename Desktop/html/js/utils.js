@@ -43,10 +43,25 @@ function formatFixed(value, fixIt)
 
 
 //Formats amount as currency with an arbitrary symbol, at the placement the locale prescribes.
-//A placeholder currency is formatted and its currency part swapped for the symbol. Whether ICU puts a space between
-//currency and digits depends on the class of the currency's adjacent character (CLDR currencySpacing: letters get one,
-//symbols like € do not), so the placeholder must be of the same class as the symbol: "€" narrow-symbol for a symbol,
-//the ISO code "XXX" for letters. Plain 'XXX' renders as "¤" or "XXX" depending on the ICU version, which made the spacing ICU-dependent.
+//
+//A placeholder currency is formatted with formatToParts and its "currency" part is swapped for the symbol, so the
+//locale decides where the symbol goes (before/after the number, pattern spaces, minus sign, grouping).
+//Whether ICU also inserts a space between currency and digits (CLDR currencySpacing) depends only on the ONE character
+//of the currency that touches the digits: a letter gets a space ("CHF 1,234"), a symbol character does not ("€1,234").
+//So the placeholder must be of the same class as that character of the real symbol:
+//	- symbol character: EUR as narrow symbol, which is "€" in every locale
+//	- anything else:    XXX as code, which is always the letters "XXX"
+//(Plain 'XXX' renders as "¤" or as "XXX" depending on the ICU version, which made the spacing ICU-dependent.)
+//
+//Testing the whole symbol is not enough, because a symbol can mix letters and symbol characters, and which of its
+//characters touches the digits depends on the locale:
+//	- "R$" before the number: "$" touches the digits -> no space: "R$1,234.56" (as ICU itself formats BRL in en)
+//	   "contains a letter" would wrongly give "R$ 1,234.56"
+//	- "$U" before the number: "U" touches the digits -> space: "$U 1,234.56"
+//	   "contains a symbol character" would wrongly give "$U1,234.56"
+//So first find out on which side of the number the currency goes, then test the symbol's character on that side.
+//
+//Note: the placeholder also decides the number of decimals (2), even for currencies that have none, like JPY.
 function placeCurrencySymbol(symbol, amount, options) {
 	const asSymbol	= new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: 'EUR', currencyDisplay: 'narrowSymbol', ...options }).formatToParts(amount)
 	const curIdx	= asSymbol.findIndex(part => part.type === "currency")

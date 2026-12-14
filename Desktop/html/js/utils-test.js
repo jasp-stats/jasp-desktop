@@ -120,6 +120,20 @@ function test_formatMoney() {
 	t(formatMoney('EUR', 1234, false), "€1234", "formatMoney: EUR no grouping when both off");
 	t(formatMoney('EUR', 1234, true), "€1,234", "formatMoney: EUR thousands=true overrides global off");
 	t(formatMoney('EUR', 0, true), "€0", "formatMoney: EUR zero returns €0");
+
+	//The space between symbol and digits is a no-break space (\u00a0); whether there is one depends on the symbol's character that touches the digits (see placeCurrencySymbol)
+	setCurrentLocaleID('en', true);
+	t(formatMoney('BRL', 1234.56, true, 'R$'), "R$1,234.56", "formatMoney: R$ before the number, $ touches the digits: no space");
+	t(formatMoney('UYU', 1234.56, true, '$U'), "$U\u00a01,234.56", "formatMoney: $U before the number, U touches the digits: space");
+	t(formatMoney('SEK', 1234.56, true, 'kr'), "kr\u00a01,234.56", "formatMoney: letters symbol gets a space");
+	t(formatMoney('EUR', -1000, true, '€'), "-€1,000", "formatMoney: symbol after the minus sign, no space");
+
+	setCurrentLocaleID('de', true);
+	t(formatMoney('BRL', 1234.56, true, 'R$'), "1.234,56\u00a0R$", "formatMoney: R$ after the number in de");
+	t(formatMoney('UYU', 1234.56, true, '$U'), "1.234,56\u00a0$U", "formatMoney: $U after the number in de");
+	t(formatMoney('EUR', 1234.56, true, '€'), "1.234,56\u00a0€", "formatMoney: de keeps its pattern space");
+
+	_reset();
 }
 
 // ========== formatNumber ==========
