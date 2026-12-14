@@ -41,17 +41,13 @@ void ImgSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
 		return;
 	}
 
-	if(filePath.indexOf(".png") == -1 && filePath.indexOf(".svg") == -1)
-	{
-		Log::log() << "Url is invalid because it doesnt end in .svg or .png" << std::endl;
-		request->fail(QWebEngineUrlRequestJob::Error::UrlInvalid);
-		return;
-	}
-
-	//So its both correctly identifying a module and refers to a png or svg. Now to load it,
+	//So its both correctly identifying a module and refers to an image. Now to load it,
 	//but only if the requested relative path stays inside the module's install folder:
 	//the URL is untrusted input (the results page renders AI output too), and the old
-	//reconstruction neither filtered ".." nor resolved symlinks.
+	//reconstruction neither filtered ".." nor resolved symlinks. NB: there is deliberately
+	//no substring check on the raw URL here (the old `indexOf(".png")` gate) - it rejected
+	//every non-png/svg image before the real whitelist below could even run, and substring
+	//matching is not path validation.
 	const QString moduleName = filePathElements[0];
 	filePathElements.remove(0);
 	const QString moduleRoot	= tq(DynamicModules::dynMods()->dynamicModuleLowerCased(moduleName)->moduleInstFolder());
@@ -70,9 +66,9 @@ void ImgSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
 		return;
 	}
 
-	if(!SchemeHandlerUtils::endsWithAny(resolved, {".png", ".jpg", ".jpeg", ".svg"}))
+	if(!SchemeHandlerUtils::endsWithAny(resolved, {".png", ".jpg", ".jpeg", ".gif", ".svg"}))
 	{
-		Log::log() << "Url is invalid because it doesnt end in .svg, .png or .jpg" << std::endl;
+		Log::log() << "Url is invalid because it doesnt end in .svg, .png, .jpg or .gif" << std::endl;
 		request->fail(QWebEngineUrlRequestJob::Error::UrlInvalid);
 		return;
 	}
@@ -87,6 +83,8 @@ void ImgSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
 		mime = "image/svg+xml";
 	else if(resolved.endsWith(".jpg", Qt::CaseInsensitive) || resolved.endsWith(".jpeg", Qt::CaseInsensitive))
 		mime = "image/jpeg";
+	else if(resolved.endsWith(".gif", Qt::CaseInsensitive))
+		mime = "image/gif";
 
 	request->reply(mime.toUtf8(), img);
 }
