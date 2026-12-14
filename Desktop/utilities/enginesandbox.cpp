@@ -712,8 +712,15 @@ QString EngineSandbox::renderMacSeatbeltProfile(const SandboxPolicy & policy,
 	sb += QStringLiteral("  (sysctl-name-prefix \"kern.maxproc\")\n");
 	sb += QStringLiteral("  (sysctl-name-prefix \"kern.argmax\")\n");
 	sb += QStringLiteral("  (sysctl-name-prefix \"kern.hostname\")\n");
+	sb += QStringLiteral("  (sysctl-name-prefix \"kern.bootargs\")\n");
+	sb += QStringLiteral("  (sysctl-name-prefix \"kern.osvariant_status\")\n");
+	sb += QStringLiteral("  (sysctl-name-prefix \"kern.osproductversion\")\n");
+	sb += QStringLiteral("  (sysctl-name-prefix \"kern.secure_kernel\")\n");
+	sb += QStringLiteral("  (sysctl-name-prefix \"kern.usrstack\")\n");
 	sb += QStringLiteral("  (sysctl-name-prefix \"machdep.cpu.\")\n");
-	sb += QStringLiteral("  (sysctl-name-prefix \"vm.pagesize\"))\n\n");
+	sb += QStringLiteral("  (sysctl-name-prefix \"machdep.ptrauth_enabled\")\n");
+	sb += QStringLiteral("  (sysctl-name-prefix \"vm.pagesize\")\n");
+	sb += QStringLiteral("  (sysctl-name \"security.mac.lockdown_mode_state\"))\n\n");
 
 	sb += QStringLiteral(";; Strictly minimal Mach services\n");
 	sb += QStringLiteral("(allow mach-lookup\n");
@@ -723,12 +730,29 @@ QString EngineSandbox::renderMacSeatbeltProfile(const SandboxPolicy & policy,
 	sb += QStringLiteral("  (global-name \"com.apple.FontObjectsServer\")\n");
 	sb += QStringLiteral("  (global-name \"com.apple.CoreServices.coreservicesd\"))\n\n");
 
-	sb += QStringLiteral(";; Metadata traversal (required by realpath/getwd/dlopen)\n");
-	sb += QStringLiteral("(allow file-read-metadata)\n\n");
+	sb += QStringLiteral(";; Metadata traversal & executable mapping (required by dyld/realpath/dlopen on macOS 14/15)\n");
+	sb += QStringLiteral("(allow file-read-metadata)\n");
+	sb += QStringLiteral("(allow file-map-executable)\n\n");
 
 	sb += QStringLiteral(";; Read-Only system + R + JASP bundle + modules + RW paths\n");
 	sb += QStringLiteral("(allow file-read*\n");
+	sb += QStringLiteral("  (literal \"/\")\n");
+	sb += QStringLiteral("  (literal \"/bin/sh\")\n");
+	sb += QStringLiteral("  (literal \"/bin/bash\")\n");
+	sb += QStringLiteral("  (literal \"/usr/bin/env\")\n");
+	sb += QStringLiteral("  (literal \"/usr/bin/uname\")\n");
+	sb += QStringLiteral("  (literal \"/usr/bin/which\")\n");
+	for (const QString & lit : extraExecLiterals)
+	{
+		const QString c = canonicalOrAbsolutePath(lit);
+		if (!c.isEmpty())
+			sb += QStringLiteral("  (literal \"%1\")\n").arg(escapeSbplString(c));
+	}
+	if (!engineCanon.isEmpty())
+		sb += QStringLiteral("  (literal \"%1\")\n").arg(escapeSbplString(engineCanon));
 	sb += QStringLiteral("  (subpath \"/System/Library\")\n");
+	sb += QStringLiteral("  (subpath \"/System/Cryptexes\")\n");
+	sb += QStringLiteral("  (subpath \"/System/Volumes/Preboot/Cryptexes\")\n");
 	sb += QStringLiteral("  (subpath \"/usr/lib\")\n");
 	sb += QStringLiteral("  (subpath \"/usr/share\")\n");
 	sb += QStringLiteral("  (subpath \"/Library/Fonts\")\n");
