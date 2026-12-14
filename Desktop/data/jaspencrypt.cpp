@@ -207,14 +207,28 @@ int decrypt(const std::filesystem::path& unencryptedJASPFile, const std::filesys
 
 
 	//extract the crypto and size details from the fileInfo JSON
-	auto extractHelper = [&](unsigned char * buf, uint64_t size,  const std::string name) {
-		std::string tmp = base64::from_base64(fileInfo[name].asString());
+	//The public keys are only present for asymmetric encryption: encrypt() stores "" for
+	//password-based files, and those fields are unused on decrypt in that case. An empty
+	//value therefore means "absent optional field", not corruption - the old '>' check
+	//happened to tolerate that (while also mempcying 32 bytes out of an empty string for
+	//a field that is never read), but '!=' must not turn an absent field into a hard
+	//failure, or no password-encrypted file can be decrypted at all.
+	auto extractHelper = [&](unsigned char * buf, uint64_t size, const std::string name, const bool required = true)
+	{
+		const std::string stored = fileInfo[name].asString();
+		if(stored.empty())
+		{
+			if(required)
+				throw std::runtime_error("File corrupt: " + name + " missing from the file info");
+			return;
+		}
 		//!= and not >: a too-short decode would make the memcpy below read past tmp
+		std::string tmp = base64::from_base64(stored);
 		if(tmp.size() != size) throw std::runtime_error("File corrupt: base64 decode of " + name + " resulted in string of inappropriate length");
 		std::memcpy(buf, tmp.data(), size);
 	};
-	unsigned char read_publickey[crypto_box_PUBLICKEYBYTES]; extractHelper(read_publickey, sizeof read_publickey, "crypt_public_key");
-	unsigned char read_publickey_sender[crypto_box_PUBLICKEYBYTES]; extractHelper(read_publickey_sender, sizeof read_publickey_sender, "crypt_public_key_sender");
+	unsigned char read_publickey[crypto_box_PUBLICKEYBYTES]; extractHelper(read_publickey, sizeof read_publickey, "crypt_public_key", false);
+	unsigned char read_publickey_sender[crypto_box_PUBLICKEYBYTES]; extractHelper(read_publickey_sender, sizeof read_publickey_sender, "crypt_public_key_sender", false);
 	unsigned char encryptionNonce[crypto_box_NONCEBYTES]; extractHelper(encryptionNonce, sizeof encryptionNonce, "crypt_encryption_nonce");
 	unsigned char passwordHashSalt[crypto_pwhash_SALTBYTES]; extractHelper(passwordHashSalt, sizeof passwordHashSalt, "crypt_password_hash_salt");
 	uint64_t infoFormatVersion = fileInfo["format_version"].asUInt64();
@@ -251,6 +265,14 @@ int decrypt(const std::filesystem::path& unencryptedJASPFile, const std::filesys
 	//loader's catch(std::exception&) chain and terminates the whole application.
 	if(ciphertextLength > data.size() - static_header_size - fileInfoSize)
 		throw std::runtime_error("Encrypted file: " + encryptedJASPFile.generic_string() + " is corrupt. Not enough bytes");
+
+	//Defense in depth (dataLength is post-authentication - tampering it breaks the
+	//ciphertext-embedded header hash first, and the hash cannot be re-sealed without
+	//the key - but a bound here keeps an inconsistent file from turning into an
+	//out-of-bounds read below): the decrypted payload is headerHash + dataLength bytes.
+	if(ciphertextLength < crypto_box_MACBYTES + headerHashSize
+	 || dataLength > ciphertextLength - crypto_box_MACBYTES - headerHashSize)
+		throw std::runtime_error("Encrypted file: " + encryptedJASPFile.generic_string() + " is corrupt. Data length does not fit the ciphertext");
 
 	// Decrypt
 	if (crypto_box_open_easy(data.data(), data.data() + static_header_size + fileInfoSize, ciphertextLength, encryptionNonce, publickey, secretkey))

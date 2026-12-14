@@ -73,6 +73,15 @@ identities = {
 if len(set(identities.values())) > 1:
     errors.append("version identities drift: " + ", ".join(f"{k}={v}" for k, v in identities.items()))
 
+# ---- 4. no non-production OSF hosts in the sources -----------------------------
+# The user's Basic auth header rides every OSFNAM request, so a hardcoded staging
+# host in any call site silently ships credentials to a non-production machine.
+# Found live in the 1.0 review: three users/me call sites pointed at
+# staging2-api.osf.io while the login check and all table traffic used api.osf.io.
+for source in sorted(ROOT.glob("Desktop/**/*.cpp")):
+    if "staging" in source.read_text(errors="ignore"):
+        errors.append(f"{source.relative_to(ROOT)}: references a staging OSF host")
+
 if errors:
     print("RELEASE-CONSISTENCY CHECK FAILED:")
     for error in errors:

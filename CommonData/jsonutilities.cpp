@@ -62,7 +62,11 @@ std::string JsonUtilities::removeColumnsFromDragNDropFilterJSONStr(const std::st
 	if(!parseFilterJsonOrKeep(jsonStr, json, "a drag'n'drop filter json (column removal)"))
 		return jsonStr; //Unparseable: do not turn the user's filter definition into "null"
 
-	removeColumnsFromDragNDropFilterJSON(json, columnNames);
+	//NB: the const-ref overload returns a modified COPY (keep-original semantics); this Str
+	//variant must apply the change, so it mutates in place. It used to call the copy-returning
+	//overload and discard the result - renaming/removing a column never updated the filter's
+	//constructorJson at all (filter.cpp's rename/remove callers were silent no-ops).
+	removeColumnsFromDragNDropFilterJSONRef(json, columnNames);
 
 	return json.toStyledString();
 }
@@ -108,7 +112,9 @@ std::string JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(const std:
 	if(!parseFilterJsonOrKeep(jsonStr, json, "a drag'n'drop filter json (column rename)"))
 		return jsonStr; //Unparseable: do not turn the user's filter definition into "null"
 
-	replaceColumnNamesInDragNDropFilterJSON(json, changeNameColumns);
+	//Same as removeColumnsFromDragNDropFilterJSONStr: mutate in place, the copy-returning
+	//overload's result used to be discarded.
+	replaceColumnNamesInDragNDropFilterJSONRef(json, changeNameColumns);
 
 	return json.toStyledString();
 }
