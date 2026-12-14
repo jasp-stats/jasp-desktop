@@ -90,7 +90,7 @@ void Column::dbLoad(int id, bool getValues)
 	int					displayWidthRead	= -1;
 	std::string			oldError			= _error;
 	
-	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels, displayWidthRead, _currencyCode, _timezone);
+	db().columnGetBasicInfo(	_id, _name, _title, _description, _type, _revision, emptyVals, _autoSortByValue, dropLevelsTypeInt, _hasLabels, displayWidthRead, _currencyCode, _timeZone);
 	_displayWidth = displayWidthRead > 0 ? displayWidthRead : -1;
 	db().columnGetComputedInfo(	_id, _analysisId, _invalidated, _codeType, _rCode, _error, _constructorJson, _computeFilter);
 	
@@ -449,14 +449,14 @@ void Column::refreshForCurrencyPreferenceChange()
 
 const QString Column::timezoneQ() const
 {
-	return tq(_timezone);
+	return tq(_timeZone);
 }
 
 void Column::setTimezone(const std::string &timezone)
 {
 	JASPTIMER_SCOPE(Column::setTimezone);
 
-	if(_timezone == timezone)
+	if(_timeZone == timezone)
 		return;
 
 	//A typo in an IANA id would silently read as UTC everywhere (see QColumnUtils::timeZoneFor):
@@ -464,8 +464,8 @@ void Column::setTimezone(const std::string &timezone)
 	if(!timezone.empty())
 		QColumnUtils::timeZoneFor(timezone);	//logs when the id is unknown
 
-	_timezone = timezone;
-	db().columnSetTimezone(_id, _timezone);
+	_timeZone = timezone;
+	db().columnSetTimezone(_id, _timeZone);
 	incRevision();
 
 	emit timezoneChanged();
@@ -840,7 +840,7 @@ double Column::_interpretCellAsType(double number, ValueMarker marker, columnTyp
 		//date = days since 1970-01-01 -> datetime = seconds since 1970-01-01 UTC: the day becomes
 		//midnight *in the column's timezone*, so 2024-01-15 in Europe/Amsterdam lands on
 		//2024-01-14T23:00Z.
-		const QTimeZone zone = QColumnUtils::timeZoneFor(_timezone);
+		const QTimeZone zone = QColumnUtils::timeZoneFor(_timeZone);
 		const QDateTime midnight(QDate(1970, 1, 1).addDays(int(std::llround(number))), QTime(0, 0), zone);
 		return midnight.isValid() ? double(midnight.toSecsSinceEpoch()) : EmptyValues::missingValueDouble;
 	}
@@ -850,7 +850,7 @@ double Column::_interpretCellAsType(double number, ValueMarker marker, columnTyp
 		//datetime = seconds since 1970-01-01 UTC -> date = days since 1970-01-01: the timestamp is
 		//shifted into the column's timezone *first* and truncated there, so 2024-01-16T00:30 in
 		//Europe/Amsterdam (23:30 UTC on the 15th) becomes the 16th.
-		const QTimeZone zone = QColumnUtils::timeZoneFor(_timezone);
+		const QTimeZone zone = QColumnUtils::timeZoneFor(_timeZone);
 		const QDateTime stamp = QDateTime::fromSecsSinceEpoch(int64_t(std::floor(number)), zone);
 		return stamp.isValid() ? double(stamp.date().toJulianDay() - 2440588) : EmptyValues::missingValueDouble;
 	}
@@ -864,8 +864,8 @@ bool Column::_parseStoredStringForType(const std::string & raw, columnType newTy
 	switch(newType)
 	{
 	case columnType::currency:	return ColumnUtils::getCurrencyValue(raw, _currencyCode, parsed, readNumbersAs);
-	case columnType::date:		return ColumnUtils::getDateValue(raw, parsed, false, _timezone);
-	case columnType::datetime:	return ColumnUtils::getDateValue(raw, parsed, true,  _timezone);
+	case columnType::date:		return ColumnUtils::getDateValue(raw, parsed, false, _timeZone);
+	case columnType::datetime:	return ColumnUtils::getDateValue(raw, parsed, true,  _timeZone);
 	default:					return false;
 	}
 }
@@ -1304,7 +1304,7 @@ Filter * shown = data()->shownFilter();
 				continue; //empty or already a canonical number
 			
 			const bool ok = colType == columnType::currency	?	ColumnUtils::getCurrencyValue(value, _currencyCode, parsed)
-								:									ColumnUtils::getDateValue(value, parsed, colType == columnType::datetime, _timezone);
+								:									ColumnUtils::getDateValue(value, parsed, colType == columnType::datetime, _timeZone);
 			
 			value = ok ? ColumnUtils::doubleToStringMaxPrec(parsed, false) : "";
 		}
@@ -2051,8 +2051,8 @@ std::string Column::doubleToDisplayString(double dbl, bool fancyEmptyValue, bool
 	switch(renderAs)
 	{
 	case columnType::currency:		return ColumnUtils::currencyString(dbl, ColumnUtils::currencySymbolForCode(_currencyCode), sepas);
-	case columnType::date:			return ColumnUtils::dateToString(dbl, false, _timezone, sepas);
-	case columnType::datetime:		return ColumnUtils::dateToString(dbl, true,  _timezone, sepas);
+	case columnType::date:			return ColumnUtils::dateToString(dbl, false, _timeZone, sepas);
+	case columnType::datetime:		return ColumnUtils::dateToString(dbl, true,  _timeZone, sepas);
 	default:						break;
 	}
 
@@ -2591,8 +2591,8 @@ bool Column::setStringValue(size_t row, const std::string & userEntered, const s
 	{
 		double	typeValue		= EmptyValues::missingValueDouble;
 		bool	parsedAsType	= _type == columnType::currency ?	ColumnUtils::getCurrencyValue(userEntered, _currencyCode, typeValue)
-									: _type == columnType::date ?		ColumnUtils::getDateValue(userEntered, typeValue, false, _timezone)
-																		:	ColumnUtils::getDateValue(userEntered, typeValue, true,  _timezone);
+									: _type == columnType::date ?		ColumnUtils::getDateValue(userEntered, typeValue, false, _timeZone)
+																		:	ColumnUtils::getDateValue(userEntered, typeValue, true,  _timeZone);
 
 		if(parsedAsType && !isEmptyValue(typeValue))
 		{
@@ -3449,7 +3449,7 @@ Json::Value Column::serialize() const
 	json["error"]			= _error;
 	json["type"]			= int(_type);
 	json["currencyCode"]	= _currencyCode;
-	json["timezone"]		= _timezone;
+	json["timezone"]		= _timeZone;
 
 	Json::Value jsonInts(Json::arrayValue);
 	for (int i : _ints)
