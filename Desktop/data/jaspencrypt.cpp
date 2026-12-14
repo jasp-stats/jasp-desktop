@@ -184,7 +184,10 @@ int decrypt(const std::filesystem::path& unencryptedJASPFile, const std::filesys
 
 
 	//read the fileInfo JSON
-	if(data.size() > static_header_size + fileInfoSize) {
+	//fileInfoSize comes straight from the header (attacker-controlled uint64): the old
+	//`data.size() > static_header_size + fileInfoSize` could overflow past the check.
+	//data.size() >= static_header_size is already guaranteed above.
+	if(fileInfoSize <= data.size() - static_header_size) {
 		auto fileInfoStr = std::string_view(reinterpret_cast<char*>(data.data() + static_header_size), fileInfoSize);
 
 		Json::CharReaderBuilder builder;
@@ -206,7 +209,8 @@ int decrypt(const std::filesystem::path& unencryptedJASPFile, const std::filesys
 	//extract the crypto and size details from the fileInfo JSON
 	auto extractHelper = [&](unsigned char * buf, uint64_t size,  const std::string name) {
 		std::string tmp = base64::from_base64(fileInfo[name].asString());
-		if(tmp.size() > size) throw std::runtime_error("File corrupt: base64 decode of " + name + " resulted in string of inappropriate length");
+		//!= and not >: a too-short decode would make the memcpy below read past tmp
+		if(tmp.size() != size) throw std::runtime_error("File corrupt: base64 decode of " + name + " resulted in string of inappropriate length");
 		std::memcpy(buf, tmp.data(), size);
 	};
 	unsigned char read_publickey[crypto_box_PUBLICKEYBYTES]; extractHelper(read_publickey, sizeof read_publickey, "crypt_public_key");
@@ -242,8 +246,11 @@ int decrypt(const std::filesystem::path& unencryptedJASPFile, const std::filesys
         responsePasswordSalt = base64::to_base64(std::string_view(reinterpret_cast<char*>(&passwordHashSalt), sizeof passwordHashSalt));
     }
 
-	if(data.size() < + static_header_size + fileInfoSize + ciphertextLength)
-		throw("Encrypted file: " + encryptedJASPFile.generic_string() + " is corrupt. Not enough bytes");
+	//ciphertextLength is also attacker-controlled: overflow-safe bounds check. And a
+	//std::runtime_error, not a thrown string literal - the latter is not caught by the
+	//loader's catch(std::exception&) chain and terminates the whole application.
+	if(ciphertextLength > data.size() - static_header_size - fileInfoSize)
+		throw std::runtime_error("Encrypted file: " + encryptedJASPFile.generic_string() + " is corrupt. Not enough bytes");
 
 	// Decrypt
 	if (crypto_box_open_easy(data.data(), data.data() + static_header_size + fileInfoSize, ciphertextLength, encryptionNonce, publickey, secretkey))
