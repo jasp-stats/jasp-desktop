@@ -171,7 +171,7 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			const std::string	&	title()					const	{ return _title.empty() ? _name : _title;	}
 			const std::string	&	currencyCode()			const	{ return _currencyCode;		}
 			const QString			currencyCodeQ()			const;
-			const std::string	&	timezone()				const	{ return _timezone;			}
+			const std::string	&	timezone()				const	{ return _timeZone;			}
 			const QString			timezoneQ()				const;
 			const std::string	&	error()					const	{ return _error;			}
 			const QString			errorQ()				const;
@@ -410,7 +410,7 @@ private:
 									_title,
 									_description,
 									_currencyCode,
-									_timezone,
+									_timeZone,
 									_error,
 									_rCode,
 									_computeFilter				= "";
