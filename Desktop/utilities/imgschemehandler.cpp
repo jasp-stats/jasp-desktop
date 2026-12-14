@@ -6,6 +6,7 @@
 #include <QIODevice>
 #include "modules/dynamicmodules.h"
 #include "log.h"
+#include "schemehandlerutils.h"
 
 using namespace Modules;
 
@@ -47,20 +48,45 @@ void ImgSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
 		return;
 	}
 
-	//So its both correctly identifying a module and refers to a png or svg. Now to load it
+	//So its both correctly identifying a module and refers to a png or svg. Now to load it,
+	//but only if the requested relative path stays inside the module's install folder:
+	//the URL is untrusted input (the results page renders AI output too), and the old
+	//reconstruction neither filtered ".." nor resolved symlinks.
 	const QString moduleName = filePathElements[0];
 	filePathElements.remove(0);
-	filePath =  tq(DynamicModules::dynMods()->dynamicModuleLowerCased(moduleName)->moduleInstFolder()) + filePathElements.join(QDir::separator());
+	const QString moduleRoot	= tq(DynamicModules::dynMods()->dynamicModuleLowerCased(moduleName)->moduleInstFolder());
+	const QString resolved		= SchemeHandlerUtils::containedPathUnderRoot(moduleRoot, filePathElements.join('/'));
 
-	Log::log() << "Is img from module " << moduleName << " and reconstructed imgpath is: " << filePath << std::endl;
+	if(resolved.isEmpty())
+	{
+		Log::log() << "Url is invalid because it escapes the module folder" << std::endl;
+		request->fail(QWebEngineUrlRequestJob::Error::UrlInvalid);
+		return;
+	}
 
-	QFile * img = new QFile(filePath, request);
-	if(!img->exists())
-		{
-			request->fail(QWebEngineUrlRequestJob::Error::UrlNotFound);
-			return;
-		}
+	if(!QFile::exists(resolved))
+	{
+		request->fail(QWebEngineUrlRequestJob::Error::UrlNotFound);
+		return;
+	}
+
+	if(!SchemeHandlerUtils::endsWithAny(resolved, {".png", ".jpg", ".jpeg", ".svg"}))
+	{
+		Log::log() << "Url is invalid because it doesnt end in .svg, .png or .jpg" << std::endl;
+		request->fail(QWebEngineUrlRequestJob::Error::UrlInvalid);
+		return;
+	}
+
+	Log::log() << "Is img from module " << moduleName << " and resolved imgpath is: " << resolved << std::endl;
+
+	QFile * img = new QFile(resolved, request);
 	img->open(QIODevice::ReadOnly);
 
-	request->reply(filePath.indexOf(".png") != -1 ? "image/png" : "image/svg", img);
+	QString mime = "image/png";
+	if(resolved.endsWith(".svg", Qt::CaseInsensitive))
+		mime = "image/svg+xml";
+	else if(resolved.endsWith(".jpg", Qt::CaseInsensitive) || resolved.endsWith(".jpeg", Qt::CaseInsensitive))
+		mime = "image/jpeg";
+
+	request->reply(mime.toUtf8(), img);
 }
