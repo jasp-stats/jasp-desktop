@@ -2451,7 +2451,17 @@ void MainWindow::qmlLoaded()
 	Log::log() << "MainWindow::qmlLoaded()" << std::endl;
 	emit qmlLoadedChanged();
 
-	QTimer::singleShot(0, this, &MainWindow::offerOldModulesCleanup);
+	QTimer::singleShot(0, this, [this]()
+	{
+		//Never in test/batch modes: the editing tests drive a real MainWindow with QML and
+		//would hang on the modal dialog until their timeout kills the whole test run.
+		if(_batchRunning || backendlessTestMode() || noEngineTestMode()
+		 || resultXmlCompare::compareResults::theOne()->testMode()
+		 || QCoreApplication::applicationName() == "JASPTest")
+			return;
+
+		offerOldModulesCleanup();
+	});
 
 	if(!_openOnLoadDbJson.isNull())
 		QTimer::singleShot(0, this, &MainWindow::_openDbJson);
