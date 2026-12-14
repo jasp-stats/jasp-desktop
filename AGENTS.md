@@ -14,6 +14,8 @@ Add `-DINSTALL_R_MODULES=OFF` to skip building R modules (much faster build, but
 - Use the existing `build/` directory — it is already configured.
 - Re-run `cmake build/` after adding new `.cpp`/`.h` files (CMake uses `GLOB_RECURSE` in `CommonData/CMakeLists.txt`).
 - `librt` is auto-detected and linked by `Tools/CMake/Libraries.cmake`.
+- The xlsx importer needs the jasp-stats freexl fork (`2.0.99.cci.20261210` = `0c1f159`, the conan pin): a distro freexl 2.0.0 silently returns *nothing* for `inlineStr` cells (column names and text columns vanish) and misses builtin date/time numFmts 14/22/19. Ubuntu CI builds the fork into `/usr/local` (already preferred by the find); a dev box without conan/sudo uses `-DFREEXL_ROOT=<prefix>` — configure warns when the found freexl is older than 2.1.0. The `CurrencyDateTime` golden in `Tests/TestLibrary/excel` is the canary for a mislink.
+- `testDataImport` auto-creates a missing golden from current behavior — deleting a golden and committing the resulting diff is the accepted re-baseline flow, but regenerating an *existing* golden means the import changed: triage against the file's raw content (xlsx: unzip and read the sheet XML) before committing, or you commit a regression as a "refresh".
 - Engine binary lands in `build/Desktop/` alongside the `JASP` executable.
 
 ## Tests
