@@ -2052,7 +2052,34 @@ void MainWindow::registerRpcHandlers()
 	   return response;
 	});
 
-	Log::log() << "[RPC] Registered data_load, data_load_status, and data_info handlers." << std::endl;
+	// --- data_close ---
+	disp->registerMethodByName("data_close", [resolveDataSet](const Json::Value& params) -> Json::Value
+	{
+		Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr;
+		DataSet * ds = resolveDataSet(params);
+
+		if (!ws || !ds)
+			return JaspRpcDispatcher::errorResult("No dataset to close (workspace empty or dataSetId unknown)");
+
+		//Mirror the UI's tab-close path exactly: deleteShownDataSet tears down the shown
+		//dataset completely (computed-dataset dependents get their input cleared with an
+		//error, sqlite tables are deleted, the undo stack reset, the memory freed). For a
+		//background dataset: select it first, exactly like the user clicking its tab.
+		//Automation closes deliberately, so there is no confirmation dialog here - the
+		//UI's red-cross button keeps asking.
+		if (ds != ws->shownDataSet())
+			ws->setShownDataSet(ds);
+
+		const int closedId = ds->id();
+		ws->deleteShownDataSet();
+		AgentStateTracker::notifyDataObserved();
+
+		Json::Value response = JaspRpcDispatcher::successResult();
+		response["closedDataSetId"] = closedId;
+		return response;
+	});
+
+	Log::log() << "[RPC] Registered data_load, data_load_status, data_info, and data_close handlers." << std::endl;
 }
 
 bool MainWindow::startDetached(const QString & applicationPath, const QStringList & args) const
