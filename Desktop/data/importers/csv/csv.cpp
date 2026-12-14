@@ -424,6 +424,11 @@ void CSV::determineNumRows()
 
 		if (i >= _utf8BufferEndPos - 1)
 		{
+			//Both ends must be reset: readUtf8 moves the "unconsumed" [startPos, endPos)
+			//window to the buffer front and sets endPos to its length - with only endPos
+			//reset the length went negative and the subsequent conversion wrote at
+			//_utf8Buffer[negative] (ASAN-fatal OOB write; found by the leak diagnosis).
+			_utf8BufferStartPos = 0;
 			_utf8BufferEndPos = 0;
 			bool success = readUtf8();
 			if (success)
