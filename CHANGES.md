@@ -13,7 +13,7 @@ New Features and improvements:
   - Multiple datasets in one workspace, with per-dataset filters and analyses that can bind to any of them
       - Dataset construction recipes: long-to-wide, wide-to-long and merge
   - The Data Library ships from the module bundles
-  - Screen reader support for the results page
+  - Screen reader support greatly expanded, still missing from results until qt merges our fix.
   - The agent API (JSON-RPC/MCP) is stable and documented (Resources/JASP_RPC.json)
   - Full-regression testmode: verification-project golden comparison, data-library check and one orchestrator
   - R 4.6.2 and JAGS 5.0.3
