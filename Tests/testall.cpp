@@ -2005,6 +2005,88 @@ void TestAll::testSyncKeepsUserColumnMetadata()
 	QCOMPARE(stamp->timezone(),			std::string("UTC"));
 }
 
+///numberAt used to return the raw stored number without marker interpretation, so the sync
+///comparator compared a file's type-parsed text against the wrong unit for any cross-unit column:
+///a datetime column flipped to date was flagged changed on every sync of an unchanged file, and
+///the resulting re-store rewrote the Seconds markers as Days - destroying the time component
+///permanently (flipping back gave midnights). The fix: numberAt interprets like every other read
+///(getValue, dataAsRDoubles, the row sorter), so the sync sees the same number they see, flags
+///nothing and rewrites nothing.
+void TestAll::testSyncKeepsCrossUnitMarkers()
+{
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	_pkg		= new DataSetPackage(this);
+	_importer	= new CSVImporter(false);
+
+	auto	previewPicked	= csvPreviewPicked(QLocale(QLocale::English, QLocale::UnitedStates));
+
+	const QString csvPath = _testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv");
+
+	_importer->loadDataSet(fq(csvPath), _pkg->createDataSet(), [](int){});
+
+	Column * stamp = _pkg->dataSet()->column("Stamp");
+	Column * when	= _pkg->dataSet()->column("When");
+	QCOMPARE(stamp->type(), columnType::datetime);
+	QCOMPARE(when->type(),	columnType::date);
+
+	//datetime -> date: the display truncates, the Seconds markers stay in storage (a metadata flip
+	//rewrites nothing)
+	QCOMPARE(stamp->changeType(columnType::date), columnTypeChangeResult::changed);
+	QCOMPARE(tq(stamp->getValue(0)), QString("2024-01-15"));
+	QCOMPARE(stamp->markers()[0], ValueMarker::Seconds);
+
+	//MainWindow asks the user whether to synchronise, here the answer is always yes
+	QMetaObject::Connection syncing = connect(_pkg, &DataSetPackage::checkDoSync, this, []{ return true; });
+	auto stopSyncing = qScopeGuard([syncing]{ disconnect(syncing); });
+
+	QSignalSpy changed(_pkg, &DataSetPackage::datasetChanged);
+
+	CSVImporter syncer(false);
+	syncer.syncDataSet(fq(csvPath), _pkg->dataSet(), [](int){});
+
+	//The unchanged file flags nothing: the file's date-parsed text (days) equals what the column's
+	//type makes of the stored seconds (midnight-truncated days) - and so nothing is re-stored
+	QCOMPARE(changed.count(), 1);
+	QVERIFY2(changed[0][1].toStringList().isEmpty(), qPrintable("these columns count as changed: " + changed[0][1].toStringList().join(", ")));
+	QCOMPARE(stamp->markers()[0], ValueMarker::Seconds);
+
+	//And the flip back restores exactly what was there: the times were never destroyed
+	QCOMPARE(stamp->changeType(columnType::datetime), columnTypeChangeResult::changed);
+	QCOMPARE(tq(stamp->getValue(0)), QString("2024-01-15 10:30:00"));
+
+	//The other direction: date -> datetime, same deal - the Days markers survive the sync
+	QCOMPARE(when->changeType(columnType::datetime), columnTypeChangeResult::changed);
+	QCOMPARE(tq(when->getValue(0)), QString("2024-01-15 00:00:00"));	//midnight-that-day
+	QCOMPARE(when->markers()[0], ValueMarker::Days);
+
+	QSignalSpy changedAgain(_pkg, &DataSetPackage::datasetChanged);
+	syncer.syncDataSet(fq(csvPath), _pkg->dataSet(), [](int){});
+	QCOMPARE(changedAgain.count(), 1);
+	QVERIFY2(changedAgain[0][1].toStringList().isEmpty(), qPrintable("these columns count as changed: " + changedAgain[0][1].toStringList().join(", ")));
+	QCOMPARE(when->markers()[0], ValueMarker::Days);
+	QCOMPARE(when->changeType(columnType::date), columnTypeChangeResult::changed);
+	QCOMPARE(tq(when->getValue(0)), QString("2024-01-15"));
+
+	//The labeled branch of numberAt interprets too: a label's numeric original carries the
+	//label-side marker (the sibling of the value-storage marker), so a Days label under a
+	//datetime column reads as midnight-that-day, not as the raw 19737 days.
+	Column * labeled = _pkg->dataSet()->createColumn("labeledNumberAt", columnType::date);
+	QVERIFY(labeled);
+	labeled->setRowCount(_pkg->dataSet()->rowCount());
+	const int daysIntsId = labeled->labelsAdd(std::string("19737"), std::string("19737"));
+	QVERIFY(daysIntsId != -1);
+	labeled->setHasLabels(true);
+	QVERIFY(labeled->setValue(0, daysIntsId, false));
+	QCOMPARE(labeled->labelByIntsId(daysIntsId)->marker(), ValueMarker::Days);
+	QCOMPARE(labeled->changeType(columnType::datetime), columnTypeChangeResult::changed);
+
+	double number = 0;
+	QVERIFY(labeled->numberAt(0, number));
+	QCOMPARE(number, 19737.0 * 86400.0);
+}
+
 ///The delimiter and locale of a csv hold for a single load or sync, also one that fails: left behind, the next csv opened
 ///would not show its preview but be split with that delimiter (see DesktopCommunicator::askCsvDelimiter)
 void TestAll::testFailedLoadOrSyncForgetsCsvChoices()

@@ -186,7 +186,7 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			const intvec		&	ints()					const	{ return _ints; }
 			const doublevec		&	dbls()					const	{ return _dbls; }
 			const std::vector<ValueMarker> & markers()			const	{ return _markers; } ///< parallel to _dbls/_strs; only meaningful where dbls()[row] != NaN (storage v2)
-			bool					numberAt(size_t row, double & number)	const;	///< The number row holds, false when it holds text or nothing
+			bool					numberAt(size_t row, double & number)	const;	///< The number row holds as this column's type reads it (storage v2: cross-unit markers convert, exactly like every other read), false when it holds text or nothing
 			const stringvec		&	strs()					const	{ return _strs;	}
 			
 			struct	Cell																				///< One place that reads the value-storage tri-array (storage v2): the marker is only meaningful when number is not NaN, in which case text is empty. Text rows keep marker Plain (unused there).

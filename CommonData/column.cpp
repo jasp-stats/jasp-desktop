@@ -3187,12 +3187,17 @@ void Column::deleteLabelManually(int labelIndex)
 
 bool Column::numberAt(size_t row, double & number) const
 {
+	//Storage v2 (interpretation at read): the number a row holds is what this column's type makes
+	//of the stored cell - a cross-unit marked cell converts (##days## under a datetime column is
+	//midnight-that-day, #seconds# under a date column truncates there), exactly like getValue,
+	//dataAsRDoubles and the row sorter read it. The one caller compares a file's type-parsed text
+	//against this, so a sync must see the same number every other reader sees.
 	if(!_hasLabels)
 	{
 		if(row >= _dbls.size())
 			return false;
 
-		number = _dbls[row];
+		number = _interpretCellAsType(_dbls[row], row < _markers.size() ? _markers[row] : ValueMarker::Plain, _type);
 		return (row >= _strs.size() || _strs[row].empty()) && !isEmptyValue(number);
 	}
 
@@ -3205,7 +3210,7 @@ bool Column::numberAt(size_t row, double & number) const
 	if(!label || label->isEmptyValue() || !label->originalValue().isNumeric())
 		return false;
 
-	number = label->originalValue().asDouble();
+	number = _interpretCellAsType(label->originalValueAsDouble(), label->marker(), _type);
 	return !isEmptyValue(number);
 }
 
