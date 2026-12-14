@@ -30,6 +30,9 @@
 #ifdef __linux__
 #include "utilities/linuxsandboxmanager.h"
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include "utilities/macsandboxmanager.h"
+#include <unistd.h>
 #endif
 
 class TestSandbox : public QObject
@@ -50,6 +53,15 @@ private slots:
 	void testLinuxLiveNetworkExfiltrationBlocked();
 	void testLinuxLiveProcAndSignalIsolation();
 	void testLinuxLiveEnvSecretScrubbing();
+#endif
+
+#ifdef __APPLE__
+	void testMacProbeActive();
+	void testMacLiveFilesystemConfinement();
+	void testMacLiveXpcBypassBlocked();
+	void testMacLiveNetworkExfiltrationBlocked();
+	void testMacLiveSignalIsolation();
+	void testMacLiveEnvSecretScrubbing();
 #endif
 };
 
@@ -439,6 +451,204 @@ void TestSandbox::testLinuxLiveEnvSecretScrubbing()
 }
 
 #endif // __linux__
+
+#ifdef __APPLE__
+
+namespace
+{
+
+int runMacSandboxedSh(const SandboxPolicy & policy, const QString & script, QString * stdoutOut = nullptr, QString * stderrOut = nullptr)
+{
+	QProcess proc;
+	proc.setWorkingDirectory(policy.cwd.isEmpty() ? policy.runnerTmp : policy.cwd);
+	if (!policy.cleanEnv.isEmpty())
+		proc.setProcessEnvironment(policy.cleanEnv);
+
+	if (!MacSandboxManager::launchSandboxedEngine(&proc, QStringLiteral("/bin/sh"), { QStringLiteral("-c"), script }, policy))
+		return -999;
+
+	if (!proc.waitForFinished(5000))
+	{
+		proc.kill();
+		proc.waitForFinished(1000);
+		return -998;
+	}
+	if (stdoutOut)
+		*stdoutOut = QString::fromUtf8(proc.readAllStandardOutput());
+	if (stderrOut)
+		*stderrOut = QString::fromUtf8(proc.readAllStandardError());
+
+	return proc.exitStatus() == QProcess::NormalExit ? proc.exitCode() : -997;
+}
+
+} // namespace
+
+void TestSandbox::testMacProbeActive()
+{
+	const SandboxStatus status = MacSandboxManager::probe();
+	QCOMPARE(status.backend, QStringLiteral("macos_seatbelt"));
+	QCOMPARE(status.state, SandboxState::Active);
+	QVERIFY(status.enforced.contains(QStringLiteral("fs_allowlist")));
+	QVERIFY(status.enforced.contains(QStringLiteral("net_deny")));
+	QVERIFY(status.enforced.contains(QStringLiteral("ipc_scope")));
+	QVERIFY(status.enforced.contains(QStringLiteral("signal_scope")));
+}
+
+void TestSandbox::testMacLiveFilesystemConfinement()
+{
+	QTemporaryDir base;
+	QVERIFY(base.isValid());
+
+	const QString roDir      = base.filePath(QStringLiteral("ro_mod"));
+	const QString rwDir      = base.filePath(QStringLiteral("rw_work"));
+	const QString outsideDir = base.filePath(QStringLiteral("secret_outside"));
+	QVERIFY(QDir().mkpath(roDir));
+	QVERIFY(QDir().mkpath(rwDir));
+	QVERIFY(QDir().mkpath(outsideDir));
+
+	{
+		QFile f(roDir + QStringLiteral("/data.txt"));
+		QVERIFY(f.open(QIODevice::WriteOnly));
+		f.write("ro-content");
+	}
+	{
+		QFile f(outsideDir + QStringLiteral("/canary.txt"));
+		QVERIFY(f.open(QIODevice::WriteOnly));
+		f.write("TOP-SECRET-CANARY");
+	}
+
+	SandboxPolicy policy;
+	policy.roPaths    = { roDir, QStringLiteral("/bin") };
+	policy.rwPaths    = { rwDir };
+	policy.runnerTmp  = rwDir;
+	policy.runnerHome = rwDir;
+	policy.cwd        = rwDir;
+
+	// 1. Outside canary read MUST FAIL (both shell and subprocess /bin/cat)
+	QString out;
+	int rc = runMacSandboxedSh(policy, QStringLiteral("/bin/cat '%1/canary.txt'").arg(outsideDir), &out);
+	QVERIFY2(rc != 0, "Sandboxed macOS child must not read outside canary");
+	QVERIFY(!out.contains(QStringLiteral("TOP-SECRET-CANARY")));
+
+	// 2. Outside write MUST FAIL
+	const QString outsideWrite = outsideDir + QStringLiteral("/pwned.txt");
+	rc = runMacSandboxedSh(policy, QStringLiteral("echo pwned > '%1'").arg(outsideWrite));
+	QVERIFY(rc != 0);
+	QVERIFY(!QFile::exists(outsideWrite));
+
+	// 3. RO dir read SUCCEEDS; RO dir write MUST FAIL
+	out.clear();
+	rc = runMacSandboxedSh(policy, QStringLiteral("/bin/cat '%1/data.txt'").arg(roDir), &out);
+	QCOMPARE(rc, 0);
+	QCOMPARE(out, QStringLiteral("ro-content"));
+
+	const QString roWrite = roDir + QStringLiteral("/tamper.txt");
+	rc = runMacSandboxedSh(policy, QStringLiteral("echo tamper > '%1'").arg(roWrite));
+	QVERIFY(rc != 0);
+	QVERIFY(!QFile::exists(roWrite));
+
+	// 4. RW dir write + readback SUCCEEDS
+	out.clear();
+	const QString rwFile = rwDir + QStringLiteral("/ok.txt");
+	rc = runMacSandboxedSh(policy, QStringLiteral("printf 'hello-rw' > '%1' && /bin/cat '%1'").arg(rwFile), &out);
+	QCOMPARE(rc, 0);
+	QCOMPARE(out, QStringLiteral("hello-rw"));
+}
+
+void TestSandbox::testMacLiveXpcBypassBlocked()
+{
+	QTemporaryDir rwDir;
+	QVERIFY(rwDir.isValid());
+
+	SandboxPolicy policy;
+	policy.rwPaths    = { rwDir.path() };
+	policy.runnerTmp  = rwDir.path();
+	policy.runnerHome = rwDir.path();
+	policy.cwd        = rwDir.path();
+
+	// Both /usr/bin/open (LaunchServices) and /usr/bin/pbpaste (Pasteboard) MUST FAIL
+	int rcOpen = runMacSandboxedSh(policy, QStringLiteral("/usr/bin/open https://example.com"));
+	QVERIFY2(rcOpen != 0, "/usr/bin/open must be blocked by strict (deny default) Seatbelt");
+
+	int rcPaste = runMacSandboxedSh(policy, QStringLiteral("/usr/bin/pbpaste"));
+	QVERIFY2(rcPaste != 0, "/usr/bin/pbpaste must be blocked by strict (deny default) Seatbelt");
+}
+
+void TestSandbox::testMacLiveNetworkExfiltrationBlocked()
+{
+	QTemporaryDir rwDir;
+	QVERIFY(rwDir.isValid());
+
+	QTcpServer tcpServer;
+	QVERIFY(tcpServer.listen(QHostAddress::LocalHost, 0));
+	const quint16 tcpPort = tcpServer.serverPort();
+	int tcpConnections = 0;
+	QObject::connect(&tcpServer, &QTcpServer::newConnection, [&]() { ++tcpConnections; });
+
+	QUdpSocket udpServer;
+	QVERIFY(udpServer.bind(QHostAddress::LocalHost, 0));
+	const quint16 udpPort = udpServer.localPort();
+
+	SandboxPolicy policy;
+	policy.allowNetwork = false;
+	policy.roPaths      = { QStringLiteral("/usr/bin") };
+	policy.rwPaths      = { rwDir.path() };
+	policy.runnerTmp    = rwDir.path();
+	policy.runnerHome   = rwDir.path();
+	policy.cwd          = rwDir.path();
+
+	// TCP connect to localhost listener MUST fail and deliver 0 connections
+	const int rcTcp = runMacSandboxedSh(policy, QStringLiteral("/usr/bin/nc -z -w 1 127.0.0.1 %1").arg(tcpPort));
+	QVERIFY2(rcTcp != 0, "TCP connect to 127.0.0.1 must be blocked by Seatbelt");
+
+	// UDP send to localhost listener MUST fail and deliver 0 datagrams
+	const int rcUdp = runMacSandboxedSh(policy, QStringLiteral("printf exfil | /usr/bin/nc -u -w 1 127.0.0.1 %1").arg(udpPort));
+	QVERIFY2(rcUdp != 0, "UDP send to 127.0.0.1 must be blocked by Seatbelt");
+
+	QCoreApplication::processEvents();
+	QCOMPARE(tcpConnections, 0);
+	QVERIFY(!udpServer.hasPendingDatagrams());
+}
+
+void TestSandbox::testMacLiveSignalIsolation()
+{
+	QTemporaryDir rwDir;
+	QVERIFY(rwDir.isValid());
+
+	SandboxPolicy policy;
+	policy.rwPaths    = { rwDir.path() };
+	policy.runnerTmp  = rwDir.path();
+	policy.runnerHome = rwDir.path();
+	policy.cwd        = rwDir.path();
+
+	const pid_t myPid = ::getpid();
+	const int rc = runMacSandboxedSh(policy, QStringLiteral("kill -0 %1").arg(myPid));
+	QVERIFY2(rc != 0, "Sandboxed macOS child must not signal parent outside same-sandbox");
+}
+
+void TestSandbox::testMacLiveEnvSecretScrubbing()
+{
+	QTemporaryDir rwDir;
+	QVERIFY(rwDir.isValid());
+
+	QProcessEnvironment host = QProcessEnvironment::systemEnvironment();
+	host.insert(QStringLiteral("AWS_SECRET_ACCESS_KEY"), QStringLiteral("live-secret-aws"));
+	host.insert(QStringLiteral("GITHUB_PAT"), QStringLiteral("ghp_live_secret"));
+
+	SandboxPolicy policy;
+	policy.rwPaths    = { rwDir.path() };
+	policy.runnerTmp  = rwDir.path();
+	policy.runnerHome = rwDir.path();
+	policy.cwd        = rwDir.path();
+	policy.cleanEnv   = ProcessHelper::buildCleanEngineEnvironment(host, rwDir.path(), rwDir.path());
+
+	QString out;
+	const int rc = runMacSandboxedSh(policy, QStringLiteral("printf '%s|%s' \"$AWS_SECRET_ACCESS_KEY\" \"$GITHUB_PAT\""), &out);
+	QCOMPARE(rc, 0);
+	QCOMPARE(out, QStringLiteral("|"));
+}
+
+#endif // __APPLE__
 
 QTEST_MAIN(TestSandbox)
 #include "testsandbox.moc"
