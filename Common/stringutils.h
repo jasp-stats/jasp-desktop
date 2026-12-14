@@ -128,6 +128,120 @@ public:
 		return input;
 	}
 
+	///Sanitize a string that will be interpolated into the results page as HTML.
+	///
+	///Content arriving here is user data (column names, factor levels, option values
+	///echoed in error messages) mixed with intentional inline markup from the analysis.
+	///Everything that looks like a tag but is not whitelisted is removed: executable or
+	///hostile containers (script, style, iframe, ...) lose their content as well, any
+	///other unknown tag is unwrapped so its text survives. Whitelisted tags pass through
+	///with their attributes stripped - the results page builds its own trusted,
+	///attribute-carrying markup (number-formatting spans/sups, the η²ₚ construction)
+	///after this point, so nothing of that needs to be allowed here.
+	///
+	///Bare "<" (as in "a < b") is left alone - HTML5 renders a '<' not followed by a
+	///letter as literal text - and entities like "&nbsp;" coming from R are untouched:
+	///they are text, not tags. Tags are compared case-insensitively.
+	inline static std::string sanitizeResultsHtmlFragment(std::string input)
+	{
+		static const std::set<std::string> allowedTags = { "sub", "sup", "small", "b", "i", "em", "strong", "u", "br", "span" };
+		static const std::set<std::string> droppedWithContent = { "script", "style", "iframe", "object", "embed", "applet", "template", "noscript", "svg", "math" };
+
+		const auto lower = [](std::string s)
+		{
+			std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+			return s;
+		};
+
+		std::string out;
+		out.reserve(input.size());
+
+		size_t pos = 0;
+		while (pos < input.size())
+		{
+			const size_t tagStart = input.find('<', pos);
+
+			if (tagStart == std::string::npos)
+			{
+				out.append(input, pos, std::string::npos); //pure text to the end
+				break;
+			}
+
+			out.append(input, pos, tagStart - pos); //text before the tag, verbatim
+
+			const size_t tagEnd = input.find('>', tagStart);
+
+			if (tagEnd == std::string::npos) //no '>' anymore: the '<' can only be literal text
+			{
+				out += "&lt;";
+				pos = tagStart + 1;
+				continue;
+			}
+
+			std::string tag = lower(input.substr(tagStart + 1, tagEnd - tagStart - 1));
+
+			const bool closing = !tag.empty() && tag.front() == '/';
+			if (closing)
+				tag.erase(0, 1);
+
+			//HTML5: a '<' not followed by a letter (or '/' for a closer) is literal text,
+			//not a tag - "a < b > c" must survive intact. Comments/doctype ('!') and
+			//processing instructions ('?') have no business in results content and render
+			//literally as well.
+			if (tag.empty() || (!std::isalpha(static_cast<unsigned char>(tag.front())) && tag.front() != '/'))
+			{
+				out += "&lt;";
+				pos = tagStart + 1;
+				continue;
+			}
+
+			//name = tag up to the first separator (attributes and the self-closing '/' stripped)
+			const size_t separator = tag.find_first_of(" \t\n\r/");
+			const std::string name = separator == std::string::npos ? tag : tag.substr(0, separator);
+
+			if (droppedWithContent.count(name))
+			{
+				if (!closing)
+				{
+					//Drop the element *with* its content: skip to after its closing tag
+					//(nesting of these is pathological and not supported here). A script
+					//body must never become visible text either.
+					const std::string closePrefix = "/" + name;
+					size_t searchPos = tagEnd + 1;
+
+					while (true)
+					{
+						const size_t closeStart = input.find('<', searchPos);
+						if (closeStart == std::string::npos) { pos = input.size(); break; } //never closed: drop the rest
+
+						const size_t closeEnd = input.find('>', closeStart);
+						if (closeEnd == std::string::npos) { pos = input.size(); break; }
+
+						if (lower(input.substr(closeStart + 1, closePrefix.size())) == closePrefix)
+						{
+							pos = closeEnd + 1;
+							break;
+						}
+
+						searchPos = closeStart + 1;
+					}
+				}
+				else
+					pos = tagEnd + 1; //stray closing tag: drop it
+
+				continue;
+			}
+
+			if (allowedTags.count(name))
+				out += closing ? "</" + name + ">" : "<" + name + ">"; //whitelisted: bare, attributes stripped
+			//else: unknown tag - unwrap (drop the token, keep whatever text follows)
+
+			pos = tagEnd + 1;
+		}
+
+		return out;
+	}
+
 	inline static std::string escapeHtmlStuff(std::string input, bool doSquareBrackets = false)
 	{
 		input		= replaceBy(input,	"&", 				"&amp;"	);

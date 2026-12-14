@@ -27,6 +27,7 @@
 #endif
 
 #include "qutils.h"
+#include "stringutils.h"
 #include "gui/aboutmodel.h"
 #include "tempfiles.h"
 #include "utilities/appdirs.h"
@@ -280,7 +281,10 @@ void ResultsJsInterface::setStatus(Analysis *analysis)
 void ResultsJsInterface::changeTitle(Analysis *analysis)
 {
     int id = analysis->id();
-	QString title = tq(analysis->title());
+	//The title is rendered as HTML by the toolbar and comes from the analysis (which
+	//echoes user data - column names flow into titles): sanitize it like the rest of
+	//the results content (see sanitizeResultsJsonForWebview).
+	QString title = tq(stringUtils::sanitizeResultsHtmlFragment(analysis->title()));
 	
 	Log::log() << " void ResultsJsInterface::changeTitle(Analysis *analysis)" << std::endl;
 
@@ -308,9 +312,24 @@ void ResultsJsInterface::showAnalysis(int id)
 	runJavaScript("window.select(" + QString::number(id) + ", true)");
 }
 
+void ResultsJsInterface::saveTextToFile(const QString &filename, const QString &data)
+{
+	//The page renders untrusted content: saveTextToFile is the one bridge primitive that
+	//writes files, so an unrestricted filename would turn any injection into arbitrary
+	//file overwrite. Only paths this session handed out (or the internal markers) pass.
+	if (filename != "%PREVIEW%" && filename != "%EXPORT%" && filename != _approvedSavePath)
+	{
+		Log::log() << "ResultsJsInterface: refusing saveTextToFile to a path that was not handed out by this session: '" << filename << "'" << std::endl;
+		return;
+	}
+
+	emit saveTextToFileRequested(filename, data);
+}
+
 void ResultsJsInterface::exportSelected(const QString &filename)
 {
-	runJavaScript("window.exportHTML('" + filename + "');");
+	_approvedSavePath = filename;
+	runJavaScript("window.exportHTML('" + escapeJavascriptString(filename) + "');");
 }
 
 void ResultsJsInterface::exportAnalysisHTML(int analysisId)
@@ -322,14 +341,73 @@ void ResultsJsInterface::exportAnalysisHTML(int analysisId)
 
 	if (filename.isEmpty()) return;
 
+	_approvedSavePath = filename;
 	runJavaScript(QString("window.exportAnalysisHTML(%1, '%2');")
 		.arg(analysisId)
 		.arg(escapeJavascriptString(filename)));
 }
 
+namespace
+{
+	///The results page interpolates specific parts of the analysis JSON as HTML (table
+	///cells, footnotes, error boxes, titles), and that content is user data: column
+	///names, factor levels, option values echoed in error messages. Sanitizing here, at
+	///the C++ boundary, keeps the SPA untouched and covers every current and future
+	///render path, plus the exported HTML (it re-renders from this same data).
+	///
+	///The walker keys off structure, not just key names - md_text's markdown also lives
+	///in a "content" key, and its (and htmlNode's) raw-ish channels are intentionally
+	///untouched: markdown/HTML from module authors is a documented capability. Table
+	///cells are addressed via their data.cells[i][j] shape; error boxes and titles are
+	///unambiguous key names.
+	void sanitizeResultsJsonForWebview(Json::Value & node)
+	{
+		if (node.isArray())
+		{
+			for (Json::Value & child : node)
+				sanitizeResultsJsonForWebview(child);
+			return;
+		}
+
+		if (!node.isObject())
+			return;
+
+		//Table cells: content and footnotes are interpolated as HTML by table.js
+		if (node.isMember("cells") && node["cells"].isArray())
+			for (Json::Value & row : node["cells"])
+				if (row.isArray())
+					for (Json::Value & cell : row)
+					{
+						if (cell.isObject() && cell["content"].isString())
+							cell["content"] = stringUtils::sanitizeResultsHtmlFragment(cell["content"].asString());
+
+						if (cell.isObject() && cell["footnotes"].isArray())
+							for (Json::Value & footnote : cell["footnotes"])
+								if (footnote.isString())
+									footnote = stringUtils::sanitizeResultsHtmlFragment(footnote.asString());
+					}
+
+		for (const std::string & key : node.getMemberNames())
+		{
+			Json::Value & child = node[key];
+
+			if (child.isString() && (key == "errorMessage" || key == "title"))
+				child = stringUtils::sanitizeResultsHtmlFragment(child.asString());
+			else
+				sanitizeResultsJsonForWebview(child);
+		}
+	}
+}
+
 void ResultsJsInterface::analysisChanged(Analysis *analysis)
 {
-	runJavaScript("window.analysisChanged(JSON.parse('" + escapeJavascriptString(tq(analysis->asJSON().toStyledString())) + "'));");
+	//Sanitize before the tree reaches the webview (see sanitizeResultsJsonForWebview):
+	//the stored .jasp keeps the original data, only what the page (and the exported
+	//HTML, which re-renders from this same call) receives is cleaned.
+	Json::Value analysisJson = analysis->asJSON();
+	sanitizeResultsJsonForWebview(analysisJson);
+
+	runJavaScript("window.analysisChanged(JSON.parse('" + escapeJavascriptString(tq(analysisJson.toStyledString())) + "'));");
 }
 
 void ResultsJsInterface::setResultsMeta(const QString & str)

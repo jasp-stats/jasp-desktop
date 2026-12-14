@@ -81,6 +81,7 @@ private slots:
 	// and QColumnUtils::currencyString falls back to the default symbol when it is given none.
 	void	testCurrencyTable();
 	void	testCurrencyStringDefaultSymbol();
+	void	testResultsHtmlSanitizer();
 	void	testCsvImportNumbers_data();
 	void	testCsvImportNumbers();
 	void	testCsvSyncNumbers_data();
