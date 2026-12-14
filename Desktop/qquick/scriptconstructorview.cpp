@@ -1190,7 +1190,7 @@ void ScriptConstructorView::buildColumnPalette()
 	_columnPaletteContentWidth = maxW + spacing() * 2;
 	_columnPalette->setContentHeight(y);
 #ifdef PROFILE_JASP
-	Log::log() << "ScriptConstructor buildColumnPalette created " << content->childItems().size() << " items (rows: " << rows << ")" << std::endl;
+	Log::log() << "ScriptConstructor buildColumnPalette created " << content->childItems().size() << " items" << std::endl;
 #endif
 	if(_chromeBuilt) layoutAll();
 }

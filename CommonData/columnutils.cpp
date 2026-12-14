@@ -111,7 +111,6 @@ bool ColumnUtils::getIntValue(const double &value, int &intValue)
 bool ColumnUtils::getDoubleValue(const string &value, double &doubleValue, bool useLocale)
 {
 	JASPTIMER_SCOPE(ColumnUtils::getDoubleValue);
-	JASPTIMER_SCOPE(ColumnUtils::getDoubleValue);
 
 	doubleValue = EmptyValues::missingValueDouble;
 
