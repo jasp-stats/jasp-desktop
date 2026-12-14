@@ -89,6 +89,7 @@ private slots:
 	void	testCsvImportTypedColumns();
 	void	testCsvSyncTypedColumns();
 	void	testSyncKeepsUserColumnMetadata();
+	void	testSyncKeepsCrossUnitMarkers();
 	void	testCsvMultibyteAcrossPageBoundary();
 	void	testFailedLoadOrSyncForgetsCsvChoices();
 	void	testOdsImportLocale();
