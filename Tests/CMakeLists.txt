@@ -6,6 +6,8 @@ qt_add_executable(JASPTestBatchResult testbatchresult.cpp)
 target_link_libraries(JASPTestBatchResult PRIVATE JASPDesktopLib Qt::Test)
 qt_add_executable(JASPTestBatchInputsModel testbatchinputsmodel.cpp)
 target_link_libraries(JASPTestBatchInputsModel PRIVATE JASPDesktopLib Qt::Test)
+qt_add_executable(JASPTestSandbox testsandbox.cpp)
+target_link_libraries(JASPTestSandbox PRIVATE JASPDesktopLib Qt::Test)
 
 qt_add_executable(
   JASPTest
@@ -324,6 +326,7 @@ enable_testing(true)
 
 add_test(NAME testBatchResult COMMAND JASPTestBatchResult)
 add_test(NAME testBatchInputsModel COMMAND JASPTestBatchInputsModel)
+add_test(NAME testSandbox COMMAND JASPTestSandbox)
 
 add_test(NAME testDataImport               COMMAND JASPTest)
 add_test(NAME testParsedArgs               COMMAND JASPTestParsedArgs)

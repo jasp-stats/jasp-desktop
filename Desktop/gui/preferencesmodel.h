@@ -78,6 +78,10 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			pdfLandscape			READ pdfLandscape				WRITE setPdfLandscape				NOTIFY pdfLandscapeChanged				)
 	Q_PROPERTY(bool			engineSandbox			READ engineSandbox				WRITE setEngineSandbox				NOTIFY engineSandboxChanged				)
 	Q_PROPERTY(QString		engineSandboxDir		READ engineSandboxDir			WRITE setEngineSandboxDir		NOTIFY engineSandboxDirChanged		)
+	Q_PROPERTY(QString		sandboxState			READ sandboxState													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxBackend			READ sandboxBackend													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxReason			READ sandboxReason													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxStatusSummary	READ sandboxStatusSummary											NOTIFY sandboxStatusChanged				)
 	Q_PROPERTY(QString 		localConfigurationPATH 	READ localConfigurationPATH		WRITE setLocalConfigurationPATH		NOTIFY localConfigurationPATHChanged	)
 	Q_PROPERTY(bool 		remoteConfiguration 	READ remoteConfiguration		WRITE setRemoteConfiguration		NOTIFY remoteConfigurationChanged		)
 	Q_PROPERTY(QString		remoteConfigurationURL	READ remoteConfigurationURL		WRITE setRemoteConfigurationURL		NOTIFY remoteConfigurationURLChanged	)
@@ -259,6 +263,11 @@ public:
 	public slots:
 	bool	engineSandbox()								const;
 	QString	engineSandboxDir()						const;
+	QString	sandboxState()							const { return _sandboxState; }
+	QString	sandboxBackend()						const { return _sandboxBackend; }
+	QString	sandboxReason()							const { return _sandboxReason; }
+	QString	sandboxStatusSummary()					const;
+	void	setSandboxStatus(const QString & state, const QString & backend, const QString & reason);
 	bool useNativeFileDialog()						const;
 	void setUiScale(					double		uiScale);
 	void setCustomPPI(					int			customPPI);
@@ -387,6 +396,7 @@ signals:
 	void directDevModNameChanged(		QString		name);
 	void engineSandboxChanged(			bool		engineSandbox);
 	void engineSandboxDirChanged(		QString		dir);
+	void sandboxStatusChanged();
 	void localConfigurationPATHChanged(	QString		path);
 	void remoteConfigurationChanged(	bool		enabled);
 	void remoteConfigurationURLChanged(	QString		remoteConfigurationURL);
@@ -432,6 +442,9 @@ private:
 					_autoSaveAtAll,
 					_keepMissingColsWhenSyncing = false;
 	AIPersonaModel*	_aiPersonaModel = nullptr;
+	QString			_sandboxState	= QStringLiteral("disabled"),
+					_sandboxBackend	= QStringLiteral("none"),
+					_sandboxReason;
 	void			_loadDatabaseFont();
 	QString			_checkFontList(QString fonts)					const;
 	QStringList		_splitValues(const QString& values)				const;

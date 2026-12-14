@@ -49,15 +49,35 @@ QString MessageForwarder::constrainToSandboxResult(const QString &selectedPath, 
 		return selectedPath;
 
 	QString agg = "";
-	auto sandbox = QDir(AppDirs::sandboxedDocuments()).filesystemAbsolutePath();
+	std::error_code ec;
+	auto sandboxRaw = QDir(AppDirs::sandboxedDocuments()).filesystemAbsolutePath();
+	auto sandboxCanon = std::filesystem::weakly_canonical(sandboxRaw, ec);
+	const auto sandbox = ec ? sandboxRaw : sandboxCanon;
+
+	auto isInsideSandbox = [&sandbox](const std::filesystem::path & candidate) -> bool
+	{
+		std::error_code candEc;
+		auto candCanon = std::filesystem::weakly_canonical(candidate, candEc);
+		const auto & target = candEc ? candidate : candCanon;
+
+		auto sIt = sandbox.begin();
+		auto tIt = target.begin();
+		for (; sIt != sandbox.end(); ++sIt, ++tIt)
+		{
+			if (tIt == target.end() || *sIt != *tIt)
+				return false;
+		}
+		return true;
+	};
+
 	for(auto& path : selectedPath.split(";")) {
 		QFileInfo info(path);
 		auto fileName = info.fileName();
 		auto dir = info.dir();
 
 		QString res = path;
-		auto target = dir.filesystemAbsolutePath();
-		if(!std::filesystem::equivalent(sandbox, target)) {
+		auto target = file ? dir.filesystemAbsolutePath() : QDir(path).filesystemAbsolutePath();
+		if(!isInsideSandbox(target)) {
 			if(!file) {
 				res = AppDirs::sandboxedDocuments();
 			}
