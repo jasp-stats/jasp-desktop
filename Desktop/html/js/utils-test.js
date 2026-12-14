@@ -136,6 +136,69 @@ function test_formatMoney() {
 	_reset();
 }
 
+// ========== formatMoney per locale ==========
+//Where the symbol goes (before/after the number), the spaces the locale's pattern prescribes and the
+//minus sign all come from the locale; formatMoney with an explicit symbol must follow them.
+function test_formatMoney_locales() {
+	_reset();
+	var t = _assertEq;
+	var nbsp = " ";
+
+	//Fixed expectations, for locales whose currency formatting is stable across ICU versions
+	var cases = [
+		//locale, code, symbol, amount, expected
+		["en",		"EUR",	"€",	1234.56,	"€1,234.56"],						//before, no space
+		["en",		"EUR",	"€",	-1234.56,	"-€1,234.56"],						//minus sign before the symbol
+		["en-GB",	"GBP",	"£",	1234.56,	"£1,234.56"],
+		["en-IN",	"INR",	"₹",	1234567.5,	"₹12,34,567.50"],					//Indian grouping
+		["tr",		"TRY",	"₺",	1234.56,	"₺1.234,56"],						//before, no space, comma decimals
+		["ja",		"EUR",	"€",	1234.56,	"€1,234.56"],						//before, no space (ja renders the old XXX placeholder as letters)
+		["en",		"CHF",	"CHF",	1234.56,	"CHF" + nbsp + "1,234.56"],			//before, letters get a space
+		["en",		"SEK",	"kr",	1234.56,	"kr" + nbsp + "1,234.56"],
+		["nl",		"EUR",	"€",	1234.56,	"€" + nbsp + "1.234,56"],			//before, with the pattern's space
+		["nl",		"EUR",	"€",	-1234.56,	"€" + nbsp + "-1.234,56"],			//minus sign between symbol and number
+		["pt-BR",	"BRL",	"R$",	1234.56,	"R$" + nbsp + "1.234,56"],			//before, with the pattern's space
+		["de",		"EUR",	"€",	1234.56,	"1.234,56" + nbsp + "€"],			//after, with the pattern's space
+		["de",		"EUR",	"€",	-1234.56,	"-1.234,56" + nbsp + "€"],
+		["de",		"EUR",	"€",	1000,		"1.000" + nbsp + "€"],				//integer strips its zeros
+		["es",		"EUR",	"€",	1234.56,	"1.234,56" + nbsp + "€"],
+		["it",		"EUR",	"€",	1234.56,	"1.234,56" + nbsp + "€"],
+		["da",		"DKK",	"kr.",	1234.56,	"1.234,56" + nbsp + "kr."],			//after, letters and punctuation
+		["de-CH",	"CHF",	"CHF",	999.5,		"CHF" + nbsp + "999.50"]			//before, letters get a space (below 1000: the de-CH group separator differs between ICU versions)
+	];
+
+	for (var i = 0; i < cases.length; i++) {
+		var c = cases[i];
+		setCurrentLocaleID(c[0], true);
+		t(formatMoney(c[1], c[3], true, c[2]), c[4], "formatMoney locale: " + c[0] + " " + c[2] + " " + c[3]);
+	}
+
+	//ICU as the reference: with the symbol ICU itself uses for a currency, formatMoney must give exactly
+	//what ICU gives for that currency. That holds whatever the ICU version (group separators and spacing
+	//differ between CLDR versions, e.g. in fr, sv and pl). Only currencies with 2 decimals: the symbol
+	//placement always formats with 2 (see placeCurrencySymbol).
+	var refCases = [
+		["en", "USD"], ["en", "EUR"], ["en-GB", "GBP"], ["en-IN", "INR"], ["nl", "EUR"], ["de", "EUR"],
+		["de-CH", "CHF"], ["fr", "EUR"], ["fr-CH", "CHF"], ["es", "EUR"], ["it", "EUR"], ["pt", "EUR"],
+		["pt-BR", "BRL"], ["sv", "SEK"], ["nb", "NOK"], ["da", "DKK"], ["fi", "EUR"], ["pl", "PLN"],
+		["cs", "CZK"], ["ru", "RUB"], ["tr", "TRY"], ["zh", "CNY"], ["ko", "USD"], ["ar", "EUR"], ["he", "ILS"],
+		["ja", "EUR"], ["ja", "USD"], ["ja", "CHF"], ["en", "CHF"], ["en", "SEK"], ["zh", "CHF"]
+	];
+	var amounts = [1234.56, -1234.56, 1000, 0];
+
+	for (var j = 0; j < refCases.length; j++) {
+		var locale = refCases[j][0], code = refCases[j][1];
+		var icu = new Intl.NumberFormat(locale, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol', trailingZeroDisplay: 'stripIfInteger', useGrouping: true });
+		var symbol = icu.formatToParts(1).find(function(part) { return part.type === "currency"; }).value;
+
+		setCurrentLocaleID(locale, true);
+		for (var k = 0; k < amounts.length; k++)
+			t(formatMoney(code, amounts[k], true, symbol), icu.format(amounts[k]), "formatMoney as ICU: " + locale + " " + code + " (" + symbol + ") " + amounts[k]);
+	}
+
+	_reset();
+}
+
 // ========== formatNumber ==========
 function test_formatNumber() {
 	_reset();
@@ -457,6 +520,7 @@ function runAllUtilTests() {
 	test_formatPrecision();
 	test_formatPrecisionWRFD();
 	test_formatMoney();
+	test_formatMoney_locales();
 	test_formatNumber();
 	test_handleNoZeroLead();
 	test_toExponential();
