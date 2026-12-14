@@ -642,8 +642,14 @@ void Column::setCodeType(computedColumnType codeType)
 bool Column::setConstructorJson(const std::string & constructorJson)
 {
 	Json::Value parsed;
-	Json::Reader().parse(constructorJson, parsed);
-	
+	//A constructorJson that does not parse must not clear the column's constructor
+	//(parsed would be null and wipe the computed column's definition silently).
+	if(!Json::Reader().parse(constructorJson, parsed))
+	{
+		Log::log() << "Column '" << name() << "': constructorJson could not be parsed; keeping the previous constructor." << std::endl;
+		return false;
+	}
+
 	return setConstructorJson(parsed);
 }
 

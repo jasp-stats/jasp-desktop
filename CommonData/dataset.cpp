@@ -743,7 +743,10 @@ void DataSet::dbLoad(int id, std::function<void(float)> progressCallback, Versio
 
 	db().dataSetGetComputedInfo(_dataSetId, _invalidated, _dataSetType, _rCode, _error, _defaultInputFilterId, _constructorJson);
 
-	Json::Reader().parse(databaseJson,	_database);
+	//databaseJson was written by JASP itself, but if it ever fails to parse we must not
+	//silently store null: the dataset would lose its database connection info.
+	if(!Json::Reader().parse(databaseJson, _database))
+		Log::log() << "DataSet " << _dataSetId << ": databaseJson from the store could not be parsed; the dataset keeps no database connection info." << std::endl;
 
 	progressCallback(0.1);
 

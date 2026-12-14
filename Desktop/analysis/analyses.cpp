@@ -997,13 +997,28 @@ void Analyses::dataModeChanged(bool dataMode)
 
 void Analyses::resultsMetaChanged(QString json)
 {
-	Json::Reader().parse(fq(json), _resultsMeta);
+	//The string comes from the results page: a parse failure must keep the previous
+	//metadata instead of storing null and silently wiping the user's notes/titles on
+	//the next save.
+	Json::Value parsed;
+	if(Json::Reader().parse(fq(json), parsed))
+		_resultsMeta = parsed;
+	else
+		Log::log() << "Analyses::resultsMetaChanged could not parse the incoming metadata; keeping the previous value." << std::endl;
 }
 
 void Analyses::allUserDataChanged(QString json)
 {
-	Json::Reader().parse(fq(json), _allUserData);
-	setAnalysesUserData(_allUserData);
+	//Same as resultsMetaChanged: on a parse failure keep the previous user data
+	//(notes live in here - losing them on one malformed message is data loss).
+	Json::Value parsed;
+	if(Json::Reader().parse(fq(json), parsed))
+	{
+		_allUserData = parsed;
+		setAnalysesUserData(_allUserData);
+	}
+	else
+		Log::log() << "Analyses::allUserDataChanged could not parse the incoming user data; keeping the previous value." << std::endl;
 }
 
 // ---- RPC handler helpers ----------------------------------------------------
