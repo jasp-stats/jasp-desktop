@@ -33,6 +33,8 @@
 #elif defined(__APPLE__)
 #include "utilities/macsandboxmanager.h"
 #include <unistd.h>
+#elif defined(_WIN32)
+#include "utilities/wincontainermanager.h"
 #endif
 
 class TestSandbox : public QObject
@@ -62,6 +64,12 @@ private slots:
 	void testMacLiveNetworkExfiltrationBlocked();
 	void testMacLiveSignalIsolation();
 	void testMacLiveEnvSecretScrubbing();
+#endif
+
+#if defined(_WIN32) || defined(WIN32)
+	void testWindowsLiveFilesystemConfinement();
+	void testWindowsLiveNetworkExfiltrationBlocked();
+	void testWindowsLiveEnvSecretScrubbing();
 #endif
 };
 
@@ -106,7 +114,12 @@ void TestSandbox::testMacSbplGeneratorInvariants()
 
 	// Escaping of quotes and backslashes
 	QCOMPARE(EngineSandbox::escapeSbplString(QStringLiteral("a\\b\"c")), QStringLiteral("a\\\\b\\\"c"));
+#ifdef _WIN32
+	// On Windows QDir::cleanPath normalizes '\\' to '/' in synthetic paths; quote escaping is still verified here
+	QVERIFY(sb.contains(QStringLiteral("weird\\\"quote/dir")));
+#else
 	QVERIFY(sb.contains(QStringLiteral("weird\\\"quote\\\\dir")));
+#endif
 }
 
 void TestSandbox::testEnvironmentScrubbing()
@@ -649,6 +662,148 @@ void TestSandbox::testMacLiveEnvSecretScrubbing()
 }
 
 #endif // __APPLE__
+
+#ifdef _WIN32
+
+namespace
+{
+
+int runWinSandboxedCmd(const SandboxPolicy & policy, const QString & cmdLine, QString * stdoutOut = nullptr, QString * stderrOut = nullptr)
+{
+	QProcess proc;
+	proc.setWorkingDirectory(policy.cwd.isEmpty() ? policy.runnerTmp : policy.cwd);
+	if (!policy.cleanEnv.isEmpty())
+		proc.setProcessEnvironment(policy.cleanEnv);
+
+	const QString comspec = qEnvironmentVariable("ComSpec", QStringLiteral("C:\\Windows\\System32\\cmd.exe"));
+	if (!WinContainerManager::launchSandboxedEngine(&proc, comspec, { QStringLiteral("/C"), cmdLine }, policy))
+		return -999;
+
+	if (!proc.waitForFinished(5000))
+	{
+		proc.kill();
+		proc.waitForFinished(1000);
+		return -998;
+	}
+	if (stdoutOut)
+		*stdoutOut = QString::fromLocal8Bit(proc.readAllStandardOutput());
+	if (stderrOut)
+		*stderrOut = QString::fromLocal8Bit(proc.readAllStandardError());
+
+	return proc.exitStatus() == QProcess::NormalExit ? proc.exitCode() : -997;
+}
+
+} // namespace
+
+void TestSandbox::testWindowsLiveFilesystemConfinement()
+{
+	QTemporaryDir base;
+	QVERIFY(base.isValid());
+
+	const QString roDir      = QDir::toNativeSeparators(base.filePath(QStringLiteral("ro_mod")));
+	const QString rwDir      = QDir::toNativeSeparators(base.filePath(QStringLiteral("rw_work")));
+	const QString outsideDir = QDir::toNativeSeparators(base.filePath(QStringLiteral("secret_outside")));
+	QVERIFY(QDir().mkpath(roDir));
+	QVERIFY(QDir().mkpath(rwDir));
+	QVERIFY(QDir().mkpath(outsideDir));
+
+	{
+		QFile f(roDir + QStringLiteral("\\data.txt"));
+		QVERIFY(f.open(QIODevice::WriteOnly));
+		f.write("ro-content");
+	}
+	{
+		QFile f(outsideDir + QStringLiteral("\\canary.txt"));
+		QVERIFY(f.open(QIODevice::WriteOnly));
+		f.write("TOP-SECRET-CANARY");
+	}
+
+	SandboxPolicy policy;
+	policy.roPaths    = { roDir };
+	policy.rwPaths    = { rwDir };
+	policy.runnerTmp  = rwDir;
+	policy.runnerHome = rwDir;
+	policy.cwd        = rwDir;
+
+	// 1. Outside canary read MUST FAIL (cmd /C type)
+	QString out;
+	int rc = runWinSandboxedCmd(policy, QStringLiteral("type \"%1\\canary.txt\"").arg(outsideDir), &out);
+	QVERIFY2(rc != 0, "AppContainer child must not read outside canary");
+	QVERIFY(!out.contains(QStringLiteral("TOP-SECRET-CANARY")));
+
+	// 2. Outside write MUST FAIL
+	const QString outsideWrite = outsideDir + QStringLiteral("\\pwned.txt");
+	rc = runWinSandboxedCmd(policy, QStringLiteral("echo pwned > \"%1\"").arg(outsideWrite));
+	QVERIFY(rc != 0);
+	QVERIFY(!QFile::exists(outsideWrite));
+
+	// 3. RO dir read SUCCEEDS; RO dir write MUST FAIL
+	out.clear();
+	rc = runWinSandboxedCmd(policy, QStringLiteral("type \"%1\\data.txt\"").arg(roDir), &out);
+	QCOMPARE(rc, 0);
+	QCOMPARE(out.trimmed(), QStringLiteral("ro-content"));
+
+	const QString roWrite = roDir + QStringLiteral("\\tamper.txt");
+	rc = runWinSandboxedCmd(policy, QStringLiteral("echo tamper > \"%1\"").arg(roWrite));
+	QVERIFY(rc != 0);
+	QVERIFY(!QFile::exists(roWrite));
+
+	// 4. RW dir write + readback SUCCEEDS
+	out.clear();
+	const QString rwFile = rwDir + QStringLiteral("\\ok.txt");
+	rc = runWinSandboxedCmd(policy, QStringLiteral("echo hello-rw> \"%1\" && type \"%1\"").arg(rwFile), &out);
+	QCOMPARE(rc, 0);
+	QCOMPARE(out.trimmed(), QStringLiteral("hello-rw"));
+}
+
+void TestSandbox::testWindowsLiveNetworkExfiltrationBlocked()
+{
+	QTemporaryDir rwDir;
+	QVERIFY(rwDir.isValid());
+
+	QTcpServer tcpServer;
+	QVERIFY(tcpServer.listen(QHostAddress::LocalHost, 0));
+	const quint16 tcpPort = tcpServer.serverPort();
+	int tcpConnections = 0;
+	QObject::connect(&tcpServer, &QTcpServer::newConnection, [&]() { ++tcpConnections; });
+
+	SandboxPolicy policy;
+	policy.allowNetwork = false;
+	policy.rwPaths      = { rwDir.path() };
+	policy.runnerTmp    = rwDir.path();
+	policy.runnerHome   = rwDir.path();
+	policy.cwd          = rwDir.path();
+
+	// curl.exe ships in C:\Windows\System32 on Windows 10/11 and must be blocked by zero-capability AppContainer
+	const int rc = runWinSandboxedCmd(policy, QStringLiteral("curl.exe -s --max-time 2 http://127.0.0.1:%1/").arg(tcpPort));
+	QCoreApplication::processEvents();
+	QVERIFY2(rc != 0, "AppContainer child must not reach localhost TCP");
+	QCOMPARE(tcpConnections, 0);
+}
+
+void TestSandbox::testWindowsLiveEnvSecretScrubbing()
+{
+	QTemporaryDir rwDir;
+	QVERIFY(rwDir.isValid());
+
+	QProcessEnvironment host = QProcessEnvironment::systemEnvironment();
+	host.insert(QStringLiteral("AWS_SECRET_ACCESS_KEY"), QStringLiteral("live-secret-aws"));
+	host.insert(QStringLiteral("GITHUB_PAT"), QStringLiteral("ghp_live_secret"));
+
+	SandboxPolicy policy;
+	policy.rwPaths    = { rwDir.path() };
+	policy.runnerTmp  = rwDir.path();
+	policy.runnerHome = rwDir.path();
+	policy.cwd        = rwDir.path();
+	policy.cleanEnv   = ProcessHelper::buildCleanEngineEnvironment(host, rwDir.path(), rwDir.path());
+
+	QString out;
+	const int rc = runWinSandboxedCmd(policy, QStringLiteral("echo [%AWS_SECRET_ACCESS_KEY%|%GITHUB_PAT%]"), &out);
+	QCOMPARE(rc, 0);
+	QCOMPARE(out.trimmed(), QStringLiteral("[%AWS_SECRET_ACCESS_KEY%|%GITHUB_PAT%]"));
+}
+
+#endif // _WIN32
 
 QTEST_MAIN(TestSandbox)
 #include "testsandbox.moc"
