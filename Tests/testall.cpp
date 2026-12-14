@@ -15091,35 +15091,35 @@ void TestAll::testResultsHtmlSanitizer()
 	//display of ordinary text. See stringUtils::sanitizeResultsHtmlFragment.
 
 	//Injection attempts disappear entirely
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<img src=x onerror=alert(1)>")), QString(""));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<script>alert(1)</script>")), QString(""));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("ok<script>alert(1)</script>after")), QString("okafter"));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<iframe src=\"x\"></iframe>")), QString(""));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<svg onload=alert(1)></svg>")), QString(""));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<a href=\"javascript:alert(1)\">x</a>")), QString("x"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<img src=x onerror=alert(1)>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<script>alert(1)</script>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("ok<script>alert(1)</script>after")), QString("okafter"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<iframe src=\"x\"></iframe>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<svg onload=alert(1)></svg>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<a href=\"javascript:alert(1)\">x</a>")), QString("x"));
 
 	//Ordinary text with angle brackets renders literally (display-wise: &lt; shows as <)
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("a < b")), QString("a &lt; b"));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("a < b > c")), QString("a &lt; b > c"));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("3 < 5")), QString("3 &lt; 5"));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("unfinished < tail")), QString("unfinished &lt; tail"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a < b")), QString("a &lt; b"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a < b > c")), QString("a &lt; b > c"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("3 < 5")), QString("3 &lt; 5"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("unfinished < tail")), QString("unfinished &lt; tail"));
 
 	//Whitelisted inline markup passes, attributes are stripped (the results page builds
 	//its own attribute-carrying markup after the sanitizer)
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<sup>1</sup>")), QString("<sup>1</sup>"));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<b>bold</b>")), QString("<b>bold</b>"));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<BR/>")), QString("<br>"));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<span class=\"do-not-copy\" style=\"visibility: hidden;\">x</span>")), QString("<span>x</span>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<sup>1</sup>")), QString("<sup>1</sup>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<b>bold</b>")), QString("<b>bold</b>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<BR/>")), QString("<br>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<span class=\"do-not-copy\" style=\"visibility: hidden;\">x</span>")), QString("<span>x</span>"));
 
 	//Entities coming from R are text, not tags: untouched
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("a&nbsp;b")), QString("a&nbsp;b"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a&nbsp;b")), QString("a&nbsp;b"));
 
 	//Unknown containers are unwrapped, their text survives
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<div>text</div>")), QString("text"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<div>text</div>")), QString("text"));
 
 	//Case-insensitive matching
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<SCRIPT>alert(1)</SCRIPT>")), QString(""));
-	QCOMPARE(fq(stringUtils::sanitizeResultsHtmlFragment("<SUB>2</SUB>")), QString("<sub>2</sub>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<SCRIPT>alert(1)</SCRIPT>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<SUB>2</SUB>")), QString("<sub>2</sub>"));
 }
 
 

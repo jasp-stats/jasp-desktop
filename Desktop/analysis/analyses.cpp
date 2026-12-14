@@ -1802,38 +1802,6 @@ void Analyses::registerRpcHandlers()
 		return response;
 	});
 
-		// (analysis_setResults commented out — use analysis_composeResults instead)
-		/*
-		disp->registerMethodByName("analysis_setResults", [](const Json::Value& params) -> Json::Value
-		{
-			int analysisId = params["analysisId"].asInt();
-			Analysis* a = Analyses::analyses()->get(static_cast<size_t>(analysisId));
-			if (!a)
-				return JaspRpcDispatcher::errorResult(
-					"Analysis not found: " + std::to_string(analysisId));
-
-			// 'results' is a JSON-encoded string — parse on our side
-			Json::Reader reader;
-			Json::Value results;
-			if (!reader.parse(params["results"].asString(), results))
-				return JaspRpcDispatcher::errorResult(
-					"Failed to parse results JSON: " + reader.getFormattedErrorMessages());
-
-			// Map the requested status string to Analysis::Status.
-			// Default is Complete; also accept fatalError.
-			Analysis::Status status = Analysis::Complete;
-			if (params.isMember("status") && params["status"].asString() == "fatalError")
-				status = Analysis::FatalError;
-
-			a->setResults(results, status);
-
-			Json::Value response = JaspRpcDispatcher::successResult();
-			response["analysisId"] = analysisId;
-			response["module"]     = a->module();
-			response["analysis"]   = a->name();
-			return response;
-		});
-		*/
 
 	disp->registerMethodByName("analysis_composeResults", [](const Json::Value& params) -> Json::Value
 	{

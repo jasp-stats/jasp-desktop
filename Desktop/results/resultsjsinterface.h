@@ -71,14 +71,15 @@ public:
 	Q_INVOKABLE void runJavaScript(const QString & js);
 	Q_INVOKABLE void jsLog(				QString msg);
 
-	//Callable from javascript through resultsJsInterfaceInterface...
-signals:
-	Q_INVOKABLE void openFileTab();
 	///The webview hands a filename + content over to save. The filename must be one that
 	///this session handed out (a %PREVIEW%/%EXPORT% marker or a path from a C++-side file
 	///dialog): the results page renders untrusted content, and an unrestricted write
 	///would turn any injection into arbitrary file overwrite.
 	Q_INVOKABLE void saveTextToFile(const QString &filename, const QString &data);
+
+	//Callable from javascript through resultsJsInterfaceInterface...
+signals:
+	Q_INVOKABLE void openFileTab();
 	void saveTextToFileRequested(const QString &filename, const QString &data);
 	Q_INVOKABLE void analysisUnselected();
 	Q_INVOKABLE void analysisChangedDownstream(		int id, QString options);
