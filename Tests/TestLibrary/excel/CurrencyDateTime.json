@@ -12,45 +12,17 @@
 			},
 			"data" : 
 			[
-				"45306",
-				"45291",
-				"43890"
+				"1/15/2024",
+				"12/31/2023",
+				"2/29/2020"
 			],
 			"description" : "",
-			"labels" : 
-			[
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "",
-					"order" : 0,
-					"originalValue" : "43890"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "",
-					"order" : 1,
-					"originalValue" : "45291"
-				},
-				{
-					"description" : "",
-					"filterAllows" : true,
-					"label" : "",
-					"order" : 2,
-					"originalValue" : "45306"
-				}
-			],
-			"name" : "V1",
-			"nonEmptyLabels" : 
-			[
-				"43890",
-				"45291",
-				"45306"
-			],
+			"labels" : [],
+			"name" : "When",
+			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
-			"type" : "ordinal"
+			"type" : "date"
 		},
 		{
 			"autoSortByValue" : true,
@@ -69,7 +41,7 @@
 			],
 			"description" : "",
 			"labels" : [],
-			"name" : "V2",
+			"name" : "ISO",
 			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
@@ -86,59 +58,13 @@
 			},
 			"data" : 
 			[
-				"45306.4375",
-				"45291.99999",
-				"43890"
+				"1/15/2024 10:30:00\u202fAM",
+				"12/31/2023 11:59:59\u202fPM",
+				"2/29/2020 12:00:00\u202fAM"
 			],
 			"description" : "",
 			"labels" : [],
-			"name" : "V3",
-			"nonEmptyLabels" : [],
-			"rCode" : "",
-			"title" : "",
-			"type" : "scale"
-		},
-		{
-			"autoSortByValue" : true,
-			"codeType" : "notComputed",
-			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
-				"custom" : false,
-				"strings" : []
-			},
-			"data" : 
-			[
-				"0.4375",
-				"0.9999884259",
-				"0"
-			],
-			"description" : "",
-			"labels" : [],
-			"name" : "V4",
-			"nonEmptyLabels" : [],
-			"rCode" : "",
-			"title" : "",
-			"type" : "scale"
-		},
-		{
-			"autoSortByValue" : true,
-			"codeType" : "notComputed",
-			"constructorJson" : {},
-			"customEmptyValues" : 
-			{
-				"custom" : false,
-				"strings" : []
-			},
-			"data" : 
-			[
-				"1/1/1900 10:30:00\u202fAM",
-				"1/1/1900 11:59:59\u202fPM",
-				"1/1/1900 12:00:00\u202fAM"
-			],
-			"description" : "",
-			"labels" : [],
-			"name" : "V5",
+			"name" : "Stamp",
 			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
@@ -155,17 +81,119 @@
 			},
 			"data" : 
 			[
-				"",
-				"",
-				""
+				"10:30:00",
+				"23:59:59",
+				"00:00:00"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "00:00:00",
+					"order" : 0,
+					"originalValue" : "00:00:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "10:30:00",
+					"order" : 1,
+					"originalValue" : "10:30:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "23:59:59",
+					"order" : 2,
+					"originalValue" : "23:59:59"
+				}
+			],
+			"name" : "Clock",
+			"nonEmptyLabels" : 
+			[
+				"00:00:00",
+				"10:30:00",
+				"23:59:59"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"10:30:00",
+				"23:59:59",
+				"00:00:00"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "00:00:00",
+					"order" : 0,
+					"originalValue" : "00:00:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "10:30:00",
+					"order" : 1,
+					"originalValue" : "10:30:00"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "23:59:59",
+					"order" : 2,
+					"originalValue" : "23:59:59"
+				}
+			],
+			"name" : "ClockCustom",
+			"nonEmptyLabels" : 
+			[
+				"00:00:00",
+				"10:30:00",
+				"23:59:59"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"\u20ac1234.56",
+				"\u20ac1234.56",
+				"\u20ac9.99"
 			],
 			"description" : "",
 			"labels" : [],
-			"name" : "V6",
+			"name" : "Amount",
 			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
-			"type" : "scale"
+			"type" : "currency"
 		},
 		{
 			"autoSortByValue" : true,
@@ -184,11 +212,62 @@
 			],
 			"description" : "",
 			"labels" : [],
-			"name" : "V7",
+			"name" : "Plain",
 			"nonEmptyLabels" : [],
 			"rCode" : "",
 			"title" : "",
 			"type" : "scale"
+		},
+		{
+			"autoSortByValue" : true,
+			"codeType" : "notComputed",
+			"constructorJson" : {},
+			"customEmptyValues" : 
+			{
+				"custom" : false,
+				"strings" : []
+			},
+			"data" : 
+			[
+				"hello",
+				"world",
+				"jasp"
+			],
+			"description" : "",
+			"labels" : 
+			[
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "hello",
+					"order" : 0,
+					"originalValue" : "hello"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "jasp",
+					"order" : 1,
+					"originalValue" : "jasp"
+				},
+				{
+					"description" : "",
+					"filterAllows" : true,
+					"label" : "world",
+					"order" : 2,
+					"originalValue" : "world"
+				}
+			],
+			"name" : "Label",
+			"nonEmptyLabels" : 
+			[
+				"hello",
+				"jasp",
+				"world"
+			],
+			"rCode" : "",
+			"title" : "",
+			"type" : "nominal"
 		}
 	],
 	"customEmptyValues" : 
