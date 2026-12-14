@@ -209,6 +209,22 @@ string TempFiles::createSpecific(const string &dir, const string &filename)
 	if (!std::filesystem::exists(path, error) || error)
 		 std::filesystem::create_directories(path, error);
 
+	//Containment check. `dir` and `filename` can carry a path straight from inside an
+	//archive (.jasp is a zip: writeEntryToTempFiles passes the raw entry name) or from a
+	//remote file listing. Without this check an entry named
+	//"resources/../../../home/user/.bashrc" escapes the session directory - classic
+	//zip-slip, i.e. arbitrary file write as the user from opening a hostile file.
+	//weakly_canonical resolves any existing symlinks too, so a planted link at the target
+	//is caught as well. Everything that reaches here must stay under the session dir.
+	const std::filesystem::path target		= std::filesystem::weakly_canonical(std::filesystem::path(fullPath) / filename, error);
+	const std::filesystem::path sessionRoot	= std::filesystem::weakly_canonical(std::filesystem::path(_sessionDirName), error);
+	const std::string			sessionStr	= sessionRoot.string();
+
+	if(	error
+	||	target.string() != sessionStr
+	&&	target.string().rfind(sessionStr + "/", 0) != 0)
+		throw std::runtime_error("Refusing to write outside the session directory: '" + dir + "/" + filename + "'");
+
 	return fullPath + "/" + filename;
 }
 
