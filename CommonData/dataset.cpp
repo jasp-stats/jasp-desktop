@@ -833,14 +833,14 @@ void DataSet::dbLoad(int id, std::function<void(float)> progressCallback, Versio
 				f->dbUpdate(true);
 
 			//The legacy loader above reads the pre-value-schema wide table. Now that every value has
-			//been rewritten into DataSet_<id>_Values we can drop it; keeping it would leave both
+			//been rewritten into the column blocks we can drop it; keeping it would leave both
 			//layouts in every migrated .jasp and roughly double its size.
 			db().dropLegacyWideTable(_dataSetId);
 		}
 		else
 		{
 			// Old version tag but a single-column wide schema (already migrated): the values are
-			// in DataSet_<id>_Values, so use the normal loader.
+			// in the column blocks, so use the normal loader.
 			loadColumnsAndValues();
 		}
 	}

@@ -421,17 +421,9 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 		if(id <= 0)
 			throw std::runtime_error("dataSetInsert: could not insert a new DataSets row.");
 
-		if(tableExists(valuesTableName(id)))
-			throw std::runtime_error("Table '" + valuesTableName(id) + "' already exists!");
-
-		runStatements("CREATE TABLE " + valuesTableName(id) +
-			" (columnId INTEGER NOT NULL, rowNumber INTEGER NOT NULL, value NUM, "
-			"  PRIMARY KEY (columnId, rowNumber)) WITHOUT ROWID;");
-
-		runStatements("CREATE TABLE " + filterValuesTableName(id) +
-			" (filterId INTEGER NOT NULL, rowNumber INTEGER NOT NULL, value INT NOT NULL DEFAULT 1, "
-			"  PRIMARY KEY (filterId, rowNumber)) WITHOUT ROWID;");
-
+		// New datasets only get the block tables; the legacy value tables
+		// (DataSet_<id>_Values / _FilterValues) are created on demand by _migrateToValueSchema()
+		// while converting an old wide-table file and are dropped once the migration finished.
 		runStatements("CREATE TABLE " + columnBlocksTableName(id) +
 			" (columnId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL, "
 			"  dbls BLOB, ints BLOB, strs BLOB, marks BLOB, PRIMARY KEY (columnId, blockNo)) WITHOUT ROWID;");
@@ -587,11 +579,13 @@ void DatabaseInterface::dataSetSetRowCount(int dataSetId, size_t rowCount)
 	{
 		_truncateBlocks(dataSetId, rowCount);
 
-		// Legacy value tables (kept for files not yet migrated in a running session).
-		runStatements("DELETE FROM " + valuesTableName(dataSetId) +
-					  " WHERE rowNumber > " + std::to_string(rowCount) + ";");
-		runStatements("DELETE FROM " + filterValuesTableName(dataSetId) +
-					  " WHERE rowNumber > " + std::to_string(rowCount) + ";");
+		// Legacy value tables, if a migration is still in progress in this session.
+		if(tableExists(valuesTableName(dataSetId)))
+			runStatements("DELETE FROM " + valuesTableName(dataSetId) +
+						  " WHERE rowNumber > " + std::to_string(rowCount) + ";");
+		if(tableExists(filterValuesTableName(dataSetId)))
+			runStatements("DELETE FROM " + filterValuesTableName(dataSetId) +
+						  " WHERE rowNumber > " + std::to_string(rowCount) + ";");
 	}
 
 	transactionWriteEnd();
@@ -1217,7 +1211,8 @@ void DatabaseInterface::filterClear(int filterId)
 	{
 		runStatements("DELETE FROM " + filterBlocksTableName(ds) + " WHERE filterId=?;",
 					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
-		runStatements("DELETE FROM " + filterValuesTableName(ds) + " WHERE filterId=?;",
+		if(tableExists(filterValuesTableName(ds)))
+			runStatements("DELETE FROM " + filterValuesTableName(ds) + " WHERE filterId=?;",
 					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
 	}
 }
@@ -1233,7 +1228,8 @@ void DatabaseInterface::filterDelete(int filterId)
 	{
 		runStatements("DELETE FROM " + filterBlocksTableName(ds) + " WHERE filterId=?;",
 					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
-		runStatements("DELETE FROM " + filterValuesTableName(ds) + " WHERE filterId=?;",
+		if(tableExists(filterValuesTableName(ds)))
+			runStatements("DELETE FROM " + filterValuesTableName(ds) + " WHERE filterId=?;",
 					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
 	}
 
@@ -2229,8 +2225,9 @@ void DatabaseInterface::columnDelete(int columnId, bool cleanUpRest)
 
 	runStatements("DELETE FROM " + columnBlocksTableName(dataSetId) + " WHERE columnId=?;",
 		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); });
-	runStatements("DELETE FROM " + valuesTableName(dataSetId) + " WHERE columnId=?;",
-		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); });
+	if(tableExists(valuesTableName(dataSetId)))
+		runStatements("DELETE FROM " + valuesTableName(dataSetId) + " WHERE columnId=?;",
+			[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); });
 	runStatements("DELETE FROM Labels WHERE columnId=?;",
 		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); });
 	runStatements("DELETE FROM Columns WHERE dataSet=? AND id=?;", [&](sqlite3_stmt *stmt)
@@ -3387,40 +3384,43 @@ sqlite3 * DatabaseInterface::_db()
 void DatabaseInterface::_migrateToValueSchema()
 {
 	const intset ids = dataSetIds();
-	
+
 	for(int ds : ids)
 	{
 		const std::string oldTable		= dataSetName(ds);
+
+		// Only files that still have the pre-value-schema wide table need this step. Datasets that
+		// already use the block storage (or a value-era file without a wide table) are handled by
+		// _migrateToColumnBlocks() and must not get legacy value tables recreated on every load.
+		if(!tableExists(oldTable))
+			continue;
+
 		const std::string newTable		= valuesTableName(ds);
 		const std::string newFilterTbl	= filterValuesTableName(ds);
-	
+
 		if(!tableExists(newTable))
 			runStatements("CREATE TABLE " + newTable +
 				" (columnId INTEGER NOT NULL, rowNumber INTEGER NOT NULL, value NUM, "
 				"  PRIMARY KEY (columnId, rowNumber)) WITHOUT ROWID;");
-	
+
 		if(!tableExists(newFilterTbl))
 			runStatements("CREATE TABLE " + newFilterTbl +
 				" (filterId INTEGER NOT NULL, rowNumber INTEGER NOT NULL, value INT NOT NULL DEFAULT 1, "
 				"  PRIMARY KEY (filterId, rowNumber)) WITHOUT ROWID;");
-	
-		// Backfill rowCount from the wide table if we still have it.
-		if(tableExists(oldTable))
+
+		// Backfill rowCount from the wide table.
 		{
 			const int rc = runStatementsId("SELECT COUNT(*) FROM " + oldTable + ";");
 			runStatements("UPDATE DataSets SET rowCount=? WHERE id=?;",
-				[&](sqlite3_stmt *s){ sqlite3_bind_int(s, 1, rc); sqlite3_bind_int(s, 2, ds); });
+					[&](sqlite3_stmt *s){ sqlite3_bind_int(s, 1, rc); sqlite3_bind_int(s, 2, ds); });
 		}
-	
+
 		// The pre-0.19 split layout (Column_<id>_DBL/_INT) is read by DataSet::dbLoadOldIndex;
 		// keep the wide table until that path has rewritten the values and calls
 		// dropLegacyWideTable(). Single-column pre-value schemas can be migrated (and dropped) here.
 		if(dataSetHasSplitColumns(ds))
 			continue;
-	
-		if(!tableExists(oldTable))
-			continue; // already migrated
-	
+
 		// Columns -> values
 		intset colIds;
 		runStatements(
@@ -3567,6 +3567,11 @@ void DatabaseInterface::_migrateToColumnBlocks()
 			}
 		}
 
+		// Legacy value tables are migration-only: their contents are in the block tables now (or
+		// they were empty/never existed). Drop them here so they are not carried into the next
+		// save; a freshly written .jasp therefore contains only the block tables.
+		runStatements("DROP TABLE IF EXISTS " + valuesTableName(ds) + ";");
+		runStatements("DROP TABLE IF EXISTS " + filterValuesTableName(ds) + ";");
 	}
 }
 

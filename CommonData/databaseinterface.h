@@ -96,11 +96,14 @@ public:
 /// rowCount before writing a row beyond it (see _ensureRowCountAtLeast / dataSetSetRowCount);
 /// shrinking rows physically deletes/cuts blocks via _truncateBlocks.
 ///
-/// Legacy layouts are still readable and are migrated on load:
+/// Legacy layouts are still readable and are migrated on load; both are migration-only and are
+/// removed once the data lives in the blocks, so the next save (.jasp export of this sqlite file)
+/// contains only the block tables:
 ///   - DataSet_<id>_Values / DataSet_<id>_FilterValues: the older value-table (EAV) schema,
 ///     keyed by (columnId, rowNumber) / (filterId, rowNumber). _migrateToValueSchema() converts
 ///     the pre-value-schema wide table into it and _migrateToColumnBlocks() converts it into
-///     blocks. The tables are kept (empty) for compatibility with older files.
+///     blocks; _migrateToColumnBlocks() then DROPS both value tables (they are not kept around),
+///     and new datasets do not create them at all (dataSetInsert only creates the block tables).
 ///   - DataSet_<id>: the pre-value-schema 'very wide' table, one column per data column plus one
 ///     per filter (incl. the pre-0.19 split Column_<id>_INT/_DBL layout). Read by the legacy
 ///     loaders (dataSetHasSplitColumns) and dropped once migrated (dropLegacyWideTable).
@@ -126,9 +129,9 @@ public:
 ///       |-----------------------------------------> Filters [ id, dataSet, name, revision, ... ]
 ///       |-----------------------------------------> Columns [ id, dataSet, colIdx, columnType, hasLabels, revision, ... ]
 ///       |                                                 |------------------> Labels [ id, columnId, value, label, ordering, marker, ... ]
-///       |-------------------------------------------------> (legacy) DataSet_<id>_Values      [ columnId, rowNumber, value ]
-///       |-------------------------------------------------> (legacy) DataSet_<id>_FilterValues [ filterId, rowNumber, value ]
-///       |-------------------------------------------------> (legacy) DataSet_<id> [ rowNumber, Filter_<id>, Column_<id>, ... ]
+///       |-------------------------------------------------> (legacy, deleted after migration) DataSet_<id>_Values      [ columnId, rowNumber, value ]
+///       |-------------------------------------------------> (legacy, deleted after migration) DataSet_<id>_FilterValues [ filterId, rowNumber, value ]
+///       |-------------------------------------------------> (legacy, deleted after migration) DataSet_<id> [ rowNumber, Filter_<id>, Column_<id>, ... ]
 ///
 class DatabaseInterface
 {
@@ -299,11 +302,15 @@ private:
 	
 	// --- Legacy storage helpers -------------------------------------------------------------
 	/// Names of the older per-dataset value tables: DataSet_<id>_Values / DataSet_<id>_FilterValues.
-	/// They are the migration source for _migrateToColumnBlocks() for files saved by the value-table era.
+	/// Migration-only: created on demand while converting an old wide-table file, used as the source
+	/// for _migrateToColumnBlocks(), then dropped (new datasets never create them), so they are not
+	/// part of a freshly written .jasp.
 	std::string valuesTableName(			int dataSetId) const;
 	std::string filterValuesTableName(		int dataSetId) const;
 	/// Copies a pre-value-schema DataSet_<id> wide table (columns and filters) into the value
 	/// tables and backfills DataSets.rowCount. The pre-0.19 split layout is left to DataSet::dbLoadOldIndex.
+	/// Datasets without a wide table (block files, value-era files) are skipped, so no value tables
+	/// are recreated on every load.
 	void		_migrateToValueSchema();
 	/// Raises DataSets.rowCount to at least rowCount (never shrinks). Must be called before writing a
 	/// row beyond the current row count so the block can hold it (see _setColumnBlockValue).
@@ -345,7 +352,9 @@ private:
 	/// Drops both block tables of a dataset (used when the dataset itself is deleted).
 	void		_dropBlocks(			int dataSetId);
 	/// One-time migration: for datasets without blocks (or filters without filter blocks) fills
-	/// them from the legacy value tables / wide table. No-op when the block tables already have rows.
+	/// them from the legacy value tables / wide table; afterwards drops DataSet_<id>_Values and
+	/// DataSet_<id>_FilterValues so the next save only carries the block storage. No-op (besides
+	/// dropping leftover empty legacy tables) when the block tables already have rows.
 	void		_migrateToColumnBlocks();
 	
 	void		create();					///< Creates a new sqlite database in sessiondir and loads it

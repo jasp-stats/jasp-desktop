@@ -183,6 +183,11 @@ void TestDatabaseMigration::migrateCellsToSelfDescribing_quotesStringsAndMarksDa
 	QCOMPARE(db.runStatementsId("PRAGMA user_version;"), 2);
 	QVERIFY(!db.cellsAreLegacy());
 
+	//The legacy value tables are migration-only: after the data moved into the block tables they
+	//are dropped, so the next save only contains the block storage.
+	QVERIFY(!db.tableExists("DataSet_1_Values"));
+	QVERIFY(!db.tableExists("DataSet_1_FilterValues"));
+
 	//The date column's values carry the Days marker now, and the value is unchanged:
 	db.columnGetValues(1, dbls, strs, markers);
 	QCOMPARE(markers[0], ValueMarker::Days);
@@ -261,6 +266,9 @@ void TestDatabaseMigration::rowCountTracksColumnValueWrites()
 	DatabaseInterface db(/*create=*/true, /*inMemory=*/true);
 
 	const int ds  = db.dataSetInsert();
+	//New datasets only get the block tables, never the legacy value tables.
+	QVERIFY(!db.tableExists("DataSet_" + std::to_string(ds) + "_Values"));
+	QVERIFY(!db.tableExists("DataSet_" + std::to_string(ds) + "_FilterValues"));
 	const int col = db.columnInsert(ds, 0, "x", columnType::scale);
 
 	QCOMPARE(db.dataSetRowCount(ds), 0);
