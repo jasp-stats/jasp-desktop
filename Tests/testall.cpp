@@ -1955,6 +1955,56 @@ void TestAll::testCsvSyncTypedColumns()
 	QCOMPARE(_pkg->dataSet()->column("Amount")->currencyCode(),	std::string("EUR"));
 }
 
+///The file's detection fills currencyCode/timezone only when the column has none: a sync must not
+///clobber what the user gave the column in the data editor (InitColumnTask). At first import the
+///fresh column is empty, so the detection still lands (testCsvSyncTypedColumns pins EUR arriving).
+void TestAll::testSyncKeepsUserColumnMetadata()
+{
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	_pkg		= new DataSetPackage(this);
+	_importer	= new CSVImporter(false);
+
+	auto	previewPicked	= csvPreviewPicked(QLocale(QLocale::English, QLocale::UnitedStates));
+
+	const QString csvPath = _testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv");
+
+	_importer->loadDataSet(fq(csvPath), _pkg->createDataSet(), [](int){});
+
+	//The detection filled the blanks of the fresh columns
+	Column * amount = _pkg->dataSet()->column("Amount");
+	Column * stamp	= _pkg->dataSet()->column("Stamp");
+	QCOMPARE(amount->currencyCode(),	std::string("EUR"));
+	QCOMPARE(stamp->timezone(),			std::string(""));
+
+	//The user gives the columns their own metadata, exactly like the variable window does. The
+	//timezone is "UTC" because the unit tests run without the interface locale hook: the pure
+	//fallback date parser refuses a *named* zone instead of guessing DST (see ColumnUtils::
+	//getDateValue), so a zone like America/New_York would not even parse here - in the real app
+	//the hook resolves it and a sync re-reads the file under the new zone once, then converges.
+	amount->setCurrencyCode("USD");
+	stamp->setTimezone("UTC");
+	QCOMPARE(amount->currencyCode(),	std::string("USD"));
+	QCOMPARE(stamp->timezone(),			std::string("UTC"));
+
+	//MainWindow asks the user whether to synchronise, here the answer is always yes
+	QMetaObject::Connection syncing = connect(_pkg, &DataSetPackage::checkDoSync, this, []{ return true; });
+	auto stopSyncing = qScopeGuard([syncing]{ disconnect(syncing); });
+
+	QSignalSpy changed(_pkg, &DataSetPackage::datasetChanged);
+
+	CSVImporter syncer(false);
+	syncer.syncDataSet(fq(csvPath), _pkg->dataSet(), [](int){});
+
+	//The data did not change and the user's metadata is still the user's: the file's detection
+	//(EUR again, no zone) may not overwrite it
+	QCOMPARE(changed.count(), 1);
+	QVERIFY2(changed[0][1].toStringList().isEmpty(), qPrintable("these columns count as changed: " + changed[0][1].toStringList().join(", ")));
+	QCOMPARE(amount->currencyCode(),	std::string("USD"));
+	QCOMPARE(stamp->timezone(),			std::string("UTC"));
+}
+
 ///The delimiter and locale of a csv hold for a single load or sync, also one that fails: left behind, the next csv opened
 ///would not show its preview but be split with that delimiter (see DesktopCommunicator::askCsvDelimiter)
 void TestAll::testFailedLoadOrSyncForgetsCsvChoices()

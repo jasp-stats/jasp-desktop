@@ -66,9 +66,12 @@ public:
 		//values: initFromLookups measures the column widths with the decided type applied (see
 		//Column::setType), and that measurement must render with the final metadata - a currency
 		//column with code SEK shows "kr", not the interface locale's own symbol.
-		if(!_importColumn->currencyCode().empty())
+		//Only when the column has no opinion of its own, though: a sync must not clobber what the
+		//user gave the column in the data editor (the file decides for columns that have none), and
+		//a recycled column is cleared at recycle time so it reads as fresh (see the newColumns loop).
+		if(_column->currencyCode().empty() && !_importColumn->currencyCode().empty())
 			_column->setCurrencyCode(_importColumn->currencyCode());
-		if(!_importColumn->timezone().empty())
+		if(_column->timezone().empty() && !_importColumn->timezone().empty())
 			_column->setTimezone(_importColumn->timezone());
 		
 		_column->initFromLookups(
@@ -328,6 +331,13 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 		if(!keepMissingColsWhenSyncing && oldColQ.size() > 0 && oldColQ.front() == dataSetColumn)
 		{
 			changeNameColumns[dataSetColumn->name()] = newColumn->name();
+
+			//A recycled column is a different column now: the metadata of the column it replaces
+			//must not bleed into the replacement (InitColumnTask fills the blanks from the file's
+			//own detection, and only then - see there).
+			dataSetColumn->setCurrencyCode("");
+			dataSetColumn->setTimezone("");
+
 			oldColQ.pop();
 		}
 
