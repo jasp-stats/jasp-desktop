@@ -1,6 +1,33 @@
 JASP Release Notes
 ==================
 
+Version 1.0
+-----------
+
+New Features and improvements:
+
+  - Data editing: edit your data directly in the data view, with full undo/redo
+  - New column types: currency, date and datetime - self-describing storage, interpreted at read
+      - Imports take currency, date and datetime formats from the file's own content
+      - A default currency can be chosen in the preferences
+  - Multiple datasets in one workspace, with per-dataset filters and analyses that can bind to any of them
+      - Dataset construction recipes: long-to-wide, wide-to-long and merge
+  - The Data Library ships from the module bundles
+  - Screen reader support for the results page
+  - The agent API (JSON-RPC/MCP) is stable and documented (Resources/JASP_RPC.json)
+  - Full-regression testmode: verification-project golden comparison, data-library check and one orchestrator
+  - R 4.6.2 and JAGS 5.0.3
+
+Security and robustness (release review):
+
+  - Malicious .jasp files can no longer write outside the session folder (zip-slip), and untrusted archive headers can no longer cause out-of-memory crashes
+  - Results content is sanitized at the application boundary before it reaches the results page, and the results page can only save to paths the application itself handed out
+  - OSF requests go to the production API (user-details requests used to carry credentials to a staging host)
+  - The jaspPersona/plot/img URL schemes only serve image files that resolve inside their own root
+  - Encrypted files with truncated or hostile headers fail with a clear error instead of crashing
+  - Filter definitions, user notes and computed-column constructors survive malformed stored JSON instead of being silently wiped
+  - A malformed engine reply no longer aborts the whole application, and analyses bound to a non-default filter keep that binding across save/load
+
 Version 0.11
 ------------
 
