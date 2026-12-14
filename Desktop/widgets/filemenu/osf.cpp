@@ -324,7 +324,7 @@ void OSF::updateUserDetails()
 {
 	if (_osfFileSystem->isAuthenticated())
 	{
-		OnlineUserNode *userNode = _odm->getOnlineUserData("https://staging2-api.osf.io/v2/users/me/", "fsbmosf");
+		OnlineUserNode *userNode = _odm->getOnlineUserData("https://api.osf.io/v2/users/me/", "fsbmosf");
 
 		userNode->initialise();
 
@@ -441,7 +441,7 @@ void OSF::loginRequested(const QString &username, const QString &password)
 	_odm->savePassword(OnlineDataManager::OSF, password);
 	_odm->setAuthentication(OnlineDataManager::OSF, username, password);
 
-	OnlineUserNodeOSF *userNode = (OnlineUserNodeOSF *)_odm->getOnlineUserData("https://staging2-api.osf.io/v2/users/me/", "fsbmosf");
+	OnlineUserNodeOSF *userNode = (OnlineUserNodeOSF *)_odm->getOnlineUserData("https://api.osf.io/v2/users/me/", "fsbmosf");
 	userNode->login();
 
 	connect(userNode, &OnlineUserNodeOSF::authenticationResult, this, &OSF::handleAuthenticationResult);
