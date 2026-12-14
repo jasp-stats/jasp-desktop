@@ -493,14 +493,25 @@ PrefsScrollView
 		CheckBox
 		{
 			id:					engineSandbox
-			visible:			Qt.platform.os === "windows" || Qt.platform.os === "osx"
-			enabled:			(Qt.platform.os === "windows" || Qt.platform.os === "osx") && !preferencesModel.settingIsForced("engineSandbox")
+			visible:			true
+			enabled:			!preferencesModel.settingIsForced("engineSandbox")
 			label:				qsTr("Sandbox engines")
 			checked:			preferencesModel.engineSandbox
 			onCheckedChanged:	preferencesModel.engineSandbox = checked
-			toolTip:			qsTr("Strengthen security by isolating Engines running R-code from the network (and on Windows also from the rest of the filesystem)")
+			toolTip:			qsTr("Strengthen security by isolating Engines running R code from the network and the rest of the filesystem (AppContainer on Windows, Landlock + seccomp on Linux, Seatbelt on macOS).")
 
 			KeyNavigation.tab:	browseEngineSandboxDirButton
+		}
+
+		Text
+		{
+			id:					engineSandboxStatusLabel
+			width:				parent.width - jaspTheme.subOptionOffset
+			x:					jaspTheme.subOptionOffset
+			wrapMode:			Text.WordWrap
+			text:				preferencesModel.sandboxStatusSummary
+			color:				preferencesModel.sandboxState === "degraded" ? "#b45309" : jaspTheme.textEnabled
+			font.pointSize:		jaspTheme.fontSizeSmall
 		}
 
 		Item
@@ -508,8 +519,8 @@ PrefsScrollView
 			id:				engineSandboxDirItem
 			width:			parent.width
 			height:			browseEngineSandboxDirButton.height
-			visible:			Qt.platform.os === "windows"
-			enabled:			Qt.platform.os === "windows"
+			visible:			true
+			enabled:			engineSandbox.checked
 
 			RoundedButton
 			{

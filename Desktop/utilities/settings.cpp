@@ -142,11 +142,7 @@ const Settings::Setting Settings::Values[] = {
 	{"directLibpathFolder",			""		},
 	{"directDevModName",			""		},
 	{"ribbonBarHeightScale",		1.0		},
-#if defined(WIN32) || defined(__APPLE__)
-    {"engineSandbox",				true	},
-#else
-    {"engineSandbox",				false	},
-#endif
+	{"engineSandbox",				true	},
 	{"engineSandboxDir",				""		}, //Empty means the default sandbox-location is used: <home>/JASP_Sandbox
 	{"remoteConfiguration",			false   },
 	

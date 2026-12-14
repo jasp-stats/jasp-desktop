@@ -1,4 +1,5 @@
 #include "utilities/messageforwarder.h"
+#include "utilities/enginesandbox.h"
 #include "enginerepresentation.h"
 #include "gui/preferencesmodel.h"
 #include "data/datasetpackage.h"
@@ -48,6 +49,7 @@ void EngineRepresentation::killProcess()
 
 	if(_slaveProcess)
 	{
+		EngineSandbox::releaseScratchForProcess(_slaveProcess);
 		_slaveProcess->setParent(nullptr);
 		_slaveProcess->deleteLater();
 		_slaveProcess = nullptr;
@@ -142,7 +144,10 @@ void EngineRepresentation::processFinished(int exitCode, QProcess::ExitStatus ex
 	Log::log() << "Engine # " << channelNumber() << " finished while in state '" << _engineState << "' " << (exitStatus == QProcess::ExitStatus::NormalExit || stopped() ? "normally" : "crashing") << " and with exitCode " << exitCode << "!" << std::endl;
 
 	if(_slaveProcess)
+	{
+		EngineSandbox::releaseScratchForProcess(_slaveProcess);
 		_slaveProcess->deleteLater();
+	}
 	_slaveProcess = nullptr;
 	_slaveCrashed = exitStatus == QProcess::ExitStatus::CrashExit && !(stopped() || killed());
 
@@ -1322,7 +1327,9 @@ void EngineRepresentation::addSettingsToJson(Json::Value & msg)
 	msg["use1000Seps"]			=	 PreferencesModel::prefs()->useThousandSeparators();
 	msg["currencyCode"]			= fq(PreferencesModel::prefs()->currencyCode());
 	msg["currencySymbol"]		= fq(PreferencesModel::prefs()->currencySymbol());
-	msg["GITHUB_PAT"]			= fq(PreferencesModel::prefs()->githubPatResolved());
+	// Only pass GITHUB_PAT to privileged engines (module install / R console); sandboxed engines must never receive credentials.
+	if (_isPrivileged)
+		msg["GITHUB_PAT"]		= fq(PreferencesModel::prefs()->githubPatResolved());
 	msg["numDecimals"]			=	 PreferencesModel::prefs()->numDecimals();
 	msg["fixedDecimals"]		=	 PreferencesModel::prefs()->fixedDecimals();
 	msg["exactPValues"]			=	 PreferencesModel::prefs()->exactPValues();

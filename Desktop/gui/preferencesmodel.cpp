@@ -237,16 +237,35 @@ int PreferencesModel::rpcServerPort() const
 
 bool PreferencesModel::engineSandbox() const
 {
-#if defined(_WIN32) || defined(__APPLE__)
 	return Settings::value(Settings::ENGINE_SANDBOX).toBool();
-#else
-	return false;
-#endif
 }
 
 QString PreferencesModel::engineSandboxDir() const
 {
 	return Settings::value(Settings::ENGINE_SANDBOX_DIR).toString();
+}
+
+QString PreferencesModel::sandboxStatusSummary() const
+{
+	if (_sandboxState == QStringLiteral("active"))
+		return tr("Sandbox status: Active (%1)").arg(_sandboxBackend);
+	if (_sandboxState == QStringLiteral("degraded"))
+	{
+		return _sandboxReason.isEmpty()
+			? tr("Sandbox status: Degraded (%1)").arg(_sandboxBackend)
+			: tr("Sandbox status: Degraded (%1) — %2").arg(_sandboxBackend, _sandboxReason);
+	}
+	return tr("Sandbox status: Disabled");
+}
+
+void PreferencesModel::setSandboxStatus(const QString & state, const QString & backend, const QString & reason)
+{
+	if (_sandboxState == state && _sandboxBackend == backend && _sandboxReason == reason)
+		return;
+	_sandboxState   = state;
+	_sandboxBackend = backend;
+	_sandboxReason  = reason;
+	emit sandboxStatusChanged();
 }
 
 
@@ -740,9 +759,7 @@ void PreferencesModel::setEngineSandbox(bool engineSandbox) {
 	if(engineSandbox != PreferencesModel::engineSandbox()) {
 		if(!Settings::setValue(Settings::ENGINE_SANDBOX, engineSandbox)) return;
 
-#if defined(_WIN32) || defined(__APPLE__)
 		MessageForwarder::showWarning(tr("Engine Sandbox setting changed"), tr("The Engine Sandbox setting has been changed, this will only take full effect after JASP is restarted."));
-#endif
 		emit engineSandboxChanged(engineSandbox);
 	}
 }
@@ -755,8 +772,6 @@ void PreferencesModel::setEngineSandboxDir(QString dir)
 	Settings::setValue(Settings::ENGINE_SANDBOX_DIR, dir);
 	AppDirs::setSandboxDirOverride(dir); //Apply it right away so that for example newly started engines and file-dialogs use the new location, a restart is needed for the rest.
 
-#ifdef _WIN32
 	MessageForwarder::showWarning(tr("Engine Sandbox directory changed"), tr("The directory used by the Engine Sandbox has been changed, this will only take full effect after JASP is restarted."));
-#endif
 	emit engineSandboxDirChanged(dir);
 }

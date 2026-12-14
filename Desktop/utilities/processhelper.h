@@ -27,9 +27,18 @@ class ProcessHelper
 {
 public:
 	
-    static QProcessEnvironment	getProcessEnvironmentForJaspEngine();
+    static QProcessEnvironment	getProcessEnvironmentForJaspEngine(bool privileged = true,
+																   const QString & runnerTmp = QString(),
+																   const QString & runnerHome = QString());
+
+	/// Builds a strictly scrubbed environment starting from an empty QProcessEnvironment,
+	/// allowing only minimal runtime variables copied from hostEnv (never secrets, proxies,
+	/// display/bus sockets, host HOME, or host JAGS_HOME). Exposed for unit testing.
+	static QProcessEnvironment	buildCleanEngineEnvironment(const QProcessEnvironment & hostEnv,
+															const QString & runnerTmp,
+															const QString & runnerHome);
 #ifdef _WIN32 
-	static void					fixPATHForWindows(QProcessEnvironment & env);
+	static void					fixPATHForWindows(QProcessEnvironment & env, bool inheritHostPath = true);
 #endif
 	
 private:
