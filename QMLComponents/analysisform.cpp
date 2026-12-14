@@ -347,6 +347,13 @@ void AnalysisForm::_setUpModels()
 
 void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 {
+	// First the direct dependencies of every control, before any closure is computed: the closure of a control reads the
+	// depends() of the controls it depends on, so if these were recorded in the same loop, a dependency that comes later in
+	// the list would still miss its own explicit dependencies (e.g. those of its `depends:`). Its set could then end up as
+	// big as (or bigger than) the set of the control depending on it, and sort after it: a form that is already set up
+	// (R syntax, every parse of jaspSyntax) then binds that control before its dependency, as all its dependencies are
+	// initialized and nothing defers it (jaspSurvival: the modifier rows bound before the model terms they get their
+	// variables from, so these were not encoded).
 	for (JASPControl* control : controls)
 	{
 		control->addExplicitDependency();
@@ -363,7 +370,10 @@ void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 		//deferred init in JASPControl::setInitialized would not wait for the selection either).
 		if (JASPControl* selectionControl = control->selectionDependency())
 			control->addDependency(selectionControl);		//guards self and already-known edges
+	}
 
+	for (JASPControl* control : controls)
+	{
 		JASPControls depends(control->depends().begin(), control->depends().end());
 
 		// By adding at the end of the vector new dependencies, this makes sure that these dependencies of these new dependencies are
@@ -372,10 +382,8 @@ void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 		// Afterwards, if a control depends (directly or indirectly) of another control, the number of elements in its 'depends' set is then
 		// automatically strictly bigger than the 'depends' set of all controls it depends on.
 		// We have then simply to use the size of their 'depends' set, to sort the controls.
-		// (the closure is a single pass in list order, so a set that grows later can leave two
-		// controls tied rather than ordered; stable_sort keeps such ties deterministic across runs,
-		// and JASPControl::setInitialized deferring on its uninitialized dependencies is what makes
-		// a residual tie bind in the right order regardless.)
+		// (this needs the direct dependencies of all controls, recorded in the loop above. Controls that do not depend on each
+		// other can be tied: stable_sort keeps them in a deterministic order.)
 		for (size_t index = 0; index < depends.size(); index++)
 		{
 			JASPControl					* depend		= depends[index];
