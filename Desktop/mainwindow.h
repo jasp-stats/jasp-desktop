@@ -361,6 +361,7 @@ private:
 	void _analysisSaveImageHandler(Analysis* analysis, QString options);
 	void makeAppleMenu();
 	void qmlLoaded();
+	void offerOldModulesCleanup();  ///<offer to remove pre-1.0 user modules (incompatible, deliberately not migrated)
 	void handleDeferredFileLoad();
 	void checkForUpdates();
 

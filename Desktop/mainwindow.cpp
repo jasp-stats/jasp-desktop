@@ -66,6 +66,7 @@
 
 #include "qutils.h"
 #include "utilities/appdirs.h"
+#include <QMessageBox>
 #include "utilities/settings.h"
 #include "utilities/qmlutils.h"
 #include "utilities/qmlgcrescan.h"
@@ -2450,8 +2451,48 @@ void MainWindow::qmlLoaded()
 	Log::log() << "MainWindow::qmlLoaded()" << std::endl;
 	emit qmlLoadedChanged();
 
+	QTimer::singleShot(0, this, &MainWindow::offerOldModulesCleanup);
+
 	if(!_openOnLoadDbJson.isNull())
 		QTimer::singleShot(0, this, &MainWindow::_openDbJson);
+}
+
+void MainWindow::offerOldModulesCleanup()
+{
+	//1.0 moved the user-modules dir to a version-scoped folder (Modules/<minCompatVersion>/):
+	//modules installed by an older JASP live directly under Modules/ and are NOT compatible
+	//with this build (different R, different bundles). They are deliberately not migrated -
+	//but silently leaving them on disk is confusing, so offer to clean them up. The check
+	//is self-cleaning: once removed (or never present) the question never comes back.
+	const QString modulesRoot	= AppDirs::appData() + "/Modules/";
+	const QString oldLibs		= modulesRoot + "module_libs";
+	const QString oldManifests	= modulesRoot + "manifests";
+
+	//Only the leftovers, never the version-scoped dirs of any JASP version (including this one).
+	if(!QDir(oldLibs).exists() && !QDir(oldManifests).exists())
+		return;
+
+	const bool hasInstalledModules = QDir(oldLibs).exists() && !QDir(oldLibs).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty();
+
+	QMessageBox cleanupQuestion(QMessageBox::Question,
+		tr("Modules from an older JASP version"),
+		hasInstalledModules
+			?	tr("This version of JASP keeps its modules in a new location, and modules installed with an older version are not compatible with it: they will have to be installed again from the module library.\n\nRemove the old installed modules from disk?")
+			:	tr("This version of JASP keeps its modules in a new location. Leftover files from an older JASP version were found on disk.\n\nRemove them?"),
+		QMessageBox::Yes | QMessageBox::No);
+
+	if(cleanupQuestion.exec() != QMessageBox::Yes)
+		return;
+
+	std::error_code error;
+	std::filesystem::remove_all(fq(oldLibs), error);
+	std::error_code errorManifests;
+	std::filesystem::remove_all(fq(oldManifests), errorManifests);
+
+	if(error || errorManifests)
+		Log::log() << "Removing old user modules failed: " << error.message() << " / " << errorManifests.message() << std::endl;
+	else
+		Log::log() << "Old user modules directory cleaned up at the user's request." << std::endl;
 }
 
 void MainWindow::_openDbJson()
