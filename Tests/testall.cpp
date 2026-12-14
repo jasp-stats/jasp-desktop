@@ -10101,7 +10101,25 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	//Cells are only editable in data mode; the mode switch itself resets the model, so the spies
 	//go up afterwards
 	_pkg->workspace()->setDataMode(true);
-	QTest::qWait(10);
+
+	//The sort mapping must be valid before the spies go up. It starts out stale (the SortedData is
+	//created on first use, and every structure change marks it stale), and a re-sort from a stale
+	//mapping ALWAYS announces a layout change, even when the order comes out identical. That
+	//re-sort is queued (a zero timer): relying on a short qWait to run it was flaky on a slow
+	//runner, where it landed after the spies and was counted as churn from the edit. So deliver
+	//whatever is still queued and rebuild the mapping synchronously; a queued re-sort that still
+	//fires later then finds a valid stamp and stays silent.
+	SortedData * sorted = qobject_cast<SortedData*>(table.sourceModel());	//the mapping the table reads through
+	QVERIFY(sorted);
+
+	const auto settleSort = [sorted]()
+	{
+		QCoreApplication::sendPostedEvents();
+		QTest::qWait(10);
+		sorted->refreshSort();	//does what the queued re-sort does, without waiting for its timer
+	};
+
+	settleSort();
 
 	QSignalSpy layoutAboutSpy(&table, &QAbstractItemModel::layoutAboutToBeChanged);
 	QSignalSpy layoutSpy(&table, &QAbstractItemModel::layoutChanged);
@@ -10114,7 +10132,7 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	//no sort) must stay silent when the rebuilt permutation is identical - that churn would end
 	//every scoped edit with a full viewport rebuild. The re-sort lands on the next event-loop pass.
 	QVERIFY(table.setData(table.index(0, colContNormal), 42.0, 0));
-	QTest::qWait(10);
+	settleSort();
 
 	QVERIFY2(dataChangedSpy.count() >= 1, "the edit must announce itself as a dataChanged");
 	QCOMPARE(layoutAboutSpy.count(), 0);
@@ -10128,7 +10146,7 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	layoutSpy.clear();
 
 	QVERIFY(table.setData(table.index(0, colContNormal), 999.0, 0));	//the largest value: view row 0 sinks to the end
-	QTest::qWait(10);
+	settleSort();
 	QVERIFY2(layoutSpy.count() > 0, "an edit that reorders the rows must reach the view as a layout change");
 
 	//And an edit that moves NO row must stay churn-free: setting the row to the next row's value
@@ -10138,7 +10156,7 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 
 	const QVariant nextValue = table.data(table.index(1, colContNormal), int(dataPkgRoles::value));
 	QVERIFY(table.setData(table.index(0, colContNormal), nextValue, 0));
-	QTest::qWait(10);
+	settleSort();
 
 	QCOMPARE(layoutAboutSpy.count(), 0);
 	QCOMPARE(layoutSpy.count(), 0);
