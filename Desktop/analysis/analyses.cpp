@@ -116,6 +116,17 @@ Analysis* Analyses::createFromJaspFileEntry(Json::Value analysisData, RibbonMode
 
 	Analysis				*	analysis		= create(analysisData, analysisEntry, id, status, false, title, analysisData["dynamicModule"]["moduleVersion"].asString(), optionsJson, wasUpgraded ? &msgs : nullptr);
 
+	//Restore the analysis' filter binding. asJSON stores filterId, but this load path never
+	//read it back: initAnalysis bound the analysis to the shown/default filter, so an
+	//analysis that was bound to a non-default filter (via analysis_setFilter or the
+	//multi-dataset UI) silently ran on the default filter after a save/load round-trip -
+	//presenting different results as loaded work. A stored filterId that no longer exists
+	//in the workspace falls back to that default binding, never to no filter at all.
+	if(Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr)
+		if(analysisData.isMember("filterId") && analysisData["filterId"].isInt())
+			if(Filter * storedFilter = ws->filterById(analysisData["filterId"].asInt()); storedFilter && storedFilter != analysis->filter())
+				analysis->setFilterId(storedFilter->id());
+
 	if(msgs.count(Modules::analysisLog))
 	{
 		QStringList msgAna = tq(msgs[Modules::analysisLog]);
@@ -372,6 +383,22 @@ void Analyses::removeAnalysis(Analysis *analysis)
 		_scriptIDMap.remove(requestId);
 	endRemoveRows();
 
+	//Keep the selection coherent: without this, removing an analysis *before* the
+	//selected one silently moved the selection to another analysis, and removing the
+	//selected one left _currentAnalysisIndex == _orderedIds.size() - an out-of-bounds
+	//read waiting for the next setVisible(true)/selectAnalysisAtRow().
+	const int previousIndex = _currentAnalysisIndex;
+
+	if(indexAnalysis >= 0 && indexAnalysis == _currentAnalysisIndex)
+		_currentAnalysisIndex = -1;
+	else if(indexAnalysis >= 0 && indexAnalysis < _currentAnalysisIndex)
+		_currentAnalysisIndex--;
+	if(_currentAnalysisIndex >= int(_orderedIds.size()))
+		_currentAnalysisIndex = -1;
+
+	if(_currentAnalysisIndex != previousIndex)
+		emit currentAnalysisIndexChanged(_currentAnalysisIndex);
+
 	emit countChanged();
 	emit analysisRemoved(analysis);
 	emit somethingModified();
@@ -413,7 +440,11 @@ void Analyses::replaceAnalysesOfDynamicModule(Modules::DynamicModule * oldModule
 
 	for(auto & keyval : _analysisMap)
 	{
-		if(keyval.second->dynamicModule() != oldModule && keyval.second->dynamicModule()->name() == newModule->name())
+		//Reports (and formless analyses) have no dynamicModule: dereferencing nullptr here
+		//crashed the whole module-replacement flow whenever a single report was present.
+		const Modules::DynamicModule * dynMod = keyval.second->dynamicModule();
+
+		if(dynMod != oldModule && dynMod && dynMod->name() == newModule->name())
 			Log::log() << "Replacing dynamic module of analyses but found one that uses same name but is not the old module..." << std::endl;
 
 		if(keyval.second->dynamicModule() == oldModule)
@@ -477,7 +508,15 @@ void Analyses::refreshAllPlots(std::set<Analysis*> exceptThese)
 {
 	for(auto idAnalysis : _analysisMap)
 		if(exceptThese.count(idAnalysis.second) == 0)
-			idAnalysis.second->rewriteImages();
+		{
+			//rewriteImages() sets the RewriteImgs status, which only clears via a dispatch.
+			//Reports can never dispatch (run() returns early for them), so they would sit
+			//in RewriteImgs forever: allFinished() stayed false and the batch/report/unit-
+			//test flows hung waiting for them. Analyses whose form is merely not up *yet*
+			//are fine: their pending dispatch fires once the form initializes.
+			if(!idAnalysis.second->isReport())
+				idAnalysis.second->rewriteImages();
+		}
 }
 
 void Analyses::removeAnalysisById(size_t id)
@@ -625,7 +664,7 @@ void Analyses::applyToAll(std::function<void(Analysis *analysis)> applyThis) con
 
 QVariant Analyses::data(const QModelIndex &index, int role)	const
 {
-	if(index.row() < 0 || index.row() > rowCount())
+	if(index.row() < 0 || index.row() >= rowCount())
 		return QVariant();
 
 	size_t	row = size_t(index.row()),
@@ -977,7 +1016,10 @@ void Analyses::languageChangedHandler()
 	applyToAll([&](Analysis * a)
 	{
 		a->setRefreshBlocked(false);
-		emit a->form()->languageChanged();
+		//A formless analysis (QML load failed, or the report form not instantiated yet)
+		//must not deref null here: a language switch would crash the whole application.
+		if(a->form())
+			emit a->form()->languageChanged();
 	});
 	
 	refreshAllAnalyses();
@@ -1879,7 +1921,12 @@ void Analyses::registerRpcHandlers()
 			dup->setResults(dup->results(), status); // apply status without changing content
 
 		Json::Value response = JaspRpcDispatcher::successResult();
-		_rpcWaitForFormInitialized(dup, params.isMember("timeoutMs") ? params["timeoutMs"].asInt() : 10000);
+		//The wait can end early when the duplicate was removed while it ran (the user is
+		//free to delete it): its return value must be checked or _rpcWriteIdentity
+		//dereferences a deleteLater'd Analysis.
+		if(!_rpcWaitForFormInitialized(dup, params.isMember("timeoutMs") ? params["timeoutMs"].asInt() : 10000))
+			return JaspRpcDispatcher::errorResult("Duplicate analysis was removed before its form finished initializing");
+
 		_rpcWriteIdentity(response, dup);
 		_rpcWriteStatus(response, dup);
 		return response;
