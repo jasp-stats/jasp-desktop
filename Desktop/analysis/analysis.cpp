@@ -837,7 +837,13 @@ Analysis::Status Analysis::parseStatus(std::string name)
 	else if (name == "aborted")			return Analysis::Aborted;
 	else if (name == "SaveImg")			return Analysis::SaveImg;
 	else if (name == "EditImg")			return Analysis::EditImg;
-	else								return Analysis::FatalError;
+	else if (name == "aborting")		return Analysis::Aborting; //statusToString writes this, so parse it back too
+	else
+	{
+		//A typo in a stored file used to become a silent FatalError; make it visible.
+		Log::log() << "Analysis::parseStatus: unknown status string '" << name << "', treating as Empty (was: FatalError)." << std::endl;
+		return Analysis::Empty;
+	}
 }
 
 void Analysis::createForm(QQuickItem* parentItem)
@@ -907,7 +913,8 @@ std::string Analysis::statusToString(Status status)
 	case Analysis::RewriteImgs:		return "RewriteImgs";
 	case Analysis::ValidationError:	return "validationError";
 	case Analysis::FatalError:		return "fatalError";
-	default:						return "?????";
+	case Analysis::KeepStatus:		return "keepStatus"; //never actually stored (setStatus ignores it), but the string form should say what it means
+	default:						return "unknownAnalysisStatus";
 	}
 }
 

@@ -245,6 +245,7 @@ public:
 	inline static std::string escapeHtmlStuff(std::string input, bool doSquareBrackets = false)
 	{
 		input		= replaceBy(input,	"&", 				"&amp;"	);
+		input		= replaceBy(input,	"\"",				"&quot;");
 		input		= replaceBy(input,	"<", 				"&lt;"	);
 		input		= replaceBy(input,	">", 				"&gt;"	);
 		input		= replaceBy(input,	"&lt;sub&gt;",		"<sub>"	);

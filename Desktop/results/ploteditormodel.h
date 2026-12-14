@@ -7,7 +7,6 @@
 #include <QTimer>
 #include <json/json.h>
 #include "ploteditoraxismodel.h"
-#include "ploteditorcoordinates.h"
 #include "ploteditorreferencelines.h"
 
 class Analyses;
@@ -144,7 +143,6 @@ private:
 							*	_currentAxis	= nullptr;
 	References				*	_references		= nullptr;
 
-	//Coordinates				_coordinates;
 	Json::Value					_imgOptions		= Json::nullValue,
 								_originalImgOps	= Json::nullValue;
 	std::map<int, Json::Value>	_editedImgsMap;

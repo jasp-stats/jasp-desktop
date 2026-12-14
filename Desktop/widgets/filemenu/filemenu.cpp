@@ -274,7 +274,6 @@ void FileMenu::enableButtonsForOpenedWorkspace(bool enableSaveButton)
 {
 	_actionButtons->setEnabled(ActionButtons::Save,				enableSaveButton);
 	_actionButtons->setEnabled(ActionButtons::SaveAs,			true);
-    _actionButtons->setEnabled(ActionButtons::SaveAsEncrypt,		true);
 	_actionButtons->setEnabled(ActionButtons::ExportResults,	true);
 	_actionButtons->setEnabled(ActionButtons::ExportData,		true);
 	_actionButtons->setEnabled(ActionButtons::SyncData,			true);
@@ -409,7 +408,6 @@ void FileMenu::analysisAdded(Analysis *analysis)
 {
 	_actionButtons->setEnabled(ActionButtons::Close,			true);
 	_actionButtons->setEnabled(ActionButtons::SaveAs,			true);
-    _actionButtons->setEnabled(ActionButtons::SaveAsEncrypt,		true);
 	_actionButtons->setEnabled(ActionButtons::ExportResults,	true);
 }
 
