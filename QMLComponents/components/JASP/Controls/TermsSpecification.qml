@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import JASP.Controls
 import "TermSpecifications.js" as Specs
 import "TermSpecificationsCatalogue.js" as Catalogue
@@ -63,9 +64,12 @@ import "TermSpecificationsCatalogue.js" as Catalogue
     \li \b duplicateLabels (array) - Read only: the terms given by more than one row (the rows show an error).
     \endlist
 */
-Column
+ColumnLayout // a layout, so that its lists get the width of the form (wider rows scroll) instead of growing with their rows
 {
 	id: root
+
+	Layout.columnSpan:		parent && parent.hasOwnProperty("columns") ? parent.columns : 1
+	Layout.preferredWidth:	parent ? parent.width : implicitWidth
 
 	property string	name:						""
 	property string	variables:					""

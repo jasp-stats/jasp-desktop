@@ -332,9 +332,23 @@ ComponentsListBase
 			id		: itemWrapperWithDelete
 			height	: removeIconID.height
 			width	: removeIconID.width
+			z		: 1
 
 			property var	rowComponentItem	: model.rowComponent
 			property bool	isDeletable			: addItemManually && (!model.type || model.type.includes("deletable"))
+
+			// Rows wider than the list scroll horizontally: the icon then stays in the visible part, over the end of its row.
+			readonly property real naturalX	: x + itemGrid.x
+			readonly property real visibleX	: Math.max(itemFlickable.contentX, Math.min(naturalX, itemFlickable.contentX + componentsList.availableWidth - width))
+			transform: Translate { x: itemWrapperWithDelete.visibleX - itemWrapperWithDelete.naturalX }
+
+			Rectangle // the icon is readable over the row it covers
+			{
+				anchors.fill		: removeIconID
+				anchors.margins		: -jaspTheme.contentMargin / 2
+				visible				: removeIconID.visible && itemWrapperWithDelete.visibleX !== itemWrapperWithDelete.naturalX
+				color				: itemRectangle.color
+			}
 
 			Image
 			{
