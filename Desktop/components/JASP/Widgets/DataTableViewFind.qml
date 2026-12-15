@@ -37,13 +37,11 @@ Item
 	}
 
 	//Debounced on typing: jump to the first match from the current cell. The counter refreshes
-	//through findStateChanged.
+	//through findStateChanged. It goes through searchNow like every other entry point, so the
+	//grid's F3 (which reads the remembered search) is never behind the typed text.
 	function applySearch()
 	{
-		if(dataFindInput.text !== "")
-			dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
-		else
-			updateMatchCount()
+		searchNow(true)
 	}
 
 	//The one search funnel for every entry point (typing debounce, Enter in either field, the
@@ -158,14 +156,14 @@ Item
 		{
 			iconSource:	jaspTheme.currentIconPath() + "arrow-up.png"
 			toolTip:	qsTr("Find previous (Shift+F3)")
-			onClicked:	dataTableView.view.findPrev(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
+			onClicked:	searchNow(false)
 		}
 
 		JaspControls.RectangularButton
 		{
 			iconSource:	jaspTheme.currentIconPath() + "arrow-down.png"
 			toolTip:	qsTr("Find next (F3)")
-			onClicked:	dataTableView.view.findNext(dataFindInput.text, dataFindCase.checked, dataFindWholeWords.checked)
+			onClicked:	searchNow(true)
 		}
 
 		JaspControls.CheckBox

@@ -201,12 +201,15 @@ public:
 	void redo()					override;
 
 private:
+	int						_resolveCol()	const;
+
 	QVariant				_oldValue,
 							_oldLabel,
 							_newData;
 	int						_row		= -1,
 							_col		= -1,
 							_role		= -1;
+	QString					_colName; ///< the column is re-resolved by name in undo/redo: a raw index goes stale when columns are reordered/inserted/removed
 };
 
 
@@ -487,10 +490,17 @@ public:
 	void				startMacro(const QString& text = QString());
 	void				endMacro(UndoModelCommand* command = nullptr);
 	QUndoCommand*		parentCommand()		{ return _parentCommand; }
-	
+
+	///Drops everything redoable: called when a structural command is recorded, because a redo
+	///replaying an older data command into the shifted table would write into the wrong cells.
+	void				clearRedoStack();
+
 private:
 
+	bool				_isStructuralCommand(UndoModelCommand* command) const;
+
 	UndoModelCommand*			_parentCommand			= nullptr;
+	int							_macroDepth				= 0; ///< nesting depth: nested start/endMacro pairs fold into the outermost macro instead of destroying it
 
 	static UndoStack*			_currentUndoStack;
 

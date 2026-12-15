@@ -2738,7 +2738,15 @@ void DataSetViewBase::commitEdit(int row, int col, QVariant editedValue)
 	else
 	{
 		QModelIndex modelIndex = _model->index(row, col);
-		QVariant oldValue = _model->data(modelIndex);
+		//The editor was prefilled with the no-separator representation (noSepaDisplay), while the
+		//DisplayRole formats numbers with thousand separators: comparing against the DisplayRole
+		//made committing an unchanged value of 1000+ create a do-nothing undo entry. The missing-
+		//value marker maps to "" in the editor exactly like setStyleDataItem does, so committing
+		//an untouched missing cell is a no-op too.
+		QVariant oldValue = _model->data(modelIndex, getRole("noSepaDisplay"));
+
+		if(oldValue.toString() == tq(EmptyValues::displayString()))
+			oldValue = "";
 
 		Log::log() << "editing finished! old value: '" << oldValue.toString() << "'  and new value: '" << editedValue.toString() << "' (row=" << row << ", col=" << col << ")" << std::endl;
 

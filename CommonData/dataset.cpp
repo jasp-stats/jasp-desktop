@@ -2275,6 +2275,13 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 	for(int c=0; c<colMax; c++)
 	{
 		Column	*	dataColumn	= column(c + col);
+
+		//Computed columns are read-only to the user (DataSet::flags leaves out ItemIsEditable, so
+		//typing and Replace respect that): paste/fill/clear funnel through here and used to
+		//bypass it. Skip such columns silently, Excel-like: they belong to their compute filter.
+		if(dataColumn->isComputed())
+			continue;
+
 		columnType	desiredType	= coltypes.size() > c								? columnType(coltypes[c])	: dataColumn->type();
 					desiredType = desiredType == columnType::unknown				? columnType::scale			: desiredType;
 		std::string colName		= (colNames.size() > c && !colNames[c].isEmpty())	? fq(colNames[c])			: dataColumn->name();
@@ -2401,8 +2408,13 @@ void DataSet::columnsApply(stringset columnNames, std::function<bool(Column * co
 
 void DataSet::columnsReverseValues(stringset columnIndexes)
 {
-	columnsApply(columnIndexes, [&](Column * column) 
-	{ 
+	columnsApply(columnIndexes, [&](Column * column)
+	{
+		//Computed columns are read-only to the user (see DataSet::pasteSpreadsheet): reversing
+		//their values is left to their compute filter, so skip them silently.
+		if(column->isComputed())
+			return false;
+
 		column->valuesReverse();
 		return true;
 	});

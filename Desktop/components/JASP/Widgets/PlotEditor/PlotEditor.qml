@@ -284,7 +284,6 @@ Popup
 						}
 					}
 
-					/* Redo/Undo buttons: let's do that later.
 					JASPC.MenuButton
 					{
 						id:					redoButton
@@ -323,9 +322,9 @@ Popup
 
 						}
 						onClicked:			plotEditorModel.undoSomething()
-					} */
+					}
 
-					
+
 				}
 
 				Item
@@ -335,7 +334,7 @@ Popup
 					Rectangle
 					{
 						id:					plotImgRect
-						color:				jaspTheme.themeName === "darkTheme" ? "black" : jaspTheme.white
+						color:				jaspTheme.isDark ? "black" : jaspTheme.white
 						border.color:		jaspTheme.uiBorder
 						border.width:		1
 						anchors.fill:		parent
@@ -447,7 +446,7 @@ Popup
 				text:				qsTr("OK")
 				width:				cancelButton.width
 				color:				jaspTheme.blueLighter
-				on_PressedChanged:	plotEditorPopup.close()
+				onClicked:			plotEditorPopup.close()
 			}
 
 			JASPC.RoundedButton
@@ -461,7 +460,7 @@ Popup
 				}
 				text:				qsTr("Cancel")
 				buttonWidthPadding:	20 * preferencesModel.uiScale
-				on_PressedChanged:	cancel()
+				onClicked:			cancel()
 			}
 
 			JASPC.RoundedButton

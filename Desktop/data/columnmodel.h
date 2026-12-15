@@ -20,6 +20,7 @@ class ColumnModel : public QIdentityProxyModel
 
     Q_PROPERTY(int			filteredOut					READ filteredOut                                                NOTIFY filteredOutChanged				)
 	Q_PROPERTY(Column *		column						READ column														NOTIFY chosenColumnChanged				)
+	Q_PROPERTY(bool			autoSort					READ autoSort				WRITE setAutoSort			NOTIFY autoSortChanged					)
 	Q_PROPERTY(int			chosenColumn				READ chosenColumn				WRITE setChosenColumn			NOTIFY chosenColumnChanged				)
     Q_PROPERTY(bool			visible						READ visible                    WRITE setVisible                NOTIFY visibleChanged					)
 	Q_PROPERTY(double		rowWidth					READ rowWidth					WRITE setRowWidth				NOTIFY rowWidthChanged					)

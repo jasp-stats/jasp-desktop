@@ -432,7 +432,10 @@ void ExpandDataProxyModel::resize(int row, int col, bool onlyExpand, const QStri
 		return;
 	}
 
-	// Shrink path (only used by the whole-dataset "Resize data to NxM" dialog): operate on the raw table.
+	// Shrink path (only used by the whole-dataset "Resize data to NxM" dialog): operate on the raw
+	// table. The dialog pre-fills the RAW counts (what this path will actually change) and confirms
+	// every shrink with the user, so the requested target is used as-is here: mapping it through
+	// shownToRaw would make the dialog lie about the resulting table size while a filter is active.
 	DataSet * ds = dataSetSourceModel();
 	if (!ds)
 		return;
