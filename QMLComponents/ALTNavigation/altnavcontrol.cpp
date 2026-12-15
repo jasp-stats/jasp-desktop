@@ -100,7 +100,7 @@ bool ALTNavControl::eventFilter(QObject *object, QEvent *event)
 			}
 			return true;
 		}
-		else if ((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9) & keyEvent->modifiers() == Qt::AltModifier)
+		else if (((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9)) && keyEvent->modifiers() == Qt::AltModifier)
 			specialCharInput = true;
 	}
 	return false;

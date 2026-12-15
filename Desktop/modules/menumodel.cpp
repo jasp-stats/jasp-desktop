@@ -26,7 +26,13 @@ MenuModel::MenuModel(RibbonButton *parent, Modules::DynamicModule * module)
 {
 	_setEntries(module->menu());
 
-	connect(module, &Modules::DynamicModule::descriptionReloaded, this, [this](Modules::DynamicModule * module) {_setEntries(module->menu()); });
+	connect(module, &Modules::DynamicModule::descriptionReloaded, this, [this](Modules::DynamicModule * module)
+	{
+		//The entries are rewritten wholesale, so the views must be told to re-read them
+		beginResetModel();
+		_setEntries(module->menu());
+		endResetModel();
+	});
 }
 
 MenuModel::MenuModel(RibbonButton * parent, const Modules::AnalysisEntries & entries)
@@ -91,9 +97,18 @@ void MenuModel::setDynamicModule(Modules::DynamicModule *module)
 
 	beginResetModel();
 
+	//Rebinding must not stack a second descriptionReloaded connection on the old module
+	if (_module)
+		disconnect(_module, &Modules::DynamicModule::descriptionReloaded, this, nullptr);
+
 	_module = module;
 	_setEntries(module->menu());
-	connect(module, &Modules::DynamicModule::descriptionReloaded, this, [this](Modules::DynamicModule * module) {_setEntries(module->menu()); });
+	connect(module, &Modules::DynamicModule::descriptionReloaded, this, [this](Modules::DynamicModule * module)
+	{
+		beginResetModel();
+		_setEntries(module->menu());
+		endResetModel();
+	});
 
 	endResetModel();
 }

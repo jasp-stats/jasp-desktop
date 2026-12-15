@@ -91,7 +91,7 @@ void ActionButtons::loadButtonData()
 
 QVariant ActionButtons::data(const QModelIndex &index, int role)	const
 {
-	if(index.row() < 0 || index.row() > rowCount())
+	if(index.row() < 0 || index.row() >= rowCount())
 		return QVariant();
 
 	size_t rij = size_t(index.row());
@@ -111,7 +111,7 @@ QVariant ActionButtons::data(const QModelIndex &index, int role)	const
 
 bool ActionButtons::setData(const QModelIndex &index, const QVariant &value, int role)
 {
-	if(index.row() < 0 || index.row() > rowCount() || role != EnabledRole)
+	if(index.row() < 0 || index.row() >= rowCount() || role != EnabledRole)
 		return false;
 
 	bool & ref = _data[size_t(index.row())].enabled;
@@ -139,7 +139,11 @@ QHash<int, QByteArray>	ActionButtons::roleNames() const
 
 void ActionButtons::setEnabled(FileOperation operation, bool enabledState)
 {
-	setData(index(int(_opToIndex[operation]), 0), enabledState, EnabledRole);
+	auto it = _opToIndex.find(operation);
+	if(it == _opToIndex.end()) //unknown operation: do not insert a default index
+		return;
+
+	setData(index(int(it->second), 0), enabledState, EnabledRole);
 }
 
 void ActionButtons::setSelectedAction(FileOperation selectedAction)
@@ -150,8 +154,12 @@ void ActionButtons::setSelectedAction(FileOperation selectedAction)
 	bool		oldIsNone = _selected		== FileOperation::None,
 				newIsNone = selectedAction	== FileOperation::None;
 
-	QModelIndex	oldIndex = index(oldIsNone ? 0 : _opToIndex[_selected]),
-				newIndex = index(newIsNone ? 0 : _opToIndex[selectedAction]);
+	//find() instead of operator[]: a lookup must not insert a default index
+	auto oldIt = _opToIndex.find(_selected),
+		 newIt = _opToIndex.find(selectedAction);
+
+	QModelIndex	oldIndex = index(oldIsNone || oldIt == _opToIndex.end() ? 0 : int(oldIt->second)),
+				newIndex = index(newIsNone || newIt == _opToIndex.end() ? 0 : int(newIt->second));
 
 	_selected = selectedAction;
 
@@ -169,6 +177,11 @@ void ActionButtons::refresh()
 
 	loadButtonData();
 
+	//loadButtonData can drop rows (enterprise lockdown), so rebuild the lookup with it
+	_opToIndex.clear();
+	for(size_t i=0; i<_data.size(); i++)
+		_opToIndex[_data[i].operation] = i;
+
 	for(int i=0 ; i < savedata.size() ; i++)
 		_data[i].enabled = savedata[i].enabled;
 
@@ -178,12 +191,18 @@ void ActionButtons::refresh()
 std::set<ResourceButtons::ButtonType> ActionButtons::resourceButtonsForButton(FileOperation button)
 {
 	if(button == None) return {};
-	return _data[_opToIndex[button]].resourceButtons;
+
+	auto it = _opToIndex.find(button);
+	if(it == _opToIndex.end() || it->second >= _data.size()) //unknown operation: do not insert a default index
+		return {};
+
+	return _data[it->second].resourceButtons;
 }
 
 void ActionButtons::selectButtonUp()
 {
-	int idx = _selected == None ? 1 : _opToIndex[_selected];
+	auto selIt = _opToIndex.find(_selected);
+	int idx = _selected == None ? 1 : (selIt == _opToIndex.end() ? 0 : int(selIt->second));
 
 	for(int move = 1; move < _data.size(); move++)
 	{
@@ -199,7 +218,8 @@ void ActionButtons::selectButtonUp()
 
 void ActionButtons::selectButtonDown()
 {
-	int idx = _selected == None ? _data.size() - 1 : _opToIndex[_selected];
+	auto selIt = _opToIndex.find(_selected);
+	int idx = _selected == None ? int(_data.size()) - 1 : (selIt == _opToIndex.end() ? 0 : int(selIt->second));
 
 	for(int move = 1; move < _data.size(); move++)
 	{

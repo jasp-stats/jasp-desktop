@@ -126,6 +126,8 @@ RadioButtonBase
 		focus:				true
 
 		onCheckedChanged:	if (checked) radioButton.clicked()
+		Keys.onReturnPressed:	(event)=>	checked = true
+		Keys.onEnterPressed:	checked = true
 
 		indicator: Rectangle
 		{

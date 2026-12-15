@@ -140,7 +140,7 @@ Rectangle
 						dataSetName:		entryDataSetName
 						text:				doSeparator ? "" : labelText
 
-						buttonActive:		filterModel.filterVisible ? !isDataSetHeader && filterModel.currentFilterId == valueText : isDataSetHeader && dataSetName === dataSetPackage.workspace.shownDataSet.name
+						buttonActive:		filterModel.filterVisible ? !isDataSetHeader && filterModel.currentFilterId == valueText : isDataSetHeader && dataSetName === (dataSetPackage.workspace && dataSetPackage.workspace.shownDataSet ? dataSetPackage.workspace.shownDataSet.name : "")
 						showTextField:		buttonActive && ((isDataSetHeader && mainWindow.dataSetWindowVisible) || filterModel.currentFilter != "DEFAULT_FILTER")
 						doSeparator:		valueText == "---"
 

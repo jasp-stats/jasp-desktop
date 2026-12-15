@@ -263,4 +263,15 @@ TestCase
 		wait(300);
 		verify(menu.showMe === true, "the type menu closed again immediately after opening (focus stolen or close-on-focus-loss fired)");
 	}
+
+	//The CustomMenu role must be a role that actually exists on Qt 6.12: Accessible.Menu was
+	//undefined there (the enum carries PopupMenu instead), so the old assignment threw a
+	//ReferenceError at every instantiation and the menu ended up without a role.
+	function test_custom_menu_role_is_popup_menu()
+	{
+		var menu = theMenu();
+		verify(menu !== undefined, "the real CustomMenu did not instantiate");
+		compare(menu.Accessible.role, Accessible.PopupMenu,
+				"CustomMenu must expose Accessible.PopupMenu (Accessible.Menu does not exist on Qt 6.12)");
+	}
 }

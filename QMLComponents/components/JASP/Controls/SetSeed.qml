@@ -58,7 +58,7 @@ Group
 			defaultValue: 1
 			min: -999999
 			max: 999999
-			fieldWidth: 60
+			fieldWidth: 60 * jaspTheme.uiScale
 		}
 	}
 }

@@ -92,7 +92,7 @@ Window
 
 					border.color:		jaspTheme.black
 					border.width:		6 * jaspTheme.uiScale
-					color:				model.idle ? "green" : model.analysisStatus !== "NA" ? jaspTheme.jaspBlue : model.idleSoon ? "yellow" : "orange"
+					color:				model.idle ? jaspTheme.green : model.analysisStatus !== "NA" ? jaspTheme.jaspBlue : model.idleSoon ? jaspTheme.controlWarningBackgroundColor : jaspTheme.controlWarningTextColor
 
 					anchors
 					{
@@ -101,29 +101,26 @@ Window
 						verticalCenter:	parent.verticalCenter
 					}
 			}
-				
-		}
 
-		JASPMouseAreaToolTipped
-		{
-			acceptedButtons:	Qt.MiddleButton | Qt.RightButton
-
-			toolTipText:		qsTr("Right and middle mouse button to kill an engine.")
-			anchors.fill:		parent
-
-
-			onClicked: (mouse) =>
+			JASPMouseAreaToolTipped
 			{
-				messages.log("engine pressed " + model.engineState + " #" + model.channel);
-				if(mouse.button == Qt.MiddleButton || mouse.button == Qt.RightButton)
+				acceptedButtons:	Qt.MiddleButton | Qt.RightButton
+
+				toolTipText:		qsTr("Right and middle mouse button to kill an engine.")
+				anchors.fill:		parent
+
+
+				onClicked: (mouse) =>
 				{
-					//messages.log("killing!");
-					engineSync.stopOrKillEngine(model.channel);
+					messages.log("engine pressed " + model.engineState + " #" + model.channel);
+					if(mouse.button == Qt.MiddleButton || mouse.button == Qt.RightButton)
+					{
+						//messages.log("killing!");
+						engineSync.stopOrKillEngine(model.channel);
+					}
 				}
 			}
+
 		}
-
-
-	}
 }
 }

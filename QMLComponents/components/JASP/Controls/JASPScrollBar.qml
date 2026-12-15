@@ -69,7 +69,7 @@ Item
 	//Will attempt to scroll element in view with margin
 	function scrollToElement(targetItem, margin = 0, scrollBehavior = null)
 	{
-		if(!vertical) return;
+		if(!vertical || !targetItem) return; //the target can be gone after a model reset
 
 		const coordinates = targetItem.mapToItem(flickable, 0, 0);
 		const diffYBottom = coordinates.y + Math.min(targetItem.height, flickable.height) - flickable.height; //positive if not visible
