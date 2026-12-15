@@ -85,7 +85,6 @@ PrefsScrollView
 
 			RoundedButton
 			{
-				activeFocusOnTab:	true
 				id:					addDataFilesButton
 				text:				qsTr("Add files...")
 				onClicked:			batchView.batch.browseDataFiles()
@@ -97,7 +96,6 @@ PrefsScrollView
 
 			RoundedButton
 			{
-				activeFocusOnTab:	true
 				id:					addDataFolderButton
 				text:				qsTr("Add folder...")
 				onClicked:			batchView.batch.browseDataFolder()
@@ -306,7 +304,6 @@ PrefsScrollView
 
 			RoundedButton
 			{
-				activeFocusOnTab:	true
 				id:						outputFolderButton
 				text:					qsTr("Output folder:")
 				onClicked:				batchView.batch.browseOutputFolder()
@@ -437,7 +434,6 @@ PrefsScrollView
 
 			RoundedButton
 			{
-				activeFocusOnTab:	true
 				id:					copyCommandLineButton
 				text:				qsTr("Copy")
 				iconSource:			jaspTheme.iconPath + (justCopied ? "/check-mark.png" : "/menu-data-copy.svg")
@@ -475,7 +471,6 @@ PrefsScrollView
 
 			RoundedButton
 			{
-				activeFocusOnTab:	true
 				id:					runButton
 				text:				batchView.batch.running ? qsTr("Running...") : qsTr("Run batch")
 				enabled:			batchView.batch.readyToRun
@@ -513,7 +508,6 @@ PrefsScrollView
 
 			RoundedButton
 			{
-				activeFocusOnTab:	true
 				id:					stopButton
 				text:				qsTr("Stop")
 				enabled:			batchView.batch.running
@@ -528,7 +522,6 @@ PrefsScrollView
 
 			RoundedButton
 			{
-				activeFocusOnTab:	true
 				id:					clearButton
 				text:				qsTr("Clear output")
 				enabled:			batchView.batch.output !== ""

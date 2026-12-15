@@ -23,6 +23,19 @@ if [ ! -x "$JASP_BIN" ]; then
 	exit 1
 fi
 
+# Syntax-check every qml file before launching: the app only parses a file when it
+# instantiates it, so a broken lazily-loaded window (the engines window, the plot
+# editor, ...) starts fine and only fails when the user opens it. Skipped when
+# PySide6 is not available on this machine.
+if python3 -c "import PySide6" > /dev/null 2>&1; then
+	if ! python3 "$REPO_DIR/Tests/qmlSyntaxCheck.py"; then
+		echo "jaspSmoke: FAIL - QML syntax errors (see above)"
+		exit 1
+	fi
+else
+	echo "jaspSmoke: NOTE - PySide6 not available, skipping the qml syntax check"
+fi
+
 "$JASP_BIN" -platform offscreen > "$LOG" 2>&1 &
 APP_PID=$!
 
