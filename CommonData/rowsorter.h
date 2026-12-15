@@ -33,6 +33,9 @@ class Column;
 /// scale	: numerically on the double values (empties come out of dataAsRDoubles as NaN)
 /// ordinal	: on the label index (the user-ordered level list), not alphabetically
 /// nominal	: locale-aware on the label string
+/// currency/date/datetime : numerically like scale - they store canonical doubles (amounts,
+///             days-since-1970, epoch-seconds-UTC) and dataAsRDoubles applies the same
+///             read-conversion the display and R use
 ///
 /// Empty values always sort LAST, in ascending AND descending order. QSortFilterProxyModel implements
 /// descending by swapping the arguments of lessThan (QSortFilterProxyModelGreaterThan), so a caller

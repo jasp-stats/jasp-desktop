@@ -303,6 +303,9 @@ int SortedData::buildRows(intvec & rows) const
 	Column * sortColumn = dataSet->column(_filter->sortColumn());
 
 	if(sortColumn && (	sortColumn->type() == columnType::scale ||
+						sortColumn->type() == columnType::currency ||
+						sortColumn->type() == columnType::date ||
+						sortColumn->type() == columnType::datetime ||
 						sortColumn->type() == columnType::ordinal ||
 						sortColumn->type() == columnType::nominal))
 	{

@@ -493,14 +493,25 @@ PrefsScrollView
 		CheckBox
 		{
 			id:					engineSandbox
-			visible:			Qt.platform.os === "windows" || Qt.platform.os === "osx"
-			enabled:			(Qt.platform.os === "windows" || Qt.platform.os === "osx") && !preferencesModel.settingIsForced("engineSandbox")
+			visible:			true
+			enabled:			!preferencesModel.settingIsForced("engineSandbox")
 			label:				qsTr("Sandbox engines")
 			checked:			preferencesModel.engineSandbox
 			onCheckedChanged:	preferencesModel.engineSandbox = checked
-			toolTip:			qsTr("Strengthen security by isolating Engines running R-code from the network (and on Windows also from the rest of the filesystem)")
+			toolTip:			qsTr("Strengthen security by isolating Engines running R code from the network and the rest of the filesystem (AppContainer on Windows, Landlock + seccomp on Linux, Seatbelt on macOS).")
 
 			KeyNavigation.tab:	browseEngineSandboxDirButton
+		}
+
+		Text
+		{
+			id:					engineSandboxStatusLabel
+			width:				parent.width - jaspTheme.subOptionOffset
+			x:					jaspTheme.subOptionOffset
+			wrapMode:			Text.WordWrap
+			text:				preferencesModel.sandboxStatusSummary
+			color:				preferencesModel.sandboxState === "degraded" ? "#b45309" : jaspTheme.textEnabled
+			font.pointSize:		jaspTheme.fontSizeSmall
 		}
 
 		Item
@@ -508,8 +519,8 @@ PrefsScrollView
 			id:				engineSandboxDirItem
 			width:			parent.width
 			height:			browseEngineSandboxDirButton.height
-			visible:			Qt.platform.os === "windows"
-			enabled:			Qt.platform.os === "windows"
+			visible:			true
+			enabled:			engineSandbox.checked
 
 			RoundedButton
 			{
@@ -625,6 +636,7 @@ PrefsScrollView
 				enabled:			!preferencesModel.settingIsForced("rpcServerPort")
 				text:				preferencesModel.rpcServerPort
 				onEditingFinished:		preferencesModel.rpcServerPort = parseInt(text)
+				nextEl:				rpcServerAllowBrowsers
 				anchors
 				{
 					left:			parent.left
@@ -632,7 +644,18 @@ PrefsScrollView
 					right:			parent.right
 					margins:		jaspTheme.generalAnchorMargin
 				}
+				KeyNavigation.tab:	rpcServerAllowBrowsers
 			}
+		}
+
+		CheckBox
+		{
+			id:					rpcServerAllowBrowsers
+			label:				qsTr("Allow RPC connections from web browsers")
+			enabled:			preferencesModel.rpcServerEnabled && !preferencesModel.settingIsForced("rpcServerAllowBrowsers")
+			checked:			preferencesModel.rpcServerAllowBrowsers
+			onCheckedChanged:	preferencesModel.rpcServerAllowBrowsers = checked
+			toolTip:			qsTr("Only for browser-based clients you trust: while this is on, any web page open in your browser can control JASP and run R code on this computer.")
 		}
 	}
 }

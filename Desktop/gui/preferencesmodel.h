@@ -78,6 +78,10 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			pdfLandscape			READ pdfLandscape				WRITE setPdfLandscape				NOTIFY pdfLandscapeChanged				)
 	Q_PROPERTY(bool			engineSandbox			READ engineSandbox				WRITE setEngineSandbox				NOTIFY engineSandboxChanged				)
 	Q_PROPERTY(QString		engineSandboxDir		READ engineSandboxDir			WRITE setEngineSandboxDir		NOTIFY engineSandboxDirChanged		)
+	Q_PROPERTY(QString		sandboxState			READ sandboxState													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxBackend			READ sandboxBackend													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxReason			READ sandboxReason													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxStatusSummary	READ sandboxStatusSummary											NOTIFY sandboxStatusChanged				)
 	Q_PROPERTY(QString 		localConfigurationPATH 	READ localConfigurationPATH		WRITE setLocalConfigurationPATH		NOTIFY localConfigurationPATHChanged	)
 	Q_PROPERTY(bool 		remoteConfiguration 	READ remoteConfiguration		WRITE setRemoteConfiguration		NOTIFY remoteConfigurationChanged		)
 	Q_PROPERTY(QString		remoteConfigurationURL	READ remoteConfigurationURL		WRITE setRemoteConfigurationURL		NOTIFY remoteConfigurationURLChanged	)
@@ -100,6 +104,8 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			rpcServerEnabled		READ rpcServerEnabled			WRITE setRpcServerEnabled			NOTIFY rpcServerEnabledChanged			)
 	Q_PROPERTY(QString		rpcServerIp				READ rpcServerIp				WRITE setRpcServerIp				NOTIFY rpcServerIpChanged				)
 	Q_PROPERTY(int			rpcServerPort			READ rpcServerPort				WRITE setRpcServerPort				NOTIFY rpcServerPortChanged				)
+	Q_PROPERTY(bool			rpcServerAllowBrowsers	READ rpcServerAllowBrowsers		WRITE setRpcServerAllowBrowsers		NOTIFY rpcServerAllowBrowsersChanged	)
+
 	Q_PROPERTY(bool			syncDroppedDatafile		READ syncDroppedDatafile		WRITE setSyncDroppedDatafile		NOTIFY syncDroppedDatafileChanged		)
 	Q_PROPERTY(QString		currencyCode			READ currencyCode													NOTIFY currencyChanged					)
 	Q_PROPERTY(QString		currencySymbol			READ currencySymbol													NOTIFY currencyChanged					)
@@ -253,12 +259,19 @@ public:
 	void	setRpcServerIp(QString v);
 	int		rpcServerPort() const;
 	void	setRpcServerPort(int v);
+	bool	rpcServerAllowBrowsers() const;
+	void	setRpcServerAllowBrowsers(bool v);
 
 	bool	syncDroppedDatafile() const;
 		
 	public slots:
 	bool	engineSandbox()								const;
 	QString	engineSandboxDir()						const;
+	QString	sandboxState()							const { return _sandboxState; }
+	QString	sandboxBackend()						const { return _sandboxBackend; }
+	QString	sandboxReason()							const { return _sandboxReason; }
+	QString	sandboxStatusSummary()					const;
+	void	setSandboxStatus(const QString & state, const QString & backend, const QString & reason);
 	bool useNativeFileDialog()						const;
 	void setUiScale(					double		uiScale);
 	void setCustomPPI(					int			customPPI);
@@ -387,6 +400,7 @@ signals:
 	void directDevModNameChanged(		QString		name);
 	void engineSandboxChanged(			bool		engineSandbox);
 	void engineSandboxDirChanged(		QString		dir);
+	void sandboxStatusChanged();
 	void localConfigurationPATHChanged(	QString		path);
 	void remoteConfigurationChanged(	bool		enabled);
 	void remoteConfigurationURLChanged(	QString		remoteConfigurationURL);
@@ -406,6 +420,7 @@ signals:
 	void rpcServerEnabledChanged(		bool		rpcServerEnabled);
 	void rpcServerIpChanged(			QString		rpcServerIp);
 	void rpcServerPortChanged(			int			rpcServerPort);
+	void rpcServerAllowBrowsersChanged(bool		rpcServerAllowBrowsers);
 
 	void syncDroppedDatafileChanged(	bool		syncDroppedDatafile);
 
@@ -432,6 +447,9 @@ private:
 					_autoSaveAtAll,
 					_keepMissingColsWhenSyncing = false;
 	AIPersonaModel*	_aiPersonaModel = nullptr;
+	QString			_sandboxState	= QStringLiteral("disabled"),
+					_sandboxBackend	= QStringLiteral("none"),
+					_sandboxReason;
 	void			_loadDatabaseFont();
 	QString			_checkFontList(QString fonts)					const;
 	QStringList		_splitValues(const QString& values)				const;

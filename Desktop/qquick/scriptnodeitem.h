@@ -8,6 +8,8 @@
 
 class ScriptConstructorView;
 class ScriptNodeItem;
+class QQuickTextInput;
+class QQuickText;
 
 ///
 /// QQuickImage with the settings the constructor used in its inline-QML Image component:
@@ -161,19 +163,30 @@ protected:
 	void				mouseDoubleClickEvent(QMouseEvent * event) override;
 	void				hoverEnterEvent(QHoverEvent * event) override;
 	void				hoverLeaveEvent(QHoverEvent * event) override;
+	bool				eventFilter(QObject * obj, QEvent * event) override;
 
 private slots:
 	void			onLiteralEditFinished();
 	void			onBooleanToggled();
+	void			onLabelEditFinished();
 
 private:
 	QQuickItem	*	makeText(const QString & text, bool bold = false);
 	QQuickItem	*	makeImage(const QString & iconFile);
 	QQuickItem	*	makeParenText(const QString & text);
 	QQuickItem	*	makeComma();
+	QQuickText	*	makeArgLabel(const QString & label);
 	ScriptDropSpot* makeDropSpot(const DropTarget & target, const QString & placeholder);
 	void			clearLeaves();
 	void			addLeaf(QQuickItem * leaf);
+
+	///< The slot whose argument-name leaf contains `localPos` (a position in THIS item's
+	///  coordinates), or -1. Only datasetOnly row functions render label leaves.
+	int				labelSlotAt(const QPointF & localPos) const;
+	///< Opens the inline argument-name editor over slot's label leaf (Escape cancels,
+	///  focus loss commits - like the literal editors).
+	void			openLabelEditor(int slot);
+	QQuickTextInput	*	ensureLabelInput();
 
 	qreal			textWidth(QQuickItem * textItem) const;
 
@@ -185,7 +198,11 @@ private:
 	QPointer<ScriptNode>			_node;
 	QList<QQuickItem*>			_leaves;
 	QList<QQuickItem*>			_argumentCommas;
+	QList<QQuickItem*>			_argumentLabels;	///< per-slot name leaves (datasetOnly row functions)
 	QList<ScriptDropSpot*>		_dropSpots;
+	QPointer<QQuickTextInput>	_labelInput;
+	int							_labelSlot		= -1;
+	bool						_cancelLabelEdit	= false;
 	QPointer<QQuickItem>		_openParen,
 								_closeParen,
 								_overline,

@@ -34,8 +34,7 @@
 #include "analysis/analyses.h"
 #include "gui/preferencesmodel.h"
 #include "utilities/processhelper.h"
-#include "utilities/wincontainermanager.h"
-#include "utilities/macsandboxmanager.h"
+#include "utilities/enginesandbox.h"
 
 using namespace boost::interprocess;
 
@@ -342,6 +341,9 @@ EngineRepresentation * EngineSync::createNewEngine(bool addToEngines, int overri
 void EngineSync::start()
 {
 	JASPTIMER_SCOPE(EngineSync::start);
+
+	// Probe the OS engine sandbox once at startup and publish live status to PreferencesModel.
+	EngineSandbox::probeOnce();
 
 	//We create the channels for all engines (and update this whenever maxEngineCountChange() gets called)
 	//This avoids any timing problems and boost-shared-memory file allocation mishaps.
@@ -1216,9 +1218,6 @@ QProcess * EngineSync::startSlaveProcess(int channel, bool privileged)
 	
 	QDir programDir			= AppDirs::programDir();
 	QString engineExe		= programDir.absoluteFilePath("JASPEngine");
-	QProcessEnvironment env = ProcessHelper::getProcessEnvironmentForJaspEngine();
-
-	env.insert("GITHUB_PAT", PreferencesModel::prefs()->githubPatResolved());
 
 	QStringList args;
 	args << QString::number(channel) << QString::number(ProcessInfo::currentPID()) << tq(Log::logFileNameBase) << tq(Log::whereStr());
@@ -1228,20 +1227,18 @@ QProcess * EngineSync::startSlaveProcess(int channel, bool privileged)
 
 	QProcess *slave = new QProcess(this);
 	slave->setProcessChannelMode(QProcess::ForwardedChannels);
-	slave->setProcessEnvironment(env);
-	slave->setWorkingDirectory(programDir.absolutePath());
-	
+
 	EngineSync::channel(channel)->touchHeartbeat();
 
-#ifdef _WIN32
-    if(privileged || !WinContainerManager::launchSandboxedEngine(slave, engineExe, args))
+	if (privileged || !EngineSandbox::launchSandboxedEngine(slave, channel, engineExe, args, privileged))
+	{
+		QProcessEnvironment env = ProcessHelper::getProcessEnvironmentForJaspEngine(privileged);
+		if (privileged)
+			env.insert("GITHUB_PAT", PreferencesModel::prefs()->githubPatResolved());
+		slave->setProcessEnvironment(env);
+		slave->setWorkingDirectory(programDir.absolutePath());
 		slave->start(engineExe, args);
-#elif defined(__APPLE__)
-	if(privileged || !MacSandboxManager::launchSandboxedEngine(slave, engineExe, args))
-		slave->start(engineExe, args);
-#else
-	slave->start(engineExe, args);
-#endif
+	}
 
 	return slave;
 }

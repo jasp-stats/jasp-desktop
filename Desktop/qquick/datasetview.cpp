@@ -15,6 +15,7 @@
 #include <QStandardPaths>
 #include "column.h"
 #include <algorithm>
+#include "qutils.h"
 
 DataSetView * DataSetView::_mainDataSetView = nullptr;
 
@@ -556,7 +557,16 @@ void DataSetView::currentSelectedColumnHandler(const QModelIndex &current, const
 
 void DataSetView::setColumnType(int columnIndex, int newColumnType)
 {
-	columnIndexSelectedApply(columnIndex, [&](intset col) { _expandedModel->setColumnType(col, newColumnType);  });
+	intset cols;
+	columnIndexSelectedApply(columnIndex, [&](intset col) { cols = col; });
+
+	if(cols.empty())
+		return;
+
+	//Storage design v2: a type change is a pure metadata flip - no values are rewritten and
+	//everything is interpreted at read, so no conversion ever needs a confirmation (a type change
+	//is undoable, exactly like scale <-> nominal always was).
+	_expandedModel->setColumnType(cols, newColumnType);
 }
 
 bool DataSetView::_gatherFill(QPoint & topLeft, QPoint & bottomRight, int & valueRole, int & labelRole, bool fillByColumn)

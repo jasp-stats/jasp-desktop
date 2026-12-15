@@ -206,6 +206,11 @@ target_link_libraries(
     JASPDesktopLib
   )
 
+if(WINDOWS)
+  # AppContainer profile/SID/ACL/JobObject APIs in Desktop/utilities/wincontainermanager.cpp
+  target_link_libraries(JASPDesktopLib PRIVATE userenv advapi32)
+endif()
+
 if(APPLE)
   # Keychain backend in Desktop/auth/secretvault.cpp (SecItemAdd et al.)
   target_link_libraries(JASPDesktopLib PUBLIC "-framework Security")

@@ -10,6 +10,7 @@ execute_process(
   COMMAND
     "@DEPLOYQT_EXECUTABLE@"
     @WINDEPLOY_QT_BUILD_TYPE@
+    "--compiler-runtime"
     "--qmldir=@JASP_QML_FILES@"
     "${_JASP_INSTALL_BINDIR}/JASPDesktop.exe"
     "${_JASP_INSTALL_BINDIR}/JASPEngine.exe"

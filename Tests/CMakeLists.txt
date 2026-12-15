@@ -6,6 +6,8 @@ qt_add_executable(JASPTestBatchResult testbatchresult.cpp)
 target_link_libraries(JASPTestBatchResult PRIVATE JASPDesktopLib Qt::Test)
 qt_add_executable(JASPTestBatchInputsModel testbatchinputsmodel.cpp)
 target_link_libraries(JASPTestBatchInputsModel PRIVATE JASPDesktopLib Qt::Test)
+qt_add_executable(JASPTestSandbox testsandbox.cpp)
+target_link_libraries(JASPTestSandbox PRIVATE JASPDesktopLib Qt::Test)
 
 qt_add_executable(
   JASPTest
@@ -324,6 +326,7 @@ enable_testing(true)
 
 add_test(NAME testBatchResult COMMAND JASPTestBatchResult)
 add_test(NAME testBatchInputsModel COMMAND JASPTestBatchInputsModel)
+add_test(NAME testSandbox COMMAND JASPTestSandbox)
 
 add_test(NAME testDataImport               COMMAND JASPTest)
 add_test(NAME testParsedArgs               COMMAND JASPTestParsedArgs)
@@ -370,6 +373,33 @@ if(BUILD_GATETEST)
 	set_tests_properties(gateTest PROPERTIES TIMEOUT 14400 LABELS gatetest
 		ENVIRONMENT "GATETEST_SCRIPT=fuzztest.py;JASP_BIN=${CMAKE_BINARY_DIR}/Desktop/JASP")
 endif()
+
+# --- Full-testmode parts (Tests/verificationtest) ---
+# The verification-project comparison runs the verification repo's own harness
+# (submodule Tests/verificationtest/jasp-verification-project, see its README);
+# the wrapper only checks prerequisites (submodule cloned, JASP built) and
+# skips gracefully when they are missing. The data-library check drives the
+# app's own compareResults testmode (`JASP --unitTest <file.jasp>`) over every
+# module bundle's Data Library examples. Both carry the `verificationtest`
+# label: exclude them from a normal run with `ctest -LE verificationtest`.
+add_test(NAME verificationProjectTest
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/verificationtest/run_verification.sh)
+set_tests_properties(verificationProjectTest PROPERTIES TIMEOUT 7200 LABELS verificationtest
+	ENVIRONMENT "JASP_BIN=${CMAKE_BINARY_DIR}/Desktop/JASP;VERIFICATION_REPORT=${CMAKE_CURRENT_BINARY_DIR}/verificationProjectTest.json")
+
+add_test(NAME dataLibraryTest
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/verificationtest/datalibrarytest.py
+			--jasp-bin ${CMAKE_BINARY_DIR}/Desktop/JASP
+			--modules-dir ${CMAKE_BINARY_DIR}/Modules
+			--report ${CMAKE_CURRENT_BINARY_DIR}/dataLibraryTest.json)
+set_tests_properties(dataLibraryTest PROPERTIES TIMEOUT 14400 LABELS verificationtest)
+
+# The orchestrator: unit-test executables + verification project + data
+# library, one consolidated report (build/fulltestmode-runs/<timestamp>/).
+add_test(NAME fullRegression
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/verificationtest/run_full_regression.sh
+			--report ${CMAKE_CURRENT_BINARY_DIR}/fullRegression.json)
+set_tests_properties(fullRegression PROPERTIES TIMEOUT 21600 LABELS verificationtest)
 
 # Multi-dataset mode logic lives in jaspBase's R; check it directly with Rscript (no package install needed).
 find_program(RSCRIPT_EXECUTABLE Rscript)

@@ -211,6 +211,7 @@ GET_PREF_FUNC_BOOL(	aiAnnotationUseCustom,			Settings::AI_ANNOTATION_USE_CUSTOM	
 GET_PREF_FUNC_STR(	aiAnnotationPrompt,				Settings::AI_ANNOTATION_PROMPT						)
 GET_PREF_FUNC_STR(	aiUserAvatar,					Settings::AI_USER_AVATAR							)
 GET_PREF_FUNC_BOOL(	aiEnabled,						Settings::AI_ENABLED								)
+GET_PREF_FUNC_BOOL(	rpcServerAllowBrowsers,			Settings::RPC_SERVER_ALLOW_BROWSERS					)
 GET_PREF_FUNC_BOOL(	syncDroppedDatafile,			Settings::SYNC_DROPPED_DATAFILE						)
 GET_PREF_FUNC_BOOL(	onboardingCompleted,			Settings::ONBOARDING_COMPLETED						)
 GET_PREF_FUNC_INT(	onboardingStep,					Settings::ONBOARDING_STEP							)
@@ -237,16 +238,35 @@ int PreferencesModel::rpcServerPort() const
 
 bool PreferencesModel::engineSandbox() const
 {
-#if defined(_WIN32) || defined(__APPLE__)
 	return Settings::value(Settings::ENGINE_SANDBOX).toBool();
-#else
-	return false;
-#endif
 }
 
 QString PreferencesModel::engineSandboxDir() const
 {
 	return Settings::value(Settings::ENGINE_SANDBOX_DIR).toString();
+}
+
+QString PreferencesModel::sandboxStatusSummary() const
+{
+	if (_sandboxState == QStringLiteral("active"))
+		return tr("Sandbox status: Active (%1)").arg(_sandboxBackend);
+	if (_sandboxState == QStringLiteral("degraded"))
+	{
+		return _sandboxReason.isEmpty()
+			? tr("Sandbox status: Degraded (%1)").arg(_sandboxBackend)
+			: tr("Sandbox status: Degraded (%1) — %2").arg(_sandboxBackend, _sandboxReason);
+	}
+	return tr("Sandbox status: Disabled");
+}
+
+void PreferencesModel::setSandboxStatus(const QString & state, const QString & backend, const QString & reason)
+{
+	if (_sandboxState == state && _sandboxBackend == backend && _sandboxReason == reason)
+		return;
+	_sandboxState   = state;
+	_sandboxBackend = backend;
+	_sandboxReason  = reason;
+	emit sandboxStatusChanged();
 }
 
 
@@ -473,6 +493,7 @@ SET_PREF_FUNCTION(				bool,		setAiEnabled,				aiEnabled,					aiEnabledChanged,		
 SET_PREF_FUNCTION(				bool,		setRpcServerEnabled,		rpcServerEnabled,			rpcServerEnabledChanged,		Settings::RPC_SERVER_ENABLED						)
 SET_PREF_FUNCTION(				QString,	setRpcServerIp,				rpcServerIp,				rpcServerIpChanged,				Settings::RPC_SERVER_IP								)
 SET_PREF_FUNCTION(				int,		setRpcServerPort,			rpcServerPort,				rpcServerPortChanged,			Settings::RPC_SERVER_PORT							)
+SET_PREF_FUNCTION(				bool,		setRpcServerAllowBrowsers,	rpcServerAllowBrowsers,		rpcServerAllowBrowsersChanged,	Settings::RPC_SERVER_ALLOW_BROWSERS					)
 SET_PREF_FUNCTION(				bool,		setSyncDroppedDatafile,		syncDroppedDatafile,		syncDroppedDatafileChanged,		Settings::SYNC_DROPPED_DATAFILE						)
 SET_PREF_FUNCTION(	      bool,	setOnboardingCompleted,	onboardingCompleted,	onboardingCompletedChanged,	Settings::ONBOARDING_COMPLETED	)
 SET_PREF_FUNCTION(	      int,	setOnboardingStep,			onboardingStep,			onboardingStepChanged,			Settings::ONBOARDING_STEP		)
@@ -487,6 +508,7 @@ void PreferencesModel::resetAiDefaults()
 	setAiAnnotationPrompt(	Settings::defaultValue(Settings::AI_ANNOTATION_PROMPT).toString());
 	setAiUserAvatar(	Settings::defaultValue(Settings::AI_USER_AVATAR).toString());
 	setRpcServerEnabled(Settings::defaultValue(Settings::RPC_SERVER_ENABLED).toBool());
+	setRpcServerAllowBrowsers(Settings::defaultValue(Settings::RPC_SERVER_ALLOW_BROWSERS).toBool());
 	setAiEnabled(		Settings::defaultValue(Settings::AI_ENABLED).toBool());
 }
 
@@ -740,9 +762,7 @@ void PreferencesModel::setEngineSandbox(bool engineSandbox) {
 	if(engineSandbox != PreferencesModel::engineSandbox()) {
 		if(!Settings::setValue(Settings::ENGINE_SANDBOX, engineSandbox)) return;
 
-#if defined(_WIN32) || defined(__APPLE__)
 		MessageForwarder::showWarning(tr("Engine Sandbox setting changed"), tr("The Engine Sandbox setting has been changed, this will only take full effect after JASP is restarted."));
-#endif
 		emit engineSandboxChanged(engineSandbox);
 	}
 }
@@ -755,8 +775,6 @@ void PreferencesModel::setEngineSandboxDir(QString dir)
 	Settings::setValue(Settings::ENGINE_SANDBOX_DIR, dir);
 	AppDirs::setSandboxDirOverride(dir); //Apply it right away so that for example newly started engines and file-dialogs use the new location, a restart is needed for the rest.
 
-#ifdef _WIN32
 	MessageForwarder::showWarning(tr("Engine Sandbox directory changed"), tr("The directory used by the Engine Sandbox has been changed, this will only take full effect after JASP is restarted."));
-#endif
 	emit engineSandboxDirChanged(dir);
 }

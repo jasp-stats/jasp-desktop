@@ -398,9 +398,9 @@ FocusScope
 			{
 				id:						logoMouse
 				hoverEnabled:			true
-				// externalLinksEnabled gates the community website; in PRO the logo
-				// points at jasp-services.com and stays clickable
-				visible:				mainWindow.externalLinksEnabled || PRO
+				// Only clickable in community builds when external links are enabled;
+				// PRO/enterprise builds keep the logo non-clickable.
+				visible:				!PRO && mainWindow.externalLinksEnabled
 				onClicked:				Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl);
 				anchors.fill:			parent
 				cursorShape:			Qt.PointingHandCursor
@@ -429,7 +429,9 @@ FocusScope
 			{
 				id:						versionMouseArea
 				hoverEnabled:			true
-				visible:				mainWindow.externalLinksEnabled
+				// Only clickable in community builds when external links are enabled;
+				// PRO/enterprise builds show static version text, not a commit link.
+				visible:				!PRO && mainWindow.externalLinksEnabled
 				onClicked:				Qt.openUrlExternally(aboutModel.commitUrl);
 				anchors.fill:			parent
 				cursorShape:			Qt.PointingHandCursor
@@ -454,6 +456,7 @@ FocusScope
 		Text
 		{
 			id:						jaspUrlBug
+			visible:				(mainWindow.externalLinksEnabled || PRO) && mainWindow.contactUrlBugs !== ""
 			text:					qsTr("Report bugs")
 			color:					jaspTheme.white
 			font.family:			jaspTheme.font.family
@@ -560,7 +563,7 @@ FocusScope
 		{
 			id:						jaspUrl
 			text:					qsTr("Visit the website")
-			visible:				mainWindow.externalLinksEnabled || PRO
+			visible:				mainWindow.externalLinksEnabled
 			color:					jaspTheme.white
 			font.family:			jaspTheme.font.family
 			font.pixelSize:			jaspUrlBug.font.pixelSize
@@ -586,7 +589,7 @@ FocusScope
 			{
 				id:							jaspStatsMouseArea
 				hoverEnabled:				true
-				property url websiteUrl:	!PRO ? "https://www.jasp-stats.org" : "https://www.jasp-services.com"
+				property url websiteUrl:	!PRO ? "https://www.jasp-stats.org" : "https://www.jasp-services.com/"
 				onClicked:					Qt.openUrlExternally(websiteUrl);
 				anchors.fill:				parent
 				cursorShape:				Qt.PointingHandCursor
@@ -606,7 +609,7 @@ FocusScope
 			renderType:				Text.QtRendering
 			textFormat:				Text.StyledText
 			horizontalAlignment:	Text.AlignRight
-			visible:				!PRO && mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== ""
+			visible:				mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== ""
 
 			anchors
 			{
@@ -624,7 +627,7 @@ FocusScope
 				anchors.fill:			parent
 				cursorShape:			Qt.PointingHandCursor
 				toolTipText:			websiteUrl
-				visible:			!PRO && mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== ""
+				visible:			mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== ""
 			}
 		}
 		

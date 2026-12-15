@@ -48,7 +48,8 @@ class DataSet : public DataSetBaseNode
 	Q_PROPERTY(QString				name						READ name														CONSTANT								)
 	Q_PROPERTY(QString				title						READ title						WRITE setTitle					NOTIFY titleChanged						)
 	Q_PROPERTY(QString				rCode						READ rCodeQ						WRITE setRCodeQ					NOTIFY rCodeChanged						)
-	Q_PROPERTY(computedColumnType	codeType					READ codeType					WRITE setCodeType				NOTIFY codeTypeChanged					)
+	Q_PROPERTY(computedDataSetType	dataSetType					READ dataSetType				WRITE setDataSetType			NOTIFY dataSetTypeChanged				)
+	Q_PROPERTY(QString				constructorJson				READ constructorJsonQ			WRITE setConstructorJsonQ		NOTIFY constructorJsonChanged			)
 	Q_PROPERTY(bool					invalidated					READ invalidated												NOTIFY invalidatedChanged				)
 	Q_PROPERTY(QString				error						READ errorQ						WRITE setErrorQ					NOTIFY errorChanged						)
 	Q_PROPERTY(int					defaultInputFilterId		READ defaultInputFilterId		WRITE setDefaultInputFilterId	NOTIFY defaultInputFilterChanged		)
@@ -202,10 +203,17 @@ public:
 			void			setDataFile( const std::string & dataFilePath, long timestamp)	{ _dataFilePath	= dataFilePath;	_dataFileTimestamp = timestamp; dbUpdate(); }
 			void			setDatabaseJson(	const std::string & databaseJson)	{ Json::Reader().parse(databaseJson, _database); dbUpdate(); }
 			///What the csv preview chose for dataFilePath (see CsvPreviewModel), so that synchronising it reads it the same way again:
-			///its delimiter ('\0' detects it) and the BCP 47 name of the locale its numbers are written in ("" reads them like the interface does)
+			///its delimiter ('\0' detects it) and the BCP 47 name of the locale its numbers are written in ("" reads them like the
+			///interface does). Column types need no such memory: the importer detects them from the file itself, and a column keeps
+			///whatever type the user gave it.
 			char			csvDelimiter()		const								{ return _csvDelimiter; }
 	const	std::string	&	importLocale()		const								{ return _importLocale; }
-			void			setCsvChoices(		char delimiter, const std::string & importLocale)	{ _csvDelimiter	= delimiter; _importLocale = importLocale; dbUpdate(); }
+			void			setCsvChoices(		char delimiter, const std::string & importLocale)
+							{
+								_csvDelimiter		= delimiter;
+								_importLocale		= importLocale;
+								dbUpdate();
+							}
 
 			void			setColumnCount(	size_t colCount);
 			void			setRowCount(	size_t rowCount, bool alsoLoadData = true);
@@ -218,9 +226,9 @@ public:
 			Columns				computedColumns() const;
 
 			//Computed-dataset state (a whole DataSet generated from R code), mirroring the per-column state.
-			bool					isComputed()				const	{ return _codeType != computedColumnType::notComputed;									}
-			bool					isComputedRCode()			const	{ return _codeType == computedColumnType::rCode;								}
-			computedColumnType		codeType()					const	{ return _codeType;															}
+			bool					isComputed()				const	{ return _dataSetType != computedDataSetType::notComputed;								}
+			bool					isComputedRCode()			const	{ return _dataSetType == computedDataSetType::rCode;								}
+			computedDataSetType		dataSetType()				const	{ return _dataSetType;														}
 			bool					invalidated()				const	{ return _invalidated;														}
 			void					invalidate()						{ setInvalidated(true);														}
 			void					validate()							{ setInvalidated(false);													}
@@ -234,7 +242,7 @@ public:
 			DataSet				*	defaultInputDataSet()		const;
 			bool					setRCode(				const std::string	& rCode);
 			bool					setRCodeQ(				const QString		& rCode)	{ return setRCode(fq(rCode));						}
-			void					setCodeType(			computedColumnType codeType);
+			void					setDataSetType(			computedDataSetType dataSetType);
 			void					setInvalidated(			bool invalidated);
 			bool					setError(				const std::string	& error);
 			bool					setErrorQ(				const QString		& error)				{ return setError(fq(error));			}
@@ -243,6 +251,23 @@ public:
 			bool					iShouldBeSentAgain();
 			void					checkForDependentDatasetsToBeSent(bool refreshMe = false);
 			void					dbUpdateComputedDatasetStuff();
+
+			///< All filter ids this computed dataset reads: the persisted default input plus the
+			///< qualified references in its rCode (the live list - the code is the only place
+			///< those inputs are stored). Unresolvable references contribute nothing (the engine
+			///  fails the run loudly for those).
+			std::set<int>			allInputFilterIds()			const;
+			///< True when `other`'s data feeds this computed dataset: one of its filters appears
+			///  in allInputFilterIds().
+			bool					dependsOnDataSet(			DataSet * other)	const;
+
+			//The easy constructor's formula tree (JSON), mirroring Filter/Column::constructorJson.
+			//Persisted alongside rCode; setting it does not invalidate (the rCode set that
+			//accompanies an apply does).
+			std::string				constructorJson()			const	{ return _constructorJson;												}
+			QString					constructorJsonQ()			const	{ return tq(_constructorJson);											}
+			bool					setConstructorJson(		const std::string	& constructorJson);
+			bool					setConstructorJsonQ(	const QString		& constructorJson)	{ return setConstructorJson(fq(constructorJson));	}
 			
 			void			loadOldComputedColumnsJson(const Json::Value & json); ///< Should act the same as the old ComputedColumns::fromJson() to allow loading "older jaspfiles"
 			stringset		findUsedColumnNames(std::string searchThis);
@@ -296,7 +321,8 @@ signals:
 			void			shownColumnChanged();
 			void			emptyValuesChanged();
 			void			rCodeChanged();
-			void			codeTypeChanged();
+			void			dataSetTypeChanged();
+			void			constructorJsonChanged();
 			void			invalidatedChanged();
 			void			errorChanged();
 			void			defaultInputFilterChanged();
@@ -379,11 +405,12 @@ private:
 	static stringset		_defaultEmptyvalues;	// Default empty values if workspace do not have its own empty values (used for backward compatibility)
 	std::string				_description;
 	UndoStack			*	_undoStack				= nullptr;
-	computedColumnType		_codeType				= computedColumnType::notComputed;
+	computedDataSetType		_dataSetType			= computedDataSetType::notComputed;
 	bool					_invalidated			= false;
 	int						_defaultInputFilterId	= -1;
 	std::string				_rCode,
-							_error;
+							_error,
+							_constructorJson		= DEFAULT_FILTER_JSON;
 };
 
 typedef std::vector<DataSet*> DataSets;

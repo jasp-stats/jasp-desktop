@@ -256,6 +256,17 @@ bool CSV::readUtf8()
 
 	for (int i = 0 ; i < _utf8BufferEndPos; i++)
 	{
+		if (_utf8ContinuationsExpected > 0)
+		{
+			//A sequence whose lead byte was validated in the previous fill continues here: this
+			//sweep cannot see that lead, so the continuation bytes are trusted as they are.
+			//Without this, a multi-byte character split across the 32KB raw-page boundary (its
+			//lead at the very end of one fill) loses its continuation bytes to the illegal-byte
+			//repair below (they start the next fill looking like stray continuation bytes).
+			_utf8ContinuationsExpected--;
+			continue;
+		}
+
 		if ((unsigned char)_utf8Buffer[i] < 0x80) // ascii
 		{
 			continue;
@@ -268,6 +279,8 @@ bool CSV::readUtf8()
 		{
 			if (i < _utf8BufferEndPos - 1 && (unsigned char)_utf8Buffer[i+1] < 0x80)
 				_utf8Buffer[i] = '.';
+			else if (i == _utf8BufferEndPos - 1)
+				_utf8ContinuationsExpected = 1;	//the sequence continues in the next fill
 			else
 				i += 1;
 		}
@@ -275,6 +288,10 @@ bool CSV::readUtf8()
 		{
 			if (i < _utf8BufferEndPos - 2 && (unsigned char)_utf8Buffer[i+1] < 0x80 && (unsigned char)_utf8Buffer[i+2] < 0x80)
 				_utf8Buffer[i] = '.';
+			else if (i == _utf8BufferEndPos - 1)
+				_utf8ContinuationsExpected = 2;
+			else if (i == _utf8BufferEndPos - 2)
+				_utf8ContinuationsExpected = 1;
 			else
 				i += 2;
 		}
@@ -282,6 +299,12 @@ bool CSV::readUtf8()
 		{
 			if (i < _utf8BufferEndPos - 3 && (unsigned char)_utf8Buffer[i+1] < 0x80 && (unsigned char)_utf8Buffer[i+2] < 0x80 && (unsigned char)_utf8Buffer[i+3] < 0x80)
 				_utf8Buffer[i] = '.';
+			else if (i == _utf8BufferEndPos - 1)
+				_utf8ContinuationsExpected = 3;
+			else if (i == _utf8BufferEndPos - 2)
+				_utf8ContinuationsExpected = 2;
+			else if (i == _utf8BufferEndPos - 3)
+				_utf8ContinuationsExpected = 1;
 			else
 				i += 3;
 		}

@@ -52,6 +52,13 @@ void RowSorter::build(const Column * column, int rowCount)
 	switch(_type)
 	{
 	case columnType::scale:
+	case columnType::currency:
+	case columnType::date:
+	case columnType::datetime:
+		//currency/date/datetime store canonical doubles too (amounts, days-since-1970,
+		//epoch-seconds-UTC), and dataAsRDoubles runs them through the same read-converter the
+		//display and R use (cross-unit markers convert, unparseable text lands as NaN) - so
+		//they sort numerically on exactly the values the rest of JASP sees.
 		_doubles = column->dataAsRDoubles(boolvec()); //empties come out as missingValueDouble (NaN)
 		break;
 
@@ -105,6 +112,9 @@ bool RowSorter::lessThan(int rowLeft, int rowRight, bool descending) const
 	switch(_type)
 	{
 	case columnType::scale:
+	case columnType::currency:
+	case columnType::date:
+	case columnType::datetime:
 	{
 		if(int(_doubles.size()) <= std::max(rowLeft, rowRight))
 			return false;

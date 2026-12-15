@@ -16,7 +16,7 @@ Inventory of controls already in place, per NCSC ("breng in kaart wat er al is, 
   - **macOS:** DMGs are signed with an Apple-issued key and notarized by Apple.
   - **Linux:** Flathub builds and signs the Flatpak package on their own infrastructure; we contribute updates via pull requests to Flathub.
 - R package dependencies pinned via renv lockfiles (`Modules/install-renv.R.in`), so releases are reproducible.
-- The JASP engine runs sandboxed on Windows, limiting what malicious R code (e.g., from a trojaned dependency) could reach. On Linux, the Flatpak sandbox provides partial isolation, but retains access to the user's home directory.
+- The JASP engine runs sandboxed by default on all three platforms, limiting what malicious R code (e.g., from a trojaned dependency or untrusted `.jasp` expression) can reach: Windows zero-capability AppContainer (with MSIX package-family SID, narrowed RO/RW ACLs, and Job Object cleanup), Linux Landlock LSM + seccomp-BPF (network deny + filesystem allowlist + signal/IPC scoping, working natively and inside Flatpak), and macOS strict default-deny Seatbelt (network, filesystem, and XPC/Mach confinement). Sandboxed engines also receive a scrubbed environment (no `GITHUB_PAT`, credentials, proxies, or display/bus sockets), read-only module libraries, and a private per-engine scratch directory.
 - Module set is curated in `Modules/modules-settings.json`; remote module bundles served from controlled infrastructure over HTTPS (`Modules/remote-bundles.json`).
 - Code review requirement for all PRs, including new modules and analyses.
 
