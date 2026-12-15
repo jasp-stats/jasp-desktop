@@ -31,6 +31,7 @@
 #include "gui/aboutmodel.h"
 #include "tempfiles.h"
 #include "utilities/appdirs.h"
+#include "utilities/schemehandlerutils.h"
 #include "data/datasetpackage.h"
 #include "utilities/settings.h"
 #include <QMimeData>
@@ -159,9 +160,18 @@ void ResultsJsInterface::setGlobalJsValues()
 
 void ResultsJsInterface::saveTempImage(int id, QString path, QByteArray data)
 {
+	//The results page renders untrusted content, so `path` may never escape the
+	//clipboard dir: resolve it and refuse anything that leaves the root (lexically
+	//via "../" or through a symlink), the same way saveTextToFile gates its filename.
+	const QString fullpath = SchemeHandlerUtils::containedPathUnderRoot(AppDirs::clipboardDir(), path);
+	if (fullpath.isEmpty())
+	{
+		Log::log() << "ResultsJsInterface: refusing saveTempImage for a path outside the clipboard dir: '" << path << "'" << std::endl;
+		return;
+	}
+
 	QByteArray byteArray = QByteArray::fromBase64(data);
 
-	QString fullpath = AppDirs::clipboardDir() + path;
 	QDir().mkpath(QFileInfo(fullpath).absolutePath());
 
 	QFile file(fullpath);
@@ -199,7 +209,15 @@ void ResultsJsInterface::menuHiding()
 
 void ResultsJsInterface::getImageInBase64(int id, const QString &path)
 {
-	QString fullPath = tq(TempFiles::sessionDirName()) + "/" + path;
+	//Same containment rule as saveTempImage: whatever the (untrusted) page asks
+	//for, only files inside this session's temp dir may be read back.
+	const QString fullPath = SchemeHandlerUtils::containedPathUnderRoot(tq(TempFiles::sessionDirName()), path);
+	if (fullPath.isEmpty())
+	{
+		Log::log() << "ResultsJsInterface: refusing getImageInBase64 for a path outside the session dir: '" << path << "'" << std::endl;
+		return;
+	}
+
 	QFile *file = new QFile(fullPath);
 	file->open(QIODevice::ReadOnly);
 	QByteArray image = file->readAll();
@@ -294,7 +312,10 @@ void ResultsJsInterface::changeTitle(Analysis *analysis)
 void ResultsJsInterface::changeDataSpec(Analysis *analysis)
 {
 	int		id			= analysis->id();
-	QString	dataSpec	= analysis->dataSpec();
+
+	//dataSpec is the dataset title + filter count, i.e. user data (the file name),
+	//and analysis.js/jaspwidgets.js interpolate it into the toolbar heading as HTML.
+	QString	dataSpec	= tq(stringUtils::sanitizeResultsHtmlFragment(fq(analysis->dataSpec())));
 
 	runJavaScript("window.changeDataSpec(" + QString::number(id) + ", '" + escapeJavascriptString(dataSpec) + "')");
 }
@@ -355,11 +376,35 @@ namespace
 	///the C++ boundary, keeps the SPA untouched and covers every current and future
 	///render path, plus the exported HTML (it re-renders from this same data).
 	///
+	///Footnote strings are interpolated as raw HTML by table.js wherever they
+	///appear: in data rows (".footnotes" maps column name -> entries) and on
+	///schema fields (plain entries). Numeric entries are indices into the
+	///table's own footnotes and are left alone.
+	void sanitizeFootnoteEntries(Json::Value & footnotes)
+	{
+		if (footnotes.isArray())
+		{
+			for (Json::Value & footnote : footnotes)
+				if (footnote.isString())
+					footnote = stringUtils::sanitizeResultsHtmlFragment(footnote.asString());
+		}
+		else if (footnotes.isObject())
+		{
+			for (const std::string & columnName : footnotes.getMemberNames())
+				if (footnotes[columnName].isArray())
+					for (Json::Value & footnote : footnotes[columnName])
+						if (footnote.isString())
+							footnote = stringUtils::sanitizeResultsHtmlFragment(footnote.asString());
+		}
+	}
+
 	///The walker keys off structure, not just key names - md_text's markdown also lives
 	///in a "content" key, and its (and htmlNode's) raw-ish channels are intentionally
 	///untouched: markdown/HTML from module authors is a documented capability. Table
-	///cells are addressed via their data.cells[i][j] shape; error boxes and titles are
-	///unambiguous key names.
+	///cells arrive in `data`: an array of row objects keyed by column name (special
+	///keys start with "."), where a cell is a plain value or, for mixed columns,
+	///{content: {value}} - table.js interpolates all of these as HTML. Error boxes
+	///and titles are unambiguous key names.
 	void sanitizeResultsJsonForWebview(Json::Value & node)
 	{
 		if (node.isArray())
@@ -372,27 +417,49 @@ namespace
 		if (!node.isObject())
 			return;
 
-		//Table cells: content and footnotes are interpolated as HTML by table.js
-		if (node.isMember("cells") && node["cells"].isArray())
-			for (Json::Value & row : node["cells"])
-				if (row.isArray())
-					for (Json::Value & cell : row)
-					{
-						if (cell.isObject() && cell["content"].isString())
-							cell["content"] = stringUtils::sanitizeResultsHtmlFragment(cell["content"].asString());
+		//Table data: every row is an object keyed by column name and every cell
+		//value is interpolated as HTML by table.js. Keys starting with "." are
+		//special metadata (".rowLevel", ".isNewGroup", ...) except ".footnotes",
+		//whose string entries table.js also interpolates raw. Mixed columns carry
+		//the real value one level down in content.value.
+		const bool walkedTableData = node.isMember("data") && node["data"].isArray();
 
-						if (cell.isObject() && cell["footnotes"].isArray())
-							for (Json::Value & footnote : cell["footnotes"])
-								if (footnote.isString())
-									footnote = stringUtils::sanitizeResultsHtmlFragment(footnote.asString());
+		if (walkedTableData)
+			for (Json::Value & row : node["data"])
+			{
+				if (!row.isObject())
+					continue;
+
+				for (const std::string & columnName : row.getMemberNames())
+				{
+					if (columnName.empty() || columnName[0] != '.')
+					{
+						Json::Value & cell = row[columnName];
+
+						if (cell.isString())
+							cell = stringUtils::sanitizeResultsHtmlFragment(cell.asString());
+						else if (cell.isObject() && cell.isMember("content") && cell["content"].isObject()
+								&& cell["content"].isMember("value") && cell["content"]["value"].isString())
+							cell["content"]["value"] = stringUtils::sanitizeResultsHtmlFragment(cell["content"]["value"].asString());
 					}
+					else if (columnName == ".footnotes")
+						sanitizeFootnoteEntries(row[columnName]);
+				}
+			}
 
 		for (const std::string & key : node.getMemberNames())
 		{
+			//Rows were already walked cell by cell above; recursing again would
+			//sanitize a cell twice (a column named "title" would double-escape).
+			if (walkedTableData && key == "data")
+				continue;
+
 			Json::Value & child = node[key];
 
 			if (child.isString() && (key == "errorMessage" || key == "title"))
 				child = stringUtils::sanitizeResultsHtmlFragment(child.asString());
+			else if (key == ".footnotes")
+				sanitizeFootnoteEntries(child);
 			else
 				sanitizeResultsJsonForWebview(child);
 		}

@@ -94,7 +94,7 @@ signals:
 	Q_INVOKABLE void packageModified();
 	Q_INVOKABLE void refreshAllAnalyses();
 	Q_INVOKABLE void removeAllAnalyses();
-	Q_INVOKABLE void pdfPrintingFinished(	QString pdfPath);
+	Q_INVOKABLE void pdfPrintingFinished(	QString pdfPath, bool ok);
 	Q_INVOKABLE void exportToPDF(			QString pdfPath);
 				void prepForExport();
 	Q_INVOKABLE void exportPrepFinished();
