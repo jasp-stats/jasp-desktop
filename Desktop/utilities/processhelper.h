@@ -40,7 +40,7 @@ public:
 
     /// When set ("1"), jaspBase saves the jaspResults RDS alongside the
     /// JSON results for every finished analysis. Required by consumers such
-    /// as RoboReport that read results back from the RDS.
+    /// as Autostat Report that read results back from the RDS.
     static constexpr const char* kResultsRdsEnvVar	= "JASP_RESULTS_RDS";
 
 #ifdef _WIN32 

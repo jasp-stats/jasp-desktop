@@ -352,7 +352,8 @@ void Analysis::run()
 
 void Analysis::refresh()
 {
-	if (form() && form()->hasError())
+	// Reports never run, so do not delete their (possibly own) plot files either
+	if (_isReport || (form() && form()->hasError()))
 		return;
 
 	TempFiles::deleteAll(int(_id));

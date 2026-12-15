@@ -457,9 +457,9 @@ QString AppDirs::renvCacheLocations()
 	
 }
 
-QString AppDirs::roboreportDir()
+QString AppDirs::autostatreportDir()
 {
-	QString path = appData() + "/roboreport/";
+	QString path = appData() + "/autostatreport/";
 	QDir dir(path);
 	dir.mkpath(".");
 	return path;

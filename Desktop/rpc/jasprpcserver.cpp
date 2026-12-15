@@ -36,6 +36,24 @@ JaspRpcServer::~JaspRpcServer()
 
 bool JaspRpcServer::start()
 {
+	// Started before and stopped since (stop() only closes the listener): listen again
+	// on the same, already bound socket instead of adding the routes a second time.
+	if (_tcpServer)
+	{
+		if (!_tcpServer->isListening() && !_tcpServer->listen(QHostAddress(_host), _port))
+		{
+			Log::log() << "[JaspRpcServer] Failed to listen on "
+					  << _host.toStdString() << ":" << _port
+					  << " — " << _tcpServer->errorString().toStdString() << std::endl;
+			return false;
+		}
+
+		Log::log() << "[JaspRpcServer] Listening on http://"
+				  << _host.toStdString() << ":" << _tcpServer->serverPort()
+				  << _endpointPath.toStdString() << std::endl;
+		return true;
+	}
+
 	// ---- POST /rpc — main JSON-RPC endpoint ----
 	_httpServer.route(_endpointPath,
 					  QHttpServerRequest::Method::Post,

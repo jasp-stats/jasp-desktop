@@ -404,32 +404,6 @@ DropArea
 
 					MenuButton
 					{
-						id:					annotateButton
-						width:				height
-						iconSource:			preferencesModel.aiPersonaModel.activePersonaAvatar
-						enabled:			expanderButton.expanded && preferencesModel.aiEnabled && preferencesModel.aiPersonaModel.activePersonaAllowAnnotation
-						visible:			preferencesModel.aiEnabled && (myForm ? !myForm.isAnnotated : false)
-						onClicked:			mainWindow.annotateAnalysis()
-						toolTip:			preferencesModel.aiPersonaModel.activePersonaAllowAnnotation ? qsTr("Annotate this analysis using AI") : qsTr("The chosen persona does not have the capabilities to annotate analysis")
-						radius:				height
-						opacity:			enabled ? 1 : 0.1
-					}
-
-					MenuButton
-					{
-						id:					roboreportButton
-						width:				height
-						iconSource:			jaspTheme.iconPath + "/roboreport.svg"
-						enabled:			expanderButton.expanded
-						visible:			myForm && myAnalysisId >= 0 ? (!myForm.isAnnotated && roboreportManager.hasScriptForAnalysis(myAnalysisId)) : false
-						onClicked:			roboreportManager.runAnalysis(myAnalysisId)
-						toolTip:			qsTr("Generate a RoboReport")
-						radius:				height
-						opacity:			editButton.opacity
-					}
-
-					MenuButton
-					{
 						id:					editButton
 						width:				height
 						iconSource:			jaspTheme.iconPath + "/edit-pencil.png" // Icon made by Chanut from https://www.flaticon.com/
@@ -438,6 +412,19 @@ DropArea
 						toolTip:			qsTr("Edit the title of this analysis")
 						radius:				height
 						opacity:			enabled ? 1 : 0.1
+					}
+
+					MenuButton
+					{
+						id:					autostatreportButton
+						width:				height
+						iconSource:			jaspTheme.iconPath + "/autostatreport.svg"
+						enabled:			expanderButton.expanded
+						visible:			myForm && myAnalysisId >= 0 ? (!myForm.isAnnotated && autostatreportManager.hasScriptForAnalysis(myAnalysisId)) : false
+						onClicked:			autostatreportManager.runAnalysis(myAnalysisId)
+						toolTip:			qsTr("Generate an Autostat Report")
+						radius:				height
+						opacity:			editButton.opacity
 					}
 					
 					MenuButton

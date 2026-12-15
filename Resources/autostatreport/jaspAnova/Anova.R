@@ -1,5 +1,5 @@
 # ==============================================================================
-# RoboReport Script: Classical ANOVA Report
+# Autostat Report Script: Classical ANOVA Report
 # ------------------------------------------------------------------------------
 # Target:      jaspAnova::Anova
 # Version:     >=0.20.0
@@ -15,7 +15,7 @@
 #              annotation deterministically.
 # ==============================================================================
 #
-# Sourced and invoked by jaspRoboReport::run_script() -> roboreport_main(id).
+# Sourced and invoked by jaspAutostatReport::run_script() -> autostatreport_main(id).
 #
 # Pipeline:
 #   1. Read the source analysis's options (dependent, fixed factors, model
@@ -135,7 +135,7 @@ plan_report <- function(opts) {
 
 # --- 2. extract --------------------------------------------------------------
 # RDS navigation uses the short nested keys; el_ref() uses the underscore-
-# joined .meta paths (see the element references in roboreport_main).
+# joined .meta paths (see the element references in autostatreport_main).
 #   anovaContainer
 #     anovaTable                      (F table)
 #     descriptivesContainer
@@ -149,28 +149,28 @@ plan_report <- function(opts) {
 #         <term>1 ...                 (one Tukey table per model term)
 
 get_results <- function(analysisId) {
-  raw   <- rr_results(analysisId)
-  ac    <- rr_get(raw, "anovaContainer")
+  raw   <- ar_results(analysisId)
+  ac    <- ar_get(raw, "anovaContainer")
 
-  main <- rr_select(rr_get(ac, "anovaTable"), c(
+  main <- ar_select(ar_get(ac, "anovaTable"), c(
     "cases", "Sum Sq", "Df", "Mean Sq", "F value", "Pr(>F)",
     "vovkSellke", "eta", "partialEta", "omega"))
 
-  descCont <- rr_get(ac, "descriptivesContainer")
-  desc     <- rr_get(descCont, "tableDescriptives")
+  descCont <- ar_get(ac, "descriptivesContainer")
+  desc     <- ar_get(descCont, "tableDescriptives")
 
-  assum  <- rr_get(ac, "assumptionsContainer")
-  levene <- rr_select(rr_get(assum, "leveneTable"),
+  assum  <- ar_get(ac, "assumptionsContainer")
+  levene <- ar_select(ar_get(assum, "leveneTable"),
                       c("F", "df1", "df2", "p", "vovkSellke"))
 
-  phStd <- rr_get(rr_get(ac, "postHocContainer"), "postHocStandardContainer")
+  phStd <- ar_get(ar_get(ac, "postHocContainer"), "postHocStandardContainer")
 
   list(
     main        = main,
     desc        = desc,
     levene      = levene,
-    hasQQ       = !is.null(rr_get(assum, "qqPlot")),
-    hasDescPlot = !is.null(rr_get(descCont, "containerDescriptivesPlots")),
+    hasQQ       = !is.null(ar_get(assum, "qqPlot")),
+    hasDescPlot = !is.null(ar_get(descCont, "containerDescriptivesPlots")),
     postHoc     = phStd,
     hasPostHoc  = !is.null(phStd) && length(phStd) > 0
   )
@@ -525,10 +525,10 @@ build_conclusion <- function(flow, summ, homog, ph, ds) {
 
 # --- main --------------------------------------------------------------------
 
-roboreport_main <- function(analysisId) {
-  opts <- rr_get_options(analysisId)
+autostatreport_main <- function(analysisId) {
+  opts <- ar_get_options(analysisId)
   plan <- plan_report(opts)
-  sib  <- rr_create_and_run("jaspAnova", "Anova", plan$options)
+  sib  <- ar_create_and_run("jaspAnova", "Anova", plan$options)
   data <- get_results(sib)
 
   flow  <- plan$flow
@@ -569,5 +569,5 @@ roboreport_main <- function(analysisId) {
 
   elements <- c(elements, list(el_md(build_conclusion(flow, summ, homog, ph, ds))))
 
-  rr_compose_results(sib, elements)
+  ar_compose_results(sib, elements)
 }

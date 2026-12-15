@@ -1,37 +1,37 @@
-# RoboReport Script Guide
+# Autostat Report Script Guide
 
-How to write RoboReport scripts for JASP analyses.
+How to write Autostat Report scripts for JASP analyses.
 
 ---
 
 ## Overview
 
-A RoboReport script is an R file that generates an annotated statistical
+An Autostat Report script is an R file that generates an annotated statistical
 report for a specific JASP analysis type. The script is deterministic —
 no LLM, no user interaction. It reads the analysis's options and results,
 applies statistical reasoning, and composes a narrative report.
 
 Scripts ship with their module at:
 ```
-<module>/inst/scripts/roboreport/<AnalysisName>.R
+<module>/inst/scripts/autostatreport/<AnalysisName>.R
 ```
 
 For example, in the `jaspTTests` module source:
-`inst/scripts/roboreport/TTestIndependentSamples.R`
+`inst/scripts/autostatreport/TTestIndependentSamples.R`
 
 During development you can instead drop a script into the **user override**
 location, which takes priority over the module copy — no module reinstall or
 JASP rebuild needed:
 ```
-<appData>/roboreport/<module>/<AnalysisName>.R
+<appData>/autostatreport/<module>/<AnalysisName>.R
 ```
 e.g. on Linux:
-`~/.local/share/JASP/JASP/roboreport/jaspTTests/TTestIndependentSamples.R`.
+`~/.local/share/JASP/JASP/autostatreport/jaspTTests/TTestIndependentSamples.R`.
 
 There is also a lowest-priority, app-bundled fallback at
-`Resources/roboreport/<module>/<AnalysisName>.R`, intended for **demos** (it
+`Resources/autostatreport/<module>/<AnalysisName>.R`, intended for **demos** (it
 lets a demo ship a script even when the module ships none). See the
-`jaspRoboReport` README ("Where scripts live") for the per-OS `<appData>` paths
+`jaspAutostatReport` README ("Where scripts live") for the per-OS `<appData>` paths
 and the full resolution order.
 
 The goal of a script is to **reproduce, deterministically, the kind of
@@ -112,15 +112,15 @@ optional — drop them unless there's genuine low-hanging fruit (e.g. a
 Every script must define exactly one function:
 
 ```r
-roboreport_main <- function(analysisId) {
+autostatreport_main <- function(analysisId) {
   # ... pipeline ...
 }
 ```
 
-This is called by `jaspRoboReport::run_script()`, which:
+This is called by `jaspAutostatReport::run_script()`, which:
 1. Sets the RPC endpoint (host/port from the C++ launcher)
 2. Sources the script into a fresh environment (parent = package namespace)
-3. Calls `roboreport_main(analysisId)`
+3. Calls `autostatreport_main(analysisId)`
 
 The `analysisId` is the integer ID of the source analysis the user pressed
 the button on.
@@ -142,14 +142,14 @@ Every script follows the same five-step pipeline:
 ### Step 1: Read options
 
 ```r
-state <- rr_get_analyses_state(as.integer(analysisId),
+state <- ar_get_analyses_state(as.integer(analysisId),
                                include_options = TRUE,
                                options_meta_diff = FALSE)
 src <- state$analyses[[1]]
 initial_opts <- src$options
 ```
 
-Or use the convenience wrapper: `initial_opts <- rr_get_options(analysisId)`.
+Or use the convenience wrapper: `initial_opts <- ar_get_options(analysisId)`.
 
 Options are a named R list matching the analysis's form definition. For
 example, the independent-samples t-test has:
@@ -194,7 +194,7 @@ over `descriptivesPlot`) — it reads better and matches the annotation style.
 ### Step 3: Create and run a sibling
 
 ```r
-sibling_id <- rr_create_and_run(
+sibling_id <- ar_create_and_run(
   module   = src$module,    # from get_analyses_state
   analysis = src$name,      # from get_analyses_state
   options  = plan$options
@@ -202,32 +202,34 @@ sibling_id <- rr_create_and_run(
 ```
 
 This creates a new analysis with the mapped options and runs it. The
-sibling becomes the RoboReport output vessel.
+sibling becomes the Autostat Report output vessel. Its title is the analysis's
+own title, without the `(AI)` suffix JASP puts on analyses created over RPC
+(`aiLabel = FALSE`).
 
 ### Step 4: Extract results
 
 ```r
 get_results <- function(analysisId) {
-  raw <- rr_results(analysisId)  # reads + strips the RDS
+  raw <- ar_results(analysisId)  # reads + strips the RDS
 
   # The statistic column is "t" with one test, "Statistic" with several.
   stat_col <- if ("Statistic" %in% names(raw$ttest)) "Statistic" else "t"
-  main <- rr_select(raw$ttest, c("v", "test", stat_col, "df", "p", "d"))
+  main <- ar_select(raw$ttest, c("v", "test", stat_col, "df", "p", "d"))
 
-  # Optional tables — guard with rr_get
-  assumptions <- rr_get(raw, "AssumptionChecks")
-  normality <- rr_select(rr_get(assumptions, "ttestNormalTable"), c("dep", "W", "p"))
+  # Optional tables — guard with ar_get
+  assumptions <- ar_get(raw, "AssumptionChecks")
+  normality <- ar_select(ar_get(assumptions, "ttestNormalTable"), c("dep", "W", "p"))
 
   list(main = main, normality = normality)
 }
 ```
 
 **Key utilities:**
-- `rr_results(analysisId)` — reads the RDS, returns a clean list of
+- `ar_results(analysisId)` — reads the RDS, returns a clean list of
   data.frames (tables) and lists (containers, plots)
-- `rr_select(df, cols)` — select columns that exist, preserving order.
+- `ar_select(df, cols)` — select columns that exist, preserving order.
   Missing columns are silently dropped (for optional features)
-- `rr_get(x, name)` — safe `[[` accessor, returns NULL if missing
+- `ar_get(x, name)` — safe `[[` accessor, returns NULL if missing
 
 **Coerce numbers defensively.** The RDS stores `""` for inapplicable cells
 (e.g. Mann-Whitney's `df` and `sed`), so wrap reads before arithmetic:
@@ -240,7 +242,7 @@ module R code. Check the module source for exact names.
 
 ### Step 5: Compose the report
 
-Build a list of elements **in reading order** and call `rr_compose_results`.
+Build a list of elements **in reading order** and call `ar_compose_results`.
 Interleave prose (`el_md`) with result references (`el_ref`) — don't dump
 all the prose first and all the tables last:
 
@@ -257,8 +259,12 @@ build_elements <- function(data, opts, flow) {
   elements
 }
 
-rr_compose_results(sibling_id, build_elements(data, initial_opts, plan$flow))
+ar_compose_results(sibling_id, build_elements(data, initial_opts, plan$flow))
 ```
+
+`ar_compose_results()` also makes the sibling a **read-only report**
+(`readOnly = TRUE`): its form is disabled and it never runs again, so an option
+change or refresh cannot wipe the composed report.
 
 **Element types:**
 - `el_md(text)` — a markdown/HTML block (headings, bold, lists, …).
@@ -300,7 +306,7 @@ Two consequences:
 
 ## Reading jaspResults Structure
 
-The RDS from `rr_results()` mirrors the jaspResults object tree. Each module
+The RDS from `ar_results()` mirrors the jaspResults object tree. Each module
 defines its structure via `jaspResults[["key"]] <- obj` calls in its R source.
 
 To find keys and columns for your analysis:
@@ -322,7 +328,7 @@ jaspResults[["ttestDescriptives"]]        → container      (el_ref "ttestDescr
 ```
 
 The left column is how you navigate the RDS in `get_results()` (via
-`rr_get`); the `el_ref` strings on the right are what you pass to compose.
+`ar_get`); the `el_ref` strings on the right are what you pass to compose.
 
 ---
 
@@ -358,7 +364,7 @@ e.g. `W = 0.97, p = .017`), then list the others briefly "for completeness".
 
 ## Formatting Helpers
 
-The package provides APA-style formatters (see `jaspRoboReport/R/format.R`):
+The package provides APA-style formatters (see `jaspAutostatReport/R/format.R`):
 
 ```r
 fmt_p(0.0034)                # "p = .003"
@@ -413,10 +419,10 @@ HTTP to the RPC port is sandbox-blocked — so validate in layers that don't
 depend on a live compose:
 
 1. **Parse check:** (point at wherever your working copy lives — the module
-   `inst/scripts/roboreport/`, or your `<appData>/roboreport/<module>/`
+   `inst/scripts/autostatreport/`, or your `<appData>/autostatreport/<module>/`
    override)
    ```bash
-   Rscript -e 'parse(file="inst/scripts/roboreport/<Analysis>.R"); cat("OK\n")'
+   Rscript -e 'parse(file="inst/scripts/autostatreport/<Analysis>.R"); cat("OK\n")'
    ```
 
 2. **Discover element names + confirm they exist:** run the analysis with the
@@ -433,13 +439,13 @@ depend on a live compose:
      if (is.na(df)) sprintf("%s = %.*f", stat_name, digits, stat)
      else sprintf("%s(%.0f) = %.*f", stat_name, df, digits, stat)   # note: df rounded
    }
-   source("inst/scripts/roboreport/<Analysis>.R")   # or your <appData>/roboreport/<module>/<Analysis>.R override
+   source("inst/scripts/autostatreport/<Analysis>.R")   # or your <appData>/autostatreport/<module>/<Analysis>.R override
    # ...build mock data/flow from a real run, then cat(build_abstract(...)), etc.
    ```
    This catches `glue`/NA/logic bugs without needing the compose tool.
 
-4. **End-to-end:** the RoboReport **button** is the definitive test — the
-   script calls `rr_compose_results` over HTTP at runtime, independent of the
+4. **End-to-end:** the Autostat Report **button** is the definitive test — the
+   script calls `ar_compose_results` over HTTP at runtime, independent of the
    MCP tool. **Make sure you look at the freshly generated annotation**: each
    button press creates a *new* annotation, so a stale export (an older
    `analysis_N.html`) will show an older script's output and mislead you.
@@ -448,25 +454,25 @@ depend on a live compose:
 
 ## Full Examples
 
-- `jaspTTests/inst/scripts/roboreport/TTestIndependentSamples.R` — frequentist:
+- `jaspTTests/inst/scripts/autostatreport/TTestIndependentSamples.R` — frequentist:
   assumption-driven test selection, raincloud plots, primary/supplementary
   results, effect-size + practical-significance interpretation.
-- `jaspTTests/inst/scripts/roboreport/TTestBayesianIndependentSamples.R` —
+- `jaspTTests/inst/scripts/autostatreport/TTestBayesianIndependentSamples.R` —
   Bayesian: Bayes-factor evidence categories, prior/posterior + robustness
   plots (via per-variable collections), effect size from the posterior,
   robustness statement, overall conclusion.
 
-App-bundled demo scripts (in `Resources/roboreport/`, priority-3 location —
+App-bundled demo scripts (in `Resources/autostatreport/`, priority-3 location —
 these modules ship no module-side script yet, so the fallback is what runs):
 
-- `Resources/roboreport/jaspAnova/Anova.R` — between-subjects ANOVA:
+- `Resources/autostatreport/jaspAnova/Anova.R` — between-subjects ANOVA:
   annotated F-table (Vovk–Sellke MPR, eta² / partial eta² / omega²),
   descriptives + descriptive plot, Levene's homogeneity test + residual Q-Q
   plot, Tukey post-hoc per model term, conclusion with limitations and
   follow-ups.
-- `Resources/roboreport/jaspRegression/RegressionLinear.R` and
+- `Resources/autostatreport/jaspRegression/RegressionLinear.R` and
   `RegressionLinearBayesian.R` — multiple regression, frequentist + Bayesian.
-- `Resources/roboreport/jaspRegression/Correlation.R` and
+- `Resources/autostatreport/jaspRegression/Correlation.R` and
   `CorrelationBayesian.R` — correlation, frequentist + Bayesian
   (`CorrelationBayesian.R` is the reference for the zero-length guard
   pattern below).
@@ -482,7 +488,7 @@ these modules ship no module-side script yet, so the fallback is what runs):
 - **Reference plot collections, not individual plots**, for side-by-side
   layout; and don't duplicate a collection's own title with a heading.
 - **Interleave** prose and references in reading order.
-- **Guard optional tables** with `rr_get()` — descriptives/assumptions may be
+- **Guard optional tables** with `ar_get()` — descriptives/assumptions may be
   disabled in the source options.
 - **Use `modifyList`** for option mapping — preserves user selections.
 - **Coerce with `suppressWarnings(as.numeric())`** — the RDS stores `""` for

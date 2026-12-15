@@ -79,7 +79,7 @@
 #include "rpc/jasprpcdispatcher.h"
 #include "rpc/jasprpcserver.h"
 #include "ai/agentstatetracker.h"
-#include "roboreport/roboreportmanager.h"
+#include "autostatreport/autostatreportmanager.h"
 
 #include "communitydefs.h"
 
@@ -232,8 +232,8 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 	// but this covers the case where the AI feature is not yet active).
 	AgentStateTracker::init();
 
-	// Initialize the RoboReport manager (deterministic R-script reports).
-	RoboReportManager::init(this);
+	// Initialize the Autostat Report manager (deterministic R-script reports).
+	AutostatReportManager::init(this);
 
 	registerRpcHandlers();
 
@@ -922,7 +922,7 @@ void MainWindow::loadQML()
 	_qml->rootContext()->setContextProperty("computedDataSetTypeMerge",					int(computedDataSetType::merge)					);
 	_qml->rootContext()->setContextProperty("moduleLibrary",							_moduleLibrary									);
 	_qml->rootContext()->setContextProperty("csvPreviewModel",							_csvPreviewModel								);
-	_qml->rootContext()->setContextProperty("roboreportManager",						RoboReportManager::manager()							);
+	_qml->rootContext()->setContextProperty("autostatreportManager",					AutostatReportManager::manager()						);
 
 	_qml->setOutputWarningsToStandardError(true);
 

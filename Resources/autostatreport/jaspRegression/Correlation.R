@@ -1,5 +1,5 @@
 # ==============================================================================
-# RoboReport Script: Correlation Report
+# Autostat Report Script: Correlation Report
 # ------------------------------------------------------------------------------
 # Target:      jaspRegression::Correlation
 # Version:     >=0.20.0
@@ -12,7 +12,7 @@
 #              variables (partial correlations).
 # ==============================================================================
 #
-# Sourced and invoked by jaspRoboReport::run_script() -> roboreport_main(id).
+# Sourced and invoked by jaspAutostatReport::run_script() -> autostatreport_main(id).
 #
 # Pipeline:
 #   1. Read the source analysis's options (variables, methods, alternative,
@@ -85,9 +85,9 @@ plan_report <- function(opts) {
 # { pairwiseShapiro }, corrPlot (scatter), heatmaps.
 
 get_results <- function(analysisId) {
-  raw   <- rr_results(analysisId)
-  assum <- rr_get(raw, "assumptionsContainer")
-  main  <- rr_select(rr_get(raw, "mainTable"), c(
+  raw   <- ar_results(analysisId)
+  assum <- ar_get(raw, "assumptionsContainer")
+  main  <- ar_select(ar_get(raw, "mainTable"), c(
     "variable1", "variable2", "sample.size",
     "pearson_estimate",  "pearson_p.value",  "pearson_lower.ci",  "pearson_upper.ci",
     "spearman_estimate", "spearman_p.value", "spearman_lower.ci", "spearman_upper.ci",
@@ -95,9 +95,9 @@ get_results <- function(analysisId) {
     "covariance"))
   list(
     main         = main,
-    pairShapiro  = rr_select(rr_get(assum, "pairwiseShapiro"), c("var1", "var2", "W", "p")),
-    hasScatter   = !is.null(rr_get(raw, "corrPlot")),
-    hasHeatmaps  = !is.null(rr_get(raw, "heatmaps"))
+    pairShapiro  = ar_select(ar_get(assum, "pairwiseShapiro"), c("var1", "var2", "W", "p")),
+    hasScatter   = !is.null(ar_get(raw, "corrPlot")),
+    hasHeatmaps  = !is.null(ar_get(raw, "heatmaps"))
   )
 }
 
@@ -225,10 +225,10 @@ build_conclusion <- function(data, norm, summ) {
 
 # --- main --------------------------------------------------------------------
 
-roboreport_main <- function(analysisId) {
-  opts <- rr_get_options(analysisId)
+autostatreport_main <- function(analysisId) {
+  opts <- ar_get_options(analysisId)
   plan <- plan_report(opts)
-  sib  <- rr_create_and_run("jaspRegression", "Correlation", plan$options)
+  sib  <- ar_create_and_run("jaspRegression", "Correlation", plan$options)
   data <- get_results(sib)
 
   norm <- assess_normality(data)
@@ -249,5 +249,5 @@ roboreport_main <- function(analysisId) {
     elements <- c(elements, list(el_md(build_heatmap_intro()), el_ref("heatmaps")))
   elements <- c(elements, list(el_md(build_conclusion(data, norm, summ))))
 
-  rr_compose_results(sib, elements)
+  ar_compose_results(sib, elements)
 }

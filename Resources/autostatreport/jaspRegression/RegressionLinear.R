@@ -1,5 +1,5 @@
 # ==============================================================================
-# RoboReport Script: Linear Regression Report
+# Autostat Report Script: Linear Regression Report
 # ------------------------------------------------------------------------------
 # Target:      jaspRegression::RegressionLinear
 # Version:     >=0.20.0
@@ -9,7 +9,7 @@
 #              predictor-entry method (enter / stepwise).
 # ==============================================================================
 #
-# Sourced and invoked by jaspRoboReport::run_script() -> roboreport_main(id).
+# Sourced and invoked by jaspAutostatReport::run_script() -> autostatreport_main(id).
 #
 # Pipeline:
 #   1. Read the source analysis's options (dependent, predictors, model terms).
@@ -94,17 +94,17 @@ plan_report <- function(opts) {
 # (modelContainer_summaryTable, ...) when composing.
 
 get_results <- function(analysisId) {
-  raw <- rr_results(analysisId)
-  mc  <- rr_get(raw, "modelContainer")
+  raw <- ar_results(analysisId)
+  mc  <- ar_get(raw, "modelContainer")
   list(
-    summary = rr_select(rr_get(mc, "summaryTable"),
+    summary = ar_select(ar_get(mc, "summaryTable"),
                         c("model", "R", "R2", "adjR2", "RMSE", "R2c", "df1", "df2", "p")),
-    anova   = rr_select(rr_get(mc, "anovaTable"),
+    anova   = ar_select(ar_get(mc, "anovaTable"),
                         c("model", "cases", "SS", "df", "MS", "F", "p")),
-    coeff   = rr_select(rr_get(mc, "coeffTable"),
+    coeff   = ar_select(ar_get(mc, "coeffTable"),
                         c("model", "name", "unstandCoeff", "SE", "standCoeff",
                           "t", "p", "lower", "upper", "tolerance", "VIF")),
-    desc    = rr_select(rr_get(mc, "descriptivesTable"),
+    desc    = ar_select(ar_get(mc, "descriptivesTable"),
                         c("var", "N", "mean", "SD", "SE"))
   )
 }
@@ -255,10 +255,10 @@ build_conclusion <- function(data, flow) {
 
 # --- main --------------------------------------------------------------------
 
-roboreport_main <- function(analysisId) {
-  opts <- rr_get_options(analysisId)
+autostatreport_main <- function(analysisId) {
+  opts <- ar_get_options(analysisId)
   plan <- plan_report(opts)
-  sib  <- rr_create_and_run("jaspRegression", "RegressionLinear", plan$options)
+  sib  <- ar_create_and_run("jaspRegression", "RegressionLinear", plan$options)
   data <- get_results(sib)
 
   elements <- list(
@@ -280,5 +280,5 @@ roboreport_main <- function(analysisId) {
     el_md(build_conclusion(data, plan$flow))
   ))
 
-  rr_compose_results(sib, elements)
+  ar_compose_results(sib, elements)
 }

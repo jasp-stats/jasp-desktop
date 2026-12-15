@@ -1,5 +1,5 @@
 # ==============================================================================
-# RoboReport Script: Bayesian Correlation Report
+# Autostat Report Script: Bayesian Correlation Report
 # ------------------------------------------------------------------------------
 # Target:      jaspRegression::CorrelationBayesian
 # Version:     >=0.20.0
@@ -13,7 +13,7 @@
 #              (The Bayesian correlation has no partial-out option.)
 # ==============================================================================
 #
-# Sourced and invoked by jaspRoboReport::run_script() -> roboreport_main(id).
+# Sourced and invoked by jaspAutostatReport::run_script() -> autostatreport_main(id).
 #
 # Pipeline:
 #   1. Read the source analysis's options (variables, methods, alternative,
@@ -108,18 +108,18 @@ plan_report <- function(opts) {
 # (linearity check), pairsPlotCollection (per-pair plots), matrixPlot.
 
 get_results <- function(analysisId) {
-  raw  <- rr_results(analysisId)
-  main <- rr_select(rr_get(raw, "corBayesTable"), c(
+  raw  <- ar_results(analysisId)
+  main <- ar_select(ar_get(raw, "corBayesTable"), c(
     "variable1", "variable2", "n",
     "pearsonstat",  "pearsonbf",  "pearsonlowerCi",  "pearsonupperCi",
     "spearmanstat", "spearmanbf", "spearmanlowerCi", "spearmanupperCi",
     "kendallstat",  "kendallbf",  "kendalllowerCi",  "kendallupperCi"))
   list(
     main          = main,
-    linearity     = rr_select(rr_get(raw, "linearityTestTable"), c("pair", "BF")),
-    hasLinearity  = !is.null(rr_get(raw, "linearityTestTable")),
-    hasPairsPlot  = !is.null(rr_get(raw, "pairsPlotCollection")),
-    hasMatrixPlot = !is.null(rr_get(raw, "matrixPlot"))
+    linearity     = ar_select(ar_get(raw, "linearityTestTable"), c("pair", "BF")),
+    hasLinearity  = !is.null(ar_get(raw, "linearityTestTable")),
+    hasPairsPlot  = !is.null(ar_get(raw, "pairsPlotCollection")),
+    hasMatrixPlot = !is.null(ar_get(raw, "matrixPlot"))
   )
 }
 
@@ -259,10 +259,10 @@ build_conclusion <- function(data, lin, summ, flow) {
 
 # --- main --------------------------------------------------------------------
 
-roboreport_main <- function(analysisId) {
-  opts <- rr_get_options(analysisId)
+autostatreport_main <- function(analysisId) {
+  opts <- ar_get_options(analysisId)
   plan <- plan_report(opts)
-  sib  <- rr_create_and_run("jaspRegression", "CorrelationBayesian", plan$options)
+  sib  <- ar_create_and_run("jaspRegression", "CorrelationBayesian", plan$options)
   data <- get_results(sib)
 
   flow <- plan$flow
@@ -285,5 +285,5 @@ roboreport_main <- function(analysisId) {
     elements <- c(elements, list(el_md(build_matrix_intro()), el_ref("matrixPlot")))
   elements <- c(elements, list(el_md(build_conclusion(data, lin, summ, flow))))
 
-  rr_compose_results(sib, elements)
+  ar_compose_results(sib, elements)
 }
