@@ -27,7 +27,7 @@ Item
 	property bool	isDataSetHeader:	false
 	property string	dataSetName:		""
 	property var	dataSetObject:		isDataSetHeader && dataSetPackage && dataSetPackage.workspace ? dataSetPackage.workspace.dataSetByNameQ(dataSetName) : null
-	property bool	dataSetComputing:	isDataSetHeader && dataSetObject && dataSetObject.isComputed && dataSetObject.invalidated
+	property bool	dataSetComputing:	!!(isDataSetHeader && dataSetObject && dataSetObject.isComputed && dataSetObject.invalidated)
 	property real	spinnerSpace:		20 * jaspTheme.uiScale
 
 	signal clicked();
@@ -63,6 +63,7 @@ Item
 
 	JaspControls.RoundedButton
 	{
+		activeFocusOnTab:	true
 		id:			theButton
 		height:		implicitHeight + offset
 		width:		doSeparator ? height : (buttonActive && showTextField ? 12 * jaspTheme.uiScale : 0 ) + showTextField ? Math.max(implicitWidth, textFieldLoader.width + jaspTheme.generalAnchorMargin) : implicitWidth

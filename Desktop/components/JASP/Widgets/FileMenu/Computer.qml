@@ -19,6 +19,7 @@ Item
 
 	RoundedButton
 	{
+		activeFocusOnTab:	true
 		id:						browseButton
 		text:					qsTr("Browse")
 		anchors.left:			menuHeader.left
