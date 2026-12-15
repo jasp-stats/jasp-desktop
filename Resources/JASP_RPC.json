@@ -67,6 +67,15 @@
 						"type": "boolean",
 						"default": true
 					}
+				},
+				{
+					"name": "lockForm",
+					"required": false,
+					"description": "If true, the options form of the new analysis is disabled for the user from the start; options can still be set with analysis_run. Report scripts pass true so the user cannot change options while the report is being built, then freeze the analysis with analysis_composeResults (readOnly). Default false.",
+					"schema": {
+						"type": "boolean",
+						"default": false
+					}
 				}
 			],
 			"result": {

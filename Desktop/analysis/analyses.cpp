@@ -1501,6 +1501,14 @@ void Analyses::registerRpcHandlers()
 			title += " (AI)";
 		a->setTitle(title);
 
+		// lockForm: the form controls are disabled from the start, so the user cannot change options while a
+		// script is still working on this analysis (a report sibling between analysis_create and the
+		// analysis_composeResults that freezes it). Options set over RPC (analysis_run) are not affected.
+		// The flag is kept without a form: Analysis::createForm applies it once the form exists.
+		bool lockForm = params.get("lockForm", false).asBool();
+		if (lockForm)
+			a->setIsAnnotated(true);
+
 		//The form is instantiated by the QML delegate a few event-loop passes from now: wait for
 		//it (bounded) so the identity reports the live multiDataSetAwareness - decided by the
 		//form's selection hosts - and options/meta come from real component state. A QML error
@@ -1509,6 +1517,10 @@ void Analyses::registerRpcHandlers()
 		const int analysisId = static_cast<int>(a->id());
 		if (!_rpcWaitForFormInitialized(a, timeoutMs))
 			return _rpcAnalysisRemovedError(analysisId);
+
+		// Controls that only got created while the form initialized are disabled as well
+		if (lockForm && a->form())
+			a->form()->setIsAnnotated(true);
 
 		Json::Value response = JaspRpcDispatcher::successResult();
 		_rpcWriteIdentity(response, a);
@@ -1830,6 +1842,11 @@ void Analyses::registerRpcHandlers()
 		{
 			a->setReport(true);
 			a->setIsAnnotated(true);
+
+			// An analysis created with lockForm is annotated already: disable the controls again, so those
+			// created since (e.g. rows added by the options of an analysis_run) are covered too.
+			if (a->form())
+				a->form()->setIsAnnotated(true);
 		}
 
 		a->setResults(composed, status);
