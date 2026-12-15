@@ -1396,6 +1396,62 @@ void MainWindow::_open(const QString & mainFilePath, const QString & inputDataFi
 	}
 }
 
+void MainWindow::checkForRecoveryFile()
+{
+	//Called once the startup QML has loaded and no file was requested on the command line: offer to
+	//recover an autosave left behind by an earlier session. Our own live autosave file is excluded,
+	//and so are files another running JASP instance might still be autosaving to.
+	if (_openedUsingArgs)
+		return;
+
+	const QString platform = QGuiApplication::platformName();
+	if (platform == "offscreen" || platform == "minimal")
+	{
+		Log::log() << "[Recovery] Not offering a recovery prompt on platform '" << platform << "' (headless run)." << std::endl;
+		return;
+	}
+
+	const QString		liveAutoSave	= FileEvent::pathTmp();
+	QFileInfoList		autoSaveFiles	= QDir(AppDirs::autoSaveDir()).entryInfoList(QDir::Filter::Files | QDir::Filter::NoDotAndDotDot | QDir::Filter::NoSymLinks, QDir::SortFlag::Time);
+
+	QFileInfo			recovery;
+	QDateTime			recoveryModified;
+
+	for(const QFileInfo & autoSaveFile : autoSaveFiles)
+	{
+		if (autoSaveFile.absoluteFilePath() == liveAutoSave)
+			continue; //our own live autosave, not a recovery candidate
+
+		int secsAgo = autoSaveFile.lastModified().secsTo(QDateTime::currentDateTime());
+		if (PreferencesModel::prefs()->autoSaveAtAll() && secsAgo <= 60 + PreferencesModel::prefs()->autoSaveIntervalSec())
+			continue; //modified recently enough that another JASP instance may still be running on it
+
+		if (!recovery.exists() || autoSaveFile.lastModified() > recoveryModified)
+		{
+			recovery			= autoSaveFile;
+			recoveryModified	= autoSaveFile.lastModified();
+		}
+	}
+
+	if (!recovery.exists())
+	{
+		Log::log() << "[Recovery] No recovery file found at startup." << std::endl;
+		return;
+	}
+
+	Log::log() << "[Recovery] Found recovery file '" << recovery.absoluteFilePath() << "' saved at " << recoveryModified.toString() << std::endl;
+
+	if (MessageForwarder::showYesNo(
+				tr("Recovery file found"),
+				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to recover it?").arg(recoveryModified.toString())))
+	{
+		Log::log() << "[Recovery] User chose to recover " << recovery.absoluteFilePath() << std::endl;
+		_fileMenu->open(recovery.absoluteFilePath());
+	}
+	else
+		Log::log() << "[Recovery] User declined to recover " << recovery.absoluteFilePath() << "; the file is left in place." << std::endl;
+}
+
 void MainWindow::waitForAllAnalysesFinishedBeforeStartingEvent()
 {
 	if (!_batchWaitingForAnalyses)
@@ -2112,6 +2168,10 @@ void MainWindow::fileEventRequestHandler(FileEvent *event)
 			MainWindow::startDetached(QCoreApplication::applicationFilePath(), QStringList("--newData"));
 		else
 			showNewData();
+
+		//Nothing downstream completes this event (there is no loader phase): it must complete here,
+		//or the file menu never sees it finalized and stays open.
+		event->setComplete();
 	}
 	else if (event->operation() == FileEvent::FileOpen)
 	{
@@ -2689,7 +2749,11 @@ void MainWindow::saveTextToFileHandler(const QString &filename, const QString &d
 	{
 		QFile file(filename);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		{
 			Log::log() << "Cannot open file: " << file.fileName() << "with error: " << file.errorString() << std::endl;
+			MessageForwarder::showWarning(tr("Export failed"), tr("The results could not be written to '%1': %2").arg(filename).arg(file.errorString()));
+			return;
+		}
 
 		QTextStream stream(&file);
 

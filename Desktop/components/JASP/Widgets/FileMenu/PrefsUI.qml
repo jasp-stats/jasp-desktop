@@ -270,7 +270,7 @@ PrefsScrollView
 			id:						uiScaleSpinBox
 			enabled:				!preferencesModel.settingIsForced("UIScaleAll")
 			value:					Math.round(preferencesModel.uiScale * 100)
-			onEditingFinished:		preferencesModel.uiScale = value / 100
+			onValueChanged:			if(value !== "") preferencesModel.uiScale = value / 100
 			from:					20
 			to:						300
 			stepSize:				10
@@ -287,7 +287,7 @@ PrefsScrollView
 			id:						ribbonBarSpinBox
 			enabled:				!preferencesModel.settingIsForced("ribbonBarHeightScale")
 			value:					Math.round(preferencesModel.ribbonBarHeightScale * 100)
-			onValueChanged:			if(value!= "") preferencesModel.ribbonBarHeightScale = value / 100
+			onValueChanged:			if(value !== "") preferencesModel.ribbonBarHeightScale = value / 100
 			from:					10
 			to:						500
 			stepSize:				10

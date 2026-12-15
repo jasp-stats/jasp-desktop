@@ -4,6 +4,7 @@
 #include <QtSql/QSqlQuery>
 #include <QtSql/QSqlError>
 #include <QtSql/QSqlRecord>
+#include <QGuiApplication>
 #include "log.h"
 #include "qutils.h"
 #include "utilities/messageforwarder.h"
@@ -77,8 +78,12 @@ void DatabaseFileMenu::loadFromDataSetPackage()
 
 void DatabaseFileMenu::connect()
 {
+	//_info.connect() is synchronous and blocks the GUI thread while it runs; the wait cursor at
+	//least signals this to the user. (An async rework is a larger operation, out of scope here.)
+	QGuiApplication::setOverrideCursor(Qt::WaitCursor);
 	setConnected(_info.connect());
 	setLastError(connected() ? "Connected!" : "Error: " + _info.lastError());
+	QGuiApplication::restoreOverrideCursor();
 }
 
 bool DatabaseFileMenu::readyForImport() const

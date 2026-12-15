@@ -243,7 +243,7 @@ void OSF::notifyDataSetOpened(QString path)
 
 void OSF::authenticationeFailed(QString message)
 {
-	//MessageForwarder::showWarning("Login", message);
+	MessageForwarder::showWarning(tr("Login"), message);
 }
 
 void OSF::saveClicked()
@@ -266,7 +266,16 @@ void OSF::saveClicked()
 	QString path;
 
 	if (_osfFileSystem->hasFileEntry(filename.toLower(), path))
+	{
+		bool storedata = (mode() == FileEvent::FileSave || mode() == FileEvent::FileExportResults || mode() == FileEvent::FileExportData);
+
+		if (storedata && !MessageForwarder::showYesNo(
+					tr("Overwrite file"),
+					tr("A file named '%1' already exists here on OSF.\nIf you continue it will be replaced by a new version of your file.\n\nDo you want to continue?").arg(filename)))
+			return;
+
 		notifyDataSetOpened(path);
+	}
 	else
 		openSaveFile(currentNodeData.nodePath, filename, _osfFileSystem->path());
 }
@@ -294,6 +303,7 @@ void OSF::openSaveFile(const QString & nodePath, const QString & filename, const
 	{
 		MessageForwarder::showWarning(tr("File Types"), event->getLastError());
 		event->setComplete(false, tr("Failed to open file from OSF"));
+		setProcessing(false); //every exit path must reset this, else the OSF page stays stuck on the spinner (only Logout escapes)
 		return;
 	}
 
@@ -370,15 +380,20 @@ void OSF::newFolderClicked()
 
 	if (ok)
 	{
+		//Detect an already existing folder before anything else: no node is created for it, so
+		//newFolderCreated would never fire and processing would stay stuck.
+		if (_osfFileSystem->hasFolderEntry(name.toLower()))
+		{
+			MessageForwarder::showWarning(tr("Folder"), tr("A folder with the name '%1' already exists.\nPlease choose a different name.").arg(name));
+			return;
+		}
+
 		setProcessing(true);
 
 		emit newFolderRequested(name);
 
-		if (_osfFileSystem->hasFolderEntry(name.toLower()) == false)
-		{
-			OnlineDataNode *node = _odm->createNewFolderAsync(_osfFileSystem->currentNodeData().nodePath + "#folder://" + name, name, "createNewFolder");
-			connect(node, &OnlineDataNode::finished , this, &OSF::newFolderCreated);
-		}
+		OnlineDataNode *node = _odm->createNewFolderAsync(_osfFileSystem->currentNodeData().nodePath + "#folder://" + name, name, "createNewFolder");
+		connect(node, &OnlineDataNode::finished , this, &OSF::newFolderCreated);
 	}
 }
 

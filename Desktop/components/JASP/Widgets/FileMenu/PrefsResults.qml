@@ -86,7 +86,7 @@ PrefsScrollView
 		{
 			id:					useDefaultPPICheckbox
 			enabled:			!preferencesModel.settingIsForced("PPIUseDefault")
-			label:				qsTr("Use PPI of screen in plots: ") + "(" + preferencesModel.defaultPPI + ")"
+			label:				qsTr("Use PPI of screen in plots: (%1)").arg(preferencesModel.defaultPPI)
 			checked:			preferencesModel.useDefaultPPI
 			onCheckedChanged:	preferencesModel.useDefaultPPI = checked
 			height:				implicitHeight * preferencesModel.uiScale

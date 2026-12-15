@@ -125,6 +125,7 @@ public:
 
 	void				open(const QString & mainFilePath, const QString & inputDataFile = "", const QString & exportFile = "", bool keepJASPOpen = false, bool save = false);
 	void				open(const Json::Value & dbJson);
+	void				checkForRecoveryFile();
 	void				testLoadedJaspFile(int timeOut, bool save);
 	void				reportHere(QString dir);
 

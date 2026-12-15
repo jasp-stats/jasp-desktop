@@ -45,7 +45,7 @@ done
 
 # Give the remaining windows a moment to load, then check for QML load errors.
 sleep 2
-ERROR_PATTERNS="Could not load QML|Type .* unavailable|Incomplete binding|uncaught exception"
+ERROR_PATTERNS="Could not load QML|Type .* unavailable|Incomplete binding|uncaught exception|ReferenceError|TypeError"
 ERRORS=$(grep -cE "$ERROR_PATTERNS" "$LOG")
 
 if kill -0 "$APP_PID" 2>/dev/null; then
