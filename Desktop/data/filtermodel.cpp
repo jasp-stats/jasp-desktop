@@ -112,7 +112,11 @@ QVariantList FilterModel::filterDropDownList() const
 				if(f != dataSet->defaultFilter())
 					out.append(localMap{std::make_pair("value", tq(std::to_string(f->id()))), std::make_pair("label", f->title())});
 			
-			out.append(localMap{std::make_pair("value", tq("---")), std::make_pair("label", tq(std::to_string(dataSet->id())))});
+			//The separator entry carries the dataset id and is rendered as the tab bar's
+			//"add filter" "+"-button: only the SHOWN dataset offers it (the list rebuilds on
+			//a shown-dataset switch, so the "+" moves along automatically).
+			if(dataSet == DataSetPackage::pkg()->dataSet())
+				out.append(localMap{std::make_pair("value", tq("---")), std::make_pair("label", tq(std::to_string(dataSet->id())))});
 		}
 	}
 	

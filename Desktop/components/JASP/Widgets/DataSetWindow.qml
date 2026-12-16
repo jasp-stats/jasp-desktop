@@ -36,6 +36,28 @@ FocusScope
 	property bool				collapsed:			false
 	property real				expandedHeight:		-1
 
+	//The window's content height: the SplitView pane (DataPanel) is sized to this. A manual
+	//drag writes an explicit SplitView.preferredHeight that then shadows the content height
+	//until the next re-fit (window open or type switch), so the user's resize is respected
+	//in between.
+	readonly property real		contentHeight:		content.implicitHeight + 2 * jaspTheme.generalAnchorMargin
+	implicitHeight:				contentHeight
+
+	//The smallest useful size: just the header strip. Also the SplitView minimum (DataPanel),
+	//so the user can shrink the pane down to exactly this by hand.
+	readonly property real		collapsedHeight:	contentHeader.height + 2 * jaspTheme.generalAnchorMargin
+
+	//Pin the pane's size to the content: called when the window opens and when the type
+	//switches. An explicit SplitView.preferredHeight (written by a manual drag or by
+	//collapse/expand) shadows this window's implicitHeight, so the content height must be
+	//written explicitly - an "unset" sentinel cannot be re-armed from QML.
+	function resizeToContent()
+	{
+		var loader = parent
+		if(loader && loader.SplitView)
+			loader.SplitView.preferredHeight = contentHeight
+	}
+
 	function toggleCollapsed()
 	{
 		collapsed = !collapsed
@@ -47,8 +69,8 @@ FocusScope
 		{
 			if(collapsed)
 			{
-				expandedHeight = loader.SplitView.preferredHeight
-				loader.SplitView.preferredHeight = contentHeader.height + 2 * jaspTheme.generalAnchorMargin
+				expandedHeight = loader.height	//the pane's ACTUAL current height, however it was sized
+				loader.SplitView.preferredHeight = collapsedHeight
 			}
 			else if(expandedHeight > 0)
 				loader.SplitView.preferredHeight = expandedHeight
@@ -446,7 +468,16 @@ component ColumnSelectList: ColumnLayout
 			workspace.mergeParams.ensureDefaultInputs()
 	}
 
-	onCurrentTypeChanged:	ensureMergeInputs()
+	onCurrentTypeChanged:
+	{
+		ensureMergeInputs()
+
+		//A type switch re-fits the pane to the new type's content (see resizeToContent).
+		//callLater so the repeater-driven pane content (merge inputs etc.) exists before the
+		//content height is read. While collapsed (or not yet shown) the pane keeps its size.
+		if(visible && !collapsed)
+			Qt.callLater(resizeToContent)
+	}
 
 	Connections
 	{
@@ -477,7 +508,14 @@ component ColumnSelectList: ColumnLayout
 		//when the SHOWN DATASET changes, via syncFromShown above).
 	}
 
-	Component.onCompleted:	syncFromShown()
+	Component.onCompleted:
+	{
+		syncFromShown()
+		//Pin the pane to the content right away: a previous open may have left an explicit
+		//SplitView.preferredHeight on the loader (a manual drag), which would shadow this
+		//window's implicitHeight.
+		resizeToContent()
+	}
 
 	Rectangle
 	{
@@ -643,6 +681,9 @@ component ColumnSelectList: ColumnLayout
 			id:						dataSetConstructor
 			Layout.fillWidth:		true
 			Layout.fillHeight:		true
+			//content-derived sizing: the chrome builds on visibility, so its own implicit size is
+			//not known beforehand - this preferred height is what the window sizes itself to
+			Layout.preferredHeight:	340 * jaspTheme.uiScale
 			visible:				dataSetWindow.currentType === computedDataSetTypeConstructorCode
 			deferUntilVisible:		true
 			clip:					true
@@ -674,6 +715,9 @@ component ColumnSelectList: ColumnLayout
 			id:						codeEditRectangle
 			Layout.fillWidth:		true
 			Layout.fillHeight:		true
+			//content-derived sizing: the editor's preferred height while it is visible (the
+			//window's implicitHeight sums the panes' preferred heights, see above)
+			Layout.preferredHeight:	280 * jaspTheme.uiScale
 			visible:				dataSetWindow.currentType === computedDataSetTypeRCode
 			color:					jaspTheme.white
 			border.color:			jaspTheme.grayLighter
@@ -716,6 +760,9 @@ component ColumnSelectList: ColumnLayout
 			visible:			dataSetWindow.currentType === computedDataSetTypeLongToWide
 			Layout.fillWidth:	true
 			Layout.fillHeight:	true
+			//content-derived sizing: show the pane's whole content when it fits, scroll when it
+			//does not - capped at the old fixed pane height so the window can never become huge
+			Layout.preferredHeight:	Math.min(longToWideContent.implicitHeight, Screen.desktopAvailableHeight / 3)
 			contentWidth:		width
 			contentHeight:		longToWideContent.implicitHeight
 			clip:				true
@@ -892,6 +939,8 @@ component ColumnSelectList: ColumnLayout
 			visible:			dataSetWindow.currentType === computedDataSetTypeWideToLong
 			Layout.fillWidth:	true
 			Layout.fillHeight:	true
+			//content-derived sizing (see longToWidePane)
+			Layout.preferredHeight:	Math.min(wideToLongContent.implicitHeight, Screen.desktopAvailableHeight / 3)
 			contentWidth:		width
 			contentHeight:		wideToLongContent.implicitHeight
 			clip:				true
@@ -1028,6 +1077,8 @@ component ColumnSelectList: ColumnLayout
 			visible:			dataSetWindow.currentType === computedDataSetTypeMerge
 			Layout.fillWidth:	true
 			Layout.fillHeight:	true
+			//content-derived sizing (see longToWidePane)
+			Layout.preferredHeight:	Math.min(mergeContent.implicitHeight, Screen.desktopAvailableHeight / 3)
 			contentWidth:		width
 			contentHeight:		mergeContent.implicitHeight
 			clip:				true
