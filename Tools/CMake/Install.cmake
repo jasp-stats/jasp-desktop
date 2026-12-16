@@ -54,6 +54,17 @@ set(FOLDERS_EXCLUDE_PATTERN
  ".*(/doc|/examples|/man|/html|/demo|/i386|/bib|/gfortran|/BH|/announce|/test|/tinytest|/tests)$|binary_pkgs/[^/]*/include$|binary_pkgs/[^/]*/[^/]*/include$|module_libs/[^/]*/include$|module_libs/[^/]*/[^/]*/include$|binary_pkgs/[^/]*/[^/]*/help$|module_libs/[^/]*/[^/]*/help$"
 )
 
+# The module install rules drop every `examples` folder (FOLDERS_EXCLUDE_PATTERN): this puts back those of
+# the JASP module packages (their inst/examples, used by their DataLibrary.qml). Call it right after the
+# module install rule, so it runs after it and before any cleaning or signing of the install tree.
+function(jasp_install_module_examples)
+  install(CODE "
+    set(JASP_MODULES_SOURCE_DIR \"${MODULES_BINARY_PATH}\")
+    set(JASP_MODULES_INSTALL_DIR \"${JASP_INSTALL_MODULEDIR}\")
+    include(\"${CMAKE_SOURCE_DIR}/Tools/CMake/InstallModuleExamples.cmake\")
+  ")
+endfunction()
+
 # See here, http://cmake.org/cmake/help/v3.22/variable/CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT.html
 # I'm still experimenting with the install sequence, I would like to have a
 # staging installation without messing up users' preference if it's defined
@@ -184,6 +195,7 @@ if(APPLE)
     DESTINATION ${JASP_INSTALL_MODULEDIR}
     REGEX ${FILES_EXCLUDE_PATTERN} EXCLUDE
     REGEX ${FOLDERS_EXCLUDE_PATTERN} EXCLUDE)
+  jasp_install_module_examples()
 
   install(
     FILES ${MODULES_BINARY_PATH}/modules-settings.json
@@ -238,6 +250,7 @@ if(LINUX)
     DESTINATION ${JASP_INSTALL_MODULEDIR}
     REGEX ${FILES_EXCLUDE_PATTERN} EXCLUDE
     REGEX ${FOLDERS_EXCLUDE_PATTERN} EXCLUDE)
+  jasp_install_module_examples()
 
   install(
     FILES ${MODULES_BINARY_PATH}/modules-settings.json
@@ -427,6 +440,7 @@ if(WIN32)
   DESTINATION ${JASP_INSTALL_MODULEDIR}
   REGEX ${FILES_EXCLUDE_PATTERN} EXCLUDE
   REGEX ${FOLDERS_EXCLUDE_PATTERN} EXCLUDE)
+  jasp_install_module_examples()
 
   install(
   FILES ${MODULES_BINARY_PATH}/modules-settings.json
