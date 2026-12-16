@@ -363,7 +363,8 @@ After committing your changes and pushing them to your own repository ("cloud"),
 #### Assign reviewers
 A PR needs to be reviewed and approved by a JASP Team member to be merged into `jasp-stats/jaspRegression`. To signal that you consider your PR ready for review, assign reviewers by selecting team members in the list under heading `Reviewers`. To select the appropriate reviewer, follow these rules:
 
-1. Assign a maintainer of the module/analysis that you are proposing to change with your PR. See below for table of current maintainers.2. If you are a trainee/student and have a mentor from the JASP Team, assign your mentor.
+1. Assign a maintainer of the module/analysis that you are proposing to change with your PR. See below for table of current maintainers.
+2. If you are a trainee/student and have a mentor from the JASP Team, assign your mentor.
 3. If your PR fixes an issue or a bug posted in `jasp-stats/jasp-test-release`, or `jasp-stats/INTERNAL-jasp`, you can assign the author of that issue for a review. Testers who found a bug know how to reproduce the bug, and so they are suitable to check whether the bug has been fixed.
 4. If you are not sure, or you are a maintainer of the module/analysis that you want to change with your PR, assign someone from [senior collaborators](https://github.com/orgs/jasp-stats/teams) or from [the core team](https://github.com/orgs/jasp-stats/teams/core).
 

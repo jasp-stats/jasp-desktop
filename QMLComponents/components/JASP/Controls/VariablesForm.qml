@@ -39,10 +39,11 @@ import JASP.Controls
     \li \b removeInvisibles (bool) - Remove invisible controls from the layout. Default: false.
     \endlist
 
-    \note Dataset/filter selection is a property of the LISTS, not of the form:
-    a VariablesList or AvailableVariablesList that declares \c dataSetSelectionOption gets its own
-    FilterSelect dropdown and its own variable-info provider, so several lists of one form can
-    select different datasets at the same time.
+    \note Dataset/filter selection is declared on the list that GIVES the variables:
+    an AvailableVariablesList (or a TextArea) that declares \c dataSetSelectionOption gets its own
+    FilterSelect dropdown and its own variable-info provider. The assigned lists inherit the
+    selection of the control their items come from, so one dropdown drives the whole form - and
+    two forms can select different datasets at the same time.
 
     \section1 Example
 

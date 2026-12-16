@@ -579,27 +579,23 @@ The lists above cover most analyses, but JASP ships a few more presets built on 
 | `QualifiedColumnPicker`         | Picking a column from any loaded dataset (multi-dataset references).                        |
 
 #### Selecting the dataset of a list (multi-dataset aware analyses)
-By default every variable list shows the variables of the dataset currently loaded in JASP. An analysis that needs variables from **several datasets** can give each list its own dataset selection by setting the `dataSetSelectionOption` property on the list (or on a `TextArea`):
+By default every variable list shows the variables of the dataset currently loaded in JASP. An analysis that needs variables from **several datasets** declares a dataset selection on the control that *gives* the variables — an `AvailableVariablesList`, or a `TextArea` (whose text can itself be a variable source):
 
 ```qml
 VariablesForm
 {
-    AssignedVariablesList
+    AvailableVariablesList
     {
-        name: "measurementsA"
-        label: qsTr("Measurements (dataset A)")
+        name: "allVariablesA"
         dataSetSelectionOption: "dataSetA"
     }
-    AssignedVariablesList
-    {
-        name: "measurementsB"
-        label: qsTr("Measurements (dataset B)")
-        dataSetSelectionOption: "dataSetB"
-    }
+    AssignedVariablesList { name: "measurementsA" }
 }
 ```
 
-Each such list embeds a `FilterSelect` dropdown ("Data") that offers every dataset (and filter) of the workspace, labelled `DataSet - Filter`. The option named by `dataSetSelectionOption` carries the selected **filter id**, and declaring it is what makes the analysis *multi-dataset aware* — there is no property on the analysis itself to set. In R the analysis then receives the datasets it references as the `datasets` argument. See [Analyses on multiple datasets](multi-dataset-analyses.md) for the full contract.
+Each such control embeds a `FilterSelect` dropdown ("Data") that offers every dataset (and filter) of the workspace, labelled `DataSet - Filter`. The option named by `dataSetSelectionOption` carries the selected **filter id**, and declaring it is what makes the analysis *multi-dataset aware* — there is no property on the analysis itself to set. In R the analysis then receives the datasets it references as the `datasets` argument. See [Analyses on multiple datasets](multi-dataset-analyses.md) for the full contract.
+
+The assignment lists and other consumers inherit the selection of the control their items come from (an explicit `source`, else the available list of their `VariablesForm`), so one dropdown drives the whole section — and a second `VariablesForm` with its own available list can select a different dataset at the same time. An own `dataSetSelectionOption` on an assigned list would be incoherent: its terms are columns of the dataset its available list gave them from, and overriding the namespace would encode them against a slice that does not contain them.
 
 ### Complex components
 ComponentsList, TabView, InputListView and TableView are complex components that allow to view a variable number of input or other components

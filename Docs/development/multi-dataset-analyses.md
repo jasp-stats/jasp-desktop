@@ -6,14 +6,17 @@ This document describes the whole contract: how a form opts in, what the user se
 
 ## How an analysis opts in
 
-There is **no property to set on the analysis or in `Description.qml`**: awareness is established entirely by the form. Any control that consumes variable info — every `VariablesListBase` (`AvailableVariablesList`, `AssignedVariablesList`, ...) and also `TextArea` — can declare a *dataset selection option*:
+There is **no property to set on the analysis or in `Description.qml`**: awareness is established entirely by the form. A dataset selection is declared on a control that *gives* variables — an `AvailableVariablesList`, or a `TextArea` (whose text can itself be a variable source):
 
 ```qml
-AssignedVariablesList
+VariablesForm
 {
-    name: "measurementsA"
-    label: qsTr("Measurements (dataset A)")
-    dataSetSelectionOption: "dataSetA"
+    AvailableVariablesList
+    {
+        name: "allVariablesA"
+        dataSetSelectionOption: "dataSetA"
+    }
+    AssignedVariablesList { name: "measurementsA" }
 }
 ```
 
@@ -23,7 +26,7 @@ Setting `dataSetSelectionOption` to the name of an option has three effects:
 2. The option named by `dataSetSelectionOption` holds the selected **filter id**. Because it is a normal bound control, the selection reaches the engine identically in desktop and syntax mode, and is saved in `.jasp` files like any other option.
 3. When the form attaches, the analysis becomes `multiDataSetAware` (`AnalysisBase::multiDataSetAware`, set by the form's selection hosts, reset when a new form attaches). That registration is the *only* declaration of awareness.
 
-Lists below a selecting list inherit its selection: a plain assigned list follows the available list its items come from (`JASPListControl::resolvedSelectionHost`), so one dropdown can drive a whole `VariablesForm` section — while any other list in the same form can hold a different selection at the same time.
+**Declared on the available list only.** The assignment lists and other consumers *inherit* the selection of the control their items come from: an explicit `source` first, else the related available list of their `VariablesForm` (which is required to have one — a form without an available list is an error). So one dropdown on the available list drives the whole section, and a second `VariablesForm` with its own available list can select a different dataset at the same time. An own `dataSetSelectionOption` on an *assigned* list would be incoherent: its terms are columns of the dataset its available list gave them from, and overriding the namespace would encode them against a slice that does not contain them. (The property is implemented on `VariablesListBase`, so a sourceless list outside the normal relations can also declare it — defensive support so such values still encode, not a form pattern.)
 
 ### Default selection and following
 

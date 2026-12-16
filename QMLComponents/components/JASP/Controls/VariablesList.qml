@@ -50,8 +50,7 @@ import JASP
     \li \b showVariableTypeIcon (bool) - Display variable type icons. Default: true.
     \li \b source (var) - Source for populating the VariablesList. Per default it will be all variables. Can be set to an id or a name (or a combination) of other controls having variables.
     \li \b rowComponent (Component) - QML component for custom row controls. Can be used to add e.g. a CheckBox for each variable in the VariablesList.
-    \li \b dataSetSelectionOption (string) - Name of the option carrying this list's dataset/filter selection (a filter id). The list then gets its own FilterSelect dropdown and its own variable-info
-        provider: several lists of one form can select different datasets at the same time. Declaring it is what makes the analysis multiDataSetAware (the only declaration there is:
+    \li \b dataSetSelectionOption (string) - Name of the option carrying this list's dataset/filter selection (a filter id). Declare it on the list that GIVES the variables (an AvailableVariablesList, or a TextArea used as a source): it then gets its own FilterSelect dropdown and its own variable-info provider, and the assigned lists inherit the selection of the control their items come from. Declaring it is what makes the analysis multiDataSetAware (the only declaration there is:
         Description.qml has no multiDataSetAware property any more). Default: "" (no selection; the list
         inherits the namespace of the available list its items come from, else the analysis-wide one).
     \endlist
