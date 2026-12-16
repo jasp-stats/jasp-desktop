@@ -55,7 +55,7 @@ FocusScope
 	{
 		var loader = parent
 		if(loader && loader.SplitView)
-			loader.SplitView.preferredHeight = contentHeight
+			loader.SplitView.preferredHeight = (isComputed ? 400 : 120) * jaspTheme.uiScale
 	}
 
 	function toggleCollapsed()
