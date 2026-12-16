@@ -2369,6 +2369,59 @@ void TestAll::testFilterLabels()
 	QVERIFY2(!treatLabel->filterAllows(),				qPrintable("'Treat'label is not filtered"));
 }
 
+void TestAll::testUnlabelledColumnWidthAfterReload()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir directory;
+	QVERIFY(directory.isValid());
+	QFile csv(directory.filePath("widths.csv"));
+	QVERIFY(csv.open(QIODevice::WriteOnly));
+	const QByteArray content = "x,group,stamp,response\n1.2673,northwest,0,A\n-1234.56789,southeast,0,Prefer not to answer\n";
+	QCOMPARE(csv.write(content), qint64(content.size()));
+	csv.close();
+
+	DataSet * dataSet = _pkg->dataSet();
+	CSVImporter importer;
+	importer.loadDataSet(fq(csv.fileName()), dataSet, [](int){});
+	QCOMPARE(dataSet->columnCount(), 4);
+	for (int column = 0; column < dataSet->columnCount(); ++column)
+		dataSet->column(column)->setHasLabels(false);
+
+	Column * stamp = dataSet->column(2);
+	stamp->setType(columnType::date);
+	QVERIFY(stamp->setStringValue(0, "2024-01-15"));
+	QVERIFY(stamp->setStringValue(1, "2024-01-16"));
+	stamp->setType(columnType::datetime);
+	const auto stampWidth = stamp->getDisplay(0).size() + 4;
+	QVERIFY(stampWidth > 14);
+
+	Column * response = dataSet->column(3);
+	response->setHasCustomEmptyValues(true);
+	QVERIFY(response->setCustomEmptyValues({"Prefer not to answer"}));
+	QVERIFY(response->getDisplay(1).empty());
+	const auto responseShadow = response->getShadow(1);
+	QCOMPARE(responseShadow, std::string("Prefer not to answer"));
+
+	const auto numericWidth = dataSet->getMaximumColumnWidthInCharacters(0);
+	const auto textWidth = dataSet->getMaximumColumnWidthInCharacters(1);
+	QVERIFY(numericWidth > 5);
+	QVERIFY(textWidth > 5);
+	const int id = dataSet->id();
+
+	delete _pkg;
+	_pkg = nullptr;
+
+	Workspace reopen;
+	reopen.dbLoad();
+	DataSet * reopened = reopen.dataSetById(id);
+	QVERIFY(reopened);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(0), numericWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(1), textWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(2), stampWidth);
+	QVERIFY(reopened->getMaximumColumnWidthInCharacters(3) >= responseShadow.size() + 4);
+}
+
 void TestAll::testCsvParserTrimsOnlyUnquotedPadding()
 {
 	CSVParser parser(',');

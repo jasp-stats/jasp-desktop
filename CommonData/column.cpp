@@ -2344,9 +2344,10 @@ void Column::labelValueChanged(Label *label, const Json::Value & previousOrigina
 
 void Column::_handleWidthChangeWithoutLabels()
 {
-	_hasShadows		= false;
 	_maxWidthValue	= 0;
 	_maxWidthLabel	= 0;
+	_maxWidthUnlabelledShadow = 0;
+	const bool numeric = columnTypeIsNumeric(_type);
 
 	for(int r=0; r<_dbls.size(); r++)
 	{
@@ -2359,18 +2360,29 @@ void Column::_handleWidthChangeWithoutLabels()
 		_maxWidthValue = std::max(_maxWidthValue, int(lv));
 		_maxWidthLabel = std::max(_maxWidthLabel, int(ll));
 
-		if(l != "" && v != l)
-			_hasShadows = true;
+		if((numeric ? v : l).empty())
+		{
+			const auto shadow = numeric ? getLabel(r, false, true) : getValue(r, false, true);
+			const auto shadowWidth = stringUtils::approximateVisualLength(shadow);
+			_maxWidthUnlabelledShadow = std::max(_maxWidthUnlabelledShadow, int(shadowWidth));
+		}
 	}
+
+	_hasShadows = _maxWidthUnlabelledShadow > 0;
 }
 
 ///Recomputes _maxWidthValue/_maxWidthLabel/_hasShadows from the current state, however the values
 ///are stored (values or labels): getValue/getLabel serve both, and for numeric-like types they
 ///render through the column type, so the widths fit what the data editor will display. Used after
-///a type flip (see setType) - _handleWidthChangeWithoutLabels does the same walk but iterates
-///_dbls, which is empty for labeled columns and would zero their widths.
+///a type flip (see setType).
 void Column::_recomputeWidthCaches()
 {
+	if(!_hasLabels)
+	{
+		_handleWidthChangeWithoutLabels();
+		return;
+	}
+
 	_hasShadows		= false;
 	_maxWidthValue	= 0;
 	_maxWidthLabel	= 0;
@@ -3742,10 +3754,17 @@ bool Column::isEmptyValue(const double val) const
 
 size_t Column::getMaximumWidthInCharactersIncludingShadow()
 {
+	if(!_hasLabels)
+	{
+		const size_t width = getMaximumWidthInCharacters(true, columnTypeIsNumeric(_type));
+		return width + (_hasShadows ? _maxWidthUnlabelledShadow : 0);
+	}
+
+	const size_t width = getMaximumWidthInCharacters(true, false);
 	if(!_hasShadows)
-		return getMaximumWidthInCharacters(true, false);
+		return width;
 	
-	return getMaximumWidthInCharacters(true, false) + getMaximumWidthInCharacters(true, true, 0);
+	return width + getMaximumWidthInCharacters(true, true, 0);
 }
 
 
@@ -3756,12 +3775,17 @@ size_t Column::getMaximumWidthInCharacters(bool fancyEmptyValue, bool valuesPlea
 	std::string takeWidth;
 	
 	if(_maxWidth < 0)
-		for(Label * label : labels())
-			if(!label->isEmptyValue())
-			{
-				takeWidth	= !valuesPlease ? label->label() : label->originalValueAsString(fancyEmptyValue, false);
-				_maxWidth	= std::max(_maxWidth, int(stringUtils::approximateVisualLength(takeWidth)));
-			}
+	{
+		if(!_hasLabels)
+			_handleWidthChangeWithoutLabels();
+		else
+			for(Label * label : labels())
+				if(!label->isEmptyValue())
+				{
+					takeWidth	= !valuesPlease ? label->label() : label->originalValueAsString(fancyEmptyValue, false);
+					_maxWidth	= std::max(_maxWidth, int(stringUtils::approximateVisualLength(takeWidth)));
+				}
+	}
 	
 	
 	return size_t(_maxWidth) + extraPad;

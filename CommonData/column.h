@@ -429,6 +429,7 @@ private:
 			int						_batchedLabelDepth			= 0,
 									_maxWidthLabel				= -1,
 									_maxWidthValue				= -1,
+									_maxWidthUnlabelledShadow	= 0,
 									_displayWidth				= -1;
 	static	bool					_autoSortByValuesByDefault;
 			
