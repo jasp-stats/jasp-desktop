@@ -1,4 +1,4 @@
-# Run at install time (see Install.cmake): installs the examples folder of every JASP module package,
+# Run at install time (see Install.cmake): installs the .jasp and .csv files of the examples folder of every JASP module package,
 # i.e. the module's inst/examples, which holds the data files and .jasp files its DataLibrary.qml refers to.
 #
 # The module install rules exclude every `examples` folder (FOLDERS_EXCLUDE_PATTERN), because those of
@@ -25,5 +25,7 @@ foreach(_jaspDataLibrary IN LISTS _jaspDataLibraries)
   file(RELATIVE_PATH _jaspPkgRelDir "${JASP_MODULES_SOURCE_DIR}" "${_jaspPkgDir}")
   file(INSTALL "${_jaspPkgDir}/examples"
        DESTINATION "${JASP_MODULES_INSTALL_DIR}/${_jaspPkgRelDir}"
-       PATTERN ".DS_Store" EXCLUDE)
+       FILES_MATCHING
+       PATTERN "*.jasp"
+       PATTERN "*.csv")
 endforeach()
