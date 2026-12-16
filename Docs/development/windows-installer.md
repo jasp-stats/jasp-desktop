@@ -48,4 +48,4 @@ The MSIXs can be generated after building JASP by running the following commands
 cmake --build . --target install && cmake --build . --target collect-junctions && cmake --install . --component MSIX && cmake --build . --target msix
 ```
 
-This is subject to change, for an up to date sequence take a peak at the [buildbot-script](/Tools/windows/BuildBotScript.cmd).
+This is subject to change, for an up to date sequence take a peak at the [buildbot-script](../../Tools/windows/BuildBotScript.cmd).

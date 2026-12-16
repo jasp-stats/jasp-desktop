@@ -98,7 +98,7 @@ upstream  https://github.com/jasp-stats/jaspRegression.git (fetch)
 upstream  https://github.com/jasp-stats/jaspRegression.git (push)
 ```
 
-f that is the case, great! Your local clone of the repository stored on your computer is now able to communicate both with your personal fork of the `jaspRegression` module under your GitHub account, as well as the one stored under the `jasp-stats` project. The name "upstream" is an abbreviation of the main project `jasp-stats/jaspRegression` and "origin" is the abbreviation of your person fork `userName/jaspRegression`. I
+f that is the case, great! Your local clone of the repository stored on your computer is now able to communicate both with your personal fork of the `jaspRegression` module under your GitHub account, as well as the one stored under the `jasp-stats` project. The name "upstream" is an abbreviation of the main project `jasp-stats/jaspRegression` and "origin" is the abbreviation of your person fork `userName/jaspRegression`.
 
 ## Rebasing your repository [(GitHub documentation)](https://docs.github.com/en/get-started/using-git/about-git-rebase) {#rebasing}
 - Sometimes multiple people are working on a module and rebasing keeps you up to date.
@@ -363,13 +363,12 @@ After committing your changes and pushing them to your own repository ("cloud"),
 #### Assign reviewers
 A PR needs to be reviewed and approved by a JASP Team member to be merged into `jasp-stats/jaspRegression`. To signal that you consider your PR ready for review, assign reviewers by selecting team members in the list under heading `Reviewers`. To select the appropriate reviewer, follow these rules:
 
-1. Assign a maintainer of the module/analysis that you are proposing to change with your PR. See below for table of current maintainers.
-2. If you are a trainee/student and have a mentor from the JASP Team, assign your mentor.
+1. Assign a maintainer of the module/analysis that you are proposing to change with your PR. See below for table of current maintainers.2. If you are a trainee/student and have a mentor from the JASP Team, assign your mentor.
 3. If your PR fixes an issue or a bug posted in `jasp-stats/jasp-test-release`, or `jasp-stats/INTERNAL-jasp`, you can assign the author of that issue for a review. Testers who found a bug know how to reproduce the bug, and so they are suitable to check whether the bug has been fixed.
 4. If you are not sure, or you are a maintainer of the module/analysis that you want to change with your PR, assign someone from [senior collaborators](https://github.com/orgs/jasp-stats/teams) or from [the core team](https://github.com/orgs/jasp-stats/teams/core).
 
 <details>
-	<summary>Table of module maintainers</summary>
+	<summary>Table of module maintainers (snapshot; if in doubt check the module's README or ask on the PR)</summary>
 
 | Module      | Analysis    | Maintainer |
 | ----------- | ----------- | ---------- |
@@ -417,7 +416,7 @@ After creating a PR, GitHub actions will be executed, which check the code in yo
 
 If any of the tests fail, the PR cannot be merged. You as an author of the PR are responsible to fix the issues with unit tests. A good idea is to run the tests on your computer (using `jaspTools::testAll()`) to check that the tests are not broken (and fix any problems) even before making a new PR. Successful checks are shown in the PR as this:
 
-![Screenshot of successful tests](/Docs/development/img/git-guide/successful-checks.png)
+![Screenshot of successful tests](./img/git-guide/successful-checks.png)
 
 If any of the tests fail, they will be shown with a red cross. Click on `details` to view the log of the test to see what went wrong. If you are unsure what you are seeing, or do not know how to fix the problem, ask for guidance someone from the JASP Team, or comment in the PR on GitHub.
 
@@ -526,14 +525,14 @@ You may need to make more commits and push them during the PR review.
 After the PR was approved and merged to `jasp-stats/jaspRegression`, delete the feature branch from your computer and from your GitHub repository:
 
 ```
-git delete -b myFeatureBranch
+git branch -d myFeatureBranch
 git push origin --delete myFeatureBranch
 ```
 
 This needs to be done once for each feature branch. Do not delete it if you want to keep the branch!
 
 ## Git submodules: `jasp-stats/jasp-desktop`
-As mentioned previously, JASP modules are separate repositories on GitHub. There is one repository, `jasp-stats/jasp-desktop` ([https://github.com/jasp-stats/jasp-desktop](https://github.com/jasp-stats/jasp-desktop)), that has all the code required to build the JASP application. Usually, you do not need to do anything with this repository, and you should work on the separate "modules" repositories. You need `jasp-desktop` only if you want to build JASP ([Guide to Building JASP](https://github.com/jasp-stats/jasp-desktop/blob/development/Docs/development/jasp-building-guide.md)) or if you want to make changes to the core JASP code and not to the code associated with a specific analysis.
+As mentioned previously, JASP modules are separate repositories on GitHub. There is one repository, `jasp-stats/jasp-desktop` ([https://github.com/jasp-stats/jasp-desktop](https://github.com/jasp-stats/jasp-desktop)), that has all the code required to build the JASP application. Usually, you do not need to do anything with this repository, and you should work on the separate "modules" repositories. You need `jasp-desktop` only if you want to build JASP ([Guide to Building JASP](jasp-building-guide.md)) or if you want to make changes to the core JASP code and not to the code associated with a specific analysis.
 
 All other repositories are included in `jasp-desktop` as "git submodules". This makes `jasp-desktop` a little bit special because it requires some more steps to keep the submodules up to date. You can rebase as normally, but that will not rebase the individual submodules. Instead, run
 
