@@ -142,6 +142,9 @@ QProcessEnvironment ProcessHelper::buildCleanEngineEnvironment(const QProcessEnv
 	env.insert(QStringLiteral("R_HOME"),              rHome.absolutePath());
 	env.insert(QStringLiteral("TZDIR"),               tzDir);
 
+	// Sandboxed analysis engines must save the jaspResults RDS as well: Autostat Report reads its results from it.
+	env.insert(QString::fromLatin1(kResultsRdsEnvVar), QStringLiteral("1"));
+
 	// 5. Clean PATH and platform-specific R / JAGS settings (NEVER inherit host JAGS_HOME!)
 	const QString bundledJags = detectBundledJagsHome(programDir, rHome);
 	if (!bundledJags.isEmpty())
@@ -264,6 +267,10 @@ QProcessEnvironment ProcessHelper::getProcessEnvironmentForJaspEngine(bool privi
 	// jasp -> JASPEngine with R-embedded -> Separate R -> separate instances of JASPEngine...
 	env.insert("JASPENGINE_LOCATION",				engineExe);
 
+	// Ask jaspBase to save the jaspResults RDS for finished analyses —
+	// Autostat Report reads its results back from that file.
+	env.insert(kResultsRdsEnvVar, "1");
+
 	QString TZDIR		= AppDirs::rHome() + "/share/zoneinfo";
 	QString rHomePath	= AppDirs::rHome();
 	QDir	rHome		= rHomePath ;
@@ -297,7 +304,7 @@ QProcessEnvironment ProcessHelper::getProcessEnvironmentForJaspEngine(bool privi
 #undef ARCH_SUBPATH
 
 
-	env.insert("R_LIBS",			programDir.absoluteFilePath("Modules/Tools/R_cpp_includes_library") + ";" + _R_HOME + "/library");
+	env.insert("R_LIBS",			programDir.absoluteFilePath("Modules/Tools/R_cpp_includes_library") + ";" + programDir.absoluteFilePath("Modules/Tools/jaspAutostatReport_library") + ";" + _R_HOME + "/library");
 
 	env.insert("R_ENVIRON",			"something-which-doesn't-exist");
 	env.insert("R_PROFILE",			"something-which-doesn't-exist");
@@ -315,18 +322,18 @@ QProcessEnvironment ProcessHelper::getProcessEnvironmentForJaspEngine(bool privi
 	env.insert("R_HOME",			rHome.absolutePath());
 	env.insert("RHOME",				rHome.absolutePath()); //For Rscript
 	env.insert("JASP_R_HOME",		rHome.absolutePath()); //Used by the modified R script in jasp-required-files/Framework/etc/bin to make sure we use the actual R of JASP! (https://github.com/jasp-stats/INTERNAL-jasp/issues/452)
-	env.insert("R_LIBS",			programDir.absoluteFilePath("../Modules/Tools/R_cpp_includes_library") + ":" + rHome.absoluteFilePath("library") + ":" + programDir.absoluteFilePath("R/library") + custom_R_library);
+	env.insert("R_LIBS",			programDir.absoluteFilePath("../Modules/Tools/R_cpp_includes_library") + ":" + programDir.absoluteFilePath("../Modules/Tools/jaspAutostatReport_library") + ":" + rHome.absoluteFilePath("library") + ":" + programDir.absoluteFilePath("R/library") + custom_R_library);
 	env.insert("JAGS_HOME",			rHome.absolutePath() + "/opt/jags/lib/JAGS/");
 
 	env.insert("LC_CTYPE",			"UTF-8"); //This isn't really a locale but seems necessary to get proper output from gettext on mac
 	env.insert("TZDIR",				TZDIR);
 #elif FLATPAK_USED
 	env.insert("R_HOME",			rHome.absolutePath());
-	env.insert("R_LIBS",			"/app/Modules/Tools/R_cpp_includes_library:/app/lib64/R/library" + custom_R_library);
+	env.insert("R_LIBS",			"/app/Modules/Tools/R_cpp_includes_library:/app/Modules/Tools/jaspAutostatReport_library:/app/lib64/R/library" + custom_R_library);
 	env.insert("LD_LIBRARY_PATH",	"/app/Modules/Tools/R_cpp_includes_library/RInside/lib/:/app/lib64/R/lib/");
 #else  // linux
 	env.insert("R_HOME",			rHome.absolutePath());
-	env.insert("R_LIBS",			programDir.absoluteFilePath("../Modules/Tools/R_cpp_includes_library") + ":" + programDir.absoluteFilePath("R/library") + custom_R_library);
+	env.insert("R_LIBS",			programDir.absoluteFilePath("../Modules/Tools/R_cpp_includes_library") + ":" + programDir.absoluteFilePath("../Modules/Tools/jaspAutostatReport_library") + ":" + programDir.absoluteFilePath("R/library") + custom_R_library);
 #endif
 
 	env.insert("R_LIBS_SITE",		"");

@@ -15,3 +15,6 @@
 [submodule "Tests/verificationtest/jasp-verification-project"]
 	path = Tests/verificationtest/jasp-verification-project
 	url = https://github.com/jasp-stats/jasp-verification-project
+[submodule "Engine/jaspAutostatReport"]
+	path = Engine/jaspAutostatReport
+	url = https://github.com/jasp-stats/jaspAutostatReport.git

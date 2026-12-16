@@ -1548,8 +1548,23 @@ void Analyses::registerRpcHandlers()
 		if (bindFilter)
 			a->setFilterId(bindFilter->id());
 
-		// Mark AI-created analyses in the title
-		a->setTitle(a->title() + " (AI)");
+		// Optional custom title; mark AI-created analyses with " (AI)" unless aiLabel is false
+		// (deterministic report scripts pass aiLabel = false)
+		std::string title   = params.get("title", "").asString();
+		bool        aiLabel = params.get("aiLabel", true).asBool();
+		if (title.empty())
+			title = a->title();
+		if (aiLabel)
+			title += " (AI)";
+		a->setTitle(title);
+
+		// lockForm: the form controls are disabled from the start, so the user cannot change options while a
+		// script is still working on this analysis (a report sibling between analysis_create and the
+		// analysis_composeResults that freezes it). Options set over RPC (analysis_run) are not affected.
+		// The flag is kept without a form: Analysis::createForm applies it once the form exists.
+		bool lockForm = params.get("lockForm", false).asBool();
+		if (lockForm)
+			a->setIsAnnotated(true);
 
 		//The form is instantiated by the QML delegate a few event-loop passes from now: wait for
 		//it (bounded) so the identity reports the live multiDataSetAwareness - decided by the
@@ -1559,6 +1574,10 @@ void Analyses::registerRpcHandlers()
 		const int analysisId = static_cast<int>(a->id());
 		if (!_rpcWaitForFormInitialized(a, timeoutMs))
 			return _rpcAnalysisRemovedError(analysisId);
+
+		// Controls that only got created while the form initialized are disabled as well
+		if (lockForm && a->form())
+			a->form()->setIsAnnotated(true);
 
 		Json::Value response = JaspRpcDispatcher::successResult();
 		_rpcWriteIdentity(response, a);
@@ -1610,6 +1629,13 @@ void Analyses::registerRpcHandlers()
 		Analysis* a = _rpcResolveAnalysis(analysisId, error);
 		if (!a) return error;
 
+		// A report (analysis_composeResults readOnly, analysis_createAnnotation) never runs again:
+		// rebinding it would leave a filter that contradicts its frozen results.
+		if (a->isReport())
+			return JaspRpcDispatcher::errorResult(
+				"Analysis " + std::to_string(analysisId) + " is a read-only report: its results are frozen, "
+				"so its dataset/filter cannot be changed. Create a new analysis instead.");
+
 		//Selecting a dataset is selecting one of its filters (filter ids are workspace-wide unique);
 		//this mirrors what the VariablesForm dataset/filter selection does in the UI and what
 		//analysis_create's filterId does at creation time.
@@ -1633,6 +1659,13 @@ void Analyses::registerRpcHandlers()
 		Json::Value error;
 		Analysis* a = _rpcResolveAnalysis(analysisId, error);
 		if (!a) return error;
+
+		// A report (analysis_composeResults readOnly, analysis_createAnnotation) never runs again:
+		// refuse before touching the form, or the stored options would contradict its frozen results.
+		if (a->isReport())
+			return JaspRpcDispatcher::errorResult(
+				"Analysis " + std::to_string(analysisId) + " is a read-only report: its results are frozen, "
+				"so it cannot be run and its options cannot be changed. Create a new analysis instead.");
 
 		AnalysisForm* form = a->form();
 		if (!form)
@@ -1811,6 +1844,13 @@ void Analyses::registerRpcHandlers()
 			return JaspRpcDispatcher::errorResult(
 				"Analysis not found: " + std::to_string(analysisId));
 
+		// A pending engine reply would overwrite the composed results, so only finished analyses can be frozen
+		bool readOnly = params.get("readOnly", false).asBool();
+		if (readOnly && !a->isFinished())
+			return JaspRpcDispatcher::errorResult(
+				"Analysis " + std::to_string(analysisId) + " is not finished (status '" +
+				Analysis::statusToString(a->status()) + "'); wait for it before composing it read-only");
+
 		Json::Value error;
 		Json::Value composed = Analyses::composeResultJSON(params["elements"], analysisId, error);
 		if (composed.isNull())
@@ -1819,6 +1859,20 @@ void Analyses::registerRpcHandlers()
 		Analysis::Status status = Analysis::Complete;
 		if (params.isMember("status") && params["status"].asString() == "fatalError")
 			status = Analysis::FatalError;
+
+		// readOnly: turn the target into a read-only report, like analysis_createAnnotation does with
+		// its duplicate: it never runs again (setReport) and its form controls are disabled (setIsAnnotated).
+		// Flags are set before setResults so nothing triggered by the status change can re-run it.
+		if (readOnly)
+		{
+			a->setReport(true);
+			a->setIsAnnotated(true);
+
+			// An analysis created with lockForm is annotated already: disable the controls again, so those
+			// created since (e.g. rows added by the options of an analysis_run) are covered too.
+			if (a->form())
+				a->form()->setIsAnnotated(true);
+		}
 
 		a->setResults(composed, status);
 

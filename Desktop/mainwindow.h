@@ -121,6 +121,9 @@ public:
 
 	static MainWindow * singleton() { return _singleton; }
 
+	/// Accessor used by AutostatReportManager to ensure the RPC server is listening.
+	JaspRpcServer *		rpcServer() { return _rpcServer; }
+
 	void				showNewData();
 
 	void				open(const QString & mainFilePath, const QString & inputDataFile = "", const QString & exportFile = "", bool keepJASPOpen = false, bool save = false);

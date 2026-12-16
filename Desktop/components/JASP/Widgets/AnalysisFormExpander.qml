@@ -15,6 +15,7 @@ DropArea
 	property alias		myAnalysis:				formParent.myAnalysis
 	property alias		myForm:					formParent.myForm
 	property alias		backgroundFlickable:	formParent.backgroundFlickable
+	property int		myAnalysisId:			-1	///< From the analysesModel analysisID role; myAnalysis exposes no id to QML
 
 	onEntered: (drag)=>
 	{
@@ -411,6 +412,19 @@ DropArea
 						toolTip:			qsTr("Edit the title of this analysis")
 						radius:				height
 						opacity:			enabled ? 1 : 0.1
+					}
+
+					MenuButton
+					{
+						id:					autostatreportButton
+						width:				height
+						iconSource:			jaspTheme.iconPath + "/autostatreport.svg"
+						enabled:			expanderButton.expanded
+						visible:			myForm && myAnalysisId >= 0 ? (!myForm.isAnnotated && autostatreportManager.hasScriptForAnalysis(myAnalysisId)) : false
+						onClicked:			autostatreportManager.runAnalysis(myAnalysisId)
+						toolTip:			qsTr("Generate an Autostat Report")
+						radius:				height
+						opacity:			editButton.opacity
 					}
 					
 					MenuButton
