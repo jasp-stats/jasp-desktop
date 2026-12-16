@@ -33,6 +33,7 @@ AnalysisBase::AnalysisBase(QObject* parent, AnalysisBase* duplicateMe)
 	_pendingOptions			= duplicateMe->createOptionsJson(BoundControl::Storage);
 	_hasPendingOptions		= _pendingOptions.size() > 0;
 	_createdWithOptions		= _hasPendingOptions;
+	_isAnnotated			= duplicateMe->_isAnnotated;
 
 	connectDataSpecChanges();
 }

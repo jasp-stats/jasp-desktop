@@ -41,6 +41,9 @@ public:
 	/// Return the actual port (useful when port=0 was passed).
 	quint16 serverPort() const;
 
+	/// Return the configured listen host (e.g. "127.0.0.1").
+	const QString& host() const { return _host; }
+
 	/// Also serve web pages (requests with an Origin header, CORS pre-flight). Off by default: any page open in
 	/// the user's browser could then drive JASP, and so run R code.
 	void setAllowBrowsers(bool allow);
@@ -56,6 +59,8 @@ private:
 	QString             _endpointPath;
 	QHttpServer         _httpServer;
 	QTcpServer*         _tcpServer = nullptr;
+	bool                _routesRegistered = false;
+	bool                _bound = false;
 	bool                _allowBrowsers = false;
 };
 

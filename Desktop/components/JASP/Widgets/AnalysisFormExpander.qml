@@ -454,7 +454,7 @@ DropArea
 											:	qsTr("Select filter/data to use for this analysis")
 						radius:				height
 						opacity:			editButton.opacity
-						visible:			formParent.myForm
+						visible:			formParent.myForm && !formParent.myForm.isAnnotated
 						onClicked:			showPopupMenu(filterButton, filterButton.mapToGlobal(0,height))
 						
 						function showPopupMenu(fromItem, globalPos)

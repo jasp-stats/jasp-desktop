@@ -160,7 +160,21 @@ void AutostatReportManager::_runForAnalysis(int analysisId)
 	}
 
 	// 6. Fire the script.
-	QString wrapper = _buildRWrapper(scriptPath, analysisId, "127.0.0.1", port);
+	QString rpcHost = QStringLiteral("127.0.0.1");
+	if (MainWindow* mw = MainWindow::singleton(); mw && mw->rpcServer())
+	{
+		const QString& configured = mw->rpcServer()->host();
+		if (configured == QStringLiteral("0.0.0.0"))
+			rpcHost = QStringLiteral("127.0.0.1");
+		else if (configured == QStringLiteral("::"))
+			rpcHost = QStringLiteral("::1");
+		else if (!configured.isEmpty())
+			rpcHost = configured;
+	}
+	if (rpcHost.contains(QLatin1Char(':')) && !rpcHost.startsWith(QLatin1Char('[')))
+		rpcHost = QLatin1Char('[') + rpcHost + QLatin1Char(']');
+
+	QString wrapper = _buildRWrapper(scriptPath, analysisId, rpcHost, port);
 
 	Log::log() << "[AutostatReport] Launching script for " << module << "::" << name
 			  << " (analysis " << analysisId << "):\n"
@@ -473,9 +487,16 @@ void AutostatReportManager::_releaseRpcServer()
 QString AutostatReportManager::_buildRWrapper(const QString& scriptPath, int analysisId,
                                           const QString& rpcHost, quint16 rpcPort) const
 {
-	// Escape single quotes in the path for safe embedding in R single-quoted string.
-	QString escapedPath = scriptPath;
-	escapedPath.replace("'", "\\'");
+	// Escape backslashes before single quotes for safe embedding in R single-quoted strings.
+	auto escapeRString = [](QString s)
+	{
+		s.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
+		s.replace(QStringLiteral("'"), QStringLiteral("\\'"));
+		return s;
+	};
+
+	const QString escapedPath = escapeRString(scriptPath);
+	const QString escapedHost = escapeRString(rpcHost);
 
 	// Build typed R that calls run_script() directly (Decision #14: no env vars).
 	// R errors propagate naturally: the engine captures them via
@@ -489,6 +510,6 @@ QString AutostatReportManager::_buildRWrapper(const QString& scriptPath, int ana
 		")\n"
 	).arg(escapedPath)
 	 .arg(analysisId)
-	 .arg(rpcHost)
+	 .arg(escapedHost)
 	 .arg(rpcPort);
 }
