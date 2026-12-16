@@ -9,6 +9,8 @@ Reference copies of deterministic Autostat Report scripts written against the `j
 - `jaspRegression/CorrelationBayesian.R` — Bayesian Correlation (`jaspRegression::CorrelationBayesian`)
 - `jaspRegression/RegressionLinear.R` — Classical Linear Regression (`jaspRegression::RegressionLinear`)
 - `jaspRegression/RegressionLinearBayesian.R` — Bayesian Linear Regression (`jaspRegression::RegressionLinearBayesian`)
+- `jaspTTests/TTestIndependentSamples.R` — Independent Samples T-Test (`jaspTTests::TTestIndependentSamples`)
+- `jaspTTests/TTestBayesianIndependentSamples.R` — Bayesian Independent Samples T-Test (`jaspTTests::TTestBayesianIndependentSamples`)
 
 ## Script resolution order in JASP
 
