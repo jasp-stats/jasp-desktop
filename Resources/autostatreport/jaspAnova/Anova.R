@@ -25,11 +25,13 @@
 #      estimates (eta-squared, partial eta-squared, omega-squared), the
 #      Vovk-Sellke MPR, Levene's homogeneity test, a Q-Q plot of residuals, and
 #      Tukey post-hoc comparisons for every model term.
-#   3. Create + run an enhanced sibling analysis.
+#   3. Create + run an enhanced sibling analysis (locked form, on the source's
+#      dataset/filter, titled "<source> (Autostat Report)").
 #   4. Extract the ANOVA table, descriptives, Levene's table and the post-hoc
 #      tables from the sibling RDS.
-#   5. Build assumption-aware prose interleaved with result references.
-#   6. Compose the report directly into the sibling (which then shows it).
+#   5. Build assumption-aware prose (opening with ar_general_intro())
+#      interleaved with result references.
+#   6. Compose the report directly into the sibling and freeze it read-only.
 
 # --- helpers -----------------------------------------------------------------
 
@@ -538,6 +540,7 @@ autostatreport_main <- function(analysisId) {
   ds    <- summarize_descriptives(data$desc, flow$factors)
 
   elements <- list(
+    el_md(ar_general_intro()),
     el_md(build_abstract(flow, data, summ, homog, ds)),
     el_md(build_anova_intro(flow)),
     el_ref("anovaContainer_anovaTable"),

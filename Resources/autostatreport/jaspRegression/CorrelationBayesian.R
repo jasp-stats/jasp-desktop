@@ -21,10 +21,12 @@
 #   2. Plan: preserve the user's variables / alternative / bayesFactorType;
 #      force on all three coefficients + Bayes factors + credible intervals +
 #      linearity check + pairwise/matrix plots (density disabled).
-#   3. Create + run an enhanced sibling analysis.
+#   3. Create + run an enhanced sibling analysis (locked form, on the source's
+#      dataset/filter, titled "<source> (Autostat Report)").
 #   4. Extract the correlation table + linearity table from the sibling RDS.
-#   5. Build assumption-aware prose interleaved with result references.
-#   6. Compose the report directly into the sibling (which then shows it).
+#   5. Build assumption-aware prose (opening with ar_general_intro())
+#      interleaved with result references.
+#   6. Compose the report directly into the sibling and freeze it read-only.
 
 # --- helpers -----------------------------------------------------------------
 
@@ -269,7 +271,10 @@ autostatreport_main <- function(analysisId) {
   lin  <- assess_linearity(data, flow$bfType)
   summ <- summarize_correlations(data$main, flow$bfType)
 
-  elements <- list(el_md(build_abstract(data, flow, lin, summ)))
+  elements <- list(
+    el_md(ar_general_intro()),
+    el_md(build_abstract(data, flow, lin, summ))
+  )
   if (data$hasLinearity) {
     elements <- c(elements, list(
       el_md(build_assumptions_intro(flow)),

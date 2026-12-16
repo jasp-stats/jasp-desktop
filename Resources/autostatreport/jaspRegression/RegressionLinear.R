@@ -15,10 +15,12 @@
 #   1. Read the source analysis's options (dependent, predictors, model terms).
 #   2. Plan: preserve the user's model, force on a rich reporting set
 #      (coefficient CIs, collinearity statistics, descriptives, residual plots).
-#   3. Create + run an enhanced sibling analysis.
+#   3. Create + run an enhanced sibling analysis (locked form, on the source's
+#      dataset/filter, titled "<source> (Autostat Report)").
 #   4. Extract the model tables from the sibling's RDS.
-#   5. Build prose interleaved with references to the tables + residual plots.
-#   6. Compose the report directly into the sibling (which then shows the report).
+#   5. Build prose (opening with ar_general_intro()) interleaved with
+#      references to the tables + residual plots.
+#   6. Compose the report directly into the sibling and freeze it read-only.
 
 # --- helpers -----------------------------------------------------------------
 
@@ -262,6 +264,7 @@ autostatreport_main <- function(analysisId) {
   data <- get_results(sib)
 
   elements <- list(
+    el_md(ar_general_intro()),
     el_md(build_abstract(data, plan$flow)),
     el_ref("modelContainer_summaryTable"),
     el_md(build_model_fit(data, plan$flow)),
