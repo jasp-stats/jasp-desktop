@@ -1,5 +1,7 @@
 # Preparing analyses options for the syntax mode
 
+> **Status (2026):** the analysis wrappers described below are now *generated automatically*: a module opts in with `hasWrappers: true` in `inst/Description.qml`, and the module's `update-wrappers` workflow (from [jasp-actions](https://github.com/jasp-stats/jasp-actions)) regenerates `R/*Wrapper.R` from the QML forms on every push. See the [module structure](jasp-module-structure.md) and the [jaspModuleTemplate README](https://github.com/jasp-stats/jaspModuleTemplate). This document remains the guide for *renaming* options consistently — which is what the generated wrappers expose to R users.
+
 One of the long term plans for JASP is to provide a "Syntax mode" that will allow users to call JASP analyses from R in a convenient way (if you are interested in the plan of the project, see the [Syntax wiki](https://github.com/jasp-stats/INTERNAL-jasp/wiki/Syntax-Mode)). An important part of the project is to provide wrappers around each of the analyses in JASP that can be called in a straightforward way. The end goal is that the wrappers will be easily understandeable for R users. For example, running a t-test in R will look something like
 
 ```r

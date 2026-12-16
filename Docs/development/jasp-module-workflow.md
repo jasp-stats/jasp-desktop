@@ -15,13 +15,13 @@ The easiest way to do so is downloading the latest [nightly for your system](htt
 flatpak remote-add --if-not-exists flathub-beta https://flathub.org/beta-repo/flathub-beta.flatpakrepo
 ```
 
-3. Install the latest jasp beta with:
+2. Install the latest jasp beta with:
 
 ```sh
 flatpak install flathub-beta org.jaspstats.JASP
 ```
 
-4. Open it in development mode:
+3. Open it in development mode:
 
 ```sh
 flatpak run --branch=beta --devel org.jaspstats.JASP
@@ -91,5 +91,5 @@ At this point you can start adding the various files the module requires. It is 
 
 JASP does not load your changes automatically: rebuild your module in RStudio (or with `R CMD INSTALL`) and click on the refresh symbol in the Modules list.
 If you add a checkbox in your .qml file, this checkbox will also appear on the analysis input panel of your module. 
-Similarly, if you change the title of your module in the .json file this will immediately change on the ribbon. 
+Similarly, if you change the title of your module in `Description.qml` this will immediately change on the ribbon. 
 As such JASP becomes a development tool, making it much easier to check your changes are correct as you make them. 

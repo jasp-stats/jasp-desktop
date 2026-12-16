@@ -3,7 +3,7 @@
 ## Summary
 
 <br>
-If you want to help to translate JASP, see:[guideline for translators](https://github.com/jasp-stats/jasp-desktop/blob/development/Docs/development/jasp-guideline-translators.md)
+If you want to help to translate JASP, see:[guideline for translators](jasp-guideline-translators.md)
 This document gives technical background informations only, no instructions for the actual translation workflow. 
 <br>
 Since JASP version 0.12 it is possible to make JASP available in different languages. This document provide an overview of the changes in the source code necessary for internationalization.The following sections describe the different steps needed to create an international version of JASP. The translation of JASP depends on so-called portable object, '.po' files. These .po files contain all the strings in JASP that need translating.  <br>
@@ -114,7 +114,7 @@ msgstr "免費"<br>
 Qt provides two specific command line tools for its internationalization.<br>
 - lupdate: The lupdate command line tool finds the translatable strings in the specified source, header and Qt Designer interface files, and produces or updates .po translation files.<br>
 - lrelease : The lrelease command line tool produces QM files from the .po files. The QM file format is a compact binary format that is used by the localized application. It provides extremely fast lookups for translations.<br>
-These two tools are installed once Qt is installed. <br>Download the Open Source version from (https://www.qt.io/download). Please see our documentation for more info on installing Qt https://github.com/jasp-stats/jasp-desktop/blob/stable/Docs/development/jasp-building-guide.md
+These two tools are installed once Qt is installed. <br>Download the Open Source version from (https://www.qt.io/download). Please see our documentation for more info on installing Qt: [JASP building guide](jasp-building-guide.md).
 
 ##### R 3.6.1
 R is needed to generate .mo files.JASP 0.12 is using version 3.6.1 but any later version will do also. Installation is straightforward. You can download R from https://cran.r-project.org/

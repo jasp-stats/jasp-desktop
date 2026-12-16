@@ -119,7 +119,7 @@ For a default install, the most common path to add is `C:\rtools45\ucrt64\bin`. 
 
 We are using Conan to manage some of the dependencies of JASP on Windows, so you need to make sure that Conan is installed in your system.
 
-You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading 1.45.0 or higher, otherwise you might ran into some compatibility issues with Visual Studio and MSVC. You can also install Conan using Python, `pip install --upgrade conan`.
+You can download Conan from their [GitHub Release page](https://github.com/conan-io/conan/releases). Make sure that you are downloading a Conan 2.x release (the `conan profile detect` commands below are Conan 2 syntax), otherwise you might ran into some compatibility issues with Visual Studio and MSVC. You can also install Conan using Python, `pip install --upgrade "conan<3"`.
 
 > ⚠️ Make sure that you select a box which prompt you for whether or not to add the Conan to your PATH. You should make sure that the box is checked and Conan can be found in your PATH; otherwise, you might run into a problem later.
 
@@ -151,7 +151,7 @@ tools.cmake.cmaketoolchain:generator=Ninja
 
 ### Configuring JASP Desktop
 
-At this point, you are ready to start configuring and building JASP. Open the Qt Creator, and select "File → Open Project", then find and open the `CMakeLists.txt` file inside the `jasp-desktop` folder. By opening this file, you are opening the entire JASP project, and and you will be prompted to "Manage Kits". Here you want to select the "Desktop Qt 6.2.3 MSVC2019 64bit" kit by checking the checkbox next to it. 
+At this point, you are ready to start configuring and building JASP. Open the Qt Creator, and select "File → Open Project", then find and open the `CMakeLists.txt` file inside the `jasp-desktop` folder. By opening this file, you are opening the entire JASP project, and and you will be prompted to "Manage Kits". Here you want to select the "Desktop Qt 6.7.0 MSVC2019 64bit" kit (or the matching kit for the Qt version you installed) by checking the checkbox next to it. 
 
 > ⚠️ This is an important step, and if you miss selecting the **Desktop** kit, you will not be able to build JASP.
 
