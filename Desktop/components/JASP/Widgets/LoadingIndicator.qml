@@ -8,6 +8,11 @@ Item
 
 	property bool autoStartOnVisibility:	true
 	property bool runningManually:			false;
+	property string accessibleName:			qsTr("Loading")
+
+	Accessible.role:		Accessible.Animation
+	Accessible.name:		accessibleName
+	Accessible.ignored:		!visible
 
 	function startManually()
 	{

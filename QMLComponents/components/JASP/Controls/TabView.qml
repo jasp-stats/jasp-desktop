@@ -202,6 +202,15 @@ ComponentsListBase
 					visible					: tabButton.isRemovable
 					height					: jaspTheme.iconSize * preferencesModel.uiScale
 					width					: jaspTheme.iconSize * preferencesModel.uiScale
+					activeFocusOnTab		: visible
+
+					Keys.onReturnPressed		: (event)=>	tabView.removeItem(index)
+					Keys.onEnterPressed			: tabView.removeItem(index)
+					Keys.onSpacePressed			: tabView.removeItem(index)
+
+					Accessible.role				: Accessible.Button
+					Accessible.name				: tabView.removeTooltip !== "" ? tabView.removeTooltip : qsTr("Remove")
+					Accessible.onPressAction	: tabView.removeItem(index)
 
 					QtControls.ToolTip.text			: tabView.removeTooltip
 					QtControls.ToolTip.visible		: tabView.removeTooltip !== "" && deleteMouseArea.containsMouse

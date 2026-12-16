@@ -24,6 +24,10 @@
 #include "data/importers/database/databaseimportcolumn.h"
 #include "data/importers/database/clickhousesqldriver.h"
 #include "databaseconnectioninfo.h"
+#include "jsonutilities.h"
+#include "utilities/schemehandlerutils.h"
+#include "data/jaspencrypt.h"
+#include "results/resultsjsinterface.h"
 #include <QPointer>
 #include <QSqlError>
 #include <QSqlField>
@@ -15080,6 +15084,331 @@ void TestAll::testCurrencyStringDefaultSymbol()
 	QCOMPARE(QColumnUtils::currencyString(1234.5),			QString("f\u00A01.234,50"));	//No symbol: the default currency symbol is used, Qt writes it with a no-break space before the number
 	QCOMPARE(QColumnUtils::currencyString(1234.5, ""),		QString("f\u00A01.234,50"));
 	QCOMPARE(QColumnUtils::currencyString(1234.5, "€"),		QString("€\u00A01.234,50"));	//An explicit symbol wins
+}
+
+
+void TestAll::testResultsHtmlSanitizer()
+{
+	//The results page interpolates analysis content as HTML and that content carries user
+	//data (column names, levels, option values in errors): the boundary sanitizer must
+	//strip injection while preserving the legitimate inline markup and the literal
+	//display of ordinary text. See stringUtils::sanitizeResultsHtmlFragment.
+
+	//Injection attempts disappear entirely
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<img src=x onerror=alert(1)>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<script>alert(1)</script>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("ok<script>alert(1)</script>after")), QString("okafter"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<iframe src=\"x\"></iframe>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<svg onload=alert(1)></svg>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<a href=\"javascript:alert(1)\">x</a>")), QString("x"));
+
+	//Ordinary text with angle brackets renders literally (display-wise: &lt; shows as <)
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a < b")), QString("a &lt; b"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a < b > c")), QString("a &lt; b > c"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("3 < 5")), QString("3 &lt; 5"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("unfinished < tail")), QString("unfinished &lt; tail"));
+
+	//Whitelisted inline markup passes, attributes are stripped (the results page builds
+	//its own attribute-carrying markup after the sanitizer)
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<sup>1</sup>")), QString("<sup>1</sup>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<b>bold</b>")), QString("<b>bold</b>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<BR/>")), QString("<br>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<span class=\"do-not-copy\" style=\"visibility: hidden;\">x</span>")), QString("<span>x</span>"));
+
+	//Entities coming from R are text, not tags: untouched
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a&nbsp;b")), QString("a&nbsp;b"));
+
+	//Unknown containers are unwrapped, their text survives
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<div>text</div>")), QString("text"));
+
+	//Case-insensitive matching
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<SCRIPT>alert(1)</SCRIPT>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<SUB>2</SUB>")), QString("<sub>2</sub>"));
+}
+
+
+void TestAll::testSchemeHandlerUtils()
+{
+	//SchemeHandlerUtils is the shared gate for the jaspPersona/plot/img scheme handlers: the
+	//URL is untrusted input (the results page also renders AI output), so traversal and
+	//symlink escapes must be decided on the resolved path and extensions on that same
+	//resolved path - never on substrings of the URL.
+
+	QTemporaryDir root;
+	QVERIFY(root.isValid());
+	const QString rootPath = root.path();
+
+	QVERIFY(QDir(rootPath).mkpath("sub/deeper"));
+	QVERIFY(_writeTextFile(rootPath + "/sub/deeper/plot.png", "png-bytes"));
+	QVERIFY(_writeTextFile(rootPath + "/sub/deeper/notes.txt", "text-bytes"));
+
+	//A file inside the root comes back as its canonical location
+	const QString inside = SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/deeper/plot.png");
+	QCOMPARE(inside, QFileInfo(rootPath + "/sub/deeper/plot.png").canonicalFilePath());
+
+	//Traversal escapes are refused, however they are spelled
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "../../etc/passwd").isEmpty());
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/../../../etc/passwd").isEmpty());
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/deeper/../../../../../../etc/passwd").isEmpty());
+
+	//A symlink planted under the root may not point out of it
+	QTemporaryDir outside;
+	QVERIFY(outside.isValid());
+	QVERIFY(_writeTextFile(outside.path() + "/secret.png", "secret"));
+	QVERIFY(QFile::link(outside.path() + "/secret.png", rootPath + "/planted.png"));
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "planted.png").isEmpty());
+
+	//A symlink that stays inside is fine and resolves to its target
+	QVERIFY(QFile::link(rootPath + "/sub/deeper/plot.png", rootPath + "/aliased.png"));
+	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "aliased.png"), QFileInfo(rootPath + "/sub/deeper/plot.png").canonicalFilePath());
+
+	//A not-yet-existing path is allowed when it is lexically contained (the caller decides
+	//existence: UrlNotFound instead of UrlInvalid)
+	const QString notThere = SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/later.png");
+	QVERIFY(!notThere.isEmpty());
+	QVERIFY(notThere.startsWith(rootPath));
+
+	//Extensions are suffix checks on the resolved path, case-insensitive, and a ".png"
+	//substring is not enough
+	QVERIFY(SchemeHandlerUtils::endsWithAny(inside, {".png", ".svg"}));
+	QVERIFY(SchemeHandlerUtils::endsWithAny(inside.toUpper(), {".png", ".svg"}));
+	QVERIFY(!SchemeHandlerUtils::endsWithAny(rootPath + "/sub/deeper/plot.png/evil", {".png"}));
+	QVERIFY(!SchemeHandlerUtils::endsWithAny(rootPath + "/sub/deeper/pngplot", {".png"}));
+	QVERIFY(!SchemeHandlerUtils::endsWithAny(rootPath + "/sub/deeper/notes.txt", {".png", ".svg"}));
+}
+
+
+void TestAll::testJsonKeepOriginalOnParseFailure()
+{
+	//An unparseable stored value must never be rewritten: the unchecked Json::Reader().parse()
+	//call sites turned a broken string into Json::null and wrote that back - silently wiping
+	//the user's filter definition on a column rename/removal or clearing a computed column.
+
+	const std::string garbage = "{ this is : definitely not json";
+
+	//Filter JSON (column removal / rename): garbage in, same garbage out
+	const std::string kept = JsonUtilities::removeColumnsFromDragNDropFilterJSONStr(garbage, std::set<std::string>{"When"});
+	QCOMPARE(tq(kept), tq(garbage));
+	const std::string keptRenamed = JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(garbage, std::map<std::string, std::string>{{"When", "Then"}});
+	QCOMPARE(tq(keptRenamed), tq(garbage));
+
+	//Positive control: on valid JSON the same functions do their job (so the tests above do
+	//not just pass because the functions are stubs)
+	const std::string filterJson = R"({"nodeType":"&&","lhs":{"nodeType":"Column","columnName":"When"},"rhs":{"nodeType":"Column","columnName":"Keep"}})";
+	const std::string removed = JsonUtilities::removeColumnsFromDragNDropFilterJSONStr(filterJson, std::set<std::string>{"When"});
+	Json::Value removedParsed;
+	QVERIFY(Json::Reader().parse(removed, removedParsed));
+	QVERIFY(removedParsed["lhs"].isNull());
+	QCOMPARE(tq(removedParsed["rhs"]["columnName"].asString()), QString("Keep"));
+
+	const std::string renamed = JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(filterJson, std::map<std::string, std::string>{{"When", "Then"}});
+	Json::Value renamedParsed;
+	QVERIFY(Json::Reader().parse(renamed, renamedParsed));
+	QCOMPARE(tq(renamedParsed["lhs"]["columnName"].asString()), QString("Then"));
+	QCOMPARE(tq(renamedParsed["rhs"]["columnName"].asString()), QString("Keep"));
+
+	//Column::setConstructorJson(string): an unparseable constructor returns false and leaves
+	//the computed column's definition alone
+	DataSetPackage * pkg = new DataSetPackage(this);
+	auto cleanupPkg = qScopeGuard([pkg]() { delete pkg; });
+	DataSet * ds = pkg->createDataSet();
+	QVERIFY(ds);
+	Column * col = ds->createColumn("constructorTest");
+	QVERIFY(col);
+	QVERIFY(col->setConstructorJson(std::string(R"({"formula":"x + 1"})")));
+	QCOMPARE(col->constructorJson()["formula"].asString(), std::string("x + 1"));
+
+	QVERIFY(!col->setConstructorJson(std::string("{ this is : not a constructor")));
+	QCOMPARE(col->constructorJson()["formula"].asString(), std::string("x + 1"));
+}
+
+
+void TestAll::testSaveTextToFilePinning()
+{
+	//The results page renders untrusted content but holds a QWebChannel bridge with a file-
+	//writing primitive: saveTextToFile may only fire for paths this session handed out
+	//(exportSelected/exportAnalysisHTML) or the %PREVIEW%/%EXPORT% markers.
+
+	//NB: the ctor sets the static _singleton, which dangles after this test - nothing else
+	//in this binary uses it, and the binary exits right after the run anyway.
+	ResultsJsInterface iface;
+
+	QSignalSpy spy(&iface, &ResultsJsInterface::saveTextToFileRequested);
+
+	iface.saveTextToFile("/etc/passwd", "hostile");
+	QVERIFY(spy.isEmpty());
+
+	iface.saveTextToFile("%PREVIEW%", "preview data");
+	QCOMPARE(spy.count(), 1);
+	QCOMPARE(spy.first().first().toString(), QString("%PREVIEW%"));
+
+	iface.saveTextToFile("%EXPORT%", "export data");
+	QCOMPARE(spy.count(), 2);
+
+	//A path C++ handed out is approved - exactly that path, nothing else
+	iface.exportSelected("/tmp/jasp-approved-export.html");
+	iface.saveTextToFile("/tmp/jasp-approved-export.html", "exported");
+	QCOMPARE(spy.count(), 3);
+	QCOMPARE(spy.at(2).first().toString(), QString("/tmp/jasp-approved-export.html"));
+
+	iface.saveTextToFile("/tmp/jasp-approved-export.html.bak", "still hostile");
+	QCOMPARE(spy.count(), 3);
+}
+
+
+void TestAll::testCsvLargeFileBufferRefill()
+{
+	//determineNumRows scans the file through the 64KB _utf8Buffer; a file larger than the
+	//buffer triggers refill(s) while _utf8BufferStartPos has already moved past the scanned
+	//lines. The refill used to reset only the end position: the move-length went negative
+	//and the new chunk was written at _utf8Buffer[-staleStart] - an OOB write that corrupts
+	//the CSV object and loses rows. Any csv > 64KB with at least one completed line before
+	//the first boundary hits it deterministically.
+
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	const QString csvPath = dir.path() + "/big.csv";
+
+	const int expectedRows = 5000; //~110KB: two-plus buffer fills
+	{
+		QFile csv(csvPath);
+		QVERIFY(csv.open(QIODevice::WriteOnly | QIODevice::Text));
+		QVERIFY(csv.write("id,label\n") > 0);
+		for(int row = 0; row < expectedRows; row++)
+			QVERIFY(csv.write(fq(QString("%1,value%2\n").arg(row, 7, 10, QChar('0')).arg(row)).c_str()) > 0);
+	}
+
+	DataSetPackage * pkg = new DataSetPackage(this);
+	auto cleanupPkg = qScopeGuard([pkg]() { delete pkg; });
+
+	CSVImporter importer;
+	importer.loadDataSet(fq(csvPath), pkg->createDataSet(), [](int){});
+	DataSet * ds = pkg->dataSet();
+	QVERIFY(ds);
+
+	//The exact row count is the discriminator: the old bug lost or duplicated rows at the
+	//refill boundary (and corrupted neighbouring members while doing it).
+	QCOMPARE(int(ds->rowCount()), expectedRows);
+	QCOMPARE(int(ds->columnCount()), 2);
+
+	//And the content survives the boundary intact, first and last
+	QCOMPARE(tq((*ds)["label"]->getValue(0)), QString("value0"));
+	QCOMPARE(tq((*ds)["label"]->getValue(expectedRows - 1)), QString(QString("value%1").arg(expectedRows - 1)));
+}
+
+
+void TestAll::testJaspEncryptDecryptRobustness()
+{
+	//fileInfoSize and ciphertextLength come straight from the header of an "encrypted" .jasp
+	//(attacker-controlled uint64s), and a merely truncated file must surface as a catchable
+	//std::exception - the old code threw a string literal, which sailed through the loader's
+	//catch chain and terminated the application.
+
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	const std::filesystem::path plain	= fq(dir.path() + "/plain.jasp");
+	const std::filesystem::path enc		= fq(dir.path() + "/enc.jasp");
+	const std::filesystem::path dec		= fq(dir.path() + "/dec.jasp");
+	const std::string			secret	= "correct horse battery staple";
+
+	{
+		QFile out(tq(plain.string()));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		QVERIFY(out.write("This is the inner jasp file, definitely longer than one block.\n") > 0);
+	}
+
+	Json::Value fileInfo;
+	QCOMPARE(JASPEncrypt::encrypt(plain, enc, secret, fileInfo), 0);
+
+	//Happy path: roundtrip restores the content
+	{
+		Json::Value fileInfoOut;
+		std::string responsePublickey, responsePasswordSalt;
+		QCOMPARE(JASPEncrypt::decrypt(dec, enc, secret, fileInfoOut, responsePublickey, responsePasswordSalt), 0);
+		QFile decrypted(tq(dec.string()));
+		QVERIFY(decrypted.open(QIODevice::ReadOnly));
+		QFile original(tq(plain.string()));
+		QVERIFY(original.open(QIODevice::ReadOnly));
+		QCOMPARE(decrypted.readAll(), original.readAll());
+	}
+
+	//Helper: a fresh encrypted file for every corruption case (the cases must not see
+	//each other's mutations), plus a mutate-and-write-back hook
+	auto encryptFresh = [&]()
+	{
+		Json::Value fi;
+		QCOMPARE(JASPEncrypt::encrypt(plain, enc, secret, fi), 0);
+	};
+
+	auto rewriteEncrypted = [&](const std::function<void(QByteArray &)> & mutate)
+	{
+		encryptFresh();
+		QFile f(tq(enc.string()));
+		QVERIFY(f.open(QIODevice::ReadOnly));
+		QByteArray data = f.readAll();
+		f.close();
+		mutate(data);
+		QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		QVERIFY(f.write(data) > 0);
+	};
+
+	//A malformed/corrupt file throws catchable std::runtime_errors
+	auto decryptExpectThrow = [&](const std::string & whichSecret)
+	{
+		Json::Value fileInfoOut;
+		std::string responsePublickey, responsePasswordSalt;
+		try
+		{
+			JASPEncrypt::decrypt(fq(dir.path() + "/dec-tmp.jasp"), enc, whichSecret, fileInfoOut, responsePublickey, responsePasswordSalt);
+			QFAIL("decrypt should have thrown");
+		}
+		catch(const std::runtime_error &)
+		{
+			QVERIFY(true); //the contract: a catchable exception, not a thrown literal or a crash
+		}
+	};
+
+	//Truncated file (header or body)
+	rewriteEncrypted([](QByteArray & d){ d.truncate(10); });
+	decryptExpectThrow(secret);
+	rewriteEncrypted([](QByteArray & d){ d.chop(5); });
+	decryptExpectThrow(secret);
+
+	//Wrong magic
+	rewriteEncrypted([](QByteArray & d){ d[0] = 'X'; });
+	decryptExpectThrow(secret);
+
+	//Attacker-controlled fileInfoSize in the header (bytes 16..23): must bound-check, not overflow into an OOB read
+	rewriteEncrypted([](QByteArray & d){ quint64 huge = ~quint64(0); memcpy(d.data() + 16, &huge, sizeof(huge)); });
+	decryptExpectThrow(secret);
+
+	//A fileInfo JSON whose base64 fields decode to the wrong length: extractHelper must refuse
+	//(the old '>' tolerated a too-short decode and memcpy'd past the buffer)
+	rewriteEncrypted([&](QByteArray & d)
+	{
+		const uint64_t staticHeaderSize = 3 * sizeof(uint64_t);
+		uint64_t fileInfoSize = 0;
+		memcpy(&fileInfoSize, d.data() + 16, sizeof(fileInfoSize));
+		QByteArray fileInfoBytes = d.mid(int(staticHeaderSize), int(fileInfoSize));
+		QVERIFY(fileInfoBytes.contains("\"crypt_public_key\""));
+		//44 A's decode to 33 bytes; a key is 32: the mismatch must be refused
+		const QByteArray fakeKey = QByteArray(44, 'A');
+		const int start = fileInfoBytes.indexOf("\"crypt_public_key\"");
+		const int colon = fileInfoBytes.indexOf(':', start);
+		const int quote1 = fileInfoBytes.indexOf('"', colon);
+		const int quote2 = fileInfoBytes.indexOf('"', quote1 + 1);
+		fileInfoBytes.replace(quote1 + 1, quote2 - quote1 - 1, fakeKey); //"" -> "AAAA..."
+		//The JSON grew: keep the header self-consistent so the refusal happens in
+		//extractHelper (the base64 length check), not in the JSON parser.
+		fileInfoSize = uint64_t(fileInfoBytes.size());
+		memcpy(d.data() + 16, &fileInfoSize, sizeof(fileInfoSize));
+		d.resize(int(staticHeaderSize));
+		d.append(fileInfoBytes);
+	});
+	decryptExpectThrow(secret);
+
+	//Wrong password
+	decryptExpectThrow("wrong password entirely");
 }
 
 

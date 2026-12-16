@@ -66,6 +66,7 @@
 
 #include "qutils.h"
 #include "utilities/appdirs.h"
+#include <QMessageBox>
 #include "utilities/settings.h"
 #include "utilities/qmlutils.h"
 #include "utilities/qmlgcrescan.h"
@@ -703,7 +704,7 @@ void MainWindow::makeConnections()
 
 	connect(_resultsJsInterface,	&ResultsJsInterface::packageModified,				this,					&MainWindow::setPackageModified								);
 	connect(_resultsJsInterface,	&ResultsJsInterface::analysisChangedDownstream,		this,					&MainWindow::analysisChangedDownstreamHandler				);
-	connect(_resultsJsInterface,	&ResultsJsInterface::saveTextToFile,				this,					&MainWindow::saveTextToFileHandler							);
+	connect(_resultsJsInterface,	&ResultsJsInterface::saveTextToFileRequested,		this,					&MainWindow::saveTextToFileHandler							);
 	connect(_resultsJsInterface,	&ResultsJsInterface::analysisSaveImage,				this,					&MainWindow::analysisSaveImageHandler						);
 	connect(_resultsJsInterface,	&ResultsJsInterface::analysisResizeImage,			this,					&MainWindow::analysisEditImageHandler						);
 	connect(_resultsJsInterface,	&ResultsJsInterface::refreshAllAnalyses,			this,					&MainWindow::refreshKeyPressed								);
@@ -1395,6 +1396,62 @@ void MainWindow::_open(const QString & mainFilePath, const QString & inputDataFi
 	}
 }
 
+void MainWindow::checkForRecoveryFile()
+{
+	//Called once the startup QML has loaded and no file was requested on the command line: offer to
+	//recover an autosave left behind by an earlier session. Our own live autosave file is excluded,
+	//and so are files another running JASP instance might still be autosaving to.
+	if (_openedUsingArgs)
+		return;
+
+	const QString platform = QGuiApplication::platformName();
+	if (platform == "offscreen" || platform == "minimal")
+	{
+		Log::log() << "[Recovery] Not offering a recovery prompt on platform '" << platform << "' (headless run)." << std::endl;
+		return;
+	}
+
+	const QString		liveAutoSave	= FileEvent::pathTmp();
+	QFileInfoList		autoSaveFiles	= QDir(AppDirs::autoSaveDir()).entryInfoList(QDir::Filter::Files | QDir::Filter::NoDotAndDotDot | QDir::Filter::NoSymLinks, QDir::SortFlag::Time);
+
+	QFileInfo			recovery;
+	QDateTime			recoveryModified;
+
+	for(const QFileInfo & autoSaveFile : autoSaveFiles)
+	{
+		if (autoSaveFile.absoluteFilePath() == liveAutoSave)
+			continue; //our own live autosave, not a recovery candidate
+
+		int secsAgo = autoSaveFile.lastModified().secsTo(QDateTime::currentDateTime());
+		if (PreferencesModel::prefs()->autoSaveAtAll() && secsAgo <= 60 + PreferencesModel::prefs()->autoSaveIntervalSec())
+			continue; //modified recently enough that another JASP instance may still be running on it
+
+		if (!recovery.exists() || autoSaveFile.lastModified() > recoveryModified)
+		{
+			recovery			= autoSaveFile;
+			recoveryModified	= autoSaveFile.lastModified();
+		}
+	}
+
+	if (!recovery.exists())
+	{
+		Log::log() << "[Recovery] No recovery file found at startup." << std::endl;
+		return;
+	}
+
+	Log::log() << "[Recovery] Found recovery file '" << recovery.absoluteFilePath() << "' saved at " << recoveryModified.toString() << std::endl;
+
+	if (MessageForwarder::showYesNo(
+				tr("Recovery file found"),
+				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to recover it?").arg(recoveryModified.toString())))
+	{
+		Log::log() << "[Recovery] User chose to recover " << recovery.absoluteFilePath() << std::endl;
+		_fileMenu->open(recovery.absoluteFilePath());
+	}
+	else
+		Log::log() << "[Recovery] User declined to recover " << recovery.absoluteFilePath() << "; the file is left in place." << std::endl;
+}
+
 void MainWindow::waitForAllAnalysesFinishedBeforeStartingEvent()
 {
 	if (!_batchWaitingForAnalyses)
@@ -2051,7 +2108,34 @@ void MainWindow::registerRpcHandlers()
 	   return response;
 	});
 
-	Log::log() << "[RPC] Registered data_load, data_load_status, and data_info handlers." << std::endl;
+	// --- data_close ---
+	disp->registerMethodByName("data_close", [resolveDataSet](const Json::Value& params) -> Json::Value
+	{
+		Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr;
+		DataSet * ds = resolveDataSet(params);
+
+		if (!ws || !ds)
+			return JaspRpcDispatcher::errorResult("No dataset to close (workspace empty or dataSetId unknown)");
+
+		//Mirror the UI's tab-close path exactly: deleteShownDataSet tears down the shown
+		//dataset completely (computed-dataset dependents get their input cleared with an
+		//error, sqlite tables are deleted, the undo stack reset, the memory freed). For a
+		//background dataset: select it first, exactly like the user clicking its tab.
+		//Automation closes deliberately, so there is no confirmation dialog here - the
+		//UI's red-cross button keeps asking.
+		if (ds != ws->shownDataSet())
+			ws->setShownDataSet(ds);
+
+		const int closedId = ds->id();
+		ws->deleteShownDataSet();
+		AgentStateTracker::notifyDataObserved();
+
+		Json::Value response = JaspRpcDispatcher::successResult();
+		response["closedDataSetId"] = closedId;
+		return response;
+	});
+
+	Log::log() << "[RPC] Registered data_load, data_load_status, data_info, and data_close handlers." << std::endl;
 }
 
 bool MainWindow::startDetached(const QString & applicationPath, const QStringList & args) const
@@ -2084,6 +2168,10 @@ void MainWindow::fileEventRequestHandler(FileEvent *event)
 			MainWindow::startDetached(QCoreApplication::applicationFilePath(), QStringList("--newData"));
 		else
 			showNewData();
+
+		//Nothing downstream completes this event (there is no loader phase): it must complete here,
+		//or the file menu never sees it finalized and stays open.
+		event->setComplete();
 	}
 	else if (event->operation() == FileEvent::FileOpen)
 	{
@@ -2450,8 +2538,58 @@ void MainWindow::qmlLoaded()
 	Log::log() << "MainWindow::qmlLoaded()" << std::endl;
 	emit qmlLoadedChanged();
 
+	QTimer::singleShot(0, this, [this]()
+	{
+		//Never in test/batch modes: the editing tests drive a real MainWindow with QML and
+		//would hang on the modal dialog until their timeout kills the whole test run.
+		if(_batchRunning || backendlessTestMode() || noEngineTestMode()
+		 || resultXmlCompare::compareResults::theOne()->testMode()
+		 || QCoreApplication::applicationName() == "JASPTest")
+			return;
+
+		offerOldModulesCleanup();
+	});
+
 	if(!_openOnLoadDbJson.isNull())
 		QTimer::singleShot(0, this, &MainWindow::_openDbJson);
+}
+
+void MainWindow::offerOldModulesCleanup()
+{
+	//1.0 moved the user-modules dir to a version-scoped folder (Modules/<minCompatVersion>/):
+	//modules installed by an older JASP live directly under Modules/ and are NOT compatible
+	//with this build (different R, different bundles). They are deliberately not migrated -
+	//but silently leaving them on disk is confusing, so offer to clean them up. The check
+	//is self-cleaning: once removed (or never present) the question never comes back.
+	const QString modulesRoot	= AppDirs::appData() + "/Modules/";
+	const QString oldLibs		= modulesRoot + "module_libs";
+	const QString oldManifests	= modulesRoot + "manifests";
+
+	//Only the leftovers, never the version-scoped dirs of any JASP version (including this one).
+	if(!QDir(oldLibs).exists() && !QDir(oldManifests).exists())
+		return;
+
+	const bool hasInstalledModules = QDir(oldLibs).exists() && !QDir(oldLibs).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty();
+
+	QMessageBox cleanupQuestion(QMessageBox::Question,
+		tr("Modules from an older JASP version"),
+		hasInstalledModules
+			?	tr("This version of JASP keeps its modules in a new location, and modules installed with an older version are not compatible with it: they will have to be installed again from the module library.\n\nRemove the old installed modules from disk?")
+			:	tr("This version of JASP keeps its modules in a new location. Leftover files from an older JASP version were found on disk.\n\nRemove them?"),
+		QMessageBox::Yes | QMessageBox::No);
+
+	if(cleanupQuestion.exec() != QMessageBox::Yes)
+		return;
+
+	std::error_code error;
+	std::filesystem::remove_all(fq(oldLibs), error);
+	std::error_code errorManifests;
+	std::filesystem::remove_all(fq(oldManifests), errorManifests);
+
+	if(error || errorManifests)
+		Log::log() << "Removing old user modules failed: " << error.message() << " / " << errorManifests.message() << std::endl;
+	else
+		Log::log() << "Old user modules directory cleaned up at the user's request." << std::endl;
 }
 
 void MainWindow::_openDbJson()
@@ -2611,7 +2749,11 @@ void MainWindow::saveTextToFileHandler(const QString &filename, const QString &d
 	{
 		QFile file(filename);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		{
 			Log::log() << "Cannot open file: " << file.fileName() << "with error: " << file.errorString() << std::endl;
+			MessageForwarder::showWarning(tr("Export failed"), tr("The results could not be written to '%1': %2").arg(filename).arg(file.errorString()));
+			return;
+		}
 
 		QTextStream stream(&file);
 

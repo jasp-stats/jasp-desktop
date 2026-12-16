@@ -837,7 +837,13 @@ Analysis::Status Analysis::parseStatus(std::string name)
 	else if (name == "aborted")			return Analysis::Aborted;
 	else if (name == "SaveImg")			return Analysis::SaveImg;
 	else if (name == "EditImg")			return Analysis::EditImg;
-	else								return Analysis::FatalError;
+	else if (name == "aborting")		return Analysis::Aborting; //statusToString writes this, so parse it back too
+	else
+	{
+		//A typo in a stored file used to become a silent FatalError; make it visible.
+		Log::log() << "Analysis::parseStatus: unknown status string '" << name << "', treating as Empty (was: FatalError)." << std::endl;
+		return Analysis::Empty;
+	}
 }
 
 void Analysis::createForm(QQuickItem* parentItem)
@@ -907,7 +913,8 @@ std::string Analysis::statusToString(Status status)
 	case Analysis::RewriteImgs:		return "RewriteImgs";
 	case Analysis::ValidationError:	return "validationError";
 	case Analysis::FatalError:		return "fatalError";
-	default:						return "?????";
+	case Analysis::KeepStatus:		return "keepStatus"; //never actually stored (setStatus ignores it), but the string form should say what it means
+	default:						return "unknownAnalysisStatus";
 	}
 }
 
@@ -1018,9 +1025,12 @@ Json::Value Analysis::asJSON(bool withRSource)
 	
 	analysisAsJson["columns"]		= Json::arrayValue;
 
-	for(Column * column : DataSetPackage::pkg()->dataSet()->columns())
-		if(column->analysisId() == _id)
-			analysisAsJson["columns"].append(column->name());
+	//Reachable with no dataset loaded (e.g. write_report before any data_load): the
+	//resultsChanged chain calls asJSON on every update, so this must not deref null.
+	if(DataSetPackage::pkg() && DataSetPackage::pkg()->dataSet())
+		for(Column * column : DataSetPackage::pkg()->dataSet()->columns())
+			if(column->analysisId() == _id)
+				analysisAsJson["columns"].append(column->name());
 
 	Log::log() << "Analysis::asJSON():\n" << analysisAsJson.toStyledString() << std::endl;
 
@@ -1197,8 +1207,18 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 {
 	if (_analysisForm)
 		_analysisForm->filterByNameDone(dataSetId, name, error);
-	
-	if(name == filter()->name())
+
+	//The broadcast reaches every analysis (the reply comes from the engine as a queued
+	//signal), so it may arrive on an analysis that has no filter at all (created before
+	//the dataset loaded, or via RPC): dereferencing filter() crashed. And the match must
+	//compare the dataset too - two datasets can have same-named filters, and then each
+	//analysis re-ran on the other dataset's reply. This mirrors the request side in
+	//Analyses::sendFilterHandler, which sends the analysis' own filter's dataset id.
+	Filter * f = filter();
+	if(!f || !f->data() || f->data()->id() != dataSetId)
+		return;
+
+	if(name == f->name())
 		run();
 }
 
@@ -1515,7 +1535,9 @@ bool Analysis::isOwnComputedColumn(const std::string & colName) const
 
 	Column * col = DataSetPackage::pkg()->dataSet() ? DataSetPackage::pkg()->dataSet()->column(colName) : nullptr;
 
-	return col->analysisId() == id();
+	//column() returns nullptr for a name that does not exist (e.g. the column was removed
+	//while the analysis was waiting): it must read as "not mine", not crash.
+	return col && col->analysisId() == id();
 }
 
 void Analysis::storeUserDataEtc()

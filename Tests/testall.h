@@ -81,6 +81,7 @@ private slots:
 	// and QColumnUtils::currencyString falls back to the default symbol when it is given none.
 	void	testCurrencyTable();
 	void	testCurrencyStringDefaultSymbol();
+	void	testResultsHtmlSanitizer();
 	void	testCsvImportNumbers_data();
 	void	testCsvImportNumbers();
 	void	testCsvSyncNumbers_data();
@@ -722,15 +723,26 @@ private slots:
 	// the ScriptConstructor initialization path (use with JASP_TIMER_USED=ON) and as a
 	// regression test that the full UI bootstrap + filter window opening works headlessly.
 	// Afterwards it opens the preferences' "Interface" page and checks the currency controls:
+	// JASPDoubleValidator must not round a value with too many decimals away (QDoubleValidator::fixup), whatever the locale.
+	void	testDoubleValidatorKeepsRejectedValue();
+
+	// Hardening regression tests (1.0 release review): each pins one of the invariants
+	// documented in AGENTS.md, so a reverted guard fails a test instead of only a fuzzer.
+	// NB: these must stay above testMainWindowShowsFilterWindow - that test leaks its
+	// MainWindow on purpose (DataSetPackage singleton included), so anything constructing
+	// a DataSetPackage afterwards would throw.
+	void	testSchemeHandlerUtils();			///< jaspPersona/plot/img containment: traversal, symlink escape, resolved-path extension checks
+	void	testJsonKeepOriginalOnParseFailure();	///< unparseable stored JSON is kept, never rewritten to "null" (filter JSON, constructorJson)
+	void	testSaveTextToFilePinning();			///< the results page can only save to paths this session handed out
+	void	testCsvLargeFileBufferRefill();			///< determineNumRows refills both buffer ends: >64KB csv keeps its exact row count
+	void	testJaspEncryptDecryptRobustness();		///< crafted encrypted .jasp files throw catchable runtime_errors, never read OOB
+
 	// a broken preferences QML only ever surfaced as "Received QML warnings" in a real run
 	// (twice), while every non-UI test stayed green. It clears the JASP_TEST_BACKENDLESS flag
 	// the command-line chain tests leave behind (why it used to fail in full runs but not on
 	// its own) and must stay the last test: only one QML MainWindow can exist per process, and
 	// this one leaks on purpose because the binary exits right after the slot.
 	void	testMainWindowShowsFilterWindow();
-
-	// JASPDoubleValidator must not round a value with too many decimals away (QDoubleValidator::fixup), whatever the locale.
-	void	testDoubleValidatorKeepsRejectedValue();
 
 private:
 	DataSetPackage		*	_pkg		= nullptr;

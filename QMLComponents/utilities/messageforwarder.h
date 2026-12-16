@@ -30,6 +30,9 @@ public:
 	/// showWarning opens a QMessageBox, which a process without widgets (the syntax bridge) cannot do: after this call the warnings are written to the log instead.
 	static void sendWarningsToLog();
 
+	/// Logs a single clear line for every dialog about to be shown (kind, title, full message and its buttons), so headless runs reveal the modal content as well.
+	static void logDialog(const char * kind, const QString & title, const QString & message, const QString & buttons = "");
+
 	static QMessageBox* getInfoBox(const QString& title, const QString& message);
 
 	static void showWarning(QString title, QString message,				QMessageBox::Icon icon = QMessageBox::Warning);

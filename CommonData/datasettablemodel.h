@@ -109,7 +109,6 @@ signals:
 	void					columnTypeChanged(QString name);
 	void					emptyValuesChanged();
 	void					columnFilterChanged(QString);
-	void					renameColumnDialog(int columnIndex);
 	void					currentTypeIconsChanged();
 	void					rowSortChanged();
 

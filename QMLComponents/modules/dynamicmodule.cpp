@@ -579,30 +579,6 @@ std::string DynamicModule::generateModuleUnloadingR()
 	return out.str();
 }
 
-std::string DynamicModule::generateModuleUninstallingR()
-{
-	QDir myLibrary(moduleRLibrary());
-
-	if(!myLibrary.exists())
-		return "";
-
-	QStringList libraries = myLibrary.entryList(QDir::Filter::NoDotAndDotDot | QDir::Filter::Dirs);
-	if(libraries.size() == 0)
-		return "";
-
-	std::stringstream out;
-
-	for(const QString & library : libraries)
-	{
-		if(out.str().size() > 0)
-			out << ", ";
-
-		out << "'" << library.toStdString() << "'";
-	}
-
-	return "remove.packages(c(" + out.str() + ", lib='" + moduleRLibrary().toStdString() + "'); R.utils::gcDLLs(gc=TRUE, quiet=TRUE);";
-}
-
 std::string DynamicModule::moduleInstFolder() const
 {
 	//A module is loaded from an R-library and therefore there is no more inst folder:

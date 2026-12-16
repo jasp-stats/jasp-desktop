@@ -25,7 +25,6 @@ Window
 {
     id:					mainWindowRoot
     
-    Accessible.name:	mainWindow.windowTitle
     
     title:				mainWindow.windowTitle
 	visible:			!mainWindow.startedForBatch
@@ -180,7 +179,7 @@ Window
 		Shortcut { onActivated: mainWindow.zoomOutKeyPressed();					sequences: ["Zoom Out", "Ctrl+\-"];			context: Qt.ApplicationShortcut; }
 		Shortcut { onActivated: mainWindow.zoomResetKeyPressed();				sequences: ["Ctrl+0", "Zoom"];								context: Qt.ApplicationShortcut; }
 		Shortcut { onActivated: mainWindow.refreshKeyPressed();					sequences: ["Ctrl+R", "Refresh"];							context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindowRoot.close();							sequences: ["Ctrl+Q", "Close"];								context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindowRoot.close();							sequences: ["Ctrl+Q", "Close"];								context: Qt.WindowShortcut; }
 		Shortcut { onActivated: fileMenuModel.close();							sequences: ["Ctrl+W"];											}
 		Shortcut { onActivated: mainWindow.toggleChat();						sequences: ["Ctrl+J"];										enabled: preferencesModel.aiEnabled }
 		Shortcut { onActivated: mainWindowRoot.toggleFullScreen();				sequences: ["Ctrl+M", "F11"];								context: Qt.ApplicationShortcut; }
@@ -333,7 +332,6 @@ Window
 		CreateComputeColumnDialog	{ id: createComputeDialog	}
 		ModuleInstaller				{ id: moduleInstallerDialog	}
 		ResizeDataDialog			{ id: resizeDataDialog		}
-		RenameColumnDialog			{ id: renameColumnDialog	}
 		PlotEditor					{ id: plotEditingDialog		}
 
 		/*MessageBox
@@ -373,6 +371,7 @@ Window
 		id:					chatToggleButton
 		z:					99
 		visible:			preferencesModel.aiEnabled
+		activeFocusOnTab:	preferencesModel.aiEnabled
 		// How many welcome-page footer rows stack below this corner:
 		// "Visit the website" (needs external links allowed), "Ask a question"
 		// (needs external links — or a PRO build — and a non-empty questionsUrl),
@@ -417,6 +416,15 @@ Window
 			hoverEnabled:	true
 			onClicked:		mainWindow.toggleChat()
 		}
+
+		Keys.onReturnPressed:	(event)=>	mainWindow.toggleChat()
+		Keys.onEnterPressed:	mainWindow.toggleChat()
+		Keys.onSpacePressed:	mainWindow.toggleChat()
+
+		Accessible.role:			Accessible.Button
+		Accessible.name:			qsTr("Toggle AI Chat")
+		Accessible.description:		qsTr("Toggle AI Chat (Ctrl+J)")
+		Accessible.onPressAction:	mainWindow.toggleChat()
 	}
 	
 	Tutorial
@@ -447,14 +455,14 @@ Window
 				placement:	"left",
 				onEnter:	function() { modulesMenu.opened = true;  },
 				onExit:		function() { modulesMenu.opened = false; }
-			},
-			{
+			}
+		//The AI assistant step only makes sense when the chat toggle is actually visible.
+		].concat(preferencesModel.aiEnabled ? [{
 				target:		chatToggleButton,
 				title:		qsTr("AI Assistant"),
 				text:		qsTr("Click the robot icon here or press Ctrl+J to bring up the AI chat panel.Detailed AI settings can be found in the preferences menu."),
 				placement:	"top"
-			}
-		]
+			}] : [])
 	}
 	
 	Component.onCompleted:

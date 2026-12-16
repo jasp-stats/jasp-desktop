@@ -154,7 +154,6 @@ public:
 
 	std::string			generateModuleLoadingR(bool shouldReturnSucces = true);
 	std::string			generateModuleUnloadingR();
-	std::string			generateModuleUninstallingR();
 
 	Json::Value			requestJsonForPackageLoadingRequest();
 	Json::Value			requestJsonForPackageUninstallingRequest();

@@ -591,7 +591,9 @@ JASPWidgets.NoteBox = JASPWidgets.View.extend({
 				$formulaNode.attr('title', i18n('Click to edit this formula'))
 							.tooltip({position: {my:"center bottom-15", at:"center top"}});
 
-			$formulaNode.on('click dblclick', (e) => {
+			//.off() first: editor-change fires per keystroke, and re-.on() on the
+			//same nodes would stack a fresh handler every time.
+			$formulaNode.off('click dblclick').on('click dblclick', (e) => {
 				if (e.type === 'dblclick')
 					return; // Make sure that click and double clicks do not interfere with each other
 
@@ -639,8 +641,11 @@ JASPWidgets.NoteBox = JASPWidgets.View.extend({
 				self.exitEditing();
 			}
 		});
-		this.closeButton.$el.on('focusin', () => self.closeButton.setVisibility(true));
-		this.closeButton.$el.on('focusout', () => self.closeButton.setVisibility(false));
+		//.off() first: render() runs per re-render and closeButton.$el persists,
+		//so plain .on() would stack a fresh pair of handlers each time.
+		this.closeButton.$el.off('focusin focusout')
+			.on('focusin', () => self.closeButton.setVisibility(true))
+			.on('focusout', () => self.closeButton.setVisibility(false));
 
 		if (this.model.get('deltaAvailable')) {
 			delt = this.model.get('delta');

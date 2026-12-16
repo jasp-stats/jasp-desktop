@@ -217,7 +217,14 @@ TestCase
 		waitForResultsPage();
 
 		spy.clear();
+		//utils-test.js is no longer loaded in production (test code does not belong in
+		//the shipped results page): load it on demand here. qrc supports synchronous
+		//XHR, so the definitions are in place before runAllUtilTests() is called.
 		resultsView.runJavaScript(
+			"var __x = new XMLHttpRequest();" +
+			"__x.open('GET', 'qrc:///html/js/utils-test.js', false);" +
+			"__x.send();" +
+			"(0, eval)(__x.responseText);" +
 			"var r = runAllUtilTests();" +
 			"JSON.stringify(r);",
 			function(result) { resultsView.jsDone(result); }

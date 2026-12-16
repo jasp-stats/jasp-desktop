@@ -85,9 +85,9 @@ JASPWidgets.a11y = {
 	// results (titles, tables, plots, notes, markdown, error boxes) in
 	// document order. Enter activates the block under focus (table:
 	// drill into cell navigation, collapsible container: toggle, note:
-	// edit). Shift+Enter opens the block's context menu (also
-	// Ctrl+Enter and Shift+F10). Arrows are ignored while a text editor
-	// has focus.
+	// edit, menu title: open its menu). Shift+Enter opens the block's
+	// context menu (also Ctrl+Enter, Shift+F10 or the ContextMenu key).
+	// Arrows are ignored while a text editor has focus.
 
 	_blocksSelector: '.in-toolbar, table[role="table"], .jasp-image-image[data-plot-title], .jasp-notes, .jasp-md-text, .error-message-box',
 
@@ -268,7 +268,13 @@ JASPWidgets.a11y = {
 		if (!cell)
 			return '';
 		var text = cell.getAttribute('aria-label') || cell.textContent || '';
-		return text.replace(/\u00a0/g, ' ').replace(/&nbsp;/gi, ' ').trim();
+		// Labels (and cells from older saved results) can carry raw formatted
+		// HTML: strip the tags and decode the entities the cell formatters
+		// emit, so the drill-in announces "−1.200", not "&minus;1.200".
+		text = text.replace(/<[^>]*>/g, ' ');
+		text = text.replace(/&minus;/gi, '\u2212').replace(/&times;/gi, '\u00d7')
+			.replace(/&thinsp;/gi, '\u2009').replace(/&nbsp;/gi, ' ');
+		return text.replace(/\u00a0/g, ' ').trim();
 	},
 
 	_visibleCellText: function (cell) {
@@ -384,9 +390,12 @@ JASPWidgets.a11y = {
 				return;
 			}
 
-			// Shift+Enter opens the block's context menu; titles handle
-			// this themselves via the Toolbar keydown handler.
-			if (e.key === 'Enter' && e.shiftKey) {
+			// Shift+Enter (also Ctrl+Enter, Shift+F10 or the ContextMenu key)
+			// opens the block's context menu; titles handle these themselves
+			// via the Toolbar keydown handler.
+			if ((e.key === 'Enter' && (e.shiftKey || e.ctrlKey)) ||
+				(e.shiftKey && e.key === 'F10') ||
+				e.key === 'ContextMenu') {
 				if (target && target.matches && target.matches('.in-toolbar'))
 					return;
 				e.preventDefault();

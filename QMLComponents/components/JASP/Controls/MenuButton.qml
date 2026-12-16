@@ -50,7 +50,7 @@ RoundedButton
 	activeFocusOnTab:	true
 	
 	Accessible.role:			Accessible.Button
-	Accessible.name:			text
+	Accessible.name:			text !== "" ? text : toolTip
 	Accessible.description:		toolTip != "" ? toolTip : qsTr("A menubutton %1").arg(text)
 	Accessible.onPressAction:	clicked()
 

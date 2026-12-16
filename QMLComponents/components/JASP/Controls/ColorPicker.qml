@@ -73,7 +73,7 @@ import QtQuick.Dialogs
 
 	ColorPicker {
 		name: "color"
-		title: qsTr("Colot")
+		title: qsTr("Color")
 		defaultValue: "red"
 	}
 

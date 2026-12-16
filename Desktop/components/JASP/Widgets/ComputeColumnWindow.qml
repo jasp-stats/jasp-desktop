@@ -152,7 +152,7 @@ FocusScope
 					height:					Math.max(contentHeight + 30, parent.height - 10)
 					selectByMouse:			true
 					onActiveFocusChanged:	if(!activeFocus) deselect()
-					placeholderText:		"Enter your R code here"
+					placeholderText:		qsTr("Enter your R code here")
 					font:					jaspTheme.fontRCode
 					wrapMode:				TextArea.WrapAtWordBoundaryOrAnywhere
 					color:					jaspTheme.textEnabled

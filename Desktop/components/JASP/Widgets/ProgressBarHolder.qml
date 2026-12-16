@@ -4,6 +4,9 @@ import QtQuick.Controls
 
 Item
 {
+	Accessible.role:		Accessible.ProgressBar
+	Accessible.name:		loadingText.text
+	Accessible.ignored:		!visible
 
 	Rectangle
 	{

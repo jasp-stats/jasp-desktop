@@ -118,16 +118,6 @@ FocusScope
 			}
 			event.accepted = true;
 		}
-		else if (event.key === Qt.Key_Return || event.key === Qt.Key_Space || event.key === Qt.Key_Down)
-		{
-			if (modulesPlusButton.focus)
-				modulesMenu.opened = true;
-			else if (fileMenuOpenButton.focus)
-			{
-				fileMenuModel.visible = true;
-				isFileMenuPressed     = false;
-			}
-		}
 		else if (event.key === Qt.Key_Escape)
 		{
 			if      (modulesPlusButton.focus)

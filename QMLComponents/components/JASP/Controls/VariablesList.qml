@@ -111,7 +111,7 @@ VariablesListBase
 	
 	Accessible.role					: Accessible.List
 	Accessible.name					: label
-	Accessible.description			: info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("A button %1").arg(title) : info
+	Accessible.description			: info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("List of variables %1").arg(title) : info
 
 	property alias	label							: variablesList.title
 	property alias	itemGridView					: itemGridView
@@ -515,6 +515,12 @@ VariablesListBase
 				property bool	typeChangeable:			variablesList.allowTypeChange && (allowedTypeIcons.count === 0 || allowedTypeIcons.count > 1) && icon.visible
 
 				enabled: !variablesList.draggable || model.selectable
+
+				Accessible.role:				Accessible.ListItem
+				Accessible.name:				model.name
+				Accessible.selectable:			itemRectangle.draggable
+				Accessible.selected:			itemRectangle.selected
+				Accessible.description:			toolTip
 				
 				function formatToolTip(typeChangeAble, colNameTrunc, descriptionV, previewV)
 				{
@@ -601,7 +607,7 @@ VariablesListBase
 					elide:					Text.ElideRight
 					anchors.verticalCenter:	parent.verticalCenter
 					horizontalAlignment:	itemRectangle.isLayer ? Text.AlignHCenter : undefined
-					color:					!enabled ? jaspTheme.textDisabled : itemRectangle.isVirtual ? jaspTheme.grayLighter : (itemRectangle.color === jaspTheme.itemSelectedColor ? jaspTheme.white : jaspTheme.black)
+					color:					!enabled ? jaspTheme.textDisabled : itemRectangle.isVirtual ? jaspTheme.textDisabled : (itemRectangle.color === jaspTheme.itemSelectedColor ? jaspTheme.white : jaspTheme.black)
 					font:					jaspTheme.font
 				}
 				

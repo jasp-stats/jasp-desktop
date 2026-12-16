@@ -27,7 +27,7 @@ FocusScope
 	width						: menuRectangle.width
 	height						: menuRectangle.height
 	visible						: showMe
-	Accessible.role				: Accessible.Menu
+	Accessible.role				: Accessible.PopupMenu
 	Accessible.name				: menuTitle
 	Accessible.ignored			: !showMe
 	x							: Math.min(sourcePos.x + realOffsetX, sceneWidth - (width  + 2) ) // Move the custom menu to the right if there is not enough space
@@ -105,7 +105,12 @@ FocusScope
 		case Qt.Key_Return:
 		case Qt.Key_Space:
 			if (currentIndex > -1)
-				callMenuAction(currentIndex)
+			{
+				//Keyboard activation must respect the itemEnabled guard just like the mouse path does.
+				var currentItem = repeater.itemAt(currentIndex)
+				if (currentItem && currentItem.item && currentItem.item.itemEnabled)
+					callMenuAction(currentIndex)
+			}
 			break;
 		case Qt.Key_Escape:
 			menu.currentIndex = -1;
@@ -180,7 +185,23 @@ FocusScope
 	function navigate(direction)
 	{
 		if (menu.props["navigateFunc"] === undefined || typeof(menu.props["navigateFunc"]) === "undefined")
-			menu.currentIndex = mod(menu.currentIndex + direction, repeater.count)
+		{
+			//Without a custom navigateFunc, skip disabled entries so keyboard navigation
+			//stays consistent with the menus that provide their own navigateFunc.
+			var step	= direction > 0 ? 1 : -1
+			var idx		= currentIndex
+			for (var i = 0; i < repeater.count; ++i)
+			{
+				idx = mod(idx + step, repeater.count)
+				var navItem = repeater.itemAt(idx)
+				if (!navItem || !navItem.item || navItem.item.itemEnabled !== false)
+				{
+					menu.currentIndex = idx
+					return
+				}
+			}
+			menu.currentIndex = mod(currentIndex + step, repeater.count) //Everything disabled: fall back to the plain step
+		}
 		else
 			menu.currentIndex = menu.props["navigateFunc"](currentIndex, direction);
 	}
@@ -403,7 +424,10 @@ FocusScope
 									{
 										id						: menuItemText
 										text					: model.modelData !== undefined ? model.modelData : displayText
-										font					: jaspTheme.font
+										font.family			: jaspTheme.font.family
+										font.pixelSize		: jaspTheme.font.pixelSize
+										font.weight			: jaspTheme.font.weight
+										font.bold			: menu.props !== undefined && menu.props.hasOwnProperty("selected") && menu.props["selected"][index]
 										color					: menuItem.itemEnabled ? jaspTheme.black : jaspTheme.gray
 
 										anchors

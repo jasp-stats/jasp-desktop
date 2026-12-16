@@ -14,11 +14,13 @@
 #include "utilities/desktopcommunicator.h"
 #include "dataset.h"
 #include "undostack.h"
+#include "column.h"
 #include "emptyvalues.h"
 #include "filter.h"
 #include "datasettablemodel.h"
 #include "modules/ribbonmodel.h"
 #include <QScopeGuard>
+#include <QPointer>
 
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <QSignalSpy>
@@ -1453,4 +1455,166 @@ void TestEditing::testReplaceSwitchesToDataMode()
 	QVERIFY(QMetaObject::invokeMethod(replaceToggle, "clicked"));
 	QTRY_VERIFY(!findBar->property("showReplace").toBool());
 	QVERIFY(DataSetPackage::pkg()->dataMode());
+}
+
+void TestEditing::testResizeWithColumnFilterKeepsHiddenColumns()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	DataSetTableModel * table = qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(table != nullptr);
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+	const QString contNormalRow0 = _dataSet->data(_dataSet->index(0, colContNormal)).toString();
+
+	//Hide all but the "fac" columns (the column filter): 5 of the 31 columns shown. The Resize
+	//dialog pre-fills the RAW counts and its resize acts on the raw table, so "Resize" with the
+	//defaults asks for exactly the current raw shape: nothing may be removed, the 26 hidden
+	//columns survive. (The dialog showed the SHOWN counts before, so the defaults shrank the
+	//table to the filtered view and deleted every hidden column.)
+	table->setColumnFilter("fac");
+	QCOMPARE(table->columnCount(), 5);
+
+	_view->resizeData(_dataSet->rowCount(), _dataSet->columnCount());
+	QCOMPARE(_dataSet->rowCount(), 100);
+	QCOMPARE(_dataSet->columnCount(), 31);
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), contNormalRow0);
+
+	//An explicitly requested smaller size still shrinks the raw table (the dialog confirms that
+	//with the user), and undo brings everything back
+	table->setColumnFilter("");
+	_view->resizeData(50, 10);
+	QCOMPARE(_dataSet->rowCount(), 50);
+	QCOMPARE(_dataSet->columnCount(), 10);
+
+	expanded->undo();
+	QCOMPARE(_dataSet->rowCount(), 100);
+	QCOMPARE(_dataSet->columnCount(), 31);
+}
+
+void TestEditing::testRedoAfterStructuralChangeIsDropped()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+
+	//Edit a cell and undo it: the edit is now redoable
+	QVERIFY(expanded->setData(expanded->index(0, colContNormal), "111", 0));
+	expanded->undo();
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
+	QVERIFY(UndoStack::singleton()->canRedo());
+
+	//A structural change lands on the stack (delete a column the way the UI does): everything
+	//redoable must be dropped, because a redo would replay the old edit into shifted indices
+	//(after the deletion, colContNormal is the position of the NEXT column). Undo stays intact.
+	_view->columnsDelete(colContNormal);
+	QCOMPARE(_dataSet->columnCount(), 30);
+	QVERIFY2(!UndoStack::singleton()->canRedo(), "a structural change must drop the redo stack");
+
+	//Redoing is a no-op: the dropped edit must not write into the cell that shifted into place
+	expanded->redo();
+	QCOMPARE(_dataSet->columnCount(), 30);
+	QVERIFY2(_dataSet->data(_dataSet->index(0, colContNormal)).toString() != QString("111"),
+			 "the dropped redo must not write into the shifted cell");
+
+	//Undo still works: the deletion is undone and the cell keeps its original value (the dropped
+	//redo never fired)
+	expanded->undo();
+	QCOMPARE(_dataSet->columnCount(), 31);
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
+}
+
+void TestEditing::testFillDownSkipsComputedColumns()
+{
+	_loadDebugCsv();
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	//A computed column with values, the way the tests make one (no engine needed): the engine
+	//would normally write them after a compute run.
+	Column * computed = _dataSet->createComputedColumn("computedGuard", columnType::scale, computedColumnType::rCode);
+	QVERIFY(computed != nullptr);
+	QVERIFY(computed->isComputed());
+	QVERIFY(computed->overwriteDataAndType({"11", "22", "33"}, columnType::scale, true));
+
+	const int colComputed = _dataSet->getColumnIndex("computedGuard");
+	QVERIFY(colComputed >= 0);
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colComputed)).toString(), QString("11"));
+	QCOMPARE(_dataSet->data(_dataSet->index(1, colComputed)).toString(), QString("22"));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colComputed)).toString(), QString("33"));
+
+	//The paste goes into SHOWN coordinates, so the shown model must know the new column first
+	//(createComputedColumn refreshes, the model rebuild arrives through the event loop)
+	DataSetTableModel * table = qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(table != nullptr);
+	QTRY_COMPARE(table->columnCount(), _dataSet->columnCount());
+
+	//Fill down the first value over the first three cells (exactly what the fill action funnels
+	//through pasteSpreadsheet with, values column-major): the computed column is not user-editable,
+	//so the fill must skip it silently instead of overwriting the computed values.
+	const std::vector<std::vector<QString>> values = { { "11", "11", "11" } };
+	expanded->pasteSpreadsheet(0, colComputed, values, {});
+
+	QCOMPARE(_dataSet->data(_dataSet->index(0, colComputed)).toString(), QString("11"));
+	QCOMPARE(_dataSet->data(_dataSet->index(1, colComputed)).toString(), QString("22"));
+	QCOMPARE(_dataSet->data(_dataSet->index(2, colComputed)).toString(), QString("33"));
+}
+
+bool TestEditing::_editorHighlightVisible()
+{
+	//The editor can be destroyed at any moment by a model reset (the data sync settling after
+	//_loadDebugCsv). A destroyed editor simply counts as "not showing a highlight" — but if the
+	//reset killed the freshly opened editor before the typed key registered, reopen it and type
+	//again so the QTRY can still observe the highlight lighting up.
+	if (!_view->editing())
+	{
+		_view->setCurrentCell(1, 1);
+		_view->startEditingCurrent();
+		if (!_view->editing())
+			return false;
+		QTest::keyClick(_view->window(), Qt::Key_9);
+	}
+
+	QQuickItem * highlighter = _view->findChild<QQuickItem*>("editHighlighter");
+	return highlighter && highlighter->isVisible();
+}
+
+void TestEditing::testEditModeShowsEditorHighlight()
+{
+	_loadDebugCsv();
+
+	//Open the editor on a cell (the F2 path). The editor's highlight rectangle must light up once
+	//the user actually typed something: isEditing deliberately waits for a key, because the text
+	//is also (re)set when the editor is created without any typing. The highlight used to bind to
+	//editItem.isEditing - a property that does not exist on the TextInput - so it never showed and
+	//the in-editor context menu with it.
+	_view->setCurrentCell(1, 1);
+	_view->startEditingCurrent();
+	QVERIFY(_view->editing());
+
+	//NB: a late model reset (the data sync settling after _loadDebugCsv) destroys the editor
+	//while this test runs, so never cache the item across QTRY iterations: re-fetch it. A cached
+	//QPointer would dangle through the destruction of the editor's QML context and crash.
+	QQuickItem * highlighter = _view->findChild<QQuickItem*>("editHighlighter");
+	QVERIFY2(highlighter, "the cell editor's highlighter must exist while editing");
+	QCOMPARE(highlighter->isVisible(), false); //nothing typed yet
+
+	//Typing (a real key into the focused editor) lights the highlight up
+	QTest::keyClick(_view->window(), Qt::Key_9);
+	QTRY_VERIFY(_editorHighlightVisible());
+
+	//Committing closes the editor, which takes the highlight with it (the editor items are
+	//destroyed with it; deleteLater needs an event loop turn, hence the QTRY)
+	QTest::keyClick(_view->window(), Qt::Key_Return);
+	QVERIFY(!_view->editing());
+	QTRY_VERIFY(!_view->findChild<QQuickItem*>("editHighlighter"));
 }

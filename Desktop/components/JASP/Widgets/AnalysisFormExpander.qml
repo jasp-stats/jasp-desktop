@@ -605,7 +605,8 @@ DropArea
 						verticalAlignment:	Text.AlignVCenter
 						text:				formParent.error
 						wrapMode:			Text.Wrap
-						
+						color:				jaspTheme.textEnabled //black-on-red in dark theme is barely readable otherwise
+
 						//onTextChanged:		messages.log("errorMessagesText text changed to '" + text + "'");
 					}
 				}

@@ -23,6 +23,7 @@
 #include "utilenums.h"
 #include "../datasetpackage.h"
 #include "results/resultsjsinterface.h"
+#include "../asyncloader.h"
 #include <QThread>
 #include "log.h"
 #include <fstream>
@@ -68,7 +69,7 @@ void ResultExporter::saveDataSet(const std::string &path, std::function<void(int
 		_pdfPath = tq(path);
 		progressCallback(50);
 
-		QMetaObject::Connection printConnection = QObject::connect(ResultsJsInterface::singleton(), &ResultsJsInterface::pdfPrintingFinished, [&](QString pdfPath)
+		QMetaObject::Connection printConnection = QObject::connect(ResultsJsInterface::singleton(), &ResultsJsInterface::pdfPrintingFinished, [&](QString pdfPath, bool ok)
 		{
 			if(_pdfPath != pdfPath)
 			{
@@ -76,18 +77,29 @@ void ResultExporter::saveDataSet(const std::string &path, std::function<void(int
 				return;
 			}
 
-			Log::log() << "PDF printing to : \"" << _pdfPath << "\" completed, telling thread to continue!" << std::endl;
+			if(!ok)
+				Log::log() << "PDF printing to : \"" << _pdfPath << "\" FAILED, telling thread to continue!" << std::endl;
+			else
+				Log::log() << "PDF printing to : \"" << _pdfPath << "\" completed, telling thread to continue!" << std::endl;
 
+			_pdfOk = ok;
 			_writingToPdf.wakeAll();
 		});
 
 		ResultsJsInterface::singleton()->exportToPDF(_pdfPath);
 
 		Log::log() << "Thread for exporting PDF to '" << _pdfPath << "' will wait until exporting is done.";
-		_writingToPdf.wait(&_writingToPdfMutex);
+		//Bounded wait (same 5s cap as prepareForExport): a WebEngine that never finishes printing must
+		//not leave the export spinning forever.
+		bool pdfWritten = _writingToPdf.wait(&_writingToPdfMutex, 5000);
 		_writingToPdfMutex.unlock();
 
 		QObject::disconnect(printConnection);
+
+		if(!pdfWritten)
+			throw LoaderException("Timed out while waiting for the results page to print the PDF. Please try again.");
+		if(!_pdfOk)
+			throw LoaderException("The results page failed to print the PDF to '" + path + "'. Please try again.");
 
 		progressCallback(100);
 	}
@@ -95,10 +107,19 @@ void ResultExporter::saveDataSet(const std::string &path, std::function<void(int
 	{
 		ResultsJsInterface::singleton()->exportHTML();
 		DataSetPackage::pkg()->waitForExportResultsReady(); //waits for html export to be ready
+
 		std::ofstream outfile(path.c_str(), std::ios::out);
+
+		if(!outfile.is_open())
+			throw LoaderException("Could not open '" + path + "' for writing the exported results.");
 
 		outfile << DataSetPackage::pkg()->analysesHTML() << std::flush;
 		outfile.close();
+
+		//Failing here instead of returning leaves no truncated .tmp for saveTask to rename over the target.
+		if(outfile.fail())
+			throw LoaderException("Writing the exported results to '" + path + "' failed.");
+
 		progressCallback(100);
 	}
 }

@@ -1102,6 +1102,22 @@ class TestJASPAccessibility(unittest.TestCase):
         generate_key_event(KEY_ESCAPE); time.sleep(0.6)
         generate_key_event(KEY_ESCAPE); time.sleep(0.8)
 
+    def test_50_no_empty_named_buttons(self):
+        """Every button-like node in the whole AX tree must carry a name.
+
+        Baseline before the W3 accessibility fixes: 55 empty-named buttons
+        (plus 16 empty combos) — icon-only Image+MouseArea buttons exposed an
+        empty name, so screen readers announced nothing for them."""
+        elements = self._get_all_accessible_elements(self.app)
+        button_like = ("push button", "toggle button", "check box", "radio button")
+        empty = [e for e in elements
+                 if e["role"] and e["role"].lower() in button_like
+                 and not (e["name"] or "").strip()]
+        self.assertEqual(
+            empty, [],
+            f"{len(empty)} button-like nodes have an empty name; roles: "
+            + ", ".join(sorted({e["role"] for e in empty})))
+
     # ==================================================================
     #  helper methods (grouped at end of class)
     # ==================================================================

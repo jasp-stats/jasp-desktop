@@ -66,7 +66,7 @@ FocusScope
 	
 	Accessible.role:			Accessible.Section
 	Accessible.name:			title
-	Accessible.description:		info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("Analysis Section %1").arg(title) : info
+	Accessible.description:		info === undefined || info == "" ? qsTr("Analysis Section %1").arg(title) : info
 	Accessible.onPressAction:	click()
 	Accessible.onToggleAction:	toggle()
 

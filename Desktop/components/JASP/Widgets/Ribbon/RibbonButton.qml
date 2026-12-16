@@ -35,7 +35,9 @@ Item
 	property alias	text		: innerText.text
 	property int	listIndex   : -1
 	property string	source		: ""
-	property bool	enabled		: true
+	//Ribbon-specific enabled state: `enabled` on Item is reserved for the real (a11y/input) state,
+	//which follows this one so grayed buttons stop reacting and screen readers see them disabled.
+	property bool	ribbonEnabled	: true
 	property bool	separator	: false
 	property bool	isModule	: false //Only actual modules can be dragged to another spot in the ribbon
 	property bool	ready		: false
@@ -44,14 +46,14 @@ Item
 	property var	menu		: []
 	property bool	myMenuOpen	: false
 	property bool	showPressed	: ribbonButton.activeFocus || myMenuOpen
-	
+
+	enabled			: ribbonEnabled
+
 	Accessible.role:			Accessible.Button
 	Accessible.name:			text
 	Accessible.description:		toolTip
 	Accessible.onPressAction:	startOrShowMenu()
-	
 
-	onMyMenuOpenChanged: if(!myMenuOpen) myMenuOpen = false; //Break the binding
 
 	property real _imgIndWidth: backgroundImage.width + (menuIndicator.visible ? (menuIndicator.width + menuIndicator.anchors.leftMargin) * 2 : 0)
 
@@ -125,7 +127,7 @@ Item
 			let subMenuModel = menuModel.getSubMenu(index)
 			if (subMenuModel)
 				showMySubMenu(subMenuModel, index)
-			else
+			else if (!menuModel.isGroupTitle(index)) //a group title without a submenu is a header, not an analysis: do nothing
 			{
 				ribbonModel.analysisClicked(menuModel.getAnalysisFunction(index), menuModel.getAnalysisQML(index), menuModel.getAnalysisTitle(index), ribbonButton.moduleName)
 				customMenu.hideMenus();
@@ -437,6 +439,17 @@ Item
 			radius:				width / 2
 			color:				"transparent"
 			visible:			moduleLibrary.updatableModuleNames.indexOf(ribbonButton.moduleName) >= 0
+			activeFocusOnTab:	visible
+
+			Keys.onReturnPressed:	(event)=>	modulesMenu.opened = true
+			Keys.onEnterPressed:	modulesMenu.opened = true
+			Keys.onSpacePressed:	modulesMenu.opened = true
+
+			Accessible.role:			Accessible.Button
+			Accessible.name:			qsTr("Update available")
+			Accessible.description:		qsTr("Opens the modules menu to update %1").arg(ribbonButton.moduleName)
+			Accessible.onPressAction:	modulesMenu.opened = true
+
 			anchors
 			{
 				top:			backgroundImage.top

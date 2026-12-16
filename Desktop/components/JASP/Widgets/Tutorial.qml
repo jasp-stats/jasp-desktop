@@ -85,7 +85,7 @@ Item
 
 	Rectangle
 	{
-		color:		"#000000"
+		color:		jaspTheme.darkeningColour
 		opacity:	0.8
 		x:			0
 		y:			0
@@ -95,7 +95,7 @@ Item
 
 	Rectangle 
 	{
-		color:		"#000000"
+		color:		jaspTheme.darkeningColour
 		opacity:	0.8
 		x:			0
 		y:			Math.max(0, targetRect.y + targetRect.height)
@@ -105,7 +105,7 @@ Item
 
 	Rectangle
 	{
-		color:		"#000000"
+		color:		jaspTheme.darkeningColour
 		opacity:	0.8
 		x:			0
 		y:			Math.max(0, targetRect.y)
@@ -114,7 +114,7 @@ Item
 
 	Rectangle
 	{
-		color:		"#000000"
+		color:		jaspTheme.darkeningColour
 		opacity:	0.8
 		x:			Math.max(0, targetRect.x + targetRect.width)
 		y:			Math.max(0, targetRect.y)

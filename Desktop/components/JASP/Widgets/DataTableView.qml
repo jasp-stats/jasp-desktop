@@ -97,6 +97,10 @@ FocusScope
 			opacity:			changeModeNotifierTimer.running ? 0.8 : 0
 			visible:			opacity > 0
 
+			//The toast is purely visual, so carry its text to screen readers as an alert
+			Accessible.role:	Accessible.AlertMessage
+			Accessible.name:	changeModeNotifierText.text
+
 			Behavior on opacity	{ enabled: preferencesModel.animationsOn; PropertyAnimation { duration: 100 } }
 
 			Connections
@@ -223,8 +227,8 @@ FocusScope
 
 				return	[
 							{ text: qsTr("None"),				func: function() { dataSetModel.clearRowSort() },						iconSource: state === 0 ? check : ""	},
-							{ text: qsTr("Sort by name A-Z"),	func: function() { dataSetModel.sortColumn(columnIndex, true) },		iconSource: state === 1 ? check : ""	},
-							{ text: qsTr("Sort by name Z-A"),	func: function() { dataSetModel.sortColumn(columnIndex, false) },		iconSource: state === 2 ? check : ""	},
+							{ text: qsTr("Sort ascending"),		func: function() { dataSetModel.sortColumn(columnIndex, true) },		iconSource: state === 1 ? check : ""	},
+							{ text: qsTr("Sort descending"),	func: function() { dataSetModel.sortColumn(columnIndex, false) },		iconSource: state === 2 ? check : ""	},
 						]
 			}
 
@@ -373,6 +377,11 @@ FocusScope
 						
 						JaspControls.RoundedButton
 						{
+							activeFocusOnTab:	true
+							//Icon-only toggles for which column types (scale/ordinal/nominal) are
+							//shown: the tooltip is also what screen readers announce (the base
+							//button's Accessible.name falls back to it when text is empty).
+							toolTip:			qsTr("Show or hide %1 columns").arg(["Scale", "Ordinal", "Nominal"][index])
 							
 							iconSource:			jaspTheme.currentIconPath() + modelData
 							

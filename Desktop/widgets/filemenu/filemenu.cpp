@@ -144,7 +144,7 @@ FileEvent *FileMenu::save()
 	if (!event->setPath(_currentFilePath))
 	{
 		MessageForwarder::showWarning(tr("File Types"), event->getLastError());
-		event->setComplete(false, tr("Failed to open file from OSF"));
+		event->setComplete(false, tr("Failed to save file"));
 	}
 	else
 		event->starts();
@@ -156,7 +156,11 @@ void FileMenu::sync()
 {
 	DataSet * ds = DataSetPackage::pkg()->dataSet();
 	if(!ds)
+	{
+		//Ctrl+Y with nothing loaded used to be a silent no-op, which just looks like a dead shortcut.
+		MessageForwarder::showWarning(tr("No dataset"), tr("There is no dataset loaded to synchronize.\nOpen or create a dataset first."));
 		return;
+	}
 
 	if(ds->isDatabase())
 	{
@@ -172,7 +176,7 @@ void FileMenu::sync()
 						tr("JASP has no associated data file to be synchronized with.\nDo you want to search for such a data file on your computer?\nNB: You can also set this data file via menu File/Sync Data.")))
 				return;
 
-			path =  MessageForwarder::browseOpenFile(tr("Find Data File"), "", tr("Data File").arg("*.csv *.txt *.tsv *.sav *.zsav *.ods *.xls *.xlsx *.dta *.por *.sas7bdat *.sas7bcat *.xpt *.rdata *.rds *.mwx *.mpx"));
+			path =  MessageForwarder::browseOpenFile(tr("Find Data File"), "", tr("Data File %1").arg("(*.csv *.txt *.tsv *.sav *.zsav *.ods *.xls *.xlsx *.dta *.por *.sas7bdat *.sas7bcat *.xpt *.rdata *.rds *.mwx *.mpx)"));
 		}
 
 		_mainWindow->setCheckAutomaticSync(false);
@@ -274,7 +278,6 @@ void FileMenu::enableButtonsForOpenedWorkspace(bool enableSaveButton)
 {
 	_actionButtons->setEnabled(ActionButtons::Save,				enableSaveButton);
 	_actionButtons->setEnabled(ActionButtons::SaveAs,			true);
-    _actionButtons->setEnabled(ActionButtons::SaveAsEncrypt,		true);
 	_actionButtons->setEnabled(ActionButtons::ExportResults,	true);
 	_actionButtons->setEnabled(ActionButtons::ExportData,		true);
 	_actionButtons->setEnabled(ActionButtons::SyncData,			true);
@@ -409,7 +412,6 @@ void FileMenu::analysisAdded(Analysis *analysis)
 {
 	_actionButtons->setEnabled(ActionButtons::Close,			true);
 	_actionButtons->setEnabled(ActionButtons::SaveAs,			true);
-    _actionButtons->setEnabled(ActionButtons::SaveAsEncrypt,		true);
 	_actionButtons->setEnabled(ActionButtons::ExportResults,	true);
 }
 

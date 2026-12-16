@@ -191,9 +191,10 @@ Item
 	Rectangle
 	{
 		id:					highlighter
+		objectName:			"editHighlighter"
 		color:				jaspTheme.itemHighlight
 		z:					-1
-		visible:			ribbonModel.dataMode && editItem && editItem.isEditing
+		visible:			ribbonModel.dataMode && editItemRoot.isEditing
 		border.width:		2
 		border.color:		jaspTheme.itemHighlight
 		anchors

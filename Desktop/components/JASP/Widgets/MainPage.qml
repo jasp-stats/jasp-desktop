@@ -357,7 +357,7 @@ Item
 
 			Keys.onPressed: (event) =>
 			{
-				switch(event)
+				switch(event.key)
 				{
 				case Qt.Key_PageDown:	resultsView.runJavaScript("window.pageDown();");	event.accepted=true; break;
 				case Qt.Key_PageUp:		resultsView.runJavaScript("window.pageUp();");		event.accepted=true; break;
@@ -489,12 +489,12 @@ Item
 					resultsView.runJavaScript("window.unselect(); window.setTheme(\"lightTheme\");", function() { resultsJsInterface.exportPrepFinished(); });
 				}
 			}
-			onPdfPrintingFinished: (filePath)=>
+			onPdfPrintingFinished: (filePath, ok)=>
 			{
 				if(preferencesModel.currentThemeName !== "lightTheme")
 					resultsJsInterface.setThemeCss(preferencesModel.currentThemeName);
 
-				resultsJsInterface.pdfPrintingFinished(filePath);
+				resultsJsInterface.pdfPrintingFinished(filePath, ok);
 			}
 
 			webChannel.registeredObjects:	[ resultsJsInterfaceInterface ]

@@ -346,6 +346,18 @@ FocusScope
 							color:					jaspTheme.textEnabled
 							text:					filterModel.filter.rFilter
 
+							//Follow external changes to the filter (an undo, a reset, another window
+							//applying it): the initial binding on text died with the user's first
+							//keystroke, and the stale text would otherwise be offered for saving over
+							//the newer filter when the window closes. While the user is editing, their
+							//text wins.
+							Connections
+							{
+								target:					filterModel.filter
+								enabled:				!filterEdit.activeFocus
+								function onRFilterChanged() { filterEdit.text = filterModel.filter.rFilter }
+							}
+
 							property bool changedSinceLastApply: text !== filterModel.filter.rFilter
 
 							Keys.onReturnPressed:	(keyEvent) => {
@@ -552,9 +564,10 @@ FocusScope
 				{
 					id: applyFilter
 
-					property bool filterIsDefault: filterEdit.text === filterModel.filter.defaultRFilter
+					property bool showApplyNotApplied: filterEdit.changedSinceLastApply
 
-					text:			qsTr("Apply pass-through filter")
+					text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : qsTr("Filter applied")
+					enabled:		showApplyNotApplied
 					anchors.left:	insertColumnRefButton.right
 					anchors.right:	helpButton.left
 					anchors.bottom:	parent.bottom
@@ -562,7 +575,7 @@ FocusScope
 
 					onClicked:		{ forceActiveFocus(); filterWindow.applyAndSendFilter(filterEdit.text) }
 
-					toolTip:		qsTr("Click to apply filter")
+					toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : qsTr("Filter is already applied")
 				}
 
 				JaspControls.HelpButton

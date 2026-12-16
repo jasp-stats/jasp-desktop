@@ -472,9 +472,16 @@ std::string RibbonModel::getModuleNameFromAnalysisName(const std::string & analy
 {
 	// This function is needed for old JASP file: they still have a reference to the common module that does not exist anymore.
 	for (const std::string & moduleName : _buttonNames[size_t(RowType::Analyses)])
-		for (const std::string & name : _buttonModelsByName[moduleName]->getAllEntries())
+	{
+		//find() instead of operator[]: a lookup must not insert a null default into the map
+		auto it = _buttonModelsByName.find(moduleName);
+		if (it == _buttonModelsByName.end() || it->second == nullptr)
+			continue;
+
+		for (const std::string & name : it->second->getAllEntries())
 			if (name == analysisName)
 				return moduleName;
+	}
 
 	return "Common";
 }
