@@ -129,7 +129,10 @@ private:
 			void			_connectFollowedFilter();								///< (Re)follow the current SortedData owner's sortChanged for the header indicator
 
 	QString					_columnFilter;
-	std::vector<bool>		_colTypesShown = {true, true, true };
+	//Per-type visibility toggles, one bool per entry of _toggleTypes in datasettablemodel.cpp
+	//(order contract: scale, ordinal, nominal, date, datetime, currency - nominalText has no
+	//toggle, it is unused and always shown). Keep in sync with the names in DataTableView.qml.
+	std::vector<bool>		_colTypesShown = {true, true, true, true, true, true };
 
 	QMetaObject::Connection	_governingFilterSortConnection;
 

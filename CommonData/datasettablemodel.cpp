@@ -185,25 +185,16 @@ bool DataSetTableModel::filterAcceptsColumn(int source_column, const QModelIndex
 
 	columnType colType	= column ? column->type() : columnType::unknown;
 
+	//Each toggle hides exactly its own type (indices follow _colTypesShown / _toggleTypes).
+	//nominalText (unused) and unknown fall through to always shown.
 	switch(colType)
 	{
-	case columnType::scale:
-	case columnType::currency:
-	case columnType::date:
-	case columnType::datetime:
-		if(!_colTypesShown[0])	//the numeric-like types follow the "scale" (numeric) toggle
-			pass = false;
-		break;
-
-	case columnType::ordinal:
-		if(!_colTypesShown[1])
-			pass = false;
-		break;
-
-	case columnType::nominal:
-		if(!_colTypesShown[2])
-			pass = false;
-		break;
+	case columnType::scale:		if(!_colTypesShown[0])	pass = false;	break;
+	case columnType::ordinal:	if(!_colTypesShown[1])	pass = false;	break;
+	case columnType::nominal:	if(!_colTypesShown[2])	pass = false;	break;
+	case columnType::date:		if(!_colTypesShown[3])	pass = false;	break;
+	case columnType::datetime:	if(!_colTypesShown[4])	pass = false;	break;
+	case columnType::currency:	if(!_colTypesShown[5])	pass = false;	break;
 
 	default:
 		break;
@@ -264,10 +255,16 @@ void DataSetTableModel::setColumnFilter(const QString &newColumnFilter)
 
 QStringList DataSetTableModel::currentTypeIcons() const
 {
-	const auto _columnType = [](int i){ return i == 0 ? columnType::scale : i == 1 ? columnType::ordinal : columnType::nominal; };
+	//One toggle per shown type, in the same order as _colTypesShown (see the header) and the
+	//tooltip names in DataTableView.qml.
+	static const std::vector<columnType> toggleTypes = {
+		columnType::scale, columnType::ordinal, columnType::nominal,
+		columnType::date, columnType::datetime, columnType::currency
+	};
+
 	QStringList list;
-	for(int i=0; i<_colTypesShown.size(); i++)
-		list.push_back(getIconFilename(_columnType(i), _colTypesShown[i] ? varIconType::DefaultIconType : varIconType::InactiveIconType));
+	for(size_t i=0; i<_colTypesShown.size(); i++)
+		list.push_back(getIconFilename(toggleTypes.at(i), _colTypesShown[i] ? varIconType::DefaultIconType : varIconType::InactiveIconType));
 	return list;
 }
 

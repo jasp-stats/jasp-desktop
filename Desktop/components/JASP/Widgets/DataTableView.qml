@@ -378,10 +378,11 @@ FocusScope
 						JaspControls.RoundedButton
 						{
 							activeFocusOnTab:	true
-							//Icon-only toggles for which column types (scale/ordinal/nominal) are
-							//shown: the tooltip is also what screen readers announce (the base
-							//button's Accessible.name falls back to it when text is empty).
-							toolTip:			qsTr("Show or hide %1 columns").arg(["Scale", "Ordinal", "Nominal"][index])
+							//Icon-only toggles for which column types are shown: the tooltip is
+							//also what screen readers announce (the base button's Accessible.name
+							//falls back to it when text is empty). The names must stay in the
+							//same order as the types in DataSetTableModel::_colTypesShown.
+							toolTip:			qsTr("Show or hide %1 columns").arg(["Scale", "Ordinal", "Nominal", "Date", "Date/Time", "Currency"][index])
 							
 							iconSource:			jaspTheme.currentIconPath() + modelData
 							
