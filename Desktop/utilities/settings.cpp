@@ -255,7 +255,9 @@ const Settings::Setting Settings::Values[] = {
 	// currency for a deployment force all three keys, override included.
 	{"currencyOverride",		false	},
 	{"currencyCode",			""		},
-	{"currencySymbol",			""		}
+	{"currencySymbol",			""		},
+	// Deterministic R-script reports (Autostat Report button in analysis title bars).
+	{"autostatReportEnabled",	true	}
 };
 
 // Shipped JSON files beside the application: the per-client installer layer

@@ -78,6 +78,14 @@ void AutostatReportManager::runForAnalysis(int analysisId)
 
 void AutostatReportManager::_runForAnalysis(int analysisId)
 {
+	if (!PreferencesModel::prefs() || !PreferencesModel::prefs()->autostatReportEnabled())
+	{
+		Log::log() << "[AutostatReport] Autostat Report is disabled in preferences — ignoring analysis "
+				  << analysisId << std::endl;
+		emit scriptFinished(analysisId, false, "Autostat Report is disabled");
+		return;
+	}
+
 	// 1. Resolve the analysis.
 	Analysis* a = Analyses::analyses()->get(static_cast<size_t>(analysisId));
 	if (!a)
