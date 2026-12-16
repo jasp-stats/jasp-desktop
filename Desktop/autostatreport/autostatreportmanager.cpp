@@ -37,6 +37,12 @@ AutostatReportManager::AutostatReportManager(QObject* parent)
 	connect(_pendingTimeout, &QTimer::timeout, this, [this]() { _tryRunPending(true); });
 }
 
+AutostatReportManager::~AutostatReportManager()
+{
+	if (_singleton == this)
+		_singleton = nullptr;
+}
+
 void AutostatReportManager::init(QObject* parent)
 {
 	if (_singleton)
@@ -56,6 +62,9 @@ bool AutostatReportManager::hasScript(const std::string& module, const std::stri
 
 bool AutostatReportManager::hasScriptForAnalysis(int analysisId)
 {
+	if (!Analyses::analyses())
+		return false;
+
 	Analysis* a = Analyses::analyses()->get(static_cast<size_t>(analysisId));
 	if (!a)
 		return false;
@@ -87,7 +96,7 @@ void AutostatReportManager::_runForAnalysis(int analysisId)
 	}
 
 	// 1. Resolve the analysis.
-	Analysis* a = Analyses::analyses()->get(static_cast<size_t>(analysisId));
+	Analysis* a = Analyses::analyses() ? Analyses::analyses()->get(static_cast<size_t>(analysisId)) : nullptr;
 	if (!a)
 	{
 		Log::log() << "[AutostatReport] Analysis " << analysisId << " not found." << std::endl;
@@ -343,8 +352,9 @@ void AutostatReportManager::_ensureEngine()
 
 					Log::log() << "[AutostatReport] Script failed for analysis " << finishedId
 					          << ": " << msg.toStdString() << std::endl;
-					MessageForwarder::showWarning(tr("Autostat Report failed"),
-						tr("The Autostat Report script failed with the following error:\n\n%1").arg(msg));
+					if (MainWindow::singleton())
+						MessageForwarder::showWarning(tr("Autostat Report failed"),
+							tr("The Autostat Report script failed with the following error:\n\n%1").arg(msg));
 					emit scriptFinished(finishedId, false, msg);
 				}
 				else
@@ -391,6 +401,13 @@ void AutostatReportManager::_tryRunPending(bool giveUp)
 	if (_pendingId < 0)
 		return;
 
+	if (!MainWindow::singleton())
+	{
+		_takePending();
+		_releaseRpcServer();
+		return;
+	}
+
 	if (_engine && _engine->idle())
 	{
 		int analysisId = _takePending();
@@ -425,7 +442,8 @@ void AutostatReportManager::_failActive(const QString& reason)
 
 	Log::log() << "[AutostatReport] Script failed for analysis " << failedId << ": " << reason.toStdString() << std::endl;
 	_releaseRpcServer();
-	MessageForwarder::showWarning(tr("Autostat Report failed"), reason);
+	if (MainWindow::singleton())
+		MessageForwarder::showWarning(tr("Autostat Report failed"), reason);
 	emit scriptFinished(failedId, false, reason);
 }
 
@@ -481,7 +499,7 @@ void AutostatReportManager::_releaseRpcServer()
 	_startedRpcServer = false;
 
 	// Switched on in the preferences in the meantime: the user wants it running.
-	if (PreferencesModel::prefs()->rpcServerEnabled())
+	if (PreferencesModel::prefs() && PreferencesModel::prefs()->rpcServerEnabled())
 		return;
 
 	MainWindow* mw = MainWindow::singleton();

@@ -287,8 +287,11 @@ MainWindow::~MainWindow()
 	Log::log() << "MainWindow::~MainWindow()" << std::endl;
 
 	delete _aiBridge;
+	_aiBridge = nullptr;
 	delete _rpcServer;
+	_rpcServer = nullptr;
 	delete _rpcDispatcher;
+	_rpcDispatcher = nullptr;
 
 	_engineSync->killProcessTimer();
 

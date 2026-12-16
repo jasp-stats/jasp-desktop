@@ -41,6 +41,8 @@ class AutostatReportManager : public QObject
 	Q_OBJECT
 
 public:
+	~AutostatReportManager() override;
+
 	/// Null-safe accessor. Returns nullptr before init() / after shutdown.
 	static AutostatReportManager* manager() { return _singleton; }
 
