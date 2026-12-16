@@ -1,6 +1,6 @@
 # Autostat Report Example Scripts
 
-Reference copies of deterministic Autostat Report scripts written against the `jaspAutostatReport` R package (`Engine/jaspAutostatReport`).
+Reference copies of deterministic Autostat Report scripts written against the `jaspAutostatReport` R package (`Engine/jaspAutostatReport`). See [`../SCRIPT_GUIDE.md`](../SCRIPT_GUIDE.md) for the full authoring guide.
 
 ## Included scripts
 
