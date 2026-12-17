@@ -1404,6 +1404,14 @@ void MainWindow::checkForRecoveryFile()
 	if (_openedUsingArgs)
 		return;
 
+	//The whole prompt can be turned off ("Don't show again" in the dialog itself, or the
+	//preference in File > Preferences): then autosaves are silently left in place.
+	if (!PreferencesModel::prefs()->askRecoveryFiles())
+	{
+		Log::log() << "[Recovery] Recovery prompt disabled by preference; not offering to recover autosaves." << std::endl;
+		return;
+	}
+
 	const QString platform = QGuiApplication::platformName();
 	if (platform == "offscreen" || platform == "minimal")
 	{
@@ -1441,9 +1449,19 @@ void MainWindow::checkForRecoveryFile()
 
 	Log::log() << "[Recovery] Found recovery file '" << recovery.absoluteFilePath() << "' saved at " << recoveryModified.toString() << std::endl;
 
-	if (MessageForwarder::showYesNo(
+	const MessageForwarder::DialogResponse answer = MessageForwarder::showYesNoNever(
 				tr("Recovery file found"),
-				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to recover it?").arg(recoveryModified.toString())))
+				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to recover it?").arg(recoveryModified.toString()),
+				"", "", tr("Don't show again"));
+
+	if (answer == MessageForwarder::DialogResponse::Never)
+	{
+		//"Don't show again": remember the choice and treat it as declined for this file.
+		PreferencesModel::prefs()->setAskRecoveryFiles(false);
+		Log::log() << "[Recovery] User chose not to be asked again; recovery prompting is now disabled." << std::endl;
+	}
+
+	if (answer == MessageForwarder::DialogResponse::Yes)
 	{
 		Log::log() << "[Recovery] User chose to recover " << recovery.absoluteFilePath() << std::endl;
 		_fileMenu->open(recovery.absoluteFilePath());

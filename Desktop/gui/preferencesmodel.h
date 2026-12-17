@@ -63,6 +63,7 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			windowsNoBomNative		READ windowsNoBomNative			WRITE setWindowsNoBomNative			NOTIFY windowsNoBomNativeChanged		)
 	Q_PROPERTY(int			windowsChosenCodePage	READ windowsChosenCodePage		WRITE setWindowsChosenCodePage		NOTIFY windowsChosenCodePageChanged		)
 	Q_PROPERTY(bool			dbShowWarning			READ dbShowWarning				WRITE setDbShowWarning				NOTIFY dbShowWarningChanged				)
+	Q_PROPERTY(bool			askRecoveryFiles		READ askRecoveryFiles			WRITE setAskRecoveryFiles			NOTIFY askRecoveryFilesChanged			)
 	Q_PROPERTY(QString		dataLabelNA				READ dataLabelNA				WRITE setDataLabelNA				NOTIFY dataLabelNAChanged				)
 	Q_PROPERTY(bool			guiQtTextRender			READ guiQtTextRender			WRITE setGuiQtTextRender			NOTIFY guiQtTextRenderChanged			)
 	Q_PROPERTY(bool			showAllROptions			READ showAllROptions			WRITE setShowAllROptions			NOTIFY showAllROptionsChanged			)
@@ -178,6 +179,7 @@ public:
 	bool			windowsNoBomNative()					const;
 	int				windowsChosenCodePage()					const;
 	bool			dbShowWarning()							const;
+	bool			askRecoveryFiles()						const;
 	QString			dataLabelNA()							const;
 	bool			guiQtTextRender()						const;
 	bool			reportingMode()							const override;
@@ -321,6 +323,7 @@ public:
 	void setWindowsNoBomNative(			bool		windowsNoBomNative);
 	void setWindowsChosenCodePage(		int			windowsChosenCodePage);
 	void setDbShowWarning(				bool		dbShowWarning);
+	void setAskRecoveryFiles(			bool		askRecoveryFiles);
 	void setDataLabelNA(				QString		dataLabelNA);
 	void setGuiQtTextRender(			bool		newGuiQtTextRender);
 	void onGuiQtTextRenderChanged(		bool		newGuiQtTextRenderSetting);
@@ -384,6 +387,7 @@ signals:
 	void windowsNoBomNativeChanged(		bool		windowsNoBomNative);
 	void windowsChosenCodePageChanged(	int			windowsChosenCodePage);
 	void dbShowWarningChanged(			bool		dbShowWarning);
+	void askRecoveryFilesChanged(		bool		askRecoveryFiles);
 	void maxEnginesAdminChanged();
 	void dataLabelNAChanged(			QString		dataLabelNA);
 	void guiQtTextRenderChanged(		bool		guiQtTextRender);
