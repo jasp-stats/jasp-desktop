@@ -3,10 +3,10 @@ import JASP.Controls	as JaspControls
 
 //A dataset group tab: the dataset's name on top (it opens/closes the DataSetWindow and
 //switches the shown dataset) with its filters as FilterWindowTabButton chips underneath
-//(they open/close the FilterWindow). The computing spinner and the red delete-cross live on
+//(they open/close the FilterWindow). The computing spinner and the delete cross live on
 //the name row; the add-filter "+" ends the filter row. The tab only emits signals - all the
 //click logic (switching, confirming, deleting, renaming) stays in DataPanel.
-Rectangle
+Item
 {
 	id:					root
 
@@ -50,10 +50,23 @@ Rectangle
 	implicitWidth:	Math.max(nameIntrinsicWidth, filterRow.width) + 2 * innerPadding
 	implicitHeight:	nameRow.height + filterRow.height + rowSpacing + 2 * innerPadding
 
-	color:			isShown ? jaspTheme.white : jaspTheme.uiBackground	//the shown dataset echoes the old active-tab white
-	border.width:	1
-	border.color:	jaspTheme.buttonBorderColor
-	radius:			jaspTheme.borderRadius
+	//The visible group rectangle deliberately overflows its slot by offset px at the bottom
+	//(the old tab chips did exactly the same): tabsBackground has clip: true and cuts the
+	//rounded bottom off at its own bottom border line, so the tab reads as connected to the
+	//bar's bottom edge instead of floating rounded above it. The root's implicitHeight still
+	//reports the full content height - it sizes the row and the tab bar.
+	readonly property real	offset:	4 * jaspTheme.uiScale
+
+	Rectangle
+	{
+		id:				groupBackground
+		width:			root.width
+		height:			root.height + root.offset
+		color:			root.isShown ? jaspTheme.white : jaspTheme.uiBackground	//the shown dataset echoes the old active-tab white
+		border.width:	1
+		border.color:	jaspTheme.buttonBorderColor
+		radius:			jaspTheme.borderRadius
+	}
 
 	Item
 	{
@@ -136,7 +149,8 @@ Rectangle
 			radius:					height
 			anchors.right:			parent.right
 			anchors.verticalCenter:	parent.verticalCenter
-			iconSource:				jaspTheme.iconPath + "cross-sign-small-red.svg"
+			//the same round red cross-negative icon the filter tab's delete button uses
+			iconSource:				jaspTheme.iconPath + "close-button.png"
 			onClicked:				root.deleteClicked()
 			toolTip:				qsTr("Delete dataset")
 		}
