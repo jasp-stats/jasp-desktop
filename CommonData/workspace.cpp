@@ -489,7 +489,7 @@ DataSet * Workspace::createDataSet()
 	_dataSets[newSet->id()] = newSet;
 
 	emit dataSetCreated(newSet->id());
-	emit filtersCountChanged(); //Triggers filterDropDownListChanged in filtermodel
+	emit filtersCountChanged(); //Triggers dataSetTabListChanged in filtermodel
 
 	return newSet;
 }
