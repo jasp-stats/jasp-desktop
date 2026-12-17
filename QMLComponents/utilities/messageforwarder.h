@@ -16,7 +16,7 @@ class MessageForwarder : public QQuickItem
 {
 	Q_OBJECT
 public:
-	enum class DialogResponse { Cancel, Yes, No, Save, Discard };
+	enum class DialogResponse { Cancel, Yes, No, Save, Discard, Never };
 	Q_ENUM(DialogResponse)
 
 
@@ -50,6 +50,7 @@ public:
 
 	static DialogResponse showSaveDiscardCancel(QString title, QString message, QString saveTxt = "",		QString discardText = "",	QString cancelText = "");
 	static DialogResponse showYesNoCancel(		QString title, QString message, QString YesButtonText = "", QString NoButtonText = "",	QString CancelButtonText = "",	QMessageBox::Icon icon = QMessageBox::Question);
+	static DialogResponse showYesNoNever(		QString title, QString message, QString yesText = "",		QString noText = "",		QString neverText = "",			QMessageBox::Icon icon = QMessageBox::Question);
 
 	static QString browseOpenFile(			QString caption, QString browsePath,	QString filter, bool multiple = false);
     static QString browseSaveFile(			QString caption, QString browsePath,	QString filter, QString * selectedExtension = nullptr);

@@ -138,7 +138,7 @@ component RecipeFilterBar: RowLayout
 		radius:			jaspTheme.borderRadius
 	}
 		Layout.fillWidth:	true
-		placeholderText:	qsTr("Columnfilter")
+		placeholderText:	qsTr("Show columns")
 		selectByMouse:		true
 		font:				jaspTheme.font
 		color:				jaspTheme.textEnabled
