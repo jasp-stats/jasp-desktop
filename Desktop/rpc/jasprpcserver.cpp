@@ -36,6 +36,16 @@ JaspRpcServer::~JaspRpcServer()
 
 bool JaspRpcServer::start()
 {
+	return startListening(QHostAddress(_host), _port);
+}
+
+bool JaspRpcServer::startLocalOnly()
+{
+	return startListening(QHostAddress::LocalHost, 0);
+}
+
+bool JaspRpcServer::startListening(const QHostAddress& address, quint16 port)
+{
 	if (!_routesRegistered)
 	{
 		// ---- POST /rpc — main JSON-RPC endpoint ----
@@ -96,10 +106,10 @@ bool JaspRpcServer::start()
 	if (!_tcpServer)
 		_tcpServer = new QTcpServer(this);
 
-	if (!_tcpServer->isListening() && !_tcpServer->listen(QHostAddress(_host), _port))
+	if (!_tcpServer->isListening() && !_tcpServer->listen(address, port))
 	{
 		Log::log() << "[JaspRpcServer] Failed to listen on "
-				  << _host.toStdString() << ":" << _port
+				  << address.toString().toStdString() << ":" << port
 				  << " — " << _tcpServer->errorString().toStdString() << std::endl;
 		return false;
 	}
@@ -117,7 +127,7 @@ bool JaspRpcServer::start()
 	}
 
 	Log::log() << "[JaspRpcServer] Listening on http://"
-			  << _host.toStdString() << ":" << _tcpServer->serverPort()
+			  << activeHost().toStdString() << ":" << _tcpServer->serverPort()
 			  << _endpointPath.toStdString() << std::endl;
 
 	return true;
@@ -137,6 +147,13 @@ void JaspRpcServer::stop()
 quint16 JaspRpcServer::serverPort() const
 {
 	return _tcpServer ? _tcpServer->serverPort() : 0;
+}
+
+QString JaspRpcServer::activeHost() const
+{
+	if (_tcpServer && _tcpServer->isListening())
+		return _tcpServer->serverAddress().toString();
+	return _host;
 }
 
 void JaspRpcServer::setAllowBrowsers(bool allow)

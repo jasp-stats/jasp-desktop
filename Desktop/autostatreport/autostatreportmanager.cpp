@@ -18,10 +18,13 @@
 #include "utilities/appdirs.h"
 #include "utilities/messageforwarder.h"
 
+#include <QDir>
 #include <QString>
 #include <QFile>
 #include <QMessageBox>
+#include <QRegularExpression>
 #include <QTimer>
+#include <algorithm>
 
 AutostatReportManager* AutostatReportManager::_singleton = nullptr;
 
@@ -35,12 +38,41 @@ AutostatReportManager::AutostatReportManager(QObject* parent)
 	_pendingTimeout->setSingleShot(true);
 	_pendingTimeout->setInterval(kPendingTimeoutMs);
 	connect(_pendingTimeout, &QTimer::timeout, this, [this]() { _tryRunPending(true); });
+
+	if (DynamicModules* dm = DynamicModules::dynMods())
+	{
+		auto bumpScripts = [this]()
+		{
+			++_scriptsRevision;
+			emit scriptsChanged();
+		};
+		connect(dm, &DynamicModules::dynamicModuleAdded,       this, bumpScripts);
+		connect(dm, &DynamicModules::dynamicModuleChanged,     this, bumpScripts);
+		connect(dm, &DynamicModules::dynamicModuleUninstalled, this, bumpScripts);
+		connect(dm, &DynamicModules::dynamicModuleReplaced,    this, bumpScripts);
+		connect(dm, &DynamicModules::loadedModulesChanged,     this, bumpScripts);
+	}
 }
 
 AutostatReportManager::~AutostatReportManager()
 {
+	if (MainWindow::singleton())
+		_unlockTrackedAnalyses();
+	else
+		_lockedAnalysisIds.clear();
+
 	if (_singleton == this)
 		_singleton = nullptr;
+}
+
+void AutostatReportManager::trackLockedAnalysis(int analysisId)
+{
+	if (!_singleton || _singleton->_activeId < 0)
+		return;
+
+	auto& ids = _singleton->_lockedAnalysisIds;
+	if (std::find(ids.begin(), ids.end(), analysisId) == ids.end())
+		ids.push_back(analysisId);
 }
 
 void AutostatReportManager::init(QObject* parent)
@@ -148,11 +180,10 @@ void AutostatReportManager::_runForAnalysis(int analysisId)
 		return;
 	}
 
-	// 5. A request is already waiting for the engine to start up: it goes first, ignore this one.
+	// 5. A request is already waiting for the engine to start up: reject consistently.
 	if (_pendingId >= 0)
 	{
-		Log::log() << "[AutostatReport] Analysis " << _pendingId << " is already waiting for the RCmdEngine to start"
-				  << " — ignoring request for analysis " << analysisId << "." << std::endl;
+		_reportBusy(analysisId, "R engine is starting up");
 		return;
 	}
 
@@ -180,13 +211,13 @@ void AutostatReportManager::_runForAnalysis(int analysisId)
 	QString rpcHost = QStringLiteral("127.0.0.1");
 	if (MainWindow* mw = MainWindow::singleton(); mw && mw->rpcServer())
 	{
-		const QString& configured = mw->rpcServer()->host();
-		if (configured == QStringLiteral("0.0.0.0"))
+		const QString boundHost = mw->rpcServer()->activeHost();
+		if (boundHost == QStringLiteral("0.0.0.0"))
 			rpcHost = QStringLiteral("127.0.0.1");
-		else if (configured == QStringLiteral("::"))
+		else if (boundHost == QStringLiteral("::"))
 			rpcHost = QStringLiteral("::1");
-		else if (!configured.isEmpty())
-			rpcHost = configured;
+		else if (!boundHost.isEmpty())
+			rpcHost = boundHost;
 	}
 	if (rpcHost.contains(QLatin1Char(':')) && !rpcHost.startsWith(QLatin1Char('[')))
 		rpcHost = QLatin1Char('[') + rpcHost + QLatin1Char(']');
@@ -197,6 +228,7 @@ void AutostatReportManager::_runForAnalysis(int analysisId)
 			  << " (analysis " << analysisId << "):\n"
 			  << wrapper.toStdString() << std::endl;
 
+	_lockedAnalysisIds.clear();
 	_activeId = analysisId;
 	emit scriptStarted(analysisId);
 
@@ -339,16 +371,19 @@ void AutostatReportManager::_ensureEngine()
 				int finishedId = _activeId;
 				_activeId = -1;
 
-				// Detect R-level errors: the engine's withCallingHandlers prints
-				// "Error: <message>" but keeps hasError=false.
-				int errIdx = log.indexOf("Error: ");
-				bool scriptError = (errIdx >= 0);
+				// Unlock any analysis created with lockForm=true that was not frozen as a report.
+				_unlockTrackedAnalyses();
+
+				// Detect R-level errors via the sentinel emitted by _buildRWrapper()'s tryCatch
+				// (avoiding false positives from ordinary stats output like "Std. Error: 0.12").
+				static const QRegularExpression kErrorSentinel(
+					QStringLiteral("(?:^|\\r?\\n)AUTOSTATREPORT_ERROR: ([^\\r\\n]*)"));
+				const QRegularExpressionMatch errMatch = kErrorSentinel.match(log);
+				const bool scriptError = errMatch.hasMatch();
 
 				if (hasError || scriptError)
 				{
-					QString msg = log.trimmed();
-					if (scriptError)
-						msg = log.mid(errIdx + 7).trimmed(); // skip "Error: "
+					QString msg = scriptError ? errMatch.captured(1).trimmed() : log.trimmed();
 
 					Log::log() << "[AutostatReport] Script failed for analysis " << finishedId
 					          << ": " << msg.toStdString() << std::endl;
@@ -440,6 +475,8 @@ void AutostatReportManager::_failActive(const QString& reason)
 	int failedId = _activeId;
 	_activeId = -1;
 
+	_unlockTrackedAnalyses();
+
 	Log::log() << "[AutostatReport] Script failed for analysis " << failedId << ": " << reason.toStdString() << std::endl;
 	_releaseRpcServer();
 	if (MainWindow::singleton())
@@ -478,15 +515,17 @@ quint16 AutostatReportManager::_ensureRpcServer()
 	if (port != 0)
 		return port; // already listening
 
-	if (!srv->start())
+	// Start an ephemeral loopback-only listener so we never expose an unauthenticated
+	// RPC server on a configured LAN/0.0.0.0 interface when the user disabled RPC.
+	if (!srv->startLocalOnly())
 	{
-		Log::log() << "[AutostatReport] JaspRpcServer::start() failed." << std::endl;
+		Log::log() << "[AutostatReport] JaspRpcServer::startLocalOnly() failed." << std::endl;
 		return 0;
 	}
 
 	port = srv->serverPort();
 	_startedRpcServer = true;
-	Log::log() << "[AutostatReport] Started JASP-RPC server on port " << port << std::endl;
+	Log::log() << "[AutostatReport] Started ephemeral loopback JASP-RPC server on 127.0.0.1:" << port << std::endl;
 	return port;
 }
 
@@ -498,16 +537,53 @@ void AutostatReportManager::_releaseRpcServer()
 
 	_startedRpcServer = false;
 
-	// Switched on in the preferences in the meantime: the user wants it running.
-	if (PreferencesModel::prefs() && PreferencesModel::prefs()->rpcServerEnabled())
+	MainWindow* mw = MainWindow::singleton();
+	if (!mw || !mw->rpcServer())
 		return;
 
-	MainWindow* mw = MainWindow::singleton();
-	if (mw && mw->rpcServer())
+	mw->rpcServer()->stop();
+
+	// If the user switched the RPC server on in preferences while the report ran,
+	// restart it now on their configured host/port.
+	if (PreferencesModel::prefs() && PreferencesModel::prefs()->rpcServerEnabled())
 	{
-		mw->rpcServer()->stop();
-		Log::log() << "[AutostatReport] Stopped the JASP-RPC server started for the report." << std::endl;
+		mw->rpcServer()->start();
+		Log::log() << "[AutostatReport] Switched ephemeral RPC server to user-configured host/port." << std::endl;
 	}
+	else
+	{
+		Log::log() << "[AutostatReport] Stopped the ephemeral JASP-RPC server started for the report." << std::endl;
+	}
+}
+
+void AutostatReportManager::_unlockTrackedAnalyses()
+{
+	if (_lockedAnalysisIds.empty())
+		return;
+
+	Analyses* analyses = Analyses::analyses();
+	for (int id : _lockedAnalysisIds)
+	{
+		Analysis* a = analyses ? analyses->get(static_cast<size_t>(id)) : nullptr;
+		if (a && !a->isReport() && a->isAnnotated())
+		{
+			Log::log() << "[AutostatReport] Unlocking analysis " << id
+			           << " (locked during report run that did not freeze it)." << std::endl;
+			a->setIsAnnotated(false);
+		}
+	}
+	_lockedAnalysisIds.clear();
+}
+
+QString AutostatReportManager::_autostatReportLibDir()
+{
+#ifdef _WIN32
+	return QDir::cleanPath(AppDirs::programDir().absoluteFilePath(QStringLiteral("Modules/Tools/jaspAutostatReport_library")));
+#elif defined(FLATPAK_USED)
+	return QStringLiteral("/app/Modules/Tools/jaspAutostatReport_library");
+#else
+	return QDir::cleanPath(AppDirs::programDir().absoluteFilePath(QStringLiteral("../Modules/Tools/jaspAutostatReport_library")));
+#endif
 }
 
 QString AutostatReportManager::_buildRWrapper(const QString& scriptPath, int analysisId,
@@ -521,20 +597,30 @@ QString AutostatReportManager::_buildRWrapper(const QString& scriptPath, int ana
 		return s;
 	};
 
+	const QString escapedLib  = escapeRString(_autostatReportLibDir());
 	const QString escapedPath = escapeRString(scriptPath);
 	const QString escapedHost = escapeRString(rpcHost);
 
-	// Build typed R that calls run_script() directly (Decision #14: no env vars).
-	// R errors propagate naturally: the engine captures them via
-	// jaspRCPP_getLastErrorMsg() and reports hasError=true in rCodeReturnedLog.
+	// Append jaspAutostatReport_library to .libPaths() only inside the RCmdEngine so analysis
+	// engines never see its R packages ahead of JASP's own libraries. Wrap run_script() in
+	// tryCatch to emit the AUTOSTATREPORT_ERROR sentinel reliably (RCmdEngine's
+	// withCallingHandlers prints errors to the log with hasError=false).
 	return QString(
-		"jaspAutostatReport::run_script(\n"
-		"  path       = '%1',\n"
-		"  analysisId = %2L,\n"
-		"  rpcHost    = '%3',\n"
-		"  rpcPort    = %4L\n"
-		")\n"
-	).arg(escapedPath)
+		"tryCatch({\n"
+		"  .jasp_ar_lib <- '%1'\n"
+		"  if (dir.exists(.jasp_ar_lib) && !(.jasp_ar_lib %in% .libPaths()))\n"
+		"    .libPaths(c(.libPaths(), .jasp_ar_lib))\n"
+		"  jaspAutostatReport::run_script(\n"
+		"    path       = '%2',\n"
+		"    analysisId = %3L,\n"
+		"    rpcHost    = '%4',\n"
+		"    rpcPort    = %5L\n"
+		"  )\n"
+		"}, error = function(e) {\n"
+		"  cat('AUTOSTATREPORT_ERROR: ', conditionMessage(e), '\\n', sep = '')\n"
+		"})\n"
+	).arg(escapedLib)
+	 .arg(escapedPath)
 	 .arg(analysisId)
 	 .arg(escapedHost)
 	 .arg(rpcPort);

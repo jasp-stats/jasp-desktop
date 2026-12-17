@@ -459,10 +459,7 @@ QString AppDirs::renvCacheLocations()
 
 QString AppDirs::autostatreportDir()
 {
-	QString path = appData() + "/autostatreport/";
-	QDir dir(path);
-	dir.mkpath(".");
-	return path;
+	return appData() + "/autostatreport/";
 }
 
 #ifdef __APPLE__

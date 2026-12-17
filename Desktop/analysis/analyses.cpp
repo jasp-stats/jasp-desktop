@@ -38,6 +38,7 @@
 #include "columnencoder.h"				// decodeJsonLegacyTokens
 #include "dataset.h"					// getColumnTypesMap
 #include "ai/agentstatetracker.h"
+#include "autostatreport/autostatreportmanager.h"
 #include <vector>
 
 using namespace std;
@@ -1564,7 +1565,10 @@ void Analyses::registerRpcHandlers()
 		// The flag is kept without a form: Analysis::createForm applies it once the form exists.
 		bool lockForm = params.get("lockForm", false).asBool();
 		if (lockForm)
+		{
 			a->setIsAnnotated(true);
+			AutostatReportManager::trackLockedAnalysis(static_cast<int>(a->id()));
+		}
 
 		//The form is instantiated by the QML delegate a few event-loop passes from now: wait for
 		//it (bounded) so the identity reports the live multiDataSetAwareness - decided by the

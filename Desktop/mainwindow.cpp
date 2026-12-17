@@ -1505,6 +1505,8 @@ void MainWindow::_startWaitingEventIfAnalysesStillFinished()
 			a->setErrorInResults(fq(tr("Validation error: %1").arg(a->form()->getError(true))));
 		if (_batchRunning)
 		{
+			if (a->isReport())
+				_batchResult.addWarning(tr("%1: frozen report was not re-run with the new batch data.").arg(tq(a->title())));
 			const auto errorCount = _batchResult.errors.size();
 			_batchResult.collect(a->results(), tq(a->title()));
 			if (a->status() != Analysis::Complete && !a->isReport() && _batchResult.errors.size() == errorCount)

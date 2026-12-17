@@ -139,6 +139,10 @@ void RCommander::checkRCode(const QString &code)
 
 void RCommander::rCodeReturned(const QString & result, int, bool)
 {
+	// Ignore replies from other callers sharing the RCmdEngine (e.g. Autostat Report).
+	if (!running())
+		return;
+
 	appendToOutput(result);
 
 	setRunning(false);
@@ -146,6 +150,10 @@ void RCommander::rCodeReturned(const QString & result, int, bool)
 
 void RCommander::rCodeReturnedLog(const QString & log, bool)
 {
+	// Ignore logs from other callers sharing the RCmdEngine (e.g. Autostat Report).
+	if (!running())
+		return;
+
 	static const QString beginMarker = "@@@JASP_BATCH_RESULT@@@";
 	static const QString endMarker	 = "@@@JASP_BATCH_RESULT_END@@@";
 

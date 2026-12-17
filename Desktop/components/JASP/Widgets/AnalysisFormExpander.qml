@@ -420,7 +420,7 @@ DropArea
 						width:				height
 						iconSource:			jaspTheme.iconPath + "/autostatreport.svg"
 						enabled:			expanderButton.expanded
-						visible:			preferencesModel.autostatReportEnabled && myForm && myAnalysisId >= 0 ? (!myForm.isAnnotated && autostatreportManager.hasScriptForAnalysis(myAnalysisId)) : false
+						visible:			preferencesModel.autostatReportEnabled && myForm && myAnalysisId >= 0 ? (autostatreportManager.scriptsRevision >= 0 && !myForm.isAnnotated && autostatreportManager.hasScriptForAnalysis(myAnalysisId)) : false
 						onClicked:			autostatreportManager.runAnalysis(myAnalysisId)
 						toolTip:			qsTr("Generate an Autostat Report")
 						radius:				height

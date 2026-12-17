@@ -94,6 +94,11 @@ Analysis::Analysis(size_t id, Analysis * duplicateMe)
 {
 	_filter = duplicateMe->_filter;
 
+	// Only preserve the read-only form lock when duplicating a frozen report —
+	// never when duplicating a normal analysis temporarily locked via lockForm.
+	if (_isReport)
+		_isAnnotated = duplicateMe->_isAnnotated;
+
 	initAnalysis();
 }
 
