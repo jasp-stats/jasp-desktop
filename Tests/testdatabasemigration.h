@@ -33,4 +33,6 @@ private slots:
 	// cells of date/datetime columns (##days## / #seconds#), leaving everything else untouched.
 	void migrateCellsToSelfDescribing_quotesStringsAndMarksDates();
 	void migrateCellsToSelfDescribing_isIdempotent();
+	void rowCountTracksColumnValueWrites();
+	void legacyWideTableCanBeDropped();
 };

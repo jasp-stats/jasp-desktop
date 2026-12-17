@@ -22,7 +22,8 @@ CREATE TABLE DataSets (
 	invalidated			INT NULL,
 	error				TEXT NULL, 
 	defaultInputFilter	INT NULL,
-	constructorJson		TEXT NULL
+	constructorJson		TEXT NULL,
+	rowCount		INT DEFAULT 0
 );
 
 CREATE TABLE Filters ( 

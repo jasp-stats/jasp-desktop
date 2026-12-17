@@ -30,6 +30,11 @@
 #include <locale>
 #include <ranges>
 #include "log.h"
+#include <algorithm>
+#include <sstream>
+#include <vector>
+#include <cstring>
+#include <cstdint>
 
 DatabaseInterface * DatabaseInterface::_singleton	= nullptr;
 
@@ -135,12 +140,28 @@ const std::string DatabaseInterface::_dbConstructionSql =
 #include "internalDbDefinition.h"
 ;
 
+std::string DatabaseInterface::valuesTableName(int dataSetId) const
+{
+	return "DataSet_" + std::to_string(dataSetId) + "_Values";
+}
+
+std::string DatabaseInterface::filterValuesTableName(int dataSetId) const
+{
+	return "DataSet_" + std::to_string(dataSetId) + "_FilterValues";
+}
+
 const std::string DatabaseInterface::_dbIndexesSql =
 #include "createIndexes.h"
 ;
 
 void DatabaseInterface::upgradeDBFromVersion(Version originalVersion)
 {
+	//Storage v2: the stamp tells whether the cells in this database predate the self-describing
+	//spellings. It must be read *before* the upgrade runs: the value/block migration triggered by
+	//_upgradeDBStatements reads those cells and has to know whether a legacy string "#123#" is a
+	//string (legacy) or a datetime-seconds marker (v2). See the note below.
+	_legacyCellReading = _storageVersion() < 2;
+
 	transactionWriteBegin();
 
 	try
@@ -168,8 +189,6 @@ void DatabaseInterface::upgradeDBFromVersion(Version originalVersion)
 	//already-re-encoded one - the stamp travels inside the sqlite file and is exact. The reader
 	//honors the flag until the one-time re-encode is done: Workspace::dbLoad re-encodes every
 	//loaded column after its first (legacy) read and stamps the database via storageCellsUpgraded.
-	_legacyCellReading = _storageVersion() < 2;
-
 	if(_legacyCellReading)
 		Log::log() << "Database predates the self-describing cells: reading its values without marker interpretation until the one-time re-encode." << std::endl;
 }
@@ -312,6 +331,12 @@ void DatabaseInterface::_upgradeDBStatements(Version originalVersion)
 		runStatements("ALTER TABLE DataSets ADD COLUMN csvDelimiter INT DEFAULT 0;");
 	if(!tableHasColumn("DataSets", "importLocale"))
 		runStatements("ALTER TABLE DataSets ADD COLUMN importLocale TEXT DEFAULT \"\";");
+	// --- Value-table schema -------------------------------------------------
+	if(!tableHasColumn("DataSets", "rowCount"))
+		runStatements("ALTER TABLE DataSets ADD COLUMN rowCount INT DEFAULT 0;");
+
+	_migrateToValueSchema();
+	_migrateToColumnBlocks();
 
 	//Per-column display width the user dragged in the data view (presentation state, not data:
 	//so also not tied to a version, just an existence check like the columns above). NULL/-1 = auto width.
@@ -375,32 +400,40 @@ int DatabaseInterface::dataSetInsert(const std::string & dataFilePath, long data
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
 	{
 		sqlite3_bind_text(stmt, 1, dataFilePath.c_str(),	dataFilePath.length(),		SQLITE_TRANSIENT);
-		sqlite3_bind_int64(stmt,	2, dataFileTimestamp);
+		sqlite3_bind_int64(stmt,2, dataFileTimestamp);
 		sqlite3_bind_text(stmt, 3, description.c_str(),		description.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 4, databaseJson.c_str(),	databaseJson.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 5, emptyValuesJson.c_str(), emptyValuesJson.length(),	SQLITE_TRANSIENT);
 		sqlite3_bind_int(stmt,	6, dataSynch);
 		sqlite3_bind_int(stmt,	7, csvDelimiter);
 		sqlite3_bind_text(stmt, 8, importLocale.c_str(),	importLocale.length(),		SQLITE_TRANSIENT);
-
 	};
 
 	transactionWriteBegin();
 	int id = -1;
 	try
 	{
-		id = runStatementsId("INSERT INTO DataSets (dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, dataFileSynch, csvDelimiter, importLocale) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;", prepare);
+		id = runStatementsId(
+			"INSERT INTO DataSets (dataFilePath, dataFileTimestamp, description, databaseJson, emptyValuesJson, "
+			"dataFileSynch, csvDelimiter, importLocale, rowCount) "
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING id;", prepare);
 
-		if(tableExists(dataSetName(id)))
-			throw std::runtime_error("Table '" + dataSetName(id) + "' already exists!");
-		else
-			Log::log() << "Creating table " << dataSetName(id) << std::endl;
-		runStatements("CREATE TABLE " + dataSetName(id) + " (rowNumber INTEGER PRIMARY KEY);"); // Can be overwritten through dataSetCreateTable
+		if(id <= 0)
+			throw std::runtime_error("dataSetInsert: could not insert a new DataSets row.");
+
+		// New datasets only get the block tables; the legacy value tables
+		// (DataSet_<id>_Values / _FilterValues) are created on demand by _migrateToValueSchema()
+		// while converting an old wide-table file and are dropped once the migration finished.
+		runStatements("CREATE TABLE " + columnBlocksTableName(id) +
+			" (columnId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL, "
+			"  dbls BLOB, ints BLOB, strs BLOB, marks BLOB, PRIMARY KEY (columnId, blockNo)) WITHOUT ROWID;");
+
+		runStatements("CREATE TABLE " + filterBlocksTableName(id) +
+			" (filterId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL, bits BLOB, "
+			"  PRIMARY KEY (filterId, blockNo)) WITHOUT ROWID;");
 	}
 	catch(const std::exception &)
 	{
-		//A failure here must not leave the write transaction open (->_transactionWriteDepth leak) nor an
-		//orphan DataSets row behind. Clean up the partial row/table, unwind the transaction, and rethrow.
 		if(id > 0)
 		{
 			try { dataSetDelete(id); } catch(...) {}
@@ -526,7 +559,7 @@ int DatabaseInterface::dataSetColCount(int dataSetId)
 int DatabaseInterface::dataSetRowCount(int dataSetId)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetRowCount);
-	return singleton()->runStatementsId("SELECT COUNT(*) FROM DataSet_"+std::to_string(dataSetId));
+	return singleton()->runStatementsId("SELECT rowCount FROM DataSets WHERE id="+std::to_string(dataSetId));
 }
 
 void DatabaseInterface::dataSetSetRowCount(int dataSetId, size_t rowCount)
@@ -534,45 +567,673 @@ void DatabaseInterface::dataSetSetRowCount(int dataSetId, size_t rowCount)
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetSetRowCount);
 	transactionWriteBegin();
 
-	int curCount = dataSetRowCount(dataSetId);
+	const int64_t curCount = dataSetRowCount(dataSetId);
 
-	const std::string DS = dataSetName(dataSetId);
-
-	if(rowCount >= curCount)
+	runStatements("UPDATE DataSets SET rowCount=? WHERE id=?;", [&](sqlite3_stmt *stmt)
 	{
-		const std::string & insertDefaultVals = "INSERT INTO "+DS+" DEFAULT VALUES;";
+		sqlite3_bind_int64(stmt, 1, (int64_t)rowCount);
+		sqlite3_bind_int(stmt,   2, dataSetId);
+	});
 
-		_runStatementsRepeatedly(insertDefaultVals, 
-			[&](bindParametersType ** bindParam, size_t row)
-			{ 
-				(*bindParam) = nullptr; 
-				return curCount + row < rowCount; 
-			});
+	if((int64_t)rowCount < curCount)
+	{
+		_truncateBlocks(dataSetId, rowCount);
+
+		// Legacy value tables, if a migration is still in progress in this session.
+		if(tableExists(valuesTableName(dataSetId)))
+			runStatements("DELETE FROM " + valuesTableName(dataSetId) +
+						  " WHERE rowNumber > " + std::to_string(rowCount) + ";");
+		if(tableExists(filterValuesTableName(dataSetId)))
+			runStatements("DELETE FROM " + filterValuesTableName(dataSetId) +
+						  " WHERE rowNumber > " + std::to_string(rowCount) + ";");
 	}
-	else
-		runStatements("DELETE FROM "+DS+" WHERE rowNumber > " + std::to_string(rowCount) + ";");
-	
+
 	transactionWriteEnd();
 }
 
-void DatabaseInterface::filterClear(int id)
+void DatabaseInterface::_ensureRowCountAtLeast(int dataSetId, size_t rowCount)
 {
-	JASPTIMER_SCOPE(DatabaseInterface::filterClear);
-	int dataSet = filterGetDataSetId(id);
+	if(dataSetId < 1 || rowCount == 0)
+		return;
 
-	runStatements("UPDATE " + dataSetName(dataSet) + " SET " + filterTableName(id) + " = 1;");
+	runStatements("UPDATE DataSets SET rowCount=? WHERE id=? AND COALESCE(rowCount, 0)<?;",
+		[&](sqlite3_stmt *stmt)
+		{
+			sqlite3_bind_int64(stmt, 1, (int64_t)rowCount);
+			sqlite3_bind_int(stmt,   2, dataSetId);
+			sqlite3_bind_int64(stmt, 3, (int64_t)rowCount);
+		});
 }
 
-void DatabaseInterface::filterDelete(int filterIndex)
+
+static void put32(std::vector<char> & b, size_t off, uint32_t v)
+{
+	b[off]   = char( v        & 255);
+	b[off+1] = char((v >>  8) & 255);
+	b[off+2] = char((v >> 16) & 255);
+	b[off+3] = char((v >> 24) & 255);
+}
+
+static uint32_t get32(const unsigned char * b, size_t off)
+{
+	return uint32_t(b[off]) | (uint32_t(b[off+1]) << 8) | (uint32_t(b[off+2]) << 16) | (uint32_t(b[off+3]) << 24);
+}
+
+static void encodeStrings(const stringvec & strs, size_t start, size_t n, std::vector<char> & out)
+{
+	out.clear();
+	size_t total = 0;
+	for(size_t i = 0; i < n; i++)
+	{
+		const std::string & s = (start + i < strs.size()) ? strs[start + i] : std::string();
+		total += 4 + s.size();
+	}
+	out.resize(total);
+	size_t off = 0;
+	for(size_t i = 0; i < n; i++)
+	{
+		const std::string & s = (start + i < strs.size()) ? strs[start + i] : std::string();
+		put32(out, off, uint32_t(s.size()));
+		off += 4;
+		if(!s.empty())
+			std::memcpy(out.data() + off, s.data(), s.size());
+		off += s.size();
+	}
+}
+
+static void decodeStrings(const unsigned char * p, int bytes, size_t start, size_t n, stringvec & strs)
+{
+	size_t off = 0;
+	for(size_t i = 0; i < n; i++)
+	{
+		if(off + 4 > size_t(bytes))
+			return;
+		const uint32_t len = get32(p, off);
+		off += 4;
+		if(off + len > size_t(bytes))
+			return;
+		strs[start + i].assign((const char *)p + off, len);
+		off += len;
+	}
+}
+
+///Storage-v2 contract (locale-change scenario): a text cell of a numeric (unlabeled, non-text) column
+///whose content parses as a C-locale double reads back as that double. The wide-table format needed
+///quoting for this; in a block the text array holds strings next to the doubles, so fold it here.
+static inline bool columnTypeStoresNumbers(columnType t)
+{
+	return t == columnType::scale || t == columnType::ordinal || t == columnType::currency
+		|| t == columnType::date  || t == columnType::datetime;
+}
+
+static void foldNumericStringsInBlock(doublevec & dbls, stringvec & strs, size_t base, int n)
+{
+	for(int i = 0; i < n && base + i < dbls.size() && base + i < strs.size(); i++)
+	{
+		if(!std::isnan(dbls[base + i]) || strs[base + i].empty())
+			continue;
+
+		double dbl = EmptyValues::missingValueDouble;
+
+		if(ColumnUtils::getDoubleValue(strs[base + i], dbl, false) && !std::isnan(dbl))
+		{
+			dbls[base + i] = dbl;
+			strs[base + i].clear();
+		}
+	}
+}
+
+std::string DatabaseInterface::columnBlocksTableName(int dataSetId) const
+{
+	return "DataSet_" + std::to_string(dataSetId) + "_ColumnBlocks";
+}
+
+std::string DatabaseInterface::filterBlocksTableName(int dataSetId) const
+{
+	return "DataSet_" + std::to_string(dataSetId) + "_FilterBlocks";
+}
+
+void DatabaseInterface::_writeColumnBlocks(int dataSetId, Column * column, size_t rows)
+{
+	const std::string table = columnBlocksTableName(dataSetId);
+	runStatements("DELETE FROM " + table + " WHERE columnId=?;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, column->id()); });
+
+	const bool labels = column->hasLabels();
+	const bool text   = column->type() == columnType::nominalText;
+	bool includeStrs  = false;
+	if(!labels && !text)
+		for(size_t r = 0; r < rows && !includeStrs; r++)
+			if(r < column->strs().size() && !column->strs()[r].empty())
+				includeStrs = true;
+
+	const size_t blocks = (rows + BLOCK_ROWS - 1) / BLOCK_ROWS;
+	size_t blockNo = 0;
+	int    n       = 0;
+	std::vector<double> dbl;
+	std::vector<int>    ints;
+	std::vector<char>   str;
+	std::vector<unsigned char> marks;
+
+	bindParametersType bind = [&](sqlite3_stmt * stmt)
+	{
+		sqlite3_bind_int(stmt, 1, column->id());
+		sqlite3_bind_int(stmt, 2, (int)(blockNo - 1));	// factory already advanced blockNo
+		sqlite3_bind_int(stmt, 3, n);
+		if(!dbl.empty())	sqlite3_bind_blob(stmt, 4, dbl.data(), (int)(dbl.size() * sizeof(double)), SQLITE_TRANSIENT);
+		else			sqlite3_bind_null(stmt, 4);
+		if(!ints.empty())	sqlite3_bind_blob(stmt, 5, ints.data(), (int)(ints.size() * sizeof(int)), SQLITE_TRANSIENT);
+		else			sqlite3_bind_null(stmt, 5);
+		if(!str.empty())	sqlite3_bind_blob(stmt, 6, str.data(), (int)str.size(), SQLITE_TRANSIENT);
+		else			sqlite3_bind_null(stmt, 6);
+		if(!marks.empty())	sqlite3_bind_blob(stmt, 7, marks.data(), (int)marks.size(), SQLITE_TRANSIENT);
+		else				sqlite3_bind_null(stmt, 7);
+	};
+
+	_runStatementsRepeatedly(
+		"INSERT INTO " + table + " (columnId, blockNo, n, dbls, ints, strs, marks) VALUES (?, ?, ?, ?, ?, ?, ?);",
+		[&](bindParametersType ** bp, size_t)
+		{
+			if(blockNo >= blocks)
+				return false;
+			n = (int)std::min<size_t>(BLOCK_ROWS, rows - blockNo * BLOCK_ROWS);
+			dbl.clear(); ints.clear(); str.clear(); marks.clear();
+			if(labels)
+			{
+				ints.resize(n);
+				for(int i = 0; i < n; i++)
+					ints[i] = (blockNo * BLOCK_ROWS + i < column->ints().size()) ? column->ints()[blockNo * BLOCK_ROWS + i] : EmptyValues::missingValueInteger;
+			}
+			else if(text)
+				encodeStrings(column->strs(), blockNo * BLOCK_ROWS, n, str);
+			else
+			{
+				dbl.resize(n);
+				bool anyDbl = false;
+				for(int i = 0; i < n; i++)
+				{
+					const size_t r = blockNo * BLOCK_ROWS + i;
+					dbl[i] = r < column->dbls().size() ? column->dbls()[r] : EmptyValues::missingValueDouble;
+					if(!std::isnan(dbl[i]))
+						anyDbl = true;
+				}
+				if(!anyDbl)
+					dbl.clear();	// text-only block: don't spend 8 bytes/row on an all-missing double array
+				if(!dbl.empty())
+				{
+					//Storage v2: keep each row's ValueMarker (Days/Seconds) next to the block, only when
+					//something other than Plain actually occurs.
+					marks.resize(n);
+					bool anyMark = false;
+					for(int i = 0; i < n; i++)
+					{
+						const size_t r = blockNo * BLOCK_ROWS + i;
+						const ValueMarker m = r < column->markers().size() ? column->markers()[r] : ValueMarker::Plain;
+						marks[i] = (unsigned char)m;
+						if(m != ValueMarker::Plain)
+							anyMark = true;
+					}
+					if(!anyMark)
+						marks.clear();
+				}
+				if(includeStrs)
+					encodeStrings(column->strs(), blockNo * BLOCK_ROWS, n, str);
+			}
+			*bp = &bind;
+			blockNo++;
+			return true;
+		});
+}
+
+void DatabaseInterface::_writeColumnBlocks(int dataSetId, int columnId, bool hasLabels, bool text, bool includeStrs,
+										   const intvec & ints, const doublevec & dbls, const stringvec & strs, const std::vector<ValueMarker> & markers, size_t rows)
+{
+	const std::string table = columnBlocksTableName(dataSetId);
+	runStatements("DELETE FROM " + table + " WHERE columnId=?;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, columnId); });
+
+	const size_t blocks = (rows + BLOCK_ROWS - 1) / BLOCK_ROWS;
+	size_t blockNo = 0;
+	int    n       = 0;
+	std::vector<double> dbl;
+	std::vector<int>    intBlock;
+	std::vector<char>   str;
+	std::vector<unsigned char> marks;
+
+	bindParametersType bind = [&](sqlite3_stmt * stmt)
+	{
+		sqlite3_bind_int(stmt, 1, columnId);
+		sqlite3_bind_int(stmt, 2, (int)(blockNo - 1));	// factory already advanced blockNo
+		sqlite3_bind_int(stmt, 3, n);
+		if(!dbl.empty())	sqlite3_bind_blob(stmt, 4, dbl.data(), (int)(dbl.size() * sizeof(double)), SQLITE_TRANSIENT);
+		else			sqlite3_bind_null(stmt, 4);
+		if(!intBlock.empty())	sqlite3_bind_blob(stmt, 5, intBlock.data(), (int)(intBlock.size() * sizeof(int)), SQLITE_TRANSIENT);
+		else					sqlite3_bind_null(stmt, 5);
+		if(!str.empty())	sqlite3_bind_blob(stmt, 6, str.data(), (int)str.size(), SQLITE_TRANSIENT);
+		else			sqlite3_bind_null(stmt, 6);
+		if(!marks.empty())	sqlite3_bind_blob(stmt, 7, marks.data(), (int)marks.size(), SQLITE_TRANSIENT);
+		else				sqlite3_bind_null(stmt, 7);
+	};
+
+	_runStatementsRepeatedly(
+		"INSERT INTO " + table + " (columnId, blockNo, n, dbls, ints, strs, marks) VALUES (?, ?, ?, ?, ?, ?, ?);",
+		[&](bindParametersType ** bp, size_t)
+		{
+			if(blockNo >= blocks)
+				return false;
+			n = (int)std::min<size_t>(BLOCK_ROWS, rows - blockNo * BLOCK_ROWS);
+			dbl.clear(); intBlock.clear(); str.clear(); marks.clear();
+			if(hasLabels)
+			{
+				intBlock.resize(n);
+				for(int i = 0; i < n; i++)
+				{
+					const size_t r = blockNo * BLOCK_ROWS + i;
+					intBlock[i] = r < ints.size() ? ints[r] : EmptyValues::missingValueInteger;
+				}
+			}
+			else if(text)
+				encodeStrings(strs, blockNo * BLOCK_ROWS, n, str);
+			else
+			{
+				dbl.resize(n);
+				bool anyDbl = false;
+				for(int i = 0; i < n; i++)
+				{
+					const size_t r = blockNo * BLOCK_ROWS + i;
+					dbl[i] = r < dbls.size() ? dbls[r] : EmptyValues::missingValueDouble;
+					if(!std::isnan(dbl[i]))
+						anyDbl = true;
+				}
+				if(!anyDbl)
+					dbl.clear();	// text-only block: don't spend 8 bytes/row on an all-missing double array
+				if(!dbl.empty())
+				{
+					marks.resize(n);
+					bool anyMark = false;
+					for(int i = 0; i < n; i++)
+					{
+						const size_t r = blockNo * BLOCK_ROWS + i;
+						const ValueMarker m = r < markers.size() ? markers[r] : ValueMarker::Plain;
+						marks[i] = (unsigned char)m;
+						if(m != ValueMarker::Plain)
+							anyMark = true;
+					}
+					if(!anyMark)
+						marks.clear();
+				}
+				if(includeStrs)
+					encodeStrings(strs, blockNo * BLOCK_ROWS, n, str);
+			}
+			*bp = &bind;
+			blockNo++;
+			return true;
+		});
+}
+
+void DatabaseInterface::_readColumnBlocks(int dataSetId, Column * column, size_t rows)
+{
+	column->setRowCount(rows);
+
+	const bool labels = column->hasLabels();
+	const bool text   = column->type() == columnType::nominalText;
+
+	if(labels)
+		column->_ints.assign(rows, EmptyValues::missingValueInteger);
+	else if(text)
+	{
+		column->_strs.assign(rows, "");
+		column->_dbls.assign(rows, EmptyValues::missingValueDouble);
+	}
+	else
+	{
+		column->_dbls.assign(rows, EmptyValues::missingValueDouble);
+		column->_strs.assign(rows, "");
+	}
+	column->_markers.assign(rows, ValueMarker::Plain);
+
+	runStatements(
+		"SELECT blockNo, n, dbls, ints, strs, marks FROM " + columnBlocksTableName(dataSetId) +
+		" WHERE columnId=? AND blockNo<? ORDER BY blockNo;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, column->id()); sqlite3_bind_int64(stmt, 2, (int64_t)((rows + BLOCK_ROWS - 1) / BLOCK_ROWS)); },
+		[&](size_t, sqlite3_stmt * stmt)
+		{
+			const size_t blockNo = (size_t)sqlite3_column_int(stmt, 0);
+			const int    n       = sqlite3_column_int(stmt, 1);
+			const size_t base    = blockNo * BLOCK_ROWS;
+			if(base >= rows || n <= 0)
+				return;
+
+			if(labels)
+			{
+				const int * iv = (const int *)sqlite3_column_blob(stmt, 3);
+				if(!iv) return;
+				for(int i = 0; i < n && base + i < rows; i++)
+					column->_ints[base + i] = iv[i];
+			}
+			else if(text)
+			{
+				const unsigned char * s = (const unsigned char *)sqlite3_column_blob(stmt, 4);
+				if(!s) return;
+				decodeStrings(s, sqlite3_column_bytes(stmt, 4), base, std::min<size_t>(n, rows - base), column->_strs);
+			}
+			else
+			{
+				const double * d = (const double *)sqlite3_column_blob(stmt, 2);
+				if(d)
+					for(int i = 0; i < n && base + i < rows; i++)
+						column->_dbls[base + i] = d[i];
+				const unsigned char * s = (const unsigned char *)sqlite3_column_blob(stmt, 4);
+				if(s)
+				{
+					decodeStrings(s, sqlite3_column_bytes(stmt, 4), base, std::min<size_t>(n, rows - base), column->_strs);
+					if(columnTypeStoresNumbers(column->type()))
+						foldNumericStringsInBlock(column->_dbls, column->_strs, base, n);
+				}
+				const unsigned char * m = (const unsigned char *)sqlite3_column_blob(stmt, 5);
+				if(m)
+					for(int i = 0; i < n && base + i < rows; i++)
+						column->_markers[base + i] = ValueMarker(m[i]);
+			}
+		});
+}
+
+
+void DatabaseInterface::_setColumnBlockValue(int dataSetId, int columnId, size_t row, bool hasLabels, bool text, int valueInt, double valueDbl, const std::string & valueStr, ValueMarker marker)
+{
+	const size_t blockNo = row / BLOCK_ROWS;
+	const size_t off     = row % BLOCK_ROWS;
+	const size_t rows    = (size_t)std::max(0, dataSetRowCount(dataSetId));
+	const int    n       = (int)std::min<size_t>(BLOCK_ROWS, rows - blockNo * BLOCK_ROWS);
+	if(n <= 0 || off >= (size_t)n)
+		return;
+
+	std::vector<double> dbl(n, EmptyValues::missingValueDouble);
+	std::vector<int>    ints(n, EmptyValues::missingValueInteger);
+	std::vector<char>   str;
+	std::vector<std::string> strs(n);
+	std::vector<unsigned char> marks(n, 0);
+
+	runStatements("SELECT n, dbls, ints, strs, marks FROM " + columnBlocksTableName(dataSetId) + " WHERE columnId=? AND blockNo=?;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, columnId); sqlite3_bind_int(stmt, 2, (int)blockNo); },
+		[&](size_t, sqlite3_stmt * stmt)
+		{
+			const double * d = (const double *)sqlite3_column_blob(stmt, 1);
+			const int    * iv = (const int *)sqlite3_column_blob(stmt, 2);
+			const unsigned char * s = (const unsigned char *)sqlite3_column_blob(stmt, 3);
+			const unsigned char * m = (const unsigned char *)sqlite3_column_blob(stmt, 4);
+			if(d)  for(int i = 0; i < n; i++) dbl[i] = d[i];
+			if(iv) for(int i = 0; i < n; i++) ints[i] = iv[i];
+			if(s)  decodeStrings(s, sqlite3_column_bytes(stmt, 3), 0, n, strs);
+			if(m)  for(int i = 0; i < n; i++) marks[i] = m[i];
+		});
+
+	if(hasLabels)
+		ints[off] = valueInt;
+	else if(text)
+		strs[off] = valueStr;
+	else
+	{
+		if(!std::isnan(valueDbl))
+		{
+			dbl[off]   = valueDbl;
+			strs[off].clear();
+			marks[off] = (unsigned char)marker;
+		}
+		else
+		{
+			dbl[off]   = EmptyValues::missingValueDouble;
+			strs[off]  = valueStr;
+			marks[off] = 0;
+		}
+	}
+
+	bool anyText = false;
+	if(!hasLabels)
+		for(const std::string & s : strs)
+			if(!s.empty()) { anyText = true; break; }
+	if(anyText)
+		encodeStrings(strs, 0, n, str);
+
+	bool anyMark = false;
+	if(!hasLabels && !text)
+		for(unsigned char m : marks)
+			if(m != 0) { anyMark = true; break; }
+
+	runStatements("INSERT OR REPLACE INTO " + columnBlocksTableName(dataSetId) +
+		" (columnId, blockNo, n, dbls, ints, strs, marks) VALUES (?, ?, ?, ?, ?, ?, ?);",
+		[&](sqlite3_stmt * stmt)
+		{
+			sqlite3_bind_int(stmt, 1, columnId);
+			sqlite3_bind_int(stmt, 2, (int)blockNo);
+			sqlite3_bind_int(stmt, 3, n);
+			if(hasLabels || text)	sqlite3_bind_null(stmt, 4);
+			else					sqlite3_bind_blob(stmt, 4, dbl.data(), (int)(dbl.size() * sizeof(double)), SQLITE_TRANSIENT);
+			if(hasLabels)			sqlite3_bind_blob(stmt, 5, ints.data(), (int)(ints.size() * sizeof(int)), SQLITE_TRANSIENT);
+			else					sqlite3_bind_null(stmt, 5);
+			if(anyText)				sqlite3_bind_blob(stmt, 6, str.data(), (int)str.size(), SQLITE_TRANSIENT);
+			else					sqlite3_bind_null(stmt, 6);
+			if(anyMark)				sqlite3_bind_blob(stmt, 7, marks.data(), (int)marks.size(), SQLITE_TRANSIENT);
+			else					sqlite3_bind_null(stmt, 7);
+		});
+}
+
+void DatabaseInterface::_writeFilterBlocks(int dataSetId, int filterId, const boolvec & values, size_t rows)
+{
+	const std::string table = filterBlocksTableName(dataSetId);
+	runStatements("DELETE FROM " + table + " WHERE filterId=?;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, filterId); });
+
+	const size_t blocks = (rows + BLOCK_ROWS - 1) / BLOCK_ROWS;
+	size_t blockNo = 0;
+	int    n       = 0;
+	std::vector<unsigned char> bits;
+
+	bindParametersType bind = [&](sqlite3_stmt * stmt)
+	{
+		sqlite3_bind_int(stmt, 1, filterId);
+		sqlite3_bind_int(stmt, 2, (int)(blockNo - 1));	// factory already advanced blockNo
+		sqlite3_bind_int(stmt, 3, n);
+		sqlite3_bind_blob(stmt, 4, bits.data(), (int)bits.size(), SQLITE_TRANSIENT);
+	};
+
+	_runStatementsRepeatedly(
+		"INSERT INTO " + table + " (filterId, blockNo, n, bits) VALUES (?, ?, ?, ?);",
+		[&](bindParametersType ** bp, size_t)
+		{
+			while(blockNo < blocks)
+			{
+				n = (int)std::min<size_t>(BLOCK_ROWS, rows - blockNo * BLOCK_ROWS);
+				bits.assign((n + 7) / 8, 0);
+				bool anyFalse = false;
+				for(int i = 0; i < n; i++)
+				{
+					const size_t r = blockNo * BLOCK_ROWS + i;
+					const bool   v = r < values.size() ? values[r] : true;
+					if(v)	bits[i / 8] |= (unsigned char)(1u << (i % 8));
+					else	anyFalse = true;
+				}
+				if(anyFalse)
+				{
+					*bp = &bind;
+					blockNo++;
+					return true;
+				}
+				blockNo++;
+			}
+			return false;
+		});
+}
+
+void DatabaseInterface::_readFilterBlocks(int dataSetId, int filterId, boolvec & values, size_t rows)
+{
+	values.assign(rows, true);
+	runStatements(
+		"SELECT blockNo, n, bits FROM " + filterBlocksTableName(dataSetId) +
+		" WHERE filterId=? AND blockNo<? ORDER BY blockNo;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, filterId); sqlite3_bind_int64(stmt, 2, (int64_t)((rows + BLOCK_ROWS - 1) / BLOCK_ROWS)); },
+		[&](size_t, sqlite3_stmt * stmt)
+		{
+			const size_t blockNo = (size_t)sqlite3_column_int(stmt, 0);
+			const int    n       = sqlite3_column_int(stmt, 1);
+			const unsigned char * bits = (const unsigned char *)sqlite3_column_blob(stmt, 2);
+			if(!bits) return;
+			const size_t base = blockNo * BLOCK_ROWS;
+			for(int i = 0; i < n && base + i < rows; i++)
+				values[base + i] = (bits[i / 8] >> (i % 8)) & 1;
+		});
+}
+
+void DatabaseInterface::_clearBlocks(int dataSetId)
+{
+	runStatements("DELETE FROM " + columnBlocksTableName(dataSetId) + ";");
+	runStatements("DELETE FROM " + filterBlocksTableName(dataSetId) + ";");
+}
+
+void DatabaseInterface::_dropBlocks(int dataSetId)
+{
+	runStatements("DROP TABLE IF EXISTS " + columnBlocksTableName(dataSetId) + ";");
+	runStatements("DROP TABLE IF EXISTS " + filterBlocksTableName(dataSetId) + ";");
+}
+
+void DatabaseInterface::_truncateBlocks(int dataSetId, size_t newRows)
+{
+	if(newRows == 0)
+	{
+		_clearBlocks(dataSetId);
+		return;
+	}
+
+	const size_t boundaryBlock = newRows / BLOCK_ROWS;
+	const size_t boundaryN     = newRows % BLOCK_ROWS;
+
+	runStatements("DELETE FROM " + columnBlocksTableName(dataSetId) + " WHERE blockNo > " + std::to_string(boundaryBlock) + ";");
+	runStatements("DELETE FROM " + filterBlocksTableName(dataSetId) + " WHERE blockNo > " + std::to_string(boundaryBlock) + ";");
+	if(boundaryN == 0)
+	{
+		runStatements("DELETE FROM " + columnBlocksTableName(dataSetId) + " WHERE blockNo = " + std::to_string(boundaryBlock) + ";");
+		runStatements("DELETE FROM " + filterBlocksTableName(dataSetId) + " WHERE blockNo = " + std::to_string(boundaryBlock) + ";");
+		return;
+	}
+
+	intset colIds;
+	runStatements("SELECT id FROM Columns WHERE dataSet=? ORDER BY colIdx;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, dataSetId); },
+		[&](size_t, sqlite3_stmt * stmt){ colIds.insert(sqlite3_column_int(stmt, 0)); });
+
+	for(int columnId : colIds)
+	{
+		std::vector<double> dbl;
+		std::vector<int>    ints;
+		std::vector<char>   str;
+		int n = -1;
+		runStatements("SELECT n, dbls, ints, strs FROM " + columnBlocksTableName(dataSetId) + " WHERE columnId=? AND blockNo=?;",
+			[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, columnId); sqlite3_bind_int(stmt, 2, (int)boundaryBlock); },
+			[&](size_t, sqlite3_stmt * stmt)
+			{
+				n = sqlite3_column_int(stmt, 0);
+				const double * d = (const double *)sqlite3_column_blob(stmt, 1);
+				const int    * iv = (const int *)sqlite3_column_blob(stmt, 2);
+				const unsigned char * s = (const unsigned char *)sqlite3_column_blob(stmt, 3);
+				if(d) dbl.assign(d, d + n);
+				if(iv) ints.assign(iv, iv + n);
+				if(s)
+				{
+					stringvec tmp(n);
+					decodeStrings(s, sqlite3_column_bytes(stmt, 3), 0, n, tmp);
+					encodeStrings(tmp, 0, n, str);
+				}
+			});
+		if(n <= 0)
+			continue;
+		const int newN = (int)std::min<size_t>(boundaryN, n);
+		if(!dbl.empty())	dbl.resize(newN);
+		if(!ints.empty())	ints.resize(newN);
+		if(!str.empty())
+		{
+			stringvec dec(n);
+			decodeStrings((const unsigned char *)str.data(), (int)str.size(), 0, n, dec);
+			dec.resize(newN);
+			encodeStrings(dec, 0, newN, str);
+		}
+
+		runStatements("INSERT OR REPLACE INTO " + columnBlocksTableName(dataSetId) +
+			" (columnId, blockNo, n, dbls, ints, strs) VALUES (?, ?, ?, ?, ?, ?);",
+			[&](sqlite3_stmt * stmt)
+			{
+				sqlite3_bind_int(stmt, 1, columnId);
+				sqlite3_bind_int(stmt, 2, (int)boundaryBlock);
+				sqlite3_bind_int(stmt, 3, newN);
+				if(!dbl.empty())	sqlite3_bind_blob(stmt, 4, dbl.data(), (int)(dbl.size() * sizeof(double)), SQLITE_TRANSIENT); else sqlite3_bind_null(stmt, 4);
+				if(!ints.empty())	sqlite3_bind_blob(stmt, 5, ints.data(), (int)(ints.size() * sizeof(int)), SQLITE_TRANSIENT); else sqlite3_bind_null(stmt, 5);
+				if(!str.empty())	sqlite3_bind_blob(stmt, 6, str.data(), (int)str.size(), SQLITE_TRANSIENT); else sqlite3_bind_null(stmt, 6);
+			});
+	}
+
+	intset filterIds;
+	runStatements("SELECT id FROM Filters WHERE dataSet=?;",
+		[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, dataSetId); },
+		[&](size_t, sqlite3_stmt * stmt){ filterIds.insert(sqlite3_column_int(stmt, 0)); });
+
+	for(int filterId : filterIds)
+	{
+		int n = -1;
+		std::vector<unsigned char> bits;
+		runStatements("SELECT n, bits FROM " + filterBlocksTableName(dataSetId) + " WHERE filterId=? AND blockNo=?;",
+			[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, filterId); sqlite3_bind_int(stmt, 2, (int)boundaryBlock); },
+			[&](size_t, sqlite3_stmt * stmt)
+			{
+				n = sqlite3_column_int(stmt, 0);
+				const unsigned char * b = (const unsigned char *)sqlite3_column_blob(stmt, 1);
+				if(b) bits.assign(b, b + sqlite3_column_bytes(stmt, 1));
+			});
+		if(n <= 0)
+			continue;
+		const int newN = (int)std::min<size_t>(boundaryN, n);
+		bits.resize((newN + 7) / 8);
+		runStatements("INSERT OR REPLACE INTO " + filterBlocksTableName(dataSetId) +
+			" (filterId, blockNo, n, bits) VALUES (?, ?, ?, ?);",
+			[&](sqlite3_stmt * stmt)
+			{
+				sqlite3_bind_int(stmt, 1, filterId);
+				sqlite3_bind_int(stmt, 2, (int)boundaryBlock);
+				sqlite3_bind_int(stmt, 3, newN);
+				sqlite3_bind_blob(stmt, 4, bits.data(), (int)bits.size(), SQLITE_TRANSIENT);
+			});
+	}
+}
+
+void DatabaseInterface::filterClear(int filterId)
+{
+	JASPTIMER_SCOPE(DatabaseInterface::filterClear);
+	const int ds = filterGetDataSetId(filterId);
+	if(ds != -1)
+	{
+		runStatements("DELETE FROM " + filterBlocksTableName(ds) + " WHERE filterId=?;",
+					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
+		if(tableExists(filterValuesTableName(ds)))
+			runStatements("DELETE FROM " + filterValuesTableName(ds) + " WHERE filterId=?;",
+					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
+	}
+}
+
+void DatabaseInterface::filterDelete(int filterId)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::filterDelete);
 	transactionWriteBegin();
 
-	int dataSetId = filterGetDataSetId(filterIndex);
+	const int ds = filterGetDataSetId(filterId);
 
-	if(dataSetId != -1)
-		runStatements("ALTER TABLE " + dataSetName(dataSetId) + " DROP COLUMN " + filterTableName(filterIndex) + ";");
-	runStatements("DELETE FROM Filters WHERE id = " + std::to_string(filterIndex) + ";");
+	if(ds != -1)
+	{
+		runStatements("DELETE FROM " + filterBlocksTableName(ds) + " WHERE filterId=?;",
+					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
+		if(tableExists(filterValuesTableName(ds)))
+			runStatements("DELETE FROM " + filterValuesTableName(ds) + " WHERE filterId=?;",
+					[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, filterId); });
+	}
+
+	runStatements("DELETE FROM Filters WHERE id = " + std::to_string(filterId) + ";");
 
 	transactionWriteEnd();
 }
@@ -593,8 +1254,9 @@ int DatabaseInterface::filterInsert(int dataSetId, const std::string & rFilter, 
 
 	transactionWriteBegin();
 	
-	int id = runStatementsId("INSERT INTO Filters (dataSet, rFilter, generatedFilter, constructorJson, constructorR, name) VALUES (?, ?, ?, ?, ?, ?) RETURNING rowid;", prepare);
-	runStatements("ALTER TABLE " + dataSetName(dataSetId) + " ADD " + filterTableName(id) +" INT NOT NULL DEFAULT 1;");
+	const int id = runStatementsId(
+				"INSERT INTO Filters (dataSet, rFilter, generatedFilter, constructorJson, constructorR, name) "
+				"VALUES (?, ?, ?, ?, ?, ?) RETURNING rowid;", prepare);
 	
 	transactionWriteEnd();
 
@@ -661,35 +1323,29 @@ std::string DatabaseInterface::filterGetName(int filterIndex)
 	return errorMsg;
 }
 
-bool DatabaseInterface::filterSelect(int filterIndex, boolvec & bools)
+bool DatabaseInterface::filterSelect(int filterId, boolvec & bools)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::filterSelect);
 	bool changed = false;
 
 	transactionReadBegin();
 
-	int dataSet = filterGetDataSetId(filterIndex);
-
-	if(dataSet != -1)
+	const int ds = filterGetDataSetId(filterId);
+	if(ds != -1)
 	{
+		const size_t rows = dataSetRowCount(ds);
+		boolvec out;
+		_readFilterBlocks(ds, filterId, out, rows);
 
-		const size_t rows = dataSetRowCount(dataSet);
+		changed = out.size() != bools.size();
+		if(!changed)
+			for(size_t r = 0; r < out.size(); r++)
+				if(out[r] != bools[r]) { changed = true; break; }
 
-		changed = changed || rows != bools.size();
-
-		bools.resize(rows);
-
-		runStatements("SELECT " + filterTableName(filterIndex) + " FROM " + dataSetName(dataSet) + " ORDER BY rowNumber;",
-		[&](sqlite3_stmt *){ }, [&](size_t row, sqlite3_stmt * stmt)
-		{
-			int val			= sqlite3_column_int(stmt, 0);
-				changed		= changed || bools[row] != bool(val);
-				bools[row]	= val;
-		});
+		bools = std::move(out);
 	}
 
 	transactionReadEnd();
-
 	return changed;
 }
 
@@ -817,33 +1473,17 @@ int DatabaseInterface::filterGetRevision(int filterIndex)
 	return runStatementsId("SELECT revision FROM Filters	WHERE id=?;", [&](sqlite3_stmt *stmt) { sqlite3_bind_int(stmt, 1, filterIndex); });
 }
 
-void DatabaseInterface::filterWrite(int filterIndex, const std::vector<bool> & values)
+void DatabaseInterface::filterWrite(int filterId, const std::vector<bool> & values)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::filterWrite);
 
 	transactionWriteBegin();
-	
-	int dataSet = filterGetDataSetId(filterIndex);
 
-	const std::string updateFilterPrefix = "UPDATE " + dataSetName(dataSet) + " SET " + filterTableName(filterIndex) + "= ?  WHERE rowNumber = ?;" ;
+	const int ds = filterGetDataSetId(filterId);
+	if(ds != -1)
+		_writeFilterBlocks(ds, filterId, values, (size_t)dataSetRowCount(ds));
 
-	size_t rowOutside;
-	
-	bindParametersType _bindParams = [&](sqlite3_stmt *stmt)
-	{
-		sqlite3_bind_int(stmt, 1, values[rowOutside]);
-		sqlite3_bind_int(stmt, 2, rowOutside+1);
-	};
-	
-	_runStatementsRepeatedly(updateFilterPrefix, [&](bindParametersType ** bindParams, size_t row)
-	{
-		rowOutside = row;
-		(*bindParams) = &_bindParams;
-		
-		return row < values.size();
-	});
-
-	filterIncRevision(filterIndex);
+	filterIncRevision(filterId);
 
 	transactionWriteEnd();
 }
@@ -894,45 +1534,74 @@ intvec DatabaseInterface::columnsInsert(int dataSetId, int count, int index, con
 		}, & processRow);
 	
 
-	if(alterTable) //If not then via dataSetCreateTable
-	{
-		std::stringstream statement;
-		
-		for(int id : ids)
-			statement	<< "ALTER TABLE " << dataSetName(dataSetId)
-						<< " ADD  "		<< columnBaseName(id)
-						<< " NUM  NULL;\n";
-		
-		runStatements(statement.str());
-	}
+	// Value-table architecture: no ALTER TABLE needed. Values live in DataSet_<id>_Values.
+	// The labels will be added separately later. so we disable bellow,
 	
-	//The labels will be added separately later
-
+	// if(alterTable) //If not then via dataSetCreateTable
+	// {
+	// 	std::stringstream statement;
+		
+	// 	for(int id : ids)
+	// 		statement	<< "ALTER TABLE " << dataSetName(dataSetId)
+	// 					<< " ADD  "		<< columnBaseName(id)
+	// 					<< " NUM  NULL;\n";
+		
+	// 	runStatements(statement.str());
+	// }
+	
 	transactionWriteEnd();
 	return ids;
 }
 
 
+void DatabaseInterface::dropLegacyWideTable(int dataSetId)
+{
+	JASPTIMER_SCOPE(DatabaseInterface::dropLegacyWideTable);
+	if(dataSetId < 1)
+		return;
+
+	const std::string oldTable = dataSetName(dataSetId);
+	if(tableExists(oldTable))
+		runStatements("DROP TABLE " + oldTable + ";");
+}
+
+bool DatabaseInterface::dataSetHasSplitColumns(int dataSetId)
+{
+	if(dataSetId < 1)
+		return false;
+
+	const std::string oldTable = dataSetName(dataSetId);
+	if(!tableExists(oldTable))
+		return false;
+
+	const int firstCol = runStatementsId(
+		"SELECT id FROM Columns WHERE dataSet=? ORDER BY colIdx LIMIT 1;",
+		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, dataSetId); });
+	if(firstCol < 1)
+		return false;
+
+	return tableHasColumn(oldTable, columnBaseName(firstCol, "DBL"))
+		&& tableHasColumn(oldTable, columnBaseName(firstCol, "INT"));
+}
+
 void DatabaseInterface::dataSetCreateTable(DataSet * dataSet)
 {
-	intset filters = dataSetGetFilters(dataSet->id());
-	assert(filters.size() > 0);
-	
-	runStatements("DROP TABLE " + dataSetName(dataSet->id()) + ";");
-		
-	std::stringstream statements;
-	statements		<<  "CREATE TABLE " + dataSetName(dataSet->id())
-					<<	" (rowNumber INTEGER PRIMARY KEY";
-	
-	for(int id : filters)
-		statements	<<	", "+ filterTableName(id) + " INT NOT NULL DEFAULT 1";
-	
-	for(Column * column : dataSet->columns())
-		statements << ", " << columnBaseName(column->id()) << " NUM NULL";
+	const int id = dataSet->id();
 
-	statements << ");";
-	
-	runStatements(statements.str());
+	runStatements("CREATE TABLE IF NOT EXISTS " + columnBlocksTableName(id) +
+			" (columnId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL, dbls BLOB, ints BLOB, strs BLOB, marks BLOB, PRIMARY KEY (columnId, blockNo)) WITHOUT ROWID;");
+	runStatements("CREATE TABLE IF NOT EXISTS " + filterBlocksTableName(id) +
+			" (filterId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL, bits BLOB, PRIMARY KEY (filterId, blockNo)) WITHOUT ROWID;");
+	_clearBlocks(id);
+
+	// The legacy value tables only exist for files written before the block schema. Deleting their rows keeps
+	// the tables around (the old loader still reads them) but nothing here may assume they exist.
+	if(tableExists(valuesTableName(id)))
+		runStatements("DELETE FROM " + valuesTableName(id) + ";");
+	if(tableExists(filterValuesTableName(id)))
+		runStatements("DELETE FROM " + filterValuesTableName(id) + ";");
+	runStatements("UPDATE DataSets SET rowCount=0 WHERE id=?;",
+			[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, id); });
 }
 
 int DatabaseInterface::columnGetDataSetId(int columnId)
@@ -987,231 +1656,78 @@ void DatabaseInterface::dataSetBatchedValuesUpdate(DataSet * data, Columns colum
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetBatchedValuesUpdate);
 
+	if(!data) return;
+	if(columns.empty()) columns = data->columns();
+
 	transactionWriteBegin();
 
-	// But maybe we should update instead, maybe it speeds up the application?
-	//As this data isnt synced anyway this shouldnt be a problem because it'd be invalidated after a single edit anyway
-	runStatements("DELETE FROM " + dataSetName(data->id()) + " WHERE rowNumber > " + std::to_string(columns.size() == 0 ? 0 : columns.front()->rowCount()));
+	const int ds = data->id();
+	size_t writtenRowCount = data->rowCount();
+	for(Column * col : columns)
+		writtenRowCount = std::max(writtenRowCount, (size_t)col->rowCount());
 
-	std::stringstream statement;
-	
-	statement << "INSERT OR REPLACE INTO " << dataSetName(data->id()) << " (";
-
-	//Add columnnames for data we want to insert
+	const size_t totalCols = columns.size();
+	size_t doneCols = 0;
 	for(Column * col : columns)
 	{
-		assert(col->data() == data); //Little sanity check
-		statement << "Column_" << col->id() << ", ";
+		_writeColumnBlocks(ds, col, (size_t)col->rowCount());
+		doneCols++;
+		if(totalCols)
+			progressCallback(0.9f * float(doneCols) / float(totalCols));
 	}
 
-	//And the filtername and rowNumber
-        statement << filterTableName(data->defaultFilter()->id()) << ", " << "rowNumber) VALUES (";
+	if(data->defaultFilter() && data->defaultFilter()->id() > 0)
+		_writeFilterBlocks(ds, data->defaultFilter()->id(), data->defaultFilter()->filtered(), writtenRowCount);
 
-	for(size_t i=0; i<columns.size(); i++)
-		statement << "?, ";
-	statement << "?, ?);"; //filter and rowNumber
-
-	//We put a size_t outside the bindParamStore lambda to set it without having to change the signature
-	size_t rowOutside=0;
-	bindParametersType bindParamStore = [&](sqlite3_stmt * stmt)
+	runStatements("UPDATE DataSets SET rowCount=? WHERE id=?;", [&](sqlite3_stmt *stmt)
 	{
-		size_t i=1;
-		for(Column * col : columns)
-			if(col->hasLabels())
-			{
-				sqlite3_bind_int(		stmt,	i++, col->ints()[rowOutside]);
-			}
-			else
-			{
-				const std::string & str = col->strs()[rowOutside];
-				
-				if(str.empty())
-					_doubleTroubleBinder(stmt, i++, col->dbls()[rowOutside], _dbMarkerAt(col->markers(), rowOutside));
-				else
-				{
-					//A text row: quoted by the writer (storage v2), see columnSetValues.
-					const std::string cell = _dbTextCellForDb(str);
-					sqlite3_bind_text(stmt, i++, cell.c_str(), cell.length(), SQLITE_TRANSIENT);
-				}
-			}
+		sqlite3_bind_int64(stmt, 1, (int64_t)writtenRowCount);
+		sqlite3_bind_int(stmt,   2, ds);
+	});
 
-		sqlite3_bind_int(stmt,	i++, data->defaultFilter()->filtered()[rowOutside]);
-		sqlite3_bind_int(stmt,	i++, rowOutside+1);
-	};
+	progressCallback(1.0f);
 
-	const float rowsInverse		= 1.0 / float(data->rowCount());
-	const int	updateInterval	= std::max(1, data->rowCount() / 100);
-	int			prevUpdate		= 0;
-
-	_runStatementsRepeatedly(
-		statement.str(),
-		[&](bindParametersType ** bindParameters, size_t row)
-		{
-			if(row >= data->rowCount())
-				return false;
-
-			rowOutside = row;
-
-			if(prevUpdate + updateInterval <= rowOutside)
-			{
-				progressCallback(float(rowOutside) * rowsInverse);
-				prevUpdate = rowOutside;
-			}
-
-			(*bindParameters) = &bindParamStore;
-
-			return true;
-		});
-		
 	transactionWriteEnd();
+}
+
+void DatabaseInterface::dataSetBatchedValuesUpdate(DataSet * data, std::function<void(float)> progressCallback)
+{
+	dataSetBatchedValuesUpdate(data, data ? data->columns() : Columns(), progressCallback);
 }
 
 void DatabaseInterface::dataSetBatchedValuesLoad(DataSet *data, std::function<void(float)> progressCallback)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetBatchedValuesLoad);
 
+	if(!data) return;
+
 	if(data->defaultFilter()->id() == -1)
 		data->defaultFilter()->setId(dataSetGetDefaultFilter(data->id()));
 
-	if(data->columns().size() == 0 && data->defaultFilter()->id() == -1)
+	if(data->columns().size() == 0)
 		return;
 
 	transactionReadBegin();
-	
-	//Set up some functions and such for concurrent loading:
-	std::mutex	progressMutex;
-	size_t 		totalRows	= data->rowCount(), // for progressbar
-				progressRow = 0,
-				lastRow		= 0;
-	
-	
-	std::function<void(float)> localProgressBar = [&progressMutex, &progressRow, &totalRows, &lastRow, &progressCallback](int rows)
-	{
-		progressMutex.lock();
-		progressRow += rows;
-		
-		const size_t rowPercent = std::max(1, int(totalRows) / 100);
-		
-		if(progressRow - lastRow > rowPercent || progressRow >= totalRows - 1)
-		{
-			progressCallback(float(progressRow) / float(totalRows));
-			lastRow = progressRow;
-		}
 
-		progressMutex.unlock();
-	};
-	
-	auto loadBatchOfColumns = [this, data, &localProgressBar](Columns group, size_t groupNum)
-	{
-		std::stringstream statement;
-	
-		statement << "SELECT ";
-	
-		for(Column * col : group)
-		{
-			assert(col->id() > -1);
-			statement << "Column_" << col->id() << ", ";
-		}
-	
-		statement << filterTableName(data->defaultFilter()->id()) << " FROM " << dataSetName(data->id()) << " ORDER BY rowNumber";
-	
-		std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt) {};
-	
-		const int	rowCount	= std::max(0, dataSetRowCount(data->id()));
-	
-		for(Column * col : group)
-			col->setRowCount(rowCount);
-	
-		if(groupNum == 0)
-			data->defaultFilter()->setRowCount(rowCount);
-	
-		const size_t rowPercent = std::max(1, int(rowCount) / 100);
-	
-		size_t prevRowSent = 0;
-		
-		std::function<void(size_t, sqlite3_stmt *stmt)> processRow = [&](size_t row, sqlite3_stmt *stmt)
-		{
-			if(row % rowPercent == 0 || row == rowCount - 1)
-			{
-				localProgressBar(row-prevRowSent);
-				prevRowSent = row;
-			}
-	
-			int colCount = sqlite3_column_count(stmt);
-	
-			assert(colCount == group.size() + 1);
-	
-			for(size_t colI=0; colI<group.size(); colI++)
-			{
-				
-				Column * col = group[colI];
-				
-				if(col->hasLabels())
-				{
-					int valueDb = !sqlite3_column_text(	stmt, colI) ? EmptyValues::missingValueInteger : sqlite3_column_int(stmt, colI);
-					
-					col->setValue(row, valueDb,		false);
-				}
-				else
-				{
-					std::string		dbStr;
-					ValueMarker		dbMarker	= ValueMarker::Plain;
-					double			dbDbl		= _doubleTroubleReader(stmt, colI, &dbStr, &dbMarker);
-		
-					col->_markers[row]	= dbMarker;
-					col->_strs[row]		= dbStr;
-					col->_dbls[row]		= dbDbl;
-				}
-			}
-	
-			if(groupNum == 0)
-				data->defaultFilter()->setFilterValueNoDB(row, sqlite3_column_int(stmt, colCount - 1));
-		};
-	
-		runStatements(statement.str(), prepare, processRow);
-		
-		//Storage v2: a quoted string in a date/datetime/currency column crystallizes
-		//into its canonical number on load (promotion), so the next write stores the marked form.
-		for(Column * col : group)
-			col->_promoteStoredStringsAfterLoad();
-	};
-	
-	//Ok, split up columns into some groups so we can use multiple threads
-	
-	size_t	groupCount	= std::max((unsigned int)1, std::thread::hardware_concurrency()),
-			groupSize	= data->columns().size() / groupCount,
-			groupSize0	= data->columns().size() - groupSize * (groupCount-1);
-			totalRows	= data->rowCount() * groupCount; // for progressbar
-			
+	const int    ds   = data->id();
+	const size_t rows = data->rowCount();
+	const size_t total = data->columns().size();
+	size_t done = 0;
 
-	std::vector<std::thread>	threads;
-	
-	size_t	curCol	= 0,
-			nextEnd = groupSize0;
-	
-	for(size_t group=0; group < groupCount; group++)
+	for(Column * col : data->columns())
 	{
-		Columns cols;
-		for(; curCol < nextEnd; curCol++)
-			cols.push_back(data->column(curCol));
-		
-		
-		threads.push_back(std::thread([cols, group, &loadBatchOfColumns,this]()
-		{
-			preloadInterfaceForThread();
-			loadBatchOfColumns(cols, group);
-		}));
-		
-		nextEnd += groupSize;
+		_readColumnBlocks(ds, col, rows);
+		//Storage v2: a quoted string in a date/datetime/currency column crystallizes into its
+		//canonical number on load (promotion), so the next write stores the marked form.
+		col->_promoteStoredStringsAfterLoad();
+		done++;
+		if(total)
+			progressCallback(float(done) / float(total));
 	}
-	
-	for(std::thread & t : threads)
-		t.join();
-		
+
 	transactionReadEnd();
 }
 
-//Shouldve probably been more generic here
 void DatabaseInterface::dataSetBatchedLabelsLoad(DataSet *data, std::function<void (float)> progressCallback)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetBatchedLabelsLoad);
@@ -1296,111 +1812,57 @@ void DatabaseInterface::columnSetValues(int columnId, const intvec &ints)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::columnSetValues ints);
 	transactionWriteBegin();
-	
-	const int			dataSetId = columnGetDataSetId(columnId);
-	
-	const std::string	updateStatement = "UPDATE Dataset_" + std::to_string(dataSetId)	+ " SET Column_"  + std::to_string(columnId) + "=? WHERE rowNumber=?";
 
-	size_t				rowOutside;
-	bindParametersType	bindParamStore;
-
-	_runStatementsRepeatedly(
-		updateStatement,
-		[&](bindParametersType ** bindParameters, size_t row)
-		{
-			if(row == ints.size())
-				return false;
-
-			rowOutside = row;
-
-			bindParamStore = [&](sqlite3_stmt * stmt)
-			{
-				sqlite3_bind_int(	stmt,	1, ints[rowOutside]);
-				sqlite3_bind_int(	stmt,	2, rowOutside+1);
-			};
-
-			(*bindParameters) = &bindParamStore;
-
-			return true;
-		});
+	const int ds = columnGetDataSetId(columnId);
+	_writeColumnBlocks(ds, columnId, true, false, false, ints, doublevec(), stringvec(), std::vector<ValueMarker>(), ints.size());
+	_ensureRowCountAtLeast(ds, ints.size());
 
 	transactionWriteEnd();
 }
 
 void DatabaseInterface::columnSetValues(int columnId, const doublevec &dbls, const stringvec &strs, const std::vector<ValueMarker> &markers)
 {
-	JASPTIMER_SCOPE(DatabaseInterface::columnSetValues ints);
+	JASPTIMER_SCOPE(DatabaseInterface::columnSetValues dbls);
 	transactionWriteBegin();
-	
-	const int			dataSetId = columnGetDataSetId(columnId);
-	
-	const std::string	updateStatement = "UPDATE Dataset_" + std::to_string(dataSetId)	+ " SET Column_"  + std::to_string(columnId) + "=? WHERE rowNumber=?";
 
-	size_t				rowOutside;
-	bindParametersType	bindParamStore;
+	const int ds = columnGetDataSetId(columnId);
+	std::string colType;
+	runStatements("SELECT columnType FROM Columns WHERE id=?;", [&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); },
+		[&](size_t, sqlite3_stmt *stmt){ colType = _wrap_sqlite3_column_text(stmt, 0); });
+	const bool text = colType == "nominalText";
+	bool includeStrs = !text;
+	if(includeStrs)
+	{
+		includeStrs = false;
+		for(const std::string & s : strs)
+			if(!s.empty()) { includeStrs = true; break; }
+	}
 
-	_runStatementsRepeatedly(
-		updateStatement,
-		[&](bindParametersType ** bindParameters, size_t row)
-		{
-			if(row == dbls.size())
-				return false;
-
-			rowOutside = row;
-
-			bindParamStore = [&](sqlite3_stmt * stmt)
-			{
-				if(!std::isnan(dbls[rowOutside]))
-					_doubleTroubleBinder(	stmt,	1, dbls[rowOutside], _dbMarkerAt(markers, rowOutside));
-				else
-				{
-					//A text row: the writer quotes it (storage v2) so it cannot collide
-					//with a marker, a sentinel or the quoting itself.
-					const std::string cell = _dbTextCellForDb(strs[rowOutside]);
-					sqlite3_bind_text(		stmt,	1, cell.c_str(), cell.size(), SQLITE_TRANSIENT);
-				}
-				sqlite3_bind_int(			stmt,	2, rowOutside+1);
-			};
-
-			(*bindParameters) = &bindParamStore;
-
-			return true;
-		});
+	_writeColumnBlocks(ds, columnId, false, text, includeStrs, intvec(), dbls, strs, markers, dbls.size());
+	_ensureRowCountAtLeast(ds, dbls.size());
 
 	transactionWriteEnd();
 }
 
 void DatabaseInterface::columnSetValue(int columnId, size_t row, int valueInt)
 {
-	const int dataSetId = columnGetDataSetId(columnId);
-	
-	const std::string updateStatement = "UPDATE Dataset_" + std::to_string(dataSetId)	+ " SET Column_"  + std::to_string(columnId) + "=? WHERE rowNumber=?";
-
-	runStatements(updateStatement, [&](sqlite3_stmt * stmt)
-	{
-		sqlite3_bind_int(		stmt,	1, valueInt);
-		sqlite3_bind_int(		stmt,	2, row+1);
-	});
+	const int ds = columnGetDataSetId(columnId);
+	transactionWriteBegin();
+	_ensureRowCountAtLeast(ds, row + 1);	// the block must be allowed to grow to row+1 before we write into it
+	_setColumnBlockValue(ds, columnId, row, true, false, valueInt, 0.0, std::string(), ValueMarker::Plain);
+	transactionWriteEnd();
 }
 
 void DatabaseInterface::columnSetValue(int columnId, size_t row, double valueDbl, const std::string & valueStr, ValueMarker marker)
 {
-	const int dataSetId = columnGetDataSetId(columnId);
-	
-	const std::string updateStatement = "UPDATE Dataset_" + std::to_string(dataSetId)	+ " SET Column_"  + std::to_string(columnId) + "=? WHERE rowNumber=?";
-
-	runStatements(updateStatement, [&](sqlite3_stmt * stmt)
-	{
-		if(!std::isnan(valueDbl))
-			_doubleTroubleBinder(	stmt,	1, valueDbl, marker);
-		else
-		{
-			//A text row: quoted by the writer (storage v2), see columnSetValues.
-			const std::string cell = _dbTextCellForDb(valueStr);
-			sqlite3_bind_text(		stmt,	1, cell.c_str(), cell.size(), SQLITE_TRANSIENT);
-		}
-		sqlite3_bind_int(			stmt,	2, row+1);
-	});
+	const int ds = columnGetDataSetId(columnId);
+	std::string colType;
+	runStatements("SELECT columnType FROM Columns WHERE id=?;", [&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); },
+		[&](size_t, sqlite3_stmt *stmt){ colType = _wrap_sqlite3_column_text(stmt, 0); });
+	transactionWriteBegin();
+	_ensureRowCountAtLeast(ds, row + 1);	// the block must be allowed to grow to row+1 before we write into it
+	_setColumnBlockValue(ds, columnId, row, false, colType == "nominalText", 0, valueDbl, valueStr, marker);
+	transactionWriteEnd();
 }
 
 void DatabaseInterface::_doubleTroubleBinder(sqlite3_stmt * stmt, int param, double dbl, ValueMarker marker)
@@ -1548,36 +2010,49 @@ size_t DatabaseInterface::columnGetLabelCount(int columnId)
 }
 
 
-void DatabaseInterface::columnGetValues(int columnId, intvec & ints,	const std::string & postFix)
+void DatabaseInterface::columnGetValues(int columnId, intvec & ints, const std::string & postFix)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::columnGetValues);
 	transactionReadBegin();
 
-	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
+	const int ds = columnGetDataSetId(columnId);
+	const size_t rows = dataSetRowCount(ds);
+
+	ints.assign(rows, EmptyValues::missingValueInteger);
+
+	if(!postFix.empty())
 	{
-		sqlite3_bind_int(stmt, 1, columnId);
-	};
+		const std::string oldTable = dataSetName(ds);
+		const std::string oldCol   = columnBaseName(columnId, postFix);
+		if(tableExists(oldTable) && tableHasColumn(oldTable, oldCol))
+			runStatements("SELECT " + oldCol + " FROM " + oldTable + " ORDER BY rowNumber;",
+				[](sqlite3_stmt *){},
+				[&](size_t row, sqlite3_stmt *stmt) {
+					if(row < ints.size() && sqlite3_column_type(stmt, 0) != SQLITE_NULL)
+						ints[row] = sqlite3_column_int(stmt, 0);
+				});
 
-	int				dataSet		= columnGetDataSetId(columnId);
-	const size_t	rowCount	= dataSetRowCount(dataSet);
+		transactionReadEnd();
+		return;
+	}
 
-	ints.resize(rowCount);
-
-	std::function<void(size_t, sqlite3_stmt *stmt)> processRow = [&](size_t row, sqlite3_stmt *stmt)
-	{
-		int colCount = sqlite3_column_count(stmt);
-
-		assert(colCount == 1);
-
-		ints[row] = sqlite3_column_int(		stmt, 0);
-	};
-
-	runStatements("SELECT " + columnBaseName(columnId, postFix) + " FROM " + dataSetName(dataSet) + " ORDER BY rowNumber;", prepare, processRow);
+	runStatements("SELECT blockNo, n, ints FROM " + columnBlocksTableName(ds) +
+		" WHERE columnId=? AND blockNo<? ORDER BY blockNo;",
+		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); sqlite3_bind_int64(stmt, 2, (int64_t)((rows + BLOCK_ROWS - 1) / BLOCK_ROWS)); },
+		[&](size_t, sqlite3_stmt *stmt) {
+			const size_t blockNo = (size_t)sqlite3_column_int(stmt, 0);
+			const int    n       = sqlite3_column_int(stmt, 1);
+			const int  * v       = (const int *)sqlite3_column_blob(stmt, 2);
+			const size_t base    = blockNo * BLOCK_ROWS;
+			if(!v) return;
+			for(int i = 0; i < n && base + i < ints.size(); i++)
+				ints[base + i] = v[i];
+		});
 
 	transactionReadEnd();
 }
 
-void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec &strs,	const std::string & postFix)
+void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec &strs, const std::string & postFix)
 {
 	std::vector<ValueMarker> markersUnused;
 	columnGetValues(columnId, dbls, strs, markersUnused, postFix);
@@ -1588,38 +2063,66 @@ void DatabaseInterface::columnGetValues(int columnId, doublevec &dbls, stringvec
 	JASPTIMER_SCOPE(DatabaseInterface::columnGetValues);
 	transactionReadBegin();
 
-	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
+	const int ds = columnGetDataSetId(columnId);
+	const size_t rows = dataSetRowCount(ds);
+
+	dbls.assign(rows, EmptyValues::missingValueDouble);
+	strs.assign(rows, "");
+	markers.assign(rows, ValueMarker::Plain);
+
+	//Storage-v2 folding of numeric-looking text cells only makes sense for numeric columns: a
+	//nominal/nominalText column must keep a text cell "123" as text.
+	std::string colTypeStr;
+	runStatements("SELECT columnType FROM Columns WHERE id=?;", [&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, columnId); },
+		[&](size_t, sqlite3_stmt * stmt){ colTypeStr = _wrap_sqlite3_column_text(stmt, 0); });
+	const bool foldNumbers = columnTypeStoresNumbers(colTypeStr.empty() ? columnType::unknown : columnTypeFromString(colTypeStr));
+
+	if(!postFix.empty())
 	{
-		sqlite3_bind_int(stmt, 1, columnId);
-	};
+		const std::string oldTable = dataSetName(ds);
+		const std::string oldCol   = columnBaseName(columnId, postFix);
+		if(tableExists(oldTable) && tableHasColumn(oldTable, oldCol))
+			runStatements("SELECT " + oldCol + " FROM " + oldTable + " ORDER BY rowNumber;",
+				[](sqlite3_stmt *){},
+				[&](size_t row, sqlite3_stmt *stmt) {
+					if(row >= dbls.size()) return;
+					std::string  s;
+					ValueMarker  m = ValueMarker::Plain;
+					double d = _doubleTroubleReader(stmt, 0, &s, &m);
+					const std::string raw = _wrap_sqlite3_column_text(stmt, 0);
+					dbls[row]    = d;
+					strs[row]    = !std::isnan(d) ? "" : (s.empty() ? raw : s);
+					markers[row] = m;
+				});
 
-	int				dataSet		= columnGetDataSetId(columnId);
-	const size_t	rowCount	= dataSetRowCount(dataSet);
+		transactionReadEnd();
+		return;
+	}
 
-	dbls.resize(rowCount);
-	strs.resize(rowCount);
-	markers.resize(rowCount);
-
-	std::function<void(size_t, sqlite3_stmt *stmt)> processRow = [&](size_t row, sqlite3_stmt *stmt)
-	{
-		int colCount = sqlite3_column_count(stmt);
-
-		assert(colCount == 1);
-		
-		std::string			text;
-		ValueMarker			marker	= ValueMarker::Plain;
-		const double		dbl		= _doubleTroubleReader(stmt, 0, &text, &marker);
-		const std::string	raw		= _wrap_sqlite3_column_text(stmt, 0);
-
-		//A text row keeps its text: the reader stripped the writer's quotes, and the sentinel
-		//rows (which carry their sentinel text in strs, e.g. "nan") come back with an empty
-		//`text`, so the raw cell text is used there - exactly the pre-storage-v2 behaviour.
-		strs[row]		= !std::isnan(dbl) ? "" : (text.empty() ? raw : text);
-		dbls[row]		= dbl;
-		markers[row]	= marker;
-	};
-
-	runStatements("SELECT " + columnBaseName(columnId, postFix) + " FROM " + dataSetName(dataSet) + " ORDER BY rowNumber;", prepare, processRow);
+	runStatements("SELECT blockNo, n, dbls, ints, strs, marks FROM " + columnBlocksTableName(ds) +
+		" WHERE columnId=? AND blockNo<? ORDER BY blockNo;",
+		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); sqlite3_bind_int64(stmt, 2, (int64_t)((rows + BLOCK_ROWS - 1) / BLOCK_ROWS)); },
+		[&](size_t, sqlite3_stmt *stmt) {
+			const size_t blockNo = (size_t)sqlite3_column_int(stmt, 0);
+			const int    n       = sqlite3_column_int(stmt, 1);
+			const size_t base    = blockNo * BLOCK_ROWS;
+			if(base >= rows || n <= 0) return;
+			const double * d = (const double *)sqlite3_column_blob(stmt, 2);
+			if(d)
+				for(int i = 0; i < n && base + i < dbls.size(); i++)
+					dbls[base + i] = d[i];
+			const unsigned char * s = (const unsigned char *)sqlite3_column_blob(stmt, 4);
+			if(s)
+			{
+				decodeStrings(s, sqlite3_column_bytes(stmt, 4), base, std::min<size_t>(n, rows - base), strs);
+				if(foldNumbers)
+					foldNumericStringsInBlock(dbls, strs, base, n);
+			}
+			const unsigned char * m = (const unsigned char *)sqlite3_column_blob(stmt, 5);
+			if(m)
+				for(int i = 0; i < n && base + i < markers.size(); i++)
+					markers[base + i] = ValueMarker(m[i]);
+		});
 
 	transactionReadEnd();
 }
@@ -1717,26 +2220,22 @@ void DatabaseInterface::columnDelete(int columnId, bool cleanUpRest)
 	JASPTIMER_SCOPE(DatabaseInterface::columnDelete);
 	transactionWriteBegin();
 
-	//First lets drop the columns in the dataSet
-	int dataSetId	= columnGetDataSetId(columnId),
-		columnIndex	= columnIndexForId(columnId);
+	const int dataSetId		= columnGetDataSetId(columnId);
+	const int columnIndex	= cleanUpRest ? columnIndexForId(columnId) : -1;
 
-	if(cleanUpRest)
+	runStatements("DELETE FROM " + columnBlocksTableName(dataSetId) + " WHERE columnId=?;",
+		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); });
+	if(tableExists(valuesTableName(dataSetId)))
+		runStatements("DELETE FROM " + valuesTableName(dataSetId) + " WHERE columnId=?;",
+			[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); });
+	runStatements("DELETE FROM Labels WHERE columnId=?;",
+		[&](sqlite3_stmt *stmt){ sqlite3_bind_int(stmt, 1, columnId); });
+	runStatements("DELETE FROM Columns WHERE dataSet=? AND id=?;", [&](sqlite3_stmt *stmt)
 	{
-
-		const std::string & alterDatasetPrefix = "ALTER TABLE Dataset_"  + std::to_string(dataSetId)	+ " ";
-		const std::string & addColumnFragment  = "DROP COLUMN  " + columnBaseName(columnId);
-
-		runStatements(alterDatasetPrefix + addColumnFragment + ";");
-	}
-
-	//Delete column entry
-	runStatements("DELETE FROM Columns WHERE dataSet=? AND id=?;", [&](sqlite3_stmt * stmt)
-	{
-		sqlite3_bind_int(stmt,	1, dataSetId);
-		sqlite3_bind_int(stmt,	2, columnId);
+		sqlite3_bind_int(stmt, 1, dataSetId);
+		sqlite3_bind_int(stmt, 2, columnId);
 	});
-	
+
 	if(cleanUpRest)
 		columnIndexDecrements(dataSetId, columnIndex);
 
@@ -2594,8 +3093,15 @@ void DatabaseInterface::dataSetDelete(int dataSetId)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::dataSetDelete);
 	transactionWriteBegin();
+
 	runStatements("DELETE FROM DataSets WHERE id = " + std::to_string(dataSetId) + ";");
-	runStatements("DROP TABLE " + dataSetName(dataSetId) + ";");
+	_dropBlocks(dataSetId);
+	runStatements("DROP TABLE IF EXISTS " + valuesTableName(dataSetId) + ";");
+	runStatements("DROP TABLE IF EXISTS " + filterValuesTableName(dataSetId) + ";");
+	runStatements("DELETE FROM Labels  WHERE columnId IN (SELECT id FROM Columns WHERE dataSet=" + std::to_string(dataSetId) + ");");
+	runStatements("DELETE FROM Columns WHERE dataSet=" + std::to_string(dataSetId) + ";");
+	runStatements("DELETE FROM Filters WHERE dataSet=" + std::to_string(dataSetId) + ";");
+
 	transactionWriteEnd();
 }
 
@@ -2875,6 +3381,200 @@ sqlite3 * DatabaseInterface::_db()
 	return dbFound;
 }
 
+void DatabaseInterface::_migrateToValueSchema()
+{
+	const intset ids = dataSetIds();
+
+	for(int ds : ids)
+	{
+		const std::string oldTable		= dataSetName(ds);
+
+		// Only files that still have the pre-value-schema wide table need this step. Datasets that
+		// already use the block storage (or a value-era file without a wide table) are handled by
+		// _migrateToColumnBlocks() and must not get legacy value tables recreated on every load.
+		if(!tableExists(oldTable))
+			continue;
+
+		const std::string newTable		= valuesTableName(ds);
+		const std::string newFilterTbl	= filterValuesTableName(ds);
+
+		if(!tableExists(newTable))
+			runStatements("CREATE TABLE " + newTable +
+				" (columnId INTEGER NOT NULL, rowNumber INTEGER NOT NULL, value NUM, "
+				"  PRIMARY KEY (columnId, rowNumber)) WITHOUT ROWID;");
+
+		if(!tableExists(newFilterTbl))
+			runStatements("CREATE TABLE " + newFilterTbl +
+				" (filterId INTEGER NOT NULL, rowNumber INTEGER NOT NULL, value INT NOT NULL DEFAULT 1, "
+				"  PRIMARY KEY (filterId, rowNumber)) WITHOUT ROWID;");
+
+		// Backfill rowCount from the wide table.
+		{
+			const int rc = runStatementsId("SELECT COUNT(*) FROM " + oldTable + ";");
+			runStatements("UPDATE DataSets SET rowCount=? WHERE id=?;",
+					[&](sqlite3_stmt *s){ sqlite3_bind_int(s, 1, rc); sqlite3_bind_int(s, 2, ds); });
+		}
+
+		// The pre-0.19 split layout (Column_<id>_DBL/_INT) is read by DataSet::dbLoadOldIndex;
+		// keep the wide table until that path has rewritten the values and calls
+		// dropLegacyWideTable(). Single-column pre-value schemas can be migrated (and dropped) here.
+		if(dataSetHasSplitColumns(ds))
+			continue;
+
+		// Columns -> values
+		intset colIds;
+		runStatements(
+			"SELECT id FROM Columns WHERE dataSet=? ORDER BY colIdx;",
+			[&](sqlite3_stmt *s){ sqlite3_bind_int(s, 1, ds); },
+			[&](size_t, sqlite3_stmt *s){ colIds.insert(sqlite3_column_int(s, 0)); });
+	
+		for(int colId : colIds)
+		{
+			const std::string cn = "Column_" + std::to_string(colId);
+			if(!tableHasColumn(oldTable, cn)) continue;
+			runStatements(
+				"INSERT INTO " + newTable + " (columnId, rowNumber, value) "
+				"SELECT " + std::to_string(colId) + ", rowNumber, " + cn +
+				" FROM " + oldTable + " WHERE " + cn + " IS NOT NULL;");
+		}
+	
+		// Filters -> filter values (defaults are 1, so only store != 1)
+		intset filterIds;
+		runStatements(
+			"SELECT id FROM Filters WHERE dataSet=?;",
+			[&](sqlite3_stmt *s){ sqlite3_bind_int(s, 1, ds); },
+			[&](size_t, sqlite3_stmt *s){ filterIds.insert(sqlite3_column_int(s, 0)); });
+	
+		for(int fId : filterIds)
+		{
+			const std::string fn = "Filter_" + std::to_string(fId);
+			if(!tableHasColumn(oldTable, fn)) continue;
+			runStatements(
+				"INSERT INTO " + newFilterTbl + " (filterId, rowNumber, value) "
+				"SELECT " + std::to_string(fId) + ", rowNumber, " + fn +
+				" FROM " + oldTable + " WHERE " + fn + " != 1;");
+		}
+	
+		runStatements("DROP TABLE " + oldTable + ";");
+	}
+}
+
+void DatabaseInterface::_migrateToColumnBlocks()
+{
+	const intset ids = dataSetIds();
+	for(int ds : ids)
+	{
+		runStatements("CREATE TABLE IF NOT EXISTS " + columnBlocksTableName(ds) +
+			" (columnId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL, dbls BLOB, ints BLOB, strs BLOB, marks BLOB, PRIMARY KEY (columnId, blockNo)) WITHOUT ROWID;");
+		runStatements("CREATE TABLE IF NOT EXISTS " + filterBlocksTableName(ds) +
+			" (filterId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL, bits BLOB, PRIMARY KEY (filterId, blockNo)) WITHOUT ROWID;");
+
+		size_t rows = (size_t)std::max(0, dataSetRowCount(ds));
+		if(tableExists(valuesTableName(ds)))
+			rows = std::max(rows, (size_t)std::max(0, runStatementsId("SELECT MAX(rowNumber) FROM " + valuesTableName(ds) + ";")));
+
+		const bool noBlocks = runStatementsId("SELECT COUNT(*) FROM " + columnBlocksTableName(ds) + ";") == 0;
+
+		if(noBlocks && tableExists(valuesTableName(ds)) && runStatementsId("SELECT COUNT(*) FROM " + valuesTableName(ds) + ";") > 0)
+		{
+			struct ColumnMeta { int id; bool labels; bool text; };
+			std::vector<ColumnMeta> metas;
+			runStatements("SELECT id, hasLabels, columnType FROM Columns WHERE dataSet=? ORDER BY colIdx;",
+				[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, ds); },
+				[&](size_t, sqlite3_stmt * stmt)
+				{
+					ColumnMeta m;
+					m.id     = sqlite3_column_int(stmt, 0);
+					m.labels = sqlite3_column_int(stmt, 1) != 0;
+					m.text   = _wrap_sqlite3_column_text(stmt, 2) == "nominalText";
+					metas.push_back(m);
+				});
+
+			for(const ColumnMeta & m : metas)
+			{
+				intvec    ints; ints.assign(rows, EmptyValues::missingValueInteger);
+				doublevec dbls; dbls.assign(rows, EmptyValues::missingValueDouble);
+				stringvec strs; strs.assign(rows, "");
+				std::vector<ValueMarker> markers; markers.assign(rows, ValueMarker::Plain);
+				bool includeStrs = false;
+
+				runStatements("SELECT rowNumber, value FROM " + valuesTableName(ds) + " WHERE columnId=? ORDER BY rowNumber;",
+					[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, m.id); },
+					[&](size_t, sqlite3_stmt * stmt)
+					{
+						const size_t r = (size_t)sqlite3_column_int64(stmt, 0);
+						if(r == 0 || r > rows) return;
+						const size_t i = r - 1;
+						if(m.labels)
+							ints[i] = sqlite3_column_int(stmt, 1);
+						else
+						{
+							//Storage v2 cells decode into value + string + marker (legacy cells are read
+							//as plain strings, see DatabaseInterface::cellsAreLegacy()).
+							std::string  s;
+							ValueMarker  mk = ValueMarker::Plain;
+							const double d  = _doubleTroubleReader(stmt, 1, &s, &mk);
+							const std::string raw = _wrap_sqlite3_column_text(stmt, 1);
+							dbls[i]    = d;
+							markers[i] = mk;
+							const std::string txt = !std::isnan(d) ? "" : (s.empty() ? raw : s);
+							if(!txt.empty()) { strs[i] = txt; includeStrs = true; }
+						}
+					});
+
+				_writeColumnBlocks(ds, m.id, m.labels, m.text, includeStrs, ints, dbls, strs, markers, rows);
+			}
+		}
+
+		if(runStatementsId("SELECT COUNT(*) FROM " + filterBlocksTableName(ds) + ";") == 0)
+		{
+			intset filterIds;
+			runStatements("SELECT id FROM Filters WHERE dataSet=?;",
+				[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, ds); },
+				[&](size_t, sqlite3_stmt * stmt){ filterIds.insert(sqlite3_column_int(stmt, 0)); });
+
+			if(tableExists(filterValuesTableName(ds)) && runStatementsId("SELECT COUNT(*) FROM " + filterValuesTableName(ds) + ";") > 0)
+			{
+				for(int fid : filterIds)
+				{
+					boolvec values(rows, true);
+					runStatements("SELECT rowNumber, value FROM " + filterValuesTableName(ds) + " WHERE filterId=? ORDER BY rowNumber;",
+						[&](sqlite3_stmt * stmt){ sqlite3_bind_int(stmt, 1, fid); },
+						[&](size_t, sqlite3_stmt * stmt)
+						{
+							const size_t r = (size_t)sqlite3_column_int64(stmt, 0);
+							if(r > 0 && r <= rows) values[r - 1] = sqlite3_column_int(stmt, 1) != 0;
+						});
+					_writeFilterBlocks(ds, fid, values, rows);
+				}
+			}
+			else if(tableExists(dataSetName(ds)))
+			{
+				for(int fid : filterIds)
+				{
+					const std::string oldCol = filterTableName(fid);
+					if(!tableHasColumn(dataSetName(ds), oldCol))
+						continue;
+					boolvec values(rows, true);
+					runStatements("SELECT " + oldCol + " FROM " + dataSetName(ds) + " ORDER BY rowNumber;",
+						[](sqlite3_stmt *){},
+						[&](size_t row, sqlite3_stmt * stmt)
+						{
+							if(row < rows) values[row] = sqlite3_column_int(stmt, 0) != 0;
+						});
+					_writeFilterBlocks(ds, fid, values, rows);
+				}
+			}
+		}
+
+		// Legacy value tables are migration-only: their contents are in the block tables now (or
+		// they were empty/never existed). Drop them here so they are not carried into the next
+		// save; a freshly written .jasp therefore contains only the block tables.
+		runStatements("DROP TABLE IF EXISTS " + valuesTableName(ds) + ";");
+		runStatements("DROP TABLE IF EXISTS " + filterValuesTableName(ds) + ";");
+	}
+}
+
 void DatabaseInterface::create()
 {
 	JASPTIMER_SCOPE(DatabaseInterface::create);
@@ -2918,6 +3618,11 @@ isItReallyALabel:
 		transactionWriteBegin();
 		runStatements(_dbConstructionSql);
 		runStatements(_dbIndexesSql);
+		
+		// Fallback: ensure rowCount exists even if internalDbDefinition.h was not regenerated.
+		if(!tableHasColumn("DataSets", "rowCount"))
+			runStatements("ALTER TABLE DataSets ADD COLUMN rowCount INT DEFAULT 0;");
+		
 		transactionWriteEnd();
 		
 		constructionWorked = true;
@@ -3144,17 +3849,23 @@ void DatabaseInterface::transactionReadEnd()
 void DatabaseInterface::truncateAllTables()
 {
 	JASPTIMER_SCOPE(DatabaseInterface::truncateAllTables);
+
+	for(int ds : dataSetIds())
+	{
+		_dropBlocks(ds);
+		runStatements("DROP TABLE IF EXISTS " + valuesTableName(ds) + ";");
+		runStatements("DROP TABLE IF EXISTS " + filterValuesTableName(ds) + ";");
+		runStatements("DROP TABLE IF EXISTS " + dataSetName(ds) + ";");
+	}
+
 	runStatements(R"MultiPower(
-	DELETE FROM Labels;
-	DELETE FROM Columns;
-	DELETE FROM Filters;
-	DELETE FROM DataSets;
-	DELETE FROM Workspace;
-	VACUUM;
-)MultiPower");
-	
-	
-	
+							DELETE FROM Labels;
+							DELETE FROM Columns;
+							DELETE FROM Filters;
+							DELETE FROM DataSets;
+							DELETE FROM Workspace;
+							VACUUM;
+						)MultiPower");
 }
 
 

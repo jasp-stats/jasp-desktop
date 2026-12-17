@@ -164,55 +164,55 @@ void TestDatabaseMigration::migrateCellsToSelfDescribing_quotesStringsAndMarksDa
 	DatabaseInterface db(/*create=*/true, /*inMemory=*/false);
 	seedPreStorageV2Cells(db);
 
-	//A file that predates the self-describing cells: the upgrade itself only flags the database
-	//for legacy reading - the cells are untouched by it.
+	//A file that predates the self-describing cells: the upgrade moves the legacy wide table into
+	//the block storage but only *flags* the database for legacy reading - values are not
+	//re-encoded yet, so the date column's REAL cell carries no marker and "#1#" is still a string.
 	db.upgradeDBFromVersion(Version("1.0.0"));
 	QVERIFY(db.cellsAreLegacy());
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_1", 1), std::string("19737"));
+
+	doublevec dbls; stringvec strs; std::vector<ValueMarker> markers;
+	db.columnGetValues(1, dbls, strs, markers);
+	QVERIFY(std::abs(dbls[0] - 19737.0) < 1e-9);
+	QCOMPARE(markers[0], ValueMarker::Plain);
 
 	//The re-encode is driven by the load: the workspace reads in legacy mode (markers ignored, so
 	//the legacy "#1#" string stays the string it always was) and then writes every column back
 	//through the storage-v2 writer, stamping the database.
 	Workspace workspace;
 	workspace.dbLoad([](float){}, Version("1.0.0"));
-
 	QCOMPARE(db.runStatementsId("PRAGMA user_version;"), 2);
 	QVERIFY(!db.cellsAreLegacy());
 
-	//The date column's REAL cell is spelled ##days## now (payload = the exact double):
-	const std::string dateCell1 = rawCell(db, "DataSet_1", "Column_1", 1);
-	QVERIFY2(dateCell1.size() >= 4 && dateCell1.substr(0, 2) == "##" && dateCell1.substr(dateCell1.size() - 2) == "##",
-			qPrintable(QString("the date cell became '%1', expected ##days##").arg(tq(dateCell1))));
-	QCOMPARE(db.runStatementsId("SELECT CAST(replace(replace(Column_1, '##', ''), '#', '') AS REAL) FROM DataSet_1 WHERE rowNumber = 1;"), 19737);
+	//The legacy value tables are migration-only: after the data moved into the block tables they
+	//are dropped, so the next save only contains the block storage.
+	QVERIFY(!db.tableExists("DataSet_1_Values"));
+	QVERIFY(!db.tableExists("DataSet_1_FilterValues"));
 
-	//The scale column's REAL cells stay unmarked:
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_2", 1), std::string("12.5"));
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_2", 2), std::string("3"));
-
-	//The legacy "#1#" string is preserved AS A STRING - quoted by the writer, read back as the
-	//string it always was (never interpreted as a datetime-seconds marker):
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_3", 1), std::string("\"#1#\""));
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_3", 2), std::string("\"plain text\""));
-	//The "nan" sentinel row is *missing*: the batched load has always normalized sentinel text out
-	//of _strs (long-standing pre-v2 behavior), so the re-encode stores an empty cell - still
-	//missing, same display, just a different sentinel spelling.
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_3", 3), std::string(""));
-
-	//The labeled column's int cells are untouched:
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_4", 1), std::string("1"));
-
-	//And a read through the storage reader sees the new shapes: the date double with its marker,
-	//and the legacy marker-shaped string reading as the STRING it is.
-	doublevec dbls; stringvec strs; std::vector<ValueMarker> markers;
+	//The date column's values carry the Days marker now, and the value is unchanged:
 	db.columnGetValues(1, dbls, strs, markers);
 	QCOMPARE(markers[0], ValueMarker::Days);
+	QCOMPARE(markers[1], ValueMarker::Days);
 	QVERIFY(std::abs(dbls[0] - 19737.0) < 1e-9);
+	QVERIFY(std::abs(dbls[1] - 19738.0) < 1e-9);
 	QVERIFY(std::isnan(dbls[2]));
 
+	//The scale column's REAL cells stay unmarked:
+	db.columnGetValues(2, dbls, strs, markers);
+	QCOMPARE(dbls[0], 12.5);
+	QCOMPARE(dbls[1], 3.0);
+	QCOMPARE(markers[0], ValueMarker::Plain);
+
+	//The legacy "#1#" string is preserved AS A STRING - never interpreted as a
+	//datetime-seconds marker:
 	db.columnGetValues(3, dbls, strs, markers);
-	QVERIFY(std::isnan(dbls[0]));	//the legacy '#1#' string is NOT a marker
 	QCOMPARE(strs[0], std::string("#1#"));
 	QCOMPARE(strs[1], std::string("plain text"));
+	QCOMPARE(markers[0], ValueMarker::Plain);
+	QVERIFY(std::isnan(dbls[0]));
+
+	//The labeled column's int cells are untouched:
+	intvec ints; db.columnGetValues(4, ints);
+	QCOMPARE(ints[0], 1);
 }
 
 ///Loading the same (now re-encoded) database again must not change anything: it is stamped v2, so
@@ -229,9 +229,11 @@ void TestDatabaseMigration::migrateCellsToSelfDescribing_isIdempotent()
 		workspace.dbLoad([](float){}, Version("1.0.0"));	//legacy read + one-time re-encode
 	}
 
-	const std::string dateCell1  = rawCell(db, "DataSet_1", "Column_1", 1);
-	const std::string textCell1  = rawCell(db, "DataSet_1", "Column_3", 1);
-	const std::string quotedCell = rawCell(db, "DataSet_1", "Column_3", 2);
+	doublevec dateDbls, textDbls;
+	stringvec dateStrs, textStrs;
+	std::vector<ValueMarker> dateMarkers, textMarkers;
+	db.columnGetValues(1, dateDbls, dateStrs, dateMarkers);
+	db.columnGetValues(3, textDbls, textStrs, textMarkers);
 
 	//A dev build that still stamps 1.0.0 re-runs the upgrade on its own files: the database is
 	//already stamped v2, so no legacy reading and no re-encoding happens.
@@ -242,10 +244,71 @@ void TestDatabaseMigration::migrateCellsToSelfDescribing_isIdempotent()
 		workspace2.dbLoad([](float){}, Version("1.0.0"));
 	}
 
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_1", 1), dateCell1);
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_3", 1), textCell1);
-	QCOMPARE(rawCell(db, "DataSet_1", "Column_3", 2), quotedCell);
+	doublevec dateDbls2, textDbls2;
+	stringvec dateStrs2, textStrs2;
+	std::vector<ValueMarker> dateMarkers2, textMarkers2;
+	db.columnGetValues(1, dateDbls2, dateStrs2, dateMarkers2);
+	db.columnGetValues(3, textDbls2, textStrs2, textMarkers2);
+
+	QCOMPARE(dateDbls2.size(), dateDbls.size());
+	for(size_t i = 0; i < dateDbls.size(); i++)
+	{
+		const bool bothNaN = std::isnan(dateDbls[i]) && std::isnan(dateDbls2[i]);
+		QVERIFY(bothNaN || dateDbls2[i] == dateDbls[i]);
+	}
+	QCOMPARE(dateMarkers2, dateMarkers);
+	QCOMPARE(textStrs2, textStrs);
+	QCOMPARE(textMarkers2, textMarkers);
 }
 
+void TestDatabaseMigration::rowCountTracksColumnValueWrites()
+{
+	DatabaseInterface db(/*create=*/true, /*inMemory=*/true);
+
+	const int ds  = db.dataSetInsert();
+	//New datasets only get the block tables, never the legacy value tables.
+	QVERIFY(!db.tableExists("DataSet_" + std::to_string(ds) + "_Values"));
+	QVERIFY(!db.tableExists("DataSet_" + std::to_string(ds) + "_FilterValues"));
+	const int col = db.columnInsert(ds, 0, "x", columnType::scale);
+
+	QCOMPARE(db.dataSetRowCount(ds), 0);
+
+	intvec ints;
+	for(int i = 0; i < 10; i++)
+		ints.push_back(i);
+	db.columnSetValues(col, ints);
+	QCOMPARE(db.dataSetRowCount(ds), 10);
+
+	// A single-cell write beyond the cached row count must grow it, otherwise the load side
+	// (WHERE rowNumber <= rowCount) silently hides the new value.
+	db.columnSetValue(col, 20, 42);
+	QCOMPARE(db.dataSetRowCount(ds), 21);
+
+	intvec reread;
+	db.columnGetValues(col, reread);
+	QCOMPARE((int)reread.size(), 21);
+	QCOMPARE(reread[20], 42);
+
+	// Shrinking is explicit and must not be undone by a later column write below the limit.
+	db.dataSetSetRowCount(ds, 10);
+	QCOMPARE(db.dataSetRowCount(ds), 10);
+}
+
+void TestDatabaseMigration::legacyWideTableCanBeDropped()
+{
+	DatabaseInterface db(/*create=*/true, /*inMemory=*/true);
+	const int ds = db.dataSetInsert();
+	const std::string oldTable = db.dataSetName(ds);
+
+	db.runStatements("CREATE TABLE " + oldTable + " (rowNumber INTEGER PRIMARY KEY);");
+	QVERIFY(db.tableExists(oldTable));
+
+	db.dropLegacyWideTable(ds);
+	QVERIFY(!db.tableExists(oldTable));
+
+	// Idempotent: the old-version loader calls this unconditionally after rewriting values.
+	db.dropLegacyWideTable(ds);
+	QVERIFY(!db.tableExists(oldTable));
+}
 
 QTEST_MAIN(TestDatabaseMigration)

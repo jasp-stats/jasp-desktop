@@ -42,44 +42,97 @@ public:
 	~dbMalformedException() {}
 };
 
-///Single point of interaction with sqlite, can later be turned into an interface for supporting other sql
+/// Single point of interaction with sqlite, can later be turned into an interface for supporting other sql backends.
 ///
-/// This class represents the abstraction layer between DataSetPackage and the SQLite backend
+/// This class represents the abstraction layer between DataSetPackage and the SQLite backend.
 /// Originally the intent was to also write it agnostic towards the actual data representation
-/// So only using basic datatypes for interaction.
-/// But performance considerations changed that equation, so to make bulk datatransfer possible
-/// DataSet and Column are used directly. This could later also be done with other models of course.
+/// (only basic datatypes for interaction), but performance considerations changed that equation:
+/// to make bulk datatransfer possible DataSet and Column are used directly. This could later also
+/// be done with other models of course.
 ///
-/// The initial structure of a fresh database can be found in _dbConstructionSql and contains some general tables:
-/// DataSets, Filters, Columns and Labels
-/// Whenever a dataset is created it gets its own entry in DataSets describing it
-/// and also a table named as for instance: DataSet_0 is created.
+/// The initial structure of a fresh database can be found in _dbConstructionSql and contains some
+/// general tables (see also internalDbDefinition.sql):
+///   Workspace  - a single row of workspace-wide state (showRSyntax ...)
+///   DataSets   - one row per dataset; carries rowCount and a revision
+///   Filters    - one row per filter (revision, sort spec ...)
+///   Columns    - one row per column (columnType incl. currency/date/datetime, hasLabels, revision ...)
+///   Labels     - one row per label of a labelled column (ordering, filterAllows, marker ...)
 ///
-/// This DataSet_# table intially only contains a default filter column (for which an entry is made in Filters)
+/// Whenever a dataset is created it gets its own entry in DataSets describing it, plus its own
+/// storage tables (see below). Columns are added to the Columns table, filters to Filters.
 ///
-/// Then when columns are loaded/added each gets an entry in Columns describing it.
-/// DataSet_# then also adds 2 columns for each actual column, both initially filled with NULLs
-/// An integers column for ordinal and nominal(text) columns, and basically any future column with labels (those labels might be integers)
-/// A double column for scalar columns, and perhaps later monetary or time related columns
+/// Per-dataset storage is columnar (columnar block architecture):
 ///
-/// As values are set they can be stored value for value (during manual editing) or bulked.
-/// This is then represented in the linked column(s) in DataSet_#
-/// 
-/// The tables DataSets, Filters and Columns all have a field "revision"
-/// This is incremented whenever a change is made. So if a single value in a column changes
-/// its corresponding Column has "revision++". If a column is removed or added the same
-/// "revision++" is done for DataSets. As for Filters, im sure you get the gist of it.
-/// 
-/// As each side (Desktop and Engine) both have datastructures that map to these tables,
-/// they also have a "revision" field and so they can, and do, regurlarly check for it to synchronise
-/// their loaded data.
-/// 
-/// General table structure (an example with a single dataset and support for a single filter
-/// 
-/// DataSets [ id, info... ] -> DataSet_1 [ row, Filter_1, Column_1_INT, Column_1_DBL, Column_2_int, ... ]
-///		|---------------------> Filters [id, info...] 
-///		|---------------------> Column  [id, info...] -> Labels [ id, columnId, info... ]
-/// 
+///   DataSet_<id>_ColumnBlocks (columnId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL,
+///                              dbls BLOB, ints BLOB, strs BLOB, marks BLOB,
+///                              PRIMARY KEY (columnId, blockNo)) WITHOUT ROWID
+///   DataSet_<id>_FilterBlocks (filterId INTEGER NOT NULL, blockNo INTEGER NOT NULL, n INTEGER NOT NULL,
+///                              bits BLOB, PRIMARY KEY (filterId, blockNo)) WITHOUT ROWID
+///
+/// Each column (and each filter) is cut into fixed-size row blocks of BLOCK_ROWS (1024) rows, so a
+/// dataset needs one row in ColumnBlocks per column per block. Block contents:
+///   n     - number of live rows in this block (<= BLOCK_ROWS; only the last block is shorter)
+///   dbls  - n * sizeof(double) raw IEEE-754 doubles (NaN = missing value, +/-Inf as-is). NULL when
+///           the block has no numeric data at all (text-only or all-missing double column);
+///           storage-v2 unit markers (Days/Seconds) are NOT encoded in the doubles.
+///   ints  - n * sizeof(int) label value ids (intsIds) for labelled columns; NULL otherwise.
+///   strs  - n length-prefixed UTF-8 strings: uint32 little-endian length + bytes, concatenated.
+///           Present only when the column has text (nominalText, or text rows in a numeric column).
+///   marks - n bytes, one ValueMarker per row (storage v2: Plain=0, Days=1, Seconds=2), parallel
+///           to dbls. NULL when every row is Plain (the common case; no space cost).
+///   bits  - filter values, bit-packed LSB-first, one bit per row; blocks that filter nothing
+///           (all true = default) are not stored at all.
+///
+/// Storage is self-describing per row: the block columns separate numbers, label ids and text, so
+/// unlike the old formats no quoting is needed to tell a text cell from a number or marker. Bulk
+/// reads/writes touch one statement per block instead of one per row (all rows of a block are
+/// read/written as contiguous little arrays), single-cell edits rewrite one block, truncating rows
+/// only touches the boundary block and deleting a column only deletes its block rows. The number of
+/// columns is not bounded by SQLITE_MAX_COLUMN (the old 'very wide' DataSet_<id> table hit that
+/// limit at ~2000 columns).
+///
+/// DataSets.rowCount is authoritative for the number of live rows. Readers only consume row numbers
+/// < rowCount (base = blockNo * BLOCK_ROWS, rows beyond rowCount ignored), and writers raise
+/// rowCount before writing a row beyond it (see _ensureRowCountAtLeast / dataSetSetRowCount);
+/// shrinking rows physically deletes/cuts blocks via _truncateBlocks.
+///
+/// Legacy layouts are still readable and are migrated on load; both are migration-only and are
+/// removed once the data lives in the blocks, so the next save (.jasp export of this sqlite file)
+/// contains only the block tables:
+///   - DataSet_<id>_Values / DataSet_<id>_FilterValues: the older value-table (EAV) schema,
+///     keyed by (columnId, rowNumber) / (filterId, rowNumber). _migrateToValueSchema() converts
+///     the pre-value-schema wide table into it and _migrateToColumnBlocks() converts it into
+///     blocks; _migrateToColumnBlocks() then DROPS both value tables (they are not kept around),
+///     and new datasets do not create them at all (dataSetInsert only creates the block tables).
+///   - DataSet_<id>: the pre-value-schema 'very wide' table, one column per data column plus one
+///     per filter (incl. the pre-0.19 split Column_<id>_INT/_DBL layout). Read by the legacy
+///     loaders (dataSetHasSplitColumns) and dropped once migrated (dropLegacyWideTable).
+///
+/// Storage v2 (ValueMarker): stored cells carry their semantic unit. In the legacy value/wide
+/// tables this is spelled inside the cell text (##N## for days since 1970-01-01, #N# for epoch
+/// seconds UTC, quoted strings for text) and read/parsed by _doubleTroubleReader; in blocks the
+/// unit lives in the marks column next to the double. A database written before storage v2 is
+/// flagged by PRAGMA user_version < 2 (cellsAreLegacy()) and its cells are read without marker
+/// interpretation until Workspace::dbLoad performs the one-time re-encode and calls
+/// storageCellsUpgraded().
+///
+/// Revisions: DataSets, Filters and Columns all have a 'revision' field which is incremented
+/// whenever a change is made: a single value change bumps its Column's revision, adding/removing
+/// a column bumps its DataSet's revision, and similarly for Filters. Each side (Desktop and
+/// Engine) has data structures mapping to these tables with a revision field, and both regularly
+/// compare revisions to synchronise their loaded data.
+///
+/// General table structure (single dataset, single filter):
+///
+///   DataSets [ id, info..., rowCount, revision ] --> DataSet_<id>_ColumnBlocks [ columnId, blockNo, n, dbls, ints, strs, marks ]
+///       |  |---------------------------------------> DataSet_<id>_FilterBlocks [ filterId, blockNo, n, bits ]
+///       |-----------------------------------------> Filters [ id, dataSet, name, revision, ... ]
+///       |-----------------------------------------> Columns [ id, dataSet, colIdx, columnType, hasLabels, revision, ... ]
+///       |                                                 |------------------> Labels [ id, columnId, value, label, ordering, marker, ... ]
+///       |-------------------------------------------------> (legacy, deleted after migration) DataSet_<id>_Values      [ columnId, rowNumber, value ]
+///       |-------------------------------------------------> (legacy, deleted after migration) DataSet_<id>_FilterValues [ filterId, rowNumber, value ]
+///       |-------------------------------------------------> (legacy, deleted after migration) DataSet_<id> [ rowNumber, Filter_<id>, Column_<id>, ... ]
+///
 class DatabaseInterface
 {
 public:
@@ -134,6 +187,8 @@ public:
 	void		dataSetInsertEmptyRow(	int dataSetId, size_t row);
 	stringset	dataSetFilterNames(		int dataSetId);
 	void		dataSetCreateTable(		DataSet * dataSet); ///< Assumes you are importing fresh data and havent created any DataSet_? table yet
+	void		dropLegacyWideTable(		int dataSetId); ///< Drops the pre-value-schema DataSet_<id> table if it still exists (idempotent)
+	bool		dataSetHasSplitColumns(	int dataSetId); ///< True for the pre-0.19 Column_<id>_INT/_DBL wide layout
 
 	void		dataSetBatchedValuesUpdate(DataSet * data, Columns columns, std::function<void(float)> progressCallback = [](float){});
 	void		dataSetBatchedValuesUpdate(DataSet * data, std::function<void(float)> progressCallback = [](float){});
@@ -244,7 +299,64 @@ private:
 	double		_doubleTroubleReader(sqlite3_stmt *stmt, int colI, std::string * textReturn = nullptr, ValueMarker * markerReturn = nullptr);					///< The reading counterpart to _doubleTroubleBinder to convert string representations of NAN, INF and NEG_INF back to double. Storage v2: also parses the `##N##`/`#N#` markers into `*markerReturn` and strips the writer's quotes from string cells - unless the database is legacy (see cellsAreLegacy), then text cells are read as the plain strings they always were.
 	void		_runStatements(				const std::string & statements,						std::function<void(sqlite3_stmt *stmt)> *	bindParameters = nullptr,	std::function<void(size_t row, sqlite3_stmt *stmt)> *	processRow = nullptr, bool ignoreFails = false);	///< Runs several sql statements without looking at the results. Unless processRow is not NULL, then this is called for each row.
 	void		_runStatementsRepeatedly(	const std::string & statements, std::function<bool(	std::function<void(sqlite3_stmt *stmt)> **	bindParameters, size_t row)> bindParameterFactory, std::function<void(size_t row, size_t repetition, sqlite3_stmt *stmt)> * processRow = nullptr, bool ignoreFails = false);
+	
+	// --- Legacy storage helpers -------------------------------------------------------------
+	/// Names of the older per-dataset value tables: DataSet_<id>_Values / DataSet_<id>_FilterValues.
+	/// Migration-only: created on demand while converting an old wide-table file, used as the source
+	/// for _migrateToColumnBlocks(), then dropped (new datasets never create them), so they are not
+	/// part of a freshly written .jasp.
+	std::string valuesTableName(			int dataSetId) const;
+	std::string filterValuesTableName(		int dataSetId) const;
+	/// Copies a pre-value-schema DataSet_<id> wide table (columns and filters) into the value
+	/// tables and backfills DataSets.rowCount. The pre-0.19 split layout is left to DataSet::dbLoadOldIndex.
+	/// Datasets without a wide table (block files, value-era files) are skipped, so no value tables
+	/// are recreated on every load.
+	void		_migrateToValueSchema();
+	/// Raises DataSets.rowCount to at least rowCount (never shrinks). Must be called before writing a
+	/// row beyond the current row count so the block can hold it (see _setColumnBlockValue).
+	void		_ensureRowCountAtLeast(	int dataSetId, size_t rowCount);
 
+	// --- Columnar block storage (primary layout, DataSet_<id>_ColumnBlocks / _FilterBlocks) ---
+	static constexpr size_t BLOCK_ROWS = 1024;	///< rows per block in every ColumnBlocks/FilterBlocks table
+	/// Table names for the block storage of a dataset: "DataSet_<id>_ColumnBlocks" / "DataSet_<id>_FilterBlocks".
+	std::string columnBlocksTableName(	int dataSetId) const;
+	std::string filterBlocksTableName(	int dataSetId) const;
+
+	/// Writes a whole column as blocks (first deletes its previous blocks). Reads row count, values
+	/// (doubles or label ids), text and storage-v2 markers from the Column; 'rows' rows are written,
+	/// split into blocks of BLOCK_ROWS. Missing values are stored as NaN / missingValueInteger;
+	/// all-missing double arrays, empty text and all-Plain marker arrays are stored as NULL.
+	void		_writeColumnBlocks(	int dataSetId, Column * column, size_t rows);
+	/// Same as above from explicit vectors (used by columnSetValues / columnSetValue and migrations).
+	/// 'hasLabels' selects ints (label ids), 'text' marks a nominalText column, 'includeStrs' writes
+	/// the text array for a numeric column; 'markers' is parallel to 'dbls'.
+	void		_writeColumnBlocks(	int dataSetId, int columnId, bool hasLabels, bool text, bool includeStrs,
+										const intvec & ints, const doublevec & dbls, const stringvec & strs, const std::vector<ValueMarker> & markers, size_t rows);
+	/// Reads all blocks of a column into 'column' (sets its row count, values, label ids, text and
+	/// storage-v2 markers). Folding of numeric-looking text for numeric columns happens here too.
+	void		_readColumnBlocks(	int dataSetId, Column * column, size_t rows);
+	/// Read-modify-write of a single cell: reads only the block containing 'row', replaces that
+	/// cell's value (int for labelled columns, text for nominalText, else double + marker) and
+	/// writes the block back. The row count must already cover 'row' (see _ensureRowCountAtLeast).
+	void		_setColumnBlockValue(int dataSetId, int columnId, size_t row, bool hasLabels, bool text, int valueInt, double valueDbl, const std::string & valueStr, ValueMarker marker = ValueMarker::Plain);
+
+	/// Writes a filter as bit-packed blocks (deletes its previous blocks first); blocks that filter
+	/// nothing (all true) are skipped, since 'missing = true' is the default filter value.
+	void		_writeFilterBlocks(int dataSetId, int filterId, const boolvec & values, size_t rows);
+	/// Reads all blocks of a filter into 'values', defaulting rows without a stored block to true.
+	void		_readFilterBlocks(	int dataSetId, int filterId, boolvec & values, size_t rows);
+	/// Drops all blocks beyond newRows and cuts (or deletes) the boundary block, updating its n.
+	void		_truncateBlocks(		int dataSetId, size_t newRows);
+	/// Deletes all rows of both block tables of a dataset (tables are kept).
+	void		_clearBlocks(			int dataSetId);
+	/// Drops both block tables of a dataset (used when the dataset itself is deleted).
+	void		_dropBlocks(			int dataSetId);
+	/// One-time migration: for datasets without blocks (or filters without filter blocks) fills
+	/// them from the legacy value tables / wide table; afterwards drops DataSet_<id>_Values and
+	/// DataSet_<id>_FilterValues so the next save only carries the block storage. No-op (besides
+	/// dropping leftover empty legacy tables) when the block tables already have rows.
+	void		_migrateToColumnBlocks();
+	
 	void		create();					///< Creates a new sqlite database in sessiondir and loads it
 
 	std::map<std::thread::id, sqlite3*>		_dbs;

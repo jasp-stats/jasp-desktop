@@ -769,61 +769,83 @@ void DataSet::dbLoad(int id, std::function<void(float)> progressCallback, Versio
 	Json::Value emptyValsJson;
 	Json::Reader().parse(emptyVals,		emptyValsJson);
 
-	if(!do019Fix && !do0961Fix)
+	auto loadColumnsAndValues = [&]()
 	{
-		_emptyValues->fromJson(emptyValsJson);
-
 		for(size_t i=0; i<colCount; i++)
 		{
 			if(_columns.size() == i)
 				_columns.push_back(new Column(this));
-	
+
 			_columns[i]->dbLoadIndex(i, false);
-			
+
 			progressCallback(0.2 + (i * colProgressMult * 0.3)); //should end at 0.5
 		}
-	
+
 		for(size_t i=colCount; i<_columns.size(); i++)
 			delete _columns[i];
-	
+
 		_columns.resize(colCount);
-			
+
 		db().dataSetBatchedValuesLoad(this, [&](float p){ progressCallback(0.50 + (p * 0.25)); });
 		db().dataSetBatchedLabelsLoad(this, [&](float p){ progressCallback(0.75 + (p * 0.25)); });
+	};
+
+	// Choose the value loader by the actual schema, not only by the version tag: pre-0.19
+	// files can have either the split Column_<id>_INT/_DBL layout or the single Column_<id> one.
+	const bool oldSplitSchema = db().dataSetHasSplitColumns(_dataSetId);
+
+	if(!do019Fix && !do0961Fix)
+	{
+		_emptyValues->fromJson(emptyValsJson);
+		loadColumnsAndValues();
 	}
 	else
 	{
 		if(do019Fix)	upgradeEmptyValsFrom018To019(emptyValsJson);
 		else			_emptyValues->fromJson(emptyValsJson);
-			
-		for(size_t i=0; i<colCount; i++)
+
+		if(oldSplitSchema)
 		{
-			if(_columns.size() == i)
-				_columns.push_back(new Column(this));
-	
-			_columns[i]->dbLoadOldIndex(i);
-			
-			progressCallback(0.2 + (i * colProgressMult * 0.6));
+			for(size_t i=0; i<colCount; i++)
+			{
+				if(_columns.size() == i)
+					_columns.push_back(new Column(this));
+
+				_columns[i]->dbLoadOldIndex(i);
+
+				progressCallback(0.2 + (i * colProgressMult * 0.6));
+			}
+
+			//Now we will recreate the dataset, but because Audit can make special Filters we need to handle that here now, otherwise they dissappear
+			intset allFilters = db().dataSetGetFilters(_dataSetId);
+			Filters	loadedFilters;
+
+			for(int id : allFilters)
+			{
+				const std::string & fName = db().filterGetName(id);
+
+				if(fName != DEFAULT_FILTER_NAME)
+					loadedFilters.push_back(new Filter(this, fName, false)); //registers itself into _filters
+			}
+
+			db().dataSetCreateTable(this);
+			db().dataSetBatchedValuesUpdate(this, _columns, [&](float p){ progressCallback(0.8 + (p * 0.2)); });
+
+			//Persist the (recreated) filter data; the Filter objects stay owned by this DataSet.
+			for(Filter * f : loadedFilters)
+				f->dbUpdate(true);
+
+			//The legacy loader above reads the pre-value-schema wide table. Now that every value has
+			//been rewritten into the column blocks we can drop it; keeping it would leave both
+			//layouts in every migrated .jasp and roughly double its size.
+			db().dropLegacyWideTable(_dataSetId);
 		}
-		
-		//Now we will recreate the dataset, but because Audit can make special Filters we need to handle that here now, otherwise they dissappear		
-		intset allFilters = db().dataSetGetFilters(_dataSetId);
-		Filters	loadedFilters;
-		
-		for(int id : allFilters)
+		else
 		{
-			const std::string & fName = db().filterGetName(id);
-			
-			if(fName != DEFAULT_FILTER_NAME)
-				loadedFilters.push_back(new Filter(this, fName, false)); //registers itself into _filters
+			// Old version tag but a single-column wide schema (already migrated): the values are
+			// in the column blocks, so use the normal loader.
+			loadColumnsAndValues();
 		}
-		
-		db().dataSetCreateTable(this);
-		db().dataSetBatchedValuesUpdate(this, _columns, [&](float p){ progressCallback(0.8 + (p * 0.2)); });
-		
-		//Persist the (recreated) filter data; the Filter objects stay owned by this DataSet.
-		for(Filter * f : loadedFilters)
-			f->dbUpdate(true);
 	}
 
 	//Remint the canonical with the loaded columns: every live filter view's block
