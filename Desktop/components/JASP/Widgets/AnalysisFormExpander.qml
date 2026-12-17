@@ -614,7 +614,12 @@ DropArea
 					top:			expanderRectangle.bottom
 					left:			parent.left
 					right:			parent.right
-					margins:		jaspTheme.formMargin
+					//With the label hidden it must vanish completely: height 0 AND no topMargin, so
+					//dataSpecHeader.bottom lands on expanderRectangle.bottom and the items anchored
+					//to that bottom keep the exact pre-label geometry.
+					topMargin:		visible ? jaspTheme.formMargin : 0
+					leftMargin:		jaspTheme.formMargin
+					rightMargin:	jaspTheme.formMargin
 				}
 			}
 
