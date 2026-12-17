@@ -98,6 +98,7 @@ private slots:
 	void	testDataSetsTableUpgrade();
 	void	testSavLabels();
 	void	testFilterLabels();
+	void	testUnlabelledColumnWidthAfterReload();
 
 	// JASP reads the whitespace around a csv field as padding, but whatever sits inside quotes is data.
 	void	testCsvParserTrimsOnlyUnquotedPadding();

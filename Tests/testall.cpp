@@ -1503,7 +1503,7 @@ void TestAll::testCsvImportLocaleColumnWidth()
 	Column * column = _pkg->dataSet()->column(0);
 
 	QCOMPARE(column->getValue(0),										std::string("1,234,567.5"));
-	QCOMPARE(column->getMaximumWidthInCharacters(true, true, 0),		size_t(11));
+	QCOMPARE(column->getMaximumWidthInCharacters(true, Column::WidthCache::Value, 0),		size_t(11));
 }
 
 ///A locale that groups thousands with a space reads numbers grouped with any kind of space: French prescribes U+202F and Russian U+00A0,
@@ -2367,6 +2367,79 @@ void TestAll::testFilterLabels()
 	col->setLabelAllowFilter(1, false);
 	QVERIFY2(controlLabel->filterAllows(),				qPrintable("'Control' label is filtered"));
 	QVERIFY2(!treatLabel->filterAllows(),				qPrintable("'Treat'label is not filtered"));
+}
+
+void TestAll::testUnlabelledColumnWidthAfterReload()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir directory;
+	QVERIFY(directory.isValid());
+	QFile csv(directory.filePath("widths.csv"));
+	QVERIFY(csv.open(QIODevice::WriteOnly));
+	const QByteArray content = "x,group,stamp,response,broken\n1.2673,northwest,0,A,1\n-1234.56789,southeast,0,Prefer not to answer,oops\n";
+	QCOMPARE(csv.write(content), qint64(content.size()));
+	csv.close();
+
+	DataSet * dataSet = _pkg->dataSet();
+	CSVImporter importer;
+	importer.loadDataSet(fq(csv.fileName()), dataSet, [](int){});
+	QCOMPARE(dataSet->columnCount(), 5);
+
+	//The widths guarded here are those of columns stored without labels. The import does not
+	//guarantee that (it hands back e.g. the text column "response" with label records), so drop
+	//the labels and pin the precondition everything below relies on.
+	for (int column = 0; column < dataSet->columnCount(); ++column)
+	{
+		dataSet->column(column)->setHasLabels(false);
+		QCOMPARE(dataSet->column(column)->hasLabels(), false);
+	}
+
+	Column * stamp = dataSet->column(2);
+	stamp->setType(columnType::date);
+	QVERIFY(stamp->setStringValue(0, "2024-01-15"));
+	QVERIFY(stamp->setStringValue(1, "2024-01-16"));
+	stamp->setType(columnType::datetime);
+	const auto stampWidth = stamp->getDisplay(0).size() + 4;
+	QVERIFY(stampWidth > 14);
+
+	Column * response = dataSet->column(3);
+	response->setHasCustomEmptyValues(true);
+	QVERIFY(response->setCustomEmptyValues({"Prefer not to answer"}));
+	QVERIFY(response->getDisplay(1).empty());
+	const auto responseShadow = response->getShadow(1);
+	QCOMPARE(responseShadow, std::string("Prefer not to answer"));
+
+	//A scale column with text that does not parse: the cell displays empty and the grid shows the
+	//raw text as its shadow, so the shadow width must be part of the column width - measured by
+	//the numeric arm of the shadow walk (getLabel of the raw text), not the text arm.
+	Column * broken = dataSet->column(4);
+	broken->setType(columnType::scale);
+	QCOMPARE(broken->getShadow(1), std::string("oops"));
+	QCOMPARE(broken->getDisplay(1), std::string(""));
+
+	const auto numericWidth = dataSet->getMaximumColumnWidthInCharacters(0);
+	const auto textWidth = dataSet->getMaximumColumnWidthInCharacters(1);
+	const auto brokenWidth = dataSet->getMaximumColumnWidthInCharacters(4);
+	QVERIFY(numericWidth > 5);
+	QVERIFY(textWidth > 5);
+	//The display ("1") is 1 wide, the shadow ("oops") 4: an unlabeled column takes the wider of
+	//the two plus padding - a shadow never sits next to a display in the same cell.
+	QCOMPARE(brokenWidth, size_t(8));
+	const int id = dataSet->id();
+
+	delete _pkg;
+	_pkg = nullptr;
+
+	Workspace reopen;
+	reopen.dbLoad();
+	DataSet * reopened = reopen.dataSetById(id);
+	QVERIFY(reopened);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(0), numericWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(1), textWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(2), stampWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(3), responseShadow.size() + 4);	//max(display "A", shadow) + pad
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(4), brokenWidth);
 }
 
 void TestAll::testCsvParserTrimsOnlyUnquotedPadding()
@@ -5588,7 +5661,7 @@ void TestAll::testColumnTypeSwitchRecomputesColumnWidth()
 	col->setType(columnType::scale);
 	col->setStringValue(0, "19737");	//5 characters as a plain number
 
-	const size_t widthAsNumber = col->getMaximumWidthInCharacters(true, true, 0);	//no extra padding: the raw cache
+	const size_t widthAsNumber = col->getMaximumWidthInCharacters(true, Column::WidthCache::Value, 0);	//no extra padding: the raw cache
 	QCOMPARE(widthAsNumber, size_t(5));
 
 	//The very same value as a date takes more room: the ISO display "2024-01-15" is 10 wide.
@@ -5597,7 +5670,7 @@ void TestAll::testColumnTypeSwitchRecomputesColumnWidth()
 	const std::string displayed = col->getDisplay(0);
 	QCOMPARE(displayed, std::string("2024-01-15"));
 
-	const size_t widthAsDate = col->getMaximumWidthInCharacters(true, true, 0);
+	const size_t widthAsDate = col->getMaximumWidthInCharacters(true, Column::WidthCache::Value, 0);
 	QVERIFY2(widthAsDate >= displayed.size(), qPrintable(tq("after the type switch the column width is " + std::to_string(widthAsDate)
 														+ " but the display \"" + displayed + "\" needs " + std::to_string(displayed.size()))));
 
