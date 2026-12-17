@@ -96,6 +96,19 @@ Item
 
 	function startOrShowMenu()
 	{
+		//The "New Data" insert button shares the data panel's "new dataset" menu (import /
+		//empty dataset / the computed dataset types) instead of creating a dataset directly -
+		//through mouse, keyboard, and accessibility alike. The other New Data button
+		//("Data-New", showNewData) and every other button are untouched. The myMenuOpen
+		//binding is the same tracking showMyMenu does, so a second click closes the menu again.
+		if (ribbonButton.moduleName === "Data-New-Insert")
+		{
+			customMenu.hideMenus()
+			mainWindowRoot.showNewDataSetMenu(ribbonButton)
+			myMenuOpen = Qt.binding(function() { return customMenu.visible && customMenu.sourceItem == ribbonButton; });
+			return;
+		}
+
 		if (ribbonButton.menu.rowCount() === 0) //Probably special?
 		{
 			customMenu.hideMenus()
