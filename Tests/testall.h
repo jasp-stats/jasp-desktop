@@ -148,6 +148,11 @@ private slots:
 	// not. synchingExternally() must not report a synch that nobody is actually doing.
 	void	testSynchingExternallyRequiresWatcher();
 
+	// The user's flow: open a csv, edit a cell (synching switches off), save as .jasp, close, reopen.
+	// Both the synching-off and the hand edit must survive that round trip: opening the saved file
+	// used to force the synching back on and immediately re-import the csv over the edit.
+	void	testManualEditsSurviveSaveAndReload();
+
 	// DataExporter tests
 	void	testDataExporterShownDataSetOnly();
 

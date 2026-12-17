@@ -29,12 +29,18 @@ void DataSetSyncer::startFileSyncing(const QString & filePath)
 
 	if(_fileWatcher && _fileWatcher->files().contains(absPath))
 	{
-		_dataSet->setDataFile(absPath.toStdString(), fi.lastModified().toSecsSinceEpoch());
 		//The watcher can still be in place while the synching itself was turned off (a manual edit does
 		//exactly that, see DataSet::setManualEdits), so turn it back on instead of doing nothing.
+		const long previousTimestamp = _dataSet->dataFileTimestamp();
+		_dataSet->setDataFile(absPath.toStdString(), fi.lastModified().toSecsSinceEpoch());
 		_dataSet->setDataFileSynch(true);
 
-		doSync(); //The file might've actually changed in the meantime while this was ignored, so let's sync to be sure we are up to date/data
+		//The file might've actually changed in the meantime while this was ignored, so catch up then -
+		//but only then: fileChanged() applies the same guard, and syncing an *unchanged* file over the
+		//dataset throws away manual edits (which is what re-arming a saved workspace used to do on
+		//every open, see FileMenu::setCurrentDataFile).
+		if(fi.lastModified().toSecsSinceEpoch() > previousTimestamp)
+			doSync();
 		return;
 	}
 

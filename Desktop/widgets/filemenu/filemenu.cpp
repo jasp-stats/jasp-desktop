@@ -193,16 +193,26 @@ void FileMenu::close()
 	_actionButtons->setSelectedAction(ActionButtons::FileOperation::Open);
 }
 
-void FileMenu::setCurrentDataFile(const QString &path)
+void FileMenu::setCurrentDataFile(const QString &path, bool startSynching)
 {
-	Log::log() << "[FileMenu::setCurrentDataFile] START: path=" << path.toStdString() << std::endl;
+	Log::log() << "[FileMenu::setCurrentDataFile] START: path=" << path.toStdString() << ", startSynching=" << startSynching << std::endl;
 	QString currentPath = _currentDataFile->getCurrentFilePath();
 
-	if (!currentPath.isEmpty())
+	//This also runs as pure bookkeeping after every save and open (finalizeFileEvent), so the watcher
+	//may only be touched when the data file actually *changes*: unconditionally restarting the
+	//synching here used to switch it back on behind the user's back after a hand edit had switched it
+	//off (and the re-arm then even re-imported the file over those edits, see DataSetSyncer::
+	//startFileSyncing). When the file does change while the synching is on, the watcher has to
+	//follow it to the new file - stopping it switches the synching off, so remember the state first.
+	bool synching = startSynching;
+	if (!currentPath.isEmpty() && currentPath != path)
 	{
 		DataSet * ds = DataSetPackage::pkg()->dataSet();
 		if(ds)
+		{
+			synching = synching || ds->dataFileSynch();
 			ds->syncer().stopFileSyncing();
+		}
 	}
 
 	bool setCurrentPath = true;
@@ -212,9 +222,12 @@ void FileMenu::setCurrentDataFile(const QString &path)
 		if (checkSyncFileExists(path))
 		{
 			Log::log() << "[FileMenu::setCurrentDataFile] File exists" << std::endl;
-			DataSet * ds = DataSetPackage::pkg()->dataSet();
-			if(ds)
-				ds->syncer().startFileSyncing(path);
+			if (synching)
+			{
+				DataSet * ds = DataSetPackage::pkg()->dataSet();
+				if(ds)
+					ds->syncer().startFileSyncing(path);
+			}
 		}
 		else
 		{
@@ -339,7 +352,13 @@ void FileMenu::finalizeFileEvent()
 				QString datafile = event->dataFilePath();
 				if (datafile.isEmpty())
 					datafile = QString::fromStdString(DataSetPackage::pkg()->dataSet()->dataFilePath());
-				setCurrentDataFile(datafile);
+				//Bookkeeping: remember which data file belongs to this workspace. Only a plain data-file
+				//open *starts* the synching (opening the file is the request for it); for a jasp open the
+				//saved dataFileSynch flag rules - a workspace saved with hand edits must come back with
+				//the synching off, and the re-arm for a saved synching workspace happens in the block
+				//below and in MainWindow::fileEventRequestFinalize. A save must leave the synching
+				//exactly as the user left it.
+				setCurrentDataFile(datafile, event->operation() == FileEvent::FileOpen && event->type() != Utils::FileType::jasp);
 				if	(	event->operation() == FileEvent::FileOpen
 					&& !event->isReadOnly()
 					&&	event->type() == Utils::FileType::jasp
@@ -427,7 +446,9 @@ void FileMenu::setSyncFile(FileEvent *event)
 	if (event->isSuccessful())
 	{
 		Log::log() << "[FileMenu::setSyncFile] Calling setCurrentDataFile" << std::endl;
-		setCurrentDataFile(event->path());
+		//The user explicitly asked to synchronize with this file (generate-data-file / find-data-file
+		//flows), so unlike the bookkeeping calls from finalizeFileEvent this one starts the synching:
+		setCurrentDataFile(event->path(), true);
 		Log::log() << "[FileMenu::setSyncFile] setCurrentDataFile returned" << std::endl;
 	}
 	else

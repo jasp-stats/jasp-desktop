@@ -2418,8 +2418,17 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 						qint64 currentDataFileTimestamp = QFileInfo(dataFilePath).lastModified().toSecsSinceEpoch();
 						if (currentDataFileTimestamp > _package->dataSet()->dataFileTimestamp())
 						{
-							setCheckAutomaticSync(true);
-							_package->dataSet()->syncer().startFileSyncing(dataFilePath);
+							//The data file changed while JASP was closed. That only leads to a reload
+							//when the saved state has the synching on (the file leads): then offer to
+							//reload it. A workspace saved with hand edits has the synching off *by
+							//choice* - reopening it must not silently switch the synching back on
+							//(nor re-import the file over those edits), exactly like DataSetSyncer::
+							//fileChanged honours a synching that was switched off.
+							if (_package->dataSet()->dataFileSynch())
+							{
+								setCheckAutomaticSync(true);
+								_package->dataSet()->syncer().startFileSyncing(dataFilePath);
+							}
 						}
 						else if (_package->dataSet()->dataFileSynch())
 							//This workspace was saved while synching, but the watcher died with the previous
