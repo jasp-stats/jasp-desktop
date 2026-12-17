@@ -188,6 +188,7 @@ public:
 	
 public slots:
 	void addNewDataSet();
+	void addNewComputedDataSet(int dataSetType);
 	void setImageBackgroundHandler(QString value);
 	void plotPPIChangedHandler(int ppi, bool wasUserAction);
 	void setProgressBarProgress(int progressBarProgress);
