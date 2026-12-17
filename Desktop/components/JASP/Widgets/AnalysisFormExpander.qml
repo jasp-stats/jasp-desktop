@@ -344,9 +344,43 @@ DropArea
 						anchors
 						{
 							left:			parent.left
+							//When the dataset/filter label is shown next to it, the title yields that room
+							right:			dataSpecLabel.visible ? dataSpecLabel.left : parent.right
+							rightMargin:	dataSpecLabel.visible ? jaspTheme.contentMargin : 0
+							verticalCenter:	parent.verticalCenter
+						}
+					}
+
+					Text
+					{
+						id:				dataSpecLabel
+
+						//Folded: which dataset(s)/filter this analysis runs on, e.g. "A + B" or "A - filter 1".
+						//dataSpec is empty for single-dataset single-filter analyses: nothing to show then.
+						text:			formParent.myAnalysis ? formParent.myAnalysis.dataSpec : ""
+						font:			jaspTheme.font
+						color:			jaspTheme.grayDarker
+						visible:		!expanderButton.expanded && text !== ""
+						elide:			Text.ElideRight
+						width:			Math.min(implicitWidth, parent.width / 2)
+
+						anchors
+						{
 							right:			parent.right
 							verticalCenter:	parent.verticalCenter
 						}
+
+						MouseArea
+						{
+							id:				dataSpecLabelMouseArea
+							anchors.fill:	parent
+							acceptedButtons: Qt.NoButton //clicks fall through to the expander row underneath
+							hoverEnabled:	true
+							cursorShape:	Qt.PointingHandCursor //the whole header row is a button
+						}
+
+						ToolTip.visible:	dataSpecLabelMouseArea.containsMouse && truncated //only the full text when elided
+						ToolTip.text:		text
 					}
 
 					TextInput
@@ -393,6 +427,10 @@ DropArea
 				{
 					id:						buttons
 					spacing:				2 * preferencesModel.uiScale
+					//Folded rows hide the buttons entirely instead of only greying them out; because this
+					//row is anchored to the right, hiding it hands its room to the analysis title.
+					visible:				expanderButton.expanded
+					width:					visible ? implicitWidth : 0
 					anchors
 					{
 						right:				parent.right
@@ -555,6 +593,27 @@ DropArea
 				}
 			}
 
+			Text
+			{
+				id:					dataSpecHeader
+
+				//Expanded: which dataset(s)/filter this analysis runs on, e.g. "A + B" or "A - filter 1".
+				text:				formParent.myAnalysis ? formParent.myAnalysis.dataSpec : ""
+				font:				jaspTheme.font
+				color:				jaspTheme.grayDarker
+				visible:			expanderButton.expanded && text !== ""
+				elide:				Text.ElideRight
+				height:				visible ? contentHeight + jaspTheme.contentMargin : 0
+
+				anchors
+				{
+					top:			expanderRectangle.bottom
+					left:			parent.left
+					right:			parent.right
+					margins:		jaspTheme.formMargin
+				}
+			}
+
 			LoadingIndicator
 			{
 
@@ -565,7 +624,7 @@ DropArea
 
 				anchors
 				{
-					top:				expanderRectangle.bottom
+					top:				dataSpecHeader.bottom
 					left:				parent.left
 					right:				parent.right
 					margins:			jaspTheme.formMargin
@@ -581,7 +640,7 @@ DropArea
 
 				anchors
 				{
-					top:				expanderRectangle.bottom
+					top:				dataSpecHeader.bottom
 					left:				parent.left
 					right:				parent.right
 					margins:			jaspTheme.formMargin
