@@ -20,6 +20,11 @@ Rectangle
 	{
 		dataTableView.openFind();
 	}
+
+	//The "new dataset" menu: import (exactly the Ctrl/Cmd+O route), an empty dataset, or one of
+	//the computed dataset types. The labels deliberately match Workspace::dataSetTypeOptions().
+	//Built as the parallel arrays CustomMenu.show expects - the same pattern DataTableView's
+	//showMenu uses - with the separators' empty functions and icons.
 	function showNewDataSetMenu()
 	{
 		var newDataSetMenuEntries =
@@ -64,7 +69,6 @@ Rectangle
 			}
 		}, 0, 0);
 	}
-
 
 	color:			jaspTheme.uiBackground
 
@@ -130,8 +134,8 @@ Rectangle
 		}
 	}
 
-	//The always-visible tab bar: every dataset appears as a header tab (it opens/closes the
-	//DataSetWindow and switches the shown dataset) with its filters as tabs next to it (they
+	//The always-visible tab bar: every dataset appears as a group tab (it opens/closes the
+	//DataSetWindow and switches the shown dataset) that CONTAINS its filters as chips (they
 	//open/close the FilterWindow). The windows themselves show underneath, in the SplitView.
 	Rectangle
 	{
@@ -173,56 +177,51 @@ Rectangle
 
 				Repeater
 				{
-					model:	filterModel.filterDropDownList
+					model:	filterModel.dataSetTabList
 
-					FilterWindowTabButton
+					DataSetTabButton
 					{
-						property string labelText:			modelData["label"]
-						property string valueText:			modelData["value"]
-						property string entryDataSetName:	modelData["dataSetName"] !== undefined ? modelData["dataSetName"] : ""
+						property string entryDataSetName:	modelData["dataSetName"]
 
-						isDataSetHeader:	valueText == "-" || valueText == "*"
-						dataSetName:		entryDataSetName
-						text:				doSeparator ? "" : labelText
+						dataSetName:			entryDataSetName
+						dataSetTitle:			modelData["dataSetTitle"]
+						dataSetId:				modelData["dataSetId"]
+						isShown:				modelData["isShown"]
+						isComputing:			modelData["isComputing"]
+						filters:				modelData["filters"]
+						currentFilterId:		filterModel.currentFilterId
+						filterVisible:			filterModel.filterVisible
+						dataSetWindowVisible:	mainWindow.dataSetWindowVisible
 
-						buttonActive:		filterModel.filterVisible ? !isDataSetHeader && filterModel.currentFilterId == valueText : isDataSetHeader && dataSetName === (dataSetPackage.workspace && dataSetPackage.workspace.shownDataSet ? dataSetPackage.workspace.shownDataSet.name : "")
-						showTextField:		buttonActive && ((isDataSetHeader && mainWindow.dataSetWindowVisible) || filterModel.currentFilter != "DEFAULT_FILTER")
-						doSeparator:		valueText == "---"
-
-						onClicked:
+						onDataSetClicked:
 						{
-							if(doSeparator)
-								return	//the "+"-button inside the separator entry adds a filter
-
-							if(isDataSetHeader)
+							//The dataset tab opens/closes the DataSetWindow; an inactive
+							//dataset's tab also switches to it first.
+							if(isShown)
+								mainWindow.dataSetWindowVisible = !mainWindow.dataSetWindowVisible
+							else
 							{
-								//The dataset tab opens/closes the DataSetWindow; an inactive
-								//dataset's tab also switches to it first.
-								if(buttonActive)
-									mainWindow.dataSetWindowVisible = !mainWindow.dataSetWindowVisible
-								else
-								{
-									filterModel.filterVisible		= false;
-									dataSetPackage.workspace.setShownDataSet(dataSetName)
-									
-									if(columnModel.visible)
-										mainWindow.dataSetWindowVisible = true
-								}
+								filterModel.filterVisible		= false;
+								dataSetPackage.workspace.setShownDataSet(entryDataSetName)
 								
-								return
+								if(columnModel.visible)
+									mainWindow.dataSetWindowVisible = true
 							}
+						}
 
+						onFilterClicked: (filterValue, wasActive) =>
+						{
 							//A filter tab switches to that filter and opens the window; the
 							//active tab closes it again. Unapplied constructor edits get the
 							//usual save/discard/cancel route (which can cancel the switch).
 							var switchOrClose = function()
 							{
-								if(buttonActive)
+								if(wasActive)
 									filterModel.filterVisible = !filterModel.filterVisible
 								else
 								{
 									mainWindow.dataSetWindowVisible	= false;
-									filterModel.currentFilterId		= valueText
+									filterModel.currentFilterId		= filterValue
 									filterModel.filterVisible		= true
 								}
 							}
@@ -231,6 +230,32 @@ Rectangle
 								filterLoader.item.askIfChanged(switchOrClose)
 							else
 								switchOrClose()
+						}
+
+						onAddFilterClicked:			filterModel.addFilter(dataSetId)
+
+						onDeleteClicked:
+						{
+							if (messages.showYesNoQML(
+								qsTr("Delete dataset"),
+								qsTr("Are you sure you want to delete the dataset '%1'? This cannot be undone.").arg(entryDataSetName),
+								qsTr("Delete"),
+								qsTr("Cancel")))
+							{
+								//Deleting a non-shown dataset switches to it first, because only
+								//the shown one can be deleted.
+								if(!isShown)
+									dataSetPackage.workspace.setShownDataSet(entryDataSetName)
+
+								dataSetPackage.workspace.deleteShownDataSet()
+							}
+						}
+
+						onRenameCommitted: (newName) =>
+						{
+							var obj = dataSetPackage.workspace.dataSetByNameQ(entryDataSetName)
+							if(obj)
+								obj.title = newName
 						}
 					}
 				}
