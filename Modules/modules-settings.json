@@ -3,12 +3,12 @@
         "jaspDescriptives",
 		"jaspTTests",
 		"jaspAnova",
-		"jaspMixedModels",
 		"jaspRegression",
-		"jaspFrequencies",
-		"jaspFactor"
+		"jaspFrequencies"
     ],
     "extra" : [
+		"jaspFactor",
+		"jaspMixedModels",
 		"jaspAcceptanceSampling",
 		"jaspAudit",
 		"jaspBain",

@@ -17,6 +17,78 @@ FocusScope
 	visible:	opened || slideAnimation.running
 
 	property bool opened: false //should be from some model
+	property bool defaultInstallRequested: false
+	function installDefaultModules(names)
+	{
+		const environment = moduleLibrary.getEnvironmentInfo();
+		const request = new XMLHttpRequest();
+		request.open("GET", preferencesModel.moduleLibraryURL.replace(/\/$/, "") + "/index.json");
+		request.onreadystatechange = function() {
+			if (request.readyState !== XMLHttpRequest.DONE)
+				return;
+
+			const urls = [];
+			const unavailable = [];
+			try {
+				const catalog = request.status === 200 ? JSON.parse(request.responseText) : [];
+				for (const name of names) {
+					const entry = catalog.find(module => module.id === name);
+					let url = "";
+					for (const release of entry?.releases ?? []) {
+						// The default modules use a minimum supported JASP version.
+						const minimum = /^>=(\d+)\.(\d+)\.(\d+)$/.exec(release.jaspVersionRange);
+						const version = environment.version.split(".").map(Number);
+						if (!minimum || version.length < 3)
+							continue;
+						const difference = version[0] - Number(minimum[1]) ||
+							version[1] - Number(minimum[2]) || version[2] - Number(minimum[3]);
+						if (difference < 0)
+							continue;
+						const asset = release.assets.find(candidate => candidate.architecture === environment.arch);
+						if (asset?.downloadUrl.startsWith("https://github.com/jasp-stats-modules/" + name + "/releases/download/") &&
+							asset.downloadUrl.endsWith(".JASPModule")) {
+							url = asset.downloadUrl;
+							break;
+						}
+					}
+					if (url)
+						urls.push(url);
+					else
+						unavailable.push(name);
+				}
+			} catch (error) {
+				console.warn("Could not read the module catalog:", error);
+				unavailable.push(...names);
+			}
+
+			if (urls.length) {
+				defaultInstallRequested = true;
+				moduleStoreWebChannel.installMany(urls);
+			}
+			if (unavailable.length) {
+				defaultModuleError.text = qsTr("Could not find compatible downloads for: %1. You can try again from the Modules menu.")
+					.arg(unavailable.join(", "));
+				defaultModuleError.open();
+			}
+		};
+		request.send();
+	}
+
+	QTC.Dialog {
+		id: defaultModuleError
+		property alias text: defaultModuleErrorLabel.text
+		parent: mainWindowRoot.contentItem
+		anchors.centerIn: parent
+		modal: true
+		title: qsTr("Module installation")
+		standardButtons: QTC.Dialog.Ok
+		contentItem: QTC.Label {
+			id: defaultModuleErrorLabel
+			width: 360 * preferencesModel.uiScale
+			wrapMode: Text.WordWrap
+		}
+	}
+
 	property int currentIndex: preferencesModel.developerMode ? -3 : -1  // -2, -3 denote install module and developer mode buttons
 
 	onVisibleChanged: engineSync.activateUtilEngine = visible
@@ -203,7 +275,7 @@ FocusScope
 				id:						moduleStore
 				visible:                preferencesModel.checkUpdates
 				anchors.fill:			parent
-				url:                    preferencesModel.checkUpdates ? preferencesModel.moduleLibraryURL : "about:blank"
+				url:                    preferencesModel.checkUpdates || modulesMenu.defaultInstallRequested ? preferencesModel.moduleLibraryURL : "about:blank"
 				profile:                moduleStoreProfile
 				zoomFactor:             preferencesModel.uiScale
 
@@ -254,6 +326,15 @@ FocusScope
 					if (loadRequest.status === WebEngineView.LoadSucceededStatus && url.toString() !== "about:blank") {
 						_retryCount = 0;
 						_retryTimer.start();
+						if (downloadQueue.length > 0 && !isProcessingQueue)
+							Qt.callLater(triggerNextDownload);
+					}
+					if (loadRequest.status === WebEngineView.LoadFailedStatus && modulesMenu.defaultInstallRequested) {
+						downloadQueue = [];
+						batchTotal = 0;
+						modulesMenu.defaultInstallRequested = false;
+						defaultModuleError.text = qsTr("Could not open the JASP Module Library. You can try again from the Modules menu.");
+						defaultModuleError.open();
 					}
 				}
 
@@ -271,7 +352,7 @@ FocusScope
 				property string  currentModuleName: ""
 
 				function triggerNextDownload() {
-					if (isInitiatingDownload || downloadInProgress || moduleLibrary.isInstalling) { //To many double triggers of signals to guard against
+					if (loading || isInitiatingDownload || downloadInProgress || moduleLibrary.isInstalling) {
 						return;
 					}
 
@@ -281,7 +362,7 @@ FocusScope
 						batchCurrent++;
 						let nextUrl = downloadQueue.shift();
 						//little hack so we may process the downloads using the existing code path in WebEngineProfile
-						let jsSnippet = "var a = document.createElement('a'); a.href = '" + nextUrl + "'; a.download = ''; document.body.appendChild(a); a.click(); document.body.removeChild(a);";
+						let jsSnippet = "var a = document.createElement('a'); a.href = " + JSON.stringify(nextUrl) + "; a.download = ''; document.body.appendChild(a); a.click(); document.body.removeChild(a);";
 						runJavaScript(jsSnippet);
 					} else {
 						isProcessingQueue = false;
@@ -289,6 +370,7 @@ FocusScope
 						batchTotal = 0;
 						batchCurrent = 0;
 						currentModuleName = "";
+						modulesMenu.defaultInstallRequested = false;
 					}
 				}
 

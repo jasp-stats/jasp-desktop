@@ -88,14 +88,14 @@ set(MSIX_SIGN_CERT_PASSWORD
 
 
 #power Dev stuff 
-option(LOCAL_MODULES_BUILD "Should local modules be bundled while building?" OFF)
+option(LOCAL_MODULES_BUILD "Should local modules be bundled while building?" ON)
 
 set(LOCAL_MODULES_ROOT
-    ""
+    "${PROJECT_SOURCE_DIR}/module-sources"
     CACHE PATH "Path to your local clones of jasp modules")
 
 set(LOCAL_MODULES_TO_BUILD
-    ""
+    "jaspDescriptives;jaspTTests;jaspAnova;jaspRegression;jaspFrequencies"
     CACHE STRING "Semi-colon (;) separated list of local modules to bundle")
 
 

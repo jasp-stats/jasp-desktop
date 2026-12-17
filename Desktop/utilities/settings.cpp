@@ -71,6 +71,7 @@ const Settings::Setting Settings::Values[] = {
 	{"modulesRemember",				true	},
 	{"modulesRemembered",			""		},
 	{"modulesSelectionMigrated",		false	}, //One-time migration flag for selections stored before all modules (common ones included) became (de)selectable
+	{"defaultModulesPromptShown",		false	},
 	{"modulesOrder",					""		}, //Order of the module-buttons on the ribbon, '|'-joined; special buttons (data, separator, R-console) stay anchored
 	{"safeGraphicsMode",			false},
 	{"cranRepositoryURL",			"https://cloud.r-project.org"},

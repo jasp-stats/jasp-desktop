@@ -136,6 +136,20 @@ std::vector<InstalledModules::ModuleInfo> InstalledModules::getModules() {
 	return orderedModules;
 }
 
+std::vector<std::string> InstalledModules::missingDefaultModules()
+{
+	std::ifstream in(AppDirs::bundledModulesDir().toStdString() + settingsPath);
+	Json::Value settings;
+	Json::Reader().parse(in, settings);
+	const auto * overrideCommon = JASPConfiguration::getInstance()->getOverrideCommon();
+	auto defaults = overrideCommon && !overrideCommon->isEmpty()
+		? fq(*overrideCommon)
+		: JsonUtilities::jsonStringArrayToVec(settings.get("common", Json::arrayValue));
+	const auto installed = getInstalledModuleVersions();
+	std::erase_if(defaults, [&](const std::string & name) { return installed.contains(name); });
+	return defaults;
+}
+
 
 
 std::map<std::string, std::string> InstalledModules::getInstalledModuleVersions()

@@ -50,6 +50,7 @@ public:
 	static std::vector<ModuleInfo> getAllAvailableModules();
 
 	static std::vector<ModuleInfo> getModules();
+	static std::vector<std::string> missingDefaultModules();
 
 	static std::map<std::string, std::string> getInstalledModuleVersions();
 

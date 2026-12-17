@@ -13,12 +13,13 @@ modules <- file.path(MODULES_SOURCE_ROOT, modules)
 workdir <- file.path(MODULES_DIR, 'jaspLocalBuildWorkdir')
 toolLibpath <- file.path(workdir, 'toolLibpath')
 dir.create(toolLibpath, recursive=TRUE)
-.libPaths(c(toolLibpath, "@JASP_MODULE_BUNDLE_MANAGER_LIBRARY@"))
+.libPaths(c(toolLibpath, "@JASP_MODULE_BUNDLE_MANAGER_LIBRARY@", "@RENV_LIBRARY@"))
 
 
 if (!require("remotes", quietly=TRUE))
   install.packages("remotes")
-remotes::install_github("jasp-stats/jaspModuleTools")
+if (!requireNamespace("jaspModuleTools", quietly=TRUE))
+    remotes::install_github("jasp-stats/jaspModuleTools", upgrade="never")
 
 f <- function(mod) {
     jaspModuleTools::compile(mod, workdir=workdir, createBundle=FALSE)
@@ -44,6 +45,6 @@ f <- function(mod) {
     manifests <- file.path(MODULES_DIR, "manifests")
     dir.create(manifests, recursive=TRUE, showWarnings=FALSE)
     rjson::toJSON(list(name=name, version=version)) |>
-        writeLines(file.path(manifests, paste0(name, ".json")))
+        writeLines(file.path(manifests, paste0(name, "_manifest.json")))
 }
 sapply(modules, f)

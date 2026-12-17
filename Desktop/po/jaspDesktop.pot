@@ -8539,3 +8539,31 @@ msgstr ""
 msgctxt "Modules::DynamicModule|"
 msgid "This module requires %1, but this is JASP %2."
 msgstr ""
+
+msgctxt "MainWindow|"
+msgid "Install the remaining default modules?"
+msgstr ""
+
+msgctxt "MainWindow|"
+msgid "These modules will be downloaded from the JASP Module Library.\n\n%1"
+msgstr ""
+
+msgctxt "MainWindow|"
+msgid "Install"
+msgstr ""
+
+msgctxt "MainWindow|"
+msgid "Not now"
+msgstr ""
+
+msgctxt "ModulesMenu|"
+msgid "Module installation"
+msgstr ""
+
+msgctxt "ModulesMenu|"
+msgid "Could not find compatible downloads for: %1. You can try again from the Modules menu."
+msgstr ""
+
+msgctxt "ModulesMenu|"
+msgid "Could not open the JASP Module Library. You can try again from the Modules menu."
+msgstr ""

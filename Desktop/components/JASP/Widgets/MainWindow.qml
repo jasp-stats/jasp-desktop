@@ -24,6 +24,7 @@ import QtQuick.Controls
 Window
 {
     id:					mainWindowRoot
+    objectName:			"mainWindowRoot"
     title:				mainWindow.windowTitle
 	visible:			!mainWindow.startedForBatch
 	width:				1280
@@ -61,6 +62,12 @@ Window
 	function startTutorial()
 	{
 		onboardingOverlay.start(preferencesModel.onboardingStep)
+	}
+
+	function installDefaultModules(names)
+	{
+		modulesMenu.opened = true;
+		modulesMenu.installDefaultModules(names);
 	}
 
 	function toggleFullScreen()

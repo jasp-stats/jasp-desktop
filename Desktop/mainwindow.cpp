@@ -2385,6 +2385,39 @@ void MainWindow::qmlLoaded()
 	Log::log() << "MainWindow::qmlLoaded()" << std::endl;
 	emit qmlLoadedChanged();
 
+	if (!_batchRunning && !resultXmlCompare::compareResults::theOne()->testMode()
+		&& !QCoreApplication::arguments().contains("--hide")
+		&& QGuiApplication::platformName() != "offscreen"
+		&& QGuiApplication::platformName() != "minimal")
+		QTimer::singleShot(0, this, [this]()
+		{
+			if (Settings::value(Settings::DEFAULT_MODULES_PROMPT_SHOWN).toBool()
+				|| !PreferencesModel::prefs()->moduleStoreEnabled())
+				return;
+
+			const QStringList missing = tq(InstalledModules::missingDefaultModules());
+			Settings::setValue(Settings::DEFAULT_MODULES_PROMPT_SHOWN, true);
+			if (missing.isEmpty())
+				return;
+
+			QStringList names;
+			for (const auto & module : missing)
+				names.append(module.mid(4));
+			if (MessageForwarder::showYesNo(
+				tr("Install the remaining default modules?"),
+				tr("These modules will be downloaded from the JASP Module Library.\n\n%1")
+					.arg(names.join(", ")),
+				tr("Install"), tr("Not now")))
+			{
+				for (auto * root : _qml->rootObjects())
+					if (root->objectName() == "mainWindowRoot")
+					{
+						QMetaObject::invokeMethod(root, "installDefaultModules", Q_ARG(QVariant, QVariant(missing)));
+						break;
+					}
+			}
+		});
+
 	if(!_openOnLoadDbJson.isNull())
 		QTimer::singleShot(0, this, &MainWindow::_openDbJson);
 }
