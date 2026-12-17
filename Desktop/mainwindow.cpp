@@ -668,7 +668,7 @@ void MainWindow::makeConnections()
 
 	connect(_package,				&DataSetPackage::shownFilterChanged,				this,					&MainWindow::updateShownFilterInQmlContext					);
 	connect(_package,				&DataSetPackage::shownFilterChanged,				_filterModel,			&FilterModel::filterChanged,								Qt::QueuedConnection);
-	connect(_package,				&DataSetPackage::filtersCountChanged,				_filterModel,			&FilterModel::filterDropDownListChanged						);
+	connect(_package,				&DataSetPackage::filtersCountChanged,				_filterModel,			&FilterModel::dataSetTabListChanged						);
 	connect(_package,				&DataSetPackage::runComputedColumn,					_engineSync,			&EngineSync::computeColumn,									Qt::QueuedConnection);
 	connect(_package,				&DataSetPackage::runComputedDataSet,				_engineSync,			&EngineSync::computeDataSet,								Qt::QueuedConnection);
 	connect(_package,				&DataSetPackage::checkForDependentAnalyses,			_analyses,				&Analyses::checkForDependentAnalyses);
@@ -1537,6 +1537,48 @@ void MainWindow::addNewDataSet()
 	
 	setDataSetWindowVisible(true);
 
+}
+
+void MainWindow::addNewComputedDataSet(int dataSetType)
+{
+	//Only the computed dataset types have a recipe to set up: anything else (an out-of-range
+	//value or notComputed, which the menu never offers) is logged and ignored.
+	computedDataSetType type = static_cast<computedDataSetType>(dataSetType);
+
+	switch(type)
+	{
+	case computedDataSetType::rCode:
+	case computedDataSetType::constructorCode:
+	case computedDataSetType::longToWide:
+	case computedDataSetType::wideToLong:
+	case computedDataSetType::merge:			break;
+	default:
+		Log::log() << "MainWindow::addNewComputedDataSet: invalid dataSetType " << dataSetType << ", ignoring." << std::endl;
+		return;
+	}
+
+	//createDataSet() (re)creates the workspace if it is null (e.g. right after a reset on a
+	//fresh JASP) - createComputedDataSet() then reuses the empty shown dataset it leaves behind.
+	if(!_package->workspace())
+		_package->createDataSet();
+
+	//The computed dataset starts from the SHOWN dataset's default filter, if there is one.
+	DataSet * shown = _package->dataSet();
+	int inputFilterId = shown && shown->defaultFilter() ? shown->defaultFilter()->id() : -1;
+
+	//The per-type title reuses the exact user-facing wording of Workspace::dataSetTypeOptions().
+	QString title;
+	for(const QVariant & option : _package->workspace()->dataSetTypeOptions())
+		if(option.toMap()["value"].toInt() == dataSetType)
+		{
+			title = option.toMap()["label"].toString();
+			break;
+		}
+
+	DataSet * newSet = _package->workspace()->createComputedDataSet(fq(title), inputFilterId, type);
+
+	if(newSet)
+		setDataSetWindowVisible(true);
 }
 
 void MainWindow::open(const Json::Value & dbJson)
