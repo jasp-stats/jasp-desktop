@@ -20,6 +20,51 @@ Rectangle
 	{
 		dataTableView.openFind();
 	}
+	function showNewDataSetMenu()
+	{
+		var newDataSetMenuEntries =
+		[
+			{ text: qsTr("Import dataset…"),	func: function() { mainWindow.openKeyPressed()																		} },
+			{ text: "---"																																							},
+			{ text: qsTr("Empty dataset"),		func: function() { mainWindow.addNewDataSet()																		} },
+			{ text: qsTr("R code"),				func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeRCode)										} },
+			{ text: qsTr("Constructor"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeConstructorCode)								} },
+			{ text: qsTr("Long to wide"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeLongToWide)									} },
+			{ text: qsTr("Wide to long"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeWideToLong)									} },
+			{ text: qsTr("Merge datasets"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeMerge)										} }
+		]
+
+		var menuText		= []
+		var menuFunctions	= []
+		var menuIcons		= []
+		var menuShortcuts	= []
+		var menuEnabled		= []
+
+		for (var i = 0; i < newDataSetMenuEntries.length; i++)
+		{
+			menuText		.push(newDataSetMenuEntries[i]["text"])
+			menuFunctions	.push(newDataSetMenuEntries[i].hasOwnProperty("func") ? newDataSetMenuEntries[i]["func"] : function() {})
+			menuIcons		.push("")
+			menuShortcuts	.push("")
+			menuEnabled		.push(true)
+		}
+
+		customMenu.show(addDataSetButtonTop,
+		{
+			"hasIcons":		true,
+			"menuTitle":	qsTr("New dataset"),
+			"model":		menuText,
+			"icons":		menuIcons,
+			"shortcut":		menuShortcuts,
+			"enabled":		menuEnabled,
+			"functionCall": function (index)
+			{
+				menuFunctions[index]();
+				customMenu.hideMenus()
+			}
+		}, 0, 0);
+	}
+
 
 	color:			jaspTheme.uiBackground
 
@@ -195,14 +240,14 @@ Rectangle
 					Layout.fillWidth: true
 				}
 
-				//all the way on the right: next to it there is always a filter "+" as well, and
-				//two adjacent "+"-buttons read as one
+				//all the way on the right: opens the "new dataset" menu, next to it there is
+				//always a filter "+" as well, and two adjacent "+"-buttons read as one
 				JaspControls.MenuButton
 				{
 					id:					addDataSetButtonTop
 					Layout.alignment:	Qt.AlignVCenter
-					iconSource:			jaspTheme.iconPath + "/round_addition.png"
-					onClicked:			mainWindow.addNewDataSet()
+					iconSource:			jaspTheme.iconPath + "/round_dataset_menu.svg"
+					onClicked:			showNewDataSetMenu()
 					radius:				height
 					toolTip:			qsTr("New dataset")
 				}
