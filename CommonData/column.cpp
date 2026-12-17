@@ -1023,6 +1023,7 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 		_hasShadows = false;
 		_maxWidthValue = 0;
 		_maxWidthLabel = 0;
+		_maxWidthUnlabelledShadow = -1;
 		
 		_dbls.resize(rows);
 		_strs.resize(rows);
@@ -1404,6 +1405,7 @@ void Column::labelsClear(bool doIncRevision)
 	
 	_maxWidthLabel	= -1;
 	_maxWidthValue	= -1;
+	_maxWidthUnlabelledShadow = -1;
 	_hasShadows		= false;
 	
 	_highestIntsId = 0;
@@ -1423,6 +1425,7 @@ void Column::_resetLabelValueMap()
 	
 	_maxWidthLabel	= -1;
 	_maxWidthValue	= -1;
+	_maxWidthUnlabelledShadow = -1;
 	_hasShadows		= false;
 	
 	_highestIntsId = 0;
@@ -2374,7 +2377,8 @@ void Column::_handleWidthChangeWithoutLabels()
 ///Recomputes _maxWidthValue/_maxWidthLabel/_hasShadows from the current state, however the values
 ///are stored (values or labels): getValue/getLabel serve both, and for numeric-like types they
 ///render through the column type, so the widths fit what the data editor will display. Used after
-///a type flip (see setType).
+///a type flip (see setType) - _handleWidthChangeWithoutLabels does the same walk but iterates
+///_dbls, which is empty for labeled columns and would zero their widths.
 void Column::_recomputeWidthCaches()
 {
 	if(!_hasLabels)
@@ -3754,37 +3758,56 @@ bool Column::isEmptyValue(const double val) const
 
 size_t Column::getMaximumWidthInCharactersIncludingShadow()
 {
-	if(!_hasLabels)
-	{
-		const size_t width = getMaximumWidthInCharacters(true, columnTypeIsNumeric(_type));
-		return width + (_hasShadows ? _maxWidthUnlabelledShadow : 0);
-	}
-
-	const size_t width = getMaximumWidthInCharacters(true, false);
-	if(!_hasShadows)
-		return width;
+	//What a cell shows besides its display is the shadow. Labeled columns can show both side by
+	//side (label + original value), so their widths add; an unlabeled column has a shadow only
+	//where the display is empty, so there the wider of the two sizes the column. The padding is
+	//added once at the end: the per-cache getters pad by default, hence the extraPad 0 here.
+	constexpr size_t widthPad = 4;	//the default extraPad of getMaximumWidthInCharacters
 	
-	return width + getMaximumWidthInCharacters(true, true, 0);
+	const size_t	display	= getMaximumWidthInCharacters(true, WidthCache::Display,	0),
+					shadow	= _hasShadows ? getMaximumWidthInCharacters(true, WidthCache::Shadow,	0) : 0;
+	
+	return (_hasLabels ? display + shadow : std::max(display, shadow)) + widthPad;
 }
 
 
-size_t Column::getMaximumWidthInCharacters(bool fancyEmptyValue, bool valuesPlease, size_t	extraPad)
+size_t Column::getMaximumWidthInCharacters(bool fancyEmptyValue, WidthCache which, size_t	extraPad)
 {
-	int		&	_maxWidth = valuesPlease ? _maxWidthValue : _maxWidthLabel;
+	switch(which)
+	{
+	//What the data editor displays: the labels of a labeled column, the values of an unlabeled one.
+	case WidthCache::Display:
+		return getMaximumWidthInCharacters(fancyEmptyValue, _hasLabels ? WidthCache::Label : WidthCache::Value, extraPad);
 	
-	std::string takeWidth;
+	//What a cell shows besides its display: a labeled column's shadow is the original value; an
+	//unlabeled column's shadow is the raw text behind its empty-display cells (its own cache).
+	case WidthCache::Shadow:
+		if(!_hasLabels)
+		{
+			if(_maxWidthUnlabelledShadow < 0)	//-1: not computed since the last reset, exactly like _maxWidthValue/_maxWidthLabel
+				_handleWidthChangeWithoutLabels();
+			
+			return size_t(_maxWidthUnlabelledShadow) + extraPad;
+		}
+		return getMaximumWidthInCharacters(fancyEmptyValue, WidthCache::Value, extraPad);
+	
+	case WidthCache::Label:
+	case WidthCache::Value:
+		break;
+	}
+	
+	int		&	_maxWidth = which == WidthCache::Value ? _maxWidthValue : _maxWidthLabel;
 	
 	if(_maxWidth < 0)
 	{
 		if(!_hasLabels)
-			_handleWidthChangeWithoutLabels();
+			_handleWidthChangeWithoutLabels();	//Fills both caches (and the shadow width): the label loop below would find nothing and leave -1.
 		else
 			for(Label * label : labels())
 				if(!label->isEmptyValue())
-				{
-					takeWidth	= !valuesPlease ? label->label() : label->originalValueAsString(fancyEmptyValue, false);
-					_maxWidth	= std::max(_maxWidth, int(stringUtils::approximateVisualLength(takeWidth)));
-				}
+					_maxWidth	= std::max(_maxWidth, int(stringUtils::approximateVisualLength(
+													which == WidthCache::Value	? label->originalValueAsString(fancyEmptyValue, false)
+																				: label->label())));
 	}
 	
 	

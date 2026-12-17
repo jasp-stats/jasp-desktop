@@ -330,8 +330,15 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			bool					isEmptyValue(					const std::string	& val)															const;
 			bool					isEmptyValue(					const double		  val)															const;
 			
-			size_t					getMaximumWidthInCharactersIncludingShadow();
-			size_t					getMaximumWidthInCharacters(bool shortenAndFancyEmptyValue, bool valuesPlease, size_t	extraPad	= 4); ///< Tries to take into consideration that utf-8 can have more characters than codepoints and compensates for it
+			///Which per-column width cache a caller wants. Label and Value are the caches themselves;
+			///Display resolves to whichever of the two holds what the data editor displays (the
+			///labels of a labeled column, the values of an unlabeled one); Shadow is what a cell
+			///shows besides its display: a labeled column's original value, or, for an unlabeled
+			///column, the raw text behind the cells whose display is empty.
+			enum class WidthCache	{ Label, Value, Display, Shadow };
+			
+			size_t					getMaximumWidthInCharactersIncludingShadow(); ///< What the data editor sizes its columns on: the display width, plus the shadow width where a cell can show both (labeled columns). Padding included.
+			size_t					getMaximumWidthInCharacters(bool shortenAndFancyEmptyValue, WidthCache which, size_t	extraPad	= 4); ///< Tries to take into consideration that utf-8 can have more characters than codepoints and compensates for it
 			columnType				resetValues(int thresholdScale); ///< "Reimport" the values it already has with a possibly different threshold of values 
 			stringset				mergeOldMissingDataMap(const Json::Value & missingData); ///< <0.19 JASP collected the removed empty values values in a map in a json object... We need to be able to read at least 0.18.3 so here this function that absorbs such a map and adds any required labels. It does not add the empty values itself though!
 
@@ -429,7 +436,7 @@ private:
 			int						_batchedLabelDepth			= 0,
 									_maxWidthLabel				= -1,
 									_maxWidthValue				= -1,
-									_maxWidthUnlabelledShadow	= 0,
+									_maxWidthUnlabelledShadow	= -1, ///< Like the two above: -1 until computed, >= 0 afterwards. Only read for columns without labels, where it holds the width of the raw text shown as the shadow of empty-display cells.
 									_displayWidth				= -1;
 	static	bool					_autoSortByValuesByDefault;
 			
