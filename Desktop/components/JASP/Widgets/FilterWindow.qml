@@ -86,10 +86,12 @@ FocusScope
 				clip:				true
 
 				// the column palette gains outward column sourcing - the picker
-				//catalog (every column of every other loaded slice) joins the own dataset's
-				//columns; dropping one stamps the node with its source slice and the generated
-				//R carries the full qualified surface form. The context is the EDITED filter
-				//(the same bare-name fallback namespace the R editor's picker uses).
+				//catalog joins the own dataset's columns with the OTHER FILTERS of the
+				//same dataset (the constructor is scoped to the edited filter's dataset;
+				//other datasets stay out); dropping one stamps the node with its source
+				//slice and the generated R carries the full qualified surface form. The
+				//context is the EDITED filter (the same bare-name fallback namespace the
+				//R editor's picker uses).
 				contextFilterId:	filterModel.currentFilterId
 
 				anchors

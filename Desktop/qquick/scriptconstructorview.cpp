@@ -970,6 +970,8 @@ QString ScriptConstructorView::defaultHintText() const
 {
 	return _model.mode() == ScriptConstructorMode::Filter
 		? tr("Welcome to the drag and drop filter!")
+		: _model.mode() == ScriptConstructorMode::ComputedDataSet
+		? tr("Welcome to the drag and drop dataset constructor!")
 		: tr("Welcome to the drag and drop computed column constructor!");
 }
 
