@@ -195,14 +195,18 @@ Rectangle
 
 						onDataSetClicked:
 						{
-							//The dataset tab opens/closes the DataSetWindow; an inactive
-							//dataset's tab also switches to it first.
-							if(isShown)
+							//The dataset tab opens/closes the DataSetWindow; an inactive dataset's
+							//tab also switches to it first. While the FilterWindow is open the shown
+							//dataset's tab counts as inactive (the old header's active state was
+							//false then): the filter window closes, the switch itself is a no-op,
+							//and the DataSetWindow force-opens if the variables window is up.
+							if(isShown && !filterModel.filterVisible)
 								mainWindow.dataSetWindowVisible = !mainWindow.dataSetWindowVisible
 							else
 							{
-								filterModel.filterVisible		= false;
-								dataSetPackage.workspace.setShownDataSet(entryDataSetName)
+								filterModel.filterVisible		= false
+								if(!isShown)
+									dataSetPackage.workspace.setShownDataSet(entryDataSetName)
 								
 								if(columnModel.visible)
 									mainWindow.dataSetWindowVisible = true
