@@ -562,7 +562,7 @@ void ScriptConstructorView::buildChrome()
 	background->setColor(theme ? theme->white() : QColor("white"));
 	_background = background;
 
-	// Faint centred decoration distinguishing a filter from a computed-column constructor.
+	// Faint centred decoration distinguishing the three constructor flavours.
 	ScriptImage * decoration = new ScriptImage(this);
 	decoration->setParentItem(this);
 	decoration->setZ(-2);
@@ -979,9 +979,14 @@ void ScriptConstructorView::updateBackgroundDecoration()
 
 	if(!_backgroundDecoration) return;
 
+	// The watermark marks which constructor this is: filter (funnel), computed dataset
+	// (data table) or computed column (column capital). ComputedDataSet used to fall in
+	// the else branch and showed the computed-column watermark.
 	const QString file = _model.mode() == ScriptConstructorMode::Filter
 		? QString("filterConstructorBackground.png")
-		: QString("columnConstructorBackground.png");
+		: _model.mode() == ScriptConstructorMode::ComputedDataSet
+			? QString("datasetConstructorBackground.png")
+			: QString("columnConstructorBackground.png");
 
 	JaspTheme * theme = JaspTheme::currentTheme();
 
