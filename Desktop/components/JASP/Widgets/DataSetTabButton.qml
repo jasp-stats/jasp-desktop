@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 import JASP.Controls	as JaspControls
 
 //A dataset group tab: the dataset's name on top (it opens/closes the DataSetWindow and
@@ -16,7 +14,6 @@ Rectangle
 	property string	dataSetTitle:			""
 	property int	dataSetId:				-1
 	property bool	isShown:				false
-	property bool	isComputing:			false
 	property var	filters:				[]
 	property int	currentFilterId:		-1
 	property bool	filterVisible:			false
@@ -28,10 +25,11 @@ Rectangle
 	signal deleteClicked()
 	signal renameCommitted(string newName)
 
-	//The model's dataSetTitle / isComputing are snapshots that only refresh when the tab list
-	//rebuilds, while the title and the invalidation can change in between (a rename, a compute
+	//The model's dataSetTitle is a snapshot that only refreshes when the tab list rebuilds,
+	//while the title and the invalidation can change in between (a rename, a compute
 	//(un)success). Binding through the live dataset object keeps the tab exact - the old header
-	//tab had exactly these two live bindings.
+	//tab had exactly these two live bindings. The model's isComputing field is deliberately not
+	//read here: it can go stale for the same reason, so the spinner derives the state live too.
 	property var	dataSetObject:			dataSetPackage && dataSetPackage.workspace ? dataSetPackage.workspace.dataSetByNameQ(dataSetName) : null
 	property bool	dataSetComputing:		!!(dataSetObject && dataSetObject.isComputed && dataSetObject.invalidated)
 	property string	dataSetDisplayName:		dataSetObject ? dataSetObject.title : dataSetTitle

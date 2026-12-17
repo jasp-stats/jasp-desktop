@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import JASP.Controls	as JaspControls
 import JASP
 import QtQuick.Layouts
