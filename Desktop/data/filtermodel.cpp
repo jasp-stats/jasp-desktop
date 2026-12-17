@@ -13,6 +13,9 @@ FilterModel::FilterModel(QObject * parent)
 	connect(DataSetPackage::pkg(), &DataSetPackage::filtersCountChanged,	this, &FilterModel::dataSetTabListChanged,		Qt::QueuedConnection);
 	connect(DataSetPackage::pkg(), &DataSetPackage::shownFilterChanged,		this, &FilterModel::filterChanged									);
 	connect(DataSetPackage::pkg(), &DataSetPackage::shownFilterChanged,		this, &FilterModel::dataSetTabListChanged,		Qt::QueuedConnection);
+	//deleteShownDataSet emits dataSetRemoved (and not filtersCountChanged): without this the
+	//deleted dataset's group tab would linger until the next rebuild trigger.
+	connect(DataSetPackage::pkg(), &DataSetPackage::dataSetRemoved,			this, &FilterModel::dataSetTabListChanged,		Qt::QueuedConnection);
 }
 
 Filter *FilterModel::filter() const
@@ -98,7 +101,9 @@ QVariantList FilterModel::dataSetTabList() const
 		//One entry per dataset: the tab bar renders each as a group button that CONTAINS the
 		//dataset's filters as chips (the old flat "*" / "-" / "---" marker entries are gone -
 		//the nesting replaces them). The default filter comes first, then the rest, the same
-		//order the flat list used to have.
+		//order the flat list used to have. isComputing is informational only: the tab bar
+		//derives the spinner state live from the DataSet object, because an invalidation flip
+		//does not rebuild this list.
 		for(DataSet * dataSet : DataSetPackage::pkg()->workspace()->dataSets())
 		{
 			QVariantList filters;

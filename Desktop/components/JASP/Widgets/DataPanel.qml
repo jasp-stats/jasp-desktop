@@ -187,7 +187,6 @@ Rectangle
 						dataSetTitle:			modelData["dataSetTitle"]
 						dataSetId:				modelData["dataSetId"]
 						isShown:				modelData["isShown"]
-						isComputing:			modelData["isComputing"]
 						filters:				modelData["filters"]
 						currentFilterId:		filterModel.currentFilterId
 						filterVisible:			filterModel.filterVisible
