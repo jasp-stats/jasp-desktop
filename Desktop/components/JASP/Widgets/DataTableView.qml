@@ -348,6 +348,7 @@ FocusScope
 		
 			Flickable
 			{
+				id:					statusBarFlickable
 				
 				
 				contentWidth:		rowLayoutStatusBar.width
@@ -360,16 +361,11 @@ FocusScope
 				RowLayout
 				{
 					id:				rowLayoutStatusBar
+					//The layout would otherwise shrink to its implicit width: make it at least
+					//as wide as the status bar so the spacer below can push the selection stats
+					//to the right edge (same pattern as tabsRow in DataPanel.qml).
+					width:			Math.max(implicitWidth, statusBarFlickable.width)
 					height:			24 * jaspTheme.uiScale
-					
-					//JaspControls.DropDown
-					Text
-					{
-						id:					filterDropDown
-						text:				qsTr("Showing: ") + filterModel.currentFilterTitle
-						font:				jaspTheme.font
-						color:				jaspTheme.textEnabled						
-					}
 					
 					Repeater
 					{
@@ -398,7 +394,7 @@ FocusScope
 					{
 						id:						columnFilterInput
 						text:					""
-						placeholderText:		qsTr("Column filter")
+						placeholderText:		qsTr("Show columns")
 						font:					jaspTheme.font
 						color:					jaspTheme.textEnabled
 						onTextChanged:			dataSetModel.columnFilter = text
@@ -479,6 +475,12 @@ FocusScope
 							interval:		1500
 							onTriggered:	goToInput.notFound = false
 						}
+					}
+					
+					//Spacer that pushes the selection stats to the right edge of the status bar
+					Item
+					{
+						Layout.fillWidth:	true
 					}
 					
 					Text
