@@ -500,15 +500,19 @@ DropArea
 								
 								messages.log("filter: " + JSON.stringify(filter))
 								
-								let imSelected = formParent.myForm.analysis.filterId == filter["value"] || filter["value"] === "*"
+								//Selected is only the analysis' actual filter: the dataset headers ("*" and "-") are group
+								//markers, never the choice. filterId is an int while the list's value is a string: compare strings.
+								let imSelected = formParent.myForm && formParent.myForm.analysis && formParent.myForm.analysis.filterId >= 0 && filter["value"] == String(formParent.myForm.analysis.filterId)
 								
-								//The chosen data and filter are shown in bold, that reads a lot clearer than a marker in front of them
+								//The chosen data and filter get the menu's real selected highlight, that reads a lot clearer than a marker in front of them
 								menuText		.push(filter["label"])
 								menuFunctions	.push(function(){ formParent.myForm.analysis.filterId = filter["value"]; })
 								menuIcons		.push("")
 								menuShortcuts	.push("")
 								menuSelected	.push(imSelected)
-								menuEnabled		.push(!(filter["value"] == "-" || filter["value"] == "*") && !imSelected)
+								//The numeric filter entries are the real choices and stay clickable (picking the selected one is a no-op);
+								//the dataset headers stay disabled group markers.
+								menuEnabled		.push(!(filter["value"] == "-" || filter["value"] == "*"))
 							}
 			
 							var props = {
