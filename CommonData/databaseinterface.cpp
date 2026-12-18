@@ -578,7 +578,7 @@ void DatabaseInterface::filterDelete(int filterIndex)
 }
 
 
-int DatabaseInterface::filterInsert(int dataSetId, const std::string & rFilter, const std::string & generatedFilter, const std::string & constructorJson, const std::string & constructorR, const std::string & name)
+int DatabaseInterface::filterInsert(int dataSetId, const std::string & rFilter, const std::string & generatedFilter, const std::string & constructorJson, const std::string & constructorR, const std::string & name, bool invalidated)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::filterInsertDataSet);
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
@@ -589,11 +589,15 @@ int DatabaseInterface::filterInsert(int dataSetId, const std::string & rFilter, 
 		sqlite3_bind_text(stmt, 4, constructorJson.c_str(),		constructorJson.length(),	SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 5, constructorR.c_str(),		constructorR.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 6, name.c_str(),				name.length(),				SQLITE_TRANSIENT);
+		sqlite3_bind_int( stmt, 7, invalidated ? 1 : 0);
 	};
 
 	transactionWriteBegin();
 	
-	int id = runStatementsId("INSERT INTO Filters (dataSet, rFilter, generatedFilter, constructorJson, constructorR, name) VALUES (?, ?, ?, ?, ?, ?) RETURNING rowid;", prepare);
+	//The invalidated flag is written explicitly: the column's DEFAULT 1 would disagree with
+	//the just-constructed in-memory flag (false), and the first dbLoad would then silently
+	//flip the flag to invalidated without anybody queueing the run the flag promises.
+	int id = runStatementsId("INSERT INTO Filters (dataSet, rFilter, generatedFilter, constructorJson, constructorR, name, invalidated) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING rowid;", prepare);
 	runStatements("ALTER TABLE " + dataSetName(dataSetId) + " ADD " + filterTableName(id) +" INT NOT NULL DEFAULT 1;");
 	
 	transactionWriteEnd();

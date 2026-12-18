@@ -46,19 +46,12 @@ EngineSync * EngineSync::_singleton = nullptr;
 //sidecar must therefore list the references of both, exactly like sendFilter's union scan:
 //the constructor output can carry qualified outward refs (ScriptNodeColumn::toR
 //emits them for outward nodes). Bare/label-generated code holds no references, so scanning
-//the generated half is always safe.
+//the generated half is always safe. The scan itself lives in Workspace
+//(referencedFilterIdsForFilter) so the dispatch side and the dependency walks can never
+//disagree about what a filter reads.
 static std::set<int> referencedFilterIdsOf(const Filter * filter)
 {
-	std::set<int> ids;
-
-	if(Workspace::singleton() && filter)
-	{
-		ids = Workspace::singleton()->referencedFilterIdsInCode(filter->rFilter(), filter->id());
-		for(const int id : Workspace::singleton()->referencedFilterIdsInCode(filter->generatedFilter(), filter->id()))
-			ids.insert(id);
-	}
-
-	return ids;
+	return Workspace::singleton() ? Workspace::singleton()->referencedFilterIdsForFilter(filter) : std::set<int>();
 }
 
 

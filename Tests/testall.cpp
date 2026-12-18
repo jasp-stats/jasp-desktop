@@ -12018,6 +12018,257 @@ void TestAll::testRunFiltersColumnAware()
 	QVERIFY2(!f->invalidated(),		"editing a label-filtered column must not invalidate a named filter that does not use it");
 }
 
+void TestAll::testChainedFilterInvalidationAndGate()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("chainA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+
+	Filter * b = ds->createFilter("chainB", true);
+	QVERIFY(b);
+	//B reads A's mask through the unique-filter-name chain of the extended bare-name grammar
+	b->setRFilter("chainA.logical & contGamma > 0");
+
+	QVERIFY2(ws->referencedFilterIdsForFilter(b).count(a->id()) == 1, "the scan must see B's reference to A's mask");
+
+	//Fresh start (each validation runs the validation walk; nothing is pending afterwards)
+	a->setInvalidated(false);
+	b->setInvalidated(false);
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	const auto runsFor = [&runSpy](const QString & filterName)
+	{
+		int runs = 0;
+		for(const QVariantList & args : runSpy)
+			if(args.size() > 1 && args[1].toString() == filterName)
+				runs++;
+		return runs;
+	};
+
+	//T1: editing A invalidates A and its consumer B. A's own request goes out at once (its
+	//inputs are data columns, always settled); B's request is DEFERRED - it must not compute
+	//against A's pending mask.
+	a->setRFilter("contNormal > 1");
+
+	QVERIFY(a->invalidated());
+	QVERIFY(b->invalidated());
+	QCOMPARE(runsFor("chainA"), 1);
+	QCOMPARE(runsFor("chainB"), 0);
+
+	//T2: A's reply is consumed -> B's deferred request is dispatched. B stays invalidated
+	//(only its own reply clears that); the dispatch is not a reply.
+	runSpy.clear();
+	a->setInvalidated(false);
+
+	QVERIFY(!a->invalidated());
+	QCOMPARE(runsFor("chainB"), 1);
+	QVERIFY(b->invalidated());
+
+	//B's reply arrives: B validates, nothing else pending.
+	b->setInvalidated(false);
+	QVERIFY(!b->invalidated());
+
+	//T3: A's mask actually changes while B is fresh -> B must be re-marked and re-dispatched.
+	//The engine-side change is simulated the way production sees it: different values in the
+	//db, then the load that notices them (and sets the sticky results-changed flag).
+	boolvec changedMask(ds->rowCount(), false);
+	changedMask[0] = true;
+	a->db().filterWrite(a->id(), changedMask);
+	QVERIFY(a->dbLoadResultAndError());
+
+	runSpy.clear();
+	a->setInvalidated(false);
+
+	//The re-marking queues B through its own invalidation walk, and the validation walk's
+	//dispatch loop re-emits it; downstream EngineSync collapses the two into one queued
+	//request, so exactly two emissions (not a storm) is the pinned shape here.
+	QVERIFY(b->invalidated());
+	QCOMPARE(runsFor("chainB"), 2);
+}
+
+void TestAll::testFilterConsumersInvalidatedAndGated()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("chainA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+	a->setInvalidated(false);
+
+	//Two computed columns: one reads A's mask as data, one does not. Only the reader may ever
+	//be touched by A's changes (the targeted walk, not the old blunt invalidate-everything).
+	Column * reader = ds->createComputedColumn("maskReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(reader);
+	reader->setRCode("sum(chainA.logical)");
+
+	Column * bystander = ds->createComputedColumn("maskBystander", columnType::scale, computedColumnType::rCode);
+	QVERIFY(bystander);
+	bystander->setRCode("contGamma * 2");
+
+	//A computed dataset with A as its input filter: its whole slice depends on A's mask.
+	CSVImporter importer;
+	DataSet * comp = ws->createDataSet();
+	QVERIFY(comp);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), comp, [](int){});
+	comp->setDataSetType(computedDataSetType::rCode);
+	QVERIFY(comp->setDefaultInputFilterId(a->id()));
+	comp->setRCode("data.frame(x = 1)");
+
+	//setRCode leaves its own column/dataset invalidated (and tries a first dispatch): reset
+	//everything to a fresh start before the actual assertions.
+	reader->validate();
+	bystander->validate();
+	comp->validate();
+
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+	QSignalSpy dsSpy(ws, &Workspace::runComputedDataSet);
+
+	//T1: invalidating A marks exactly its consumers, and gates their dispatch.
+	a->setInvalidated(true);
+
+	QVERIFY(reader->invalidated());
+	QVERIFY(!bystander->invalidated());
+	QVERIFY(comp->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+	QCOMPARE(dsSpy.count(), 0);
+
+	//T2: A's reply dispatches the gated consumers, and only them.
+	a->setInvalidated(false);
+
+	QCOMPARE(colSpy.count(), 1);
+	QCOMPARE(dsSpy.count(), 1);
+}
+
+void TestAll::testChainedFilterLoopWarning()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("loopA", true);
+	Filter * b = ds->createFilter("loopB", true);
+	QVERIFY(a && b);
+	a->setRFilter("contNormal > 0");
+	b->setRFilter("contGamma > 0");
+	a->setInvalidated(false);
+	b->setInvalidated(false);
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	//Close the circle: each reads the other's mask. A's request goes out (it was still settled
+	//when its code gained the reference); B's is deferred (A pending), and the cycle closes.
+	a->setRFilter("loopB.logical & contNormal > 0");
+	b->setRFilter("loopA.logical & contGamma > 0");
+
+	QVERIFY(a->invalidated());
+	QVERIFY(b->invalidated());
+	QCOMPARE(runSpy.count(), 1);
+
+	//Both members carry the same loop message: nothing dispatches in a cycle (every member
+	//waits for every other), and the user gets told why instead of a silent stall.
+	QVERIFY(!a->errorMsg().empty());
+	QVERIFY(a->errorMsg() == b->errorMsg());
+
+	//A's (pre-cycle) request completes: its reply opens B's gate exactly once - the one-shot
+	//unwinding - and B's reply would not re-queue A (validated). No storm.
+	runSpy.clear();
+	a->setInvalidated(false);
+	QCOMPARE(runSpy.count(), 1);
+
+	//The message stays while the circle exists...
+	QVERIFY(!a->errorMsg().empty());
+	QVERIFY(!b->errorMsg().empty());
+
+	//...and breaking the circle clears it (and only it) and lets both run again.
+	b->setRFilter("contGamma > 0");
+	QVERIFY(a->errorMsg().empty());
+	QVERIFY(b->errorMsg().empty());
+}
+
+void TestAll::testCrossDataSetColumnChurnPropagates()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * alpha = _pkg->dataSet();
+	QVERIFY(ws && alpha);
+
+	//Beta: another dataset whose computed column and filter read ALPHA's columns through
+	//qualified chains (DS.Col short form via Alpha's default filter).
+	CSVImporter importer;
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+
+	//Explicit titles (the default is "DataSet <id>"): the chains below must be written
+	//exactly as the catalog emits them, and a clean title keeps that readable.
+	alpha->setTitle("Alpha");
+	beta->setTitle("Beta");
+
+	const QString alphaTitle = alpha->title();
+
+	Column * reader = beta->createComputedColumn("crossReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(reader);
+	reader->setRCode(fq("mean(" + alphaTitle + ".contNormal)"));
+
+	Filter * crossFiltered = beta->createFilter("crossFiltered", true);
+	QVERIFY(crossFiltered);
+	crossFiltered->setRFilter(fq(alphaTitle + ".contGamma > 0"));
+
+	Column * bystander = beta->createComputedColumn("crossBystander", columnType::scale, computedColumnType::rCode);
+	QVERIFY(bystander);
+	bystander->setRCode("contBinom * 3");
+
+	reader->setInvalidated(false);
+	crossFiltered->setInvalidated(false);
+	bystander->setInvalidated(false);
+
+	//A data change in Alpha's referenced column: the cross-dataset consumer reading exactly
+	//that column re-runs; the one reading a different column of Alpha does not (column-level
+	//targeting, not dataset-level).
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "contNormal" }, {}, {}, false, false);
+
+	QVERIFY(reader->invalidated());
+	QVERIFY(!crossFiltered->invalidated());
+	QVERIFY(!bystander->invalidated());
+	QCOMPARE(colSpy.count(), 1);
+
+	//Same churn on the column the filter reads: the filter re-runs, the reader is fresh and
+	//stays untouched.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "contGamma" }, {}, {}, false, false);
+
+	QVERIFY(!reader->invalidated());
+	QVERIFY(crossFiltered->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+
+	//Same churn on a column nobody references: nothing reacts.
+	crossFiltered->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "debString" }, {}, {}, false, false);
+
+	QVERIFY(!reader->invalidated());
+	QVERIFY(!crossFiltered->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+}
+
 void TestAll::testSyncerExportModifyReimportChangesDetected()
 {
 	_pkg = new DataSetPackage(this);

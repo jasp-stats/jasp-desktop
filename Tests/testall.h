@@ -655,6 +655,27 @@ private slots:
 	// Guards against under-invalidation in DataSet::runFilters(editedColumn)/Filter::columnUsed.
 	void	testRunFiltersColumnAware();
 
+	// Chained filters: a filter whose code reads another filter's mask ("F.logical") is a
+	// CONSUMER of that filter. Editing the input invalidates the consumer, the consumer's run
+	// is deferred until the input's reply lands (never computed against a pending mask), and
+	// the reply dispatches it.
+	void	testChainedFilterInvalidationAndGate();
+
+	// The same walk for the other consumer kinds: a computed column reading a filter's mask
+	// (targeted: an unrelated computed column must not be touched) and a computed dataset with
+	// the filter as its input.
+	void	testFilterConsumersInvalidatedAndGated();
+
+	// A reference cycle between filters must not storm: every member waits for every other
+	// (dispatch gate), the loop message explains why nothing runs, and breaking the circle
+	// clears it (and only it).
+	void	testChainedFilterLoopWarning();
+
+	// Cross-dataset churn: a computed column / filter in another dataset referencing a column
+	// through a qualified chain must re-run when that column's data changes, and must NOT when
+	// an unrelated column changes.
+	void	testCrossDataSetColumnChurnPropagates();
+
 	// Sync + export integration tests
 	void	testSyncerExportModifyReimport();
 	void	testSyncerExportModifyReimportChangesDetected();

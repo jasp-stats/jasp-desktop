@@ -166,7 +166,6 @@ public:
 			void			columnRefreshed(Column * column);
 			void			columnsSetAutoSortForColumns(std::map<std::string,bool> sortPerColumn);
 			void			columnsReverseValues(stringset columnIndexes);
-			void			invalidateAllComputedColumns();
 
 			bool			allColumnsPassFilter()					const;
 			
@@ -257,7 +256,9 @@ public:
 			bool					setErrorQ(				const QString		& error)				{ return setError(fq(error));			}
 			bool					setDefaultInputFilterId(int defaultInputFilterId);
 			bool					tryAndRunComputedDataset();
-			bool					iShouldBeSentAgain();
+			///< `ignoreFilterId`: a filter being removed right now (Workspace::onFilterRemoved)
+			///  stops counting as a pending input for this one check.
+			bool					iShouldBeSentAgain(int ignoreFilterId = -1);
 			void					checkForDependentDatasetsToBeSent(bool refreshMe = false);
 			void					dbUpdateComputedDatasetStuff();
 
