@@ -172,7 +172,7 @@ Item
 				property string valueText:	modelData["value"]
 
 				text:			modelData["label"]
-				buttonActive:	root.filterVisible && root.currentFilterId == valueText
+				buttonActive:	root.currentFilterId == valueText
 				showTextField:	buttonActive && filterModel.currentFilter != "DEFAULT_FILTER"
 				onClicked:		root.filterClicked(valueText, buttonActive)
 			}
