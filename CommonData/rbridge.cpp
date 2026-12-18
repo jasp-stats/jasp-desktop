@@ -25,10 +25,9 @@
 #include "log.h"
 #include "qutils.h"
 #include "timers.h"
-#include "r_functionwhitelist.h"
+#include "filterexception.h"
 #include "otoolstuff.h"
 #include "databridge.h"
-#include "r_functionwhitelist.h"
 #include <sstream>
 #include <cassert>
 
@@ -1561,8 +1560,6 @@ std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std:
 
 	filter64 = "local({" + filter64 + "})";
 
-	R_FunctionWhiteList::scriptIsSafe(filter64); //can throw filterExceptions
-
 	bool * arrayPointer = nullptr;
 
 	rbridge_attachReferencedSlices(slices);	//foreign frames attached; the own slice queued for the setup read
@@ -1615,7 +1612,7 @@ std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std:
 	return returnThis;
 }
 
-std::string rbridge_evalRCodeWhiteListed(const std::string & rCode, bool setWd, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
+std::string rbridge_evalRCode(const std::string & rCode, bool setWd, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
 {
 	rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
 	int rowCount	= rbridge_dataSet == nullptr ? 0 : rbridge_dataSet->rowCount();
@@ -1649,9 +1646,6 @@ std::string rbridge_evalRCodeWhiteListed(const std::string & rCode, bool setWd, 
 	}
 	else
 		rCode64 = "local({" + rbridge_encodeColumnNamesInScript(rCode) + "})";	//no dataset at all: nothing to slice, the legacy encode (empty encoder, as before)
-
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); return std::string("R code is not safe because of: ") + e.what();	}
 
 
 	rbridge_attachReferencedSlices(slices);
@@ -1704,10 +1698,6 @@ std::string rbridge_evalRComputedColumn(const std::string &rCode, const std::str
 
 	std::string rCode64(prepared);
 	
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); computedColumnFilter = ""; return std::string("R code is not safe because of: ") + e.what();	}
-
-
 	rbridge_attachReferencedSlices(slices);
 
 	rbridge_ownFrameReadError.clear();		//this run's setup read owns the flag (see the wrapped read entries)
@@ -1770,9 +1760,6 @@ std::string rbridge_evalRComputedDataSet(const std::string & rCode, const std::s
 
 	std::string rCode64(prepared);
 
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); computedColumnFilter = ""; return std::string("R code is not safe because of: ") + e.what();	}
-
 	rbridge_attachReferencedSlices(slices);
 
 	rbridge_ownFrameReadError.clear();		//this run's setup read owns the flag (see the wrapped read entries)
@@ -1824,17 +1811,6 @@ std::string rbridge_evalRComputedDataSet(const std::string & rCode, const std::s
 	computedColumnFilter = "";
 
 	return result;
-}
-
-//Isn't used anywhere at the moment but is meant to be called from jaspRCPP that is why const char * instead of std::string
-bool rbridge_rCodeSafe(const char * rCode)
-{
-	std::string rCode64("local({" +rbridge_encodeColumnNamesInScript(rCode) + "})");
-
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ return false;	}
-
-	return true;
 }
 
 void rbridge_setLANG(const std::string & lang)

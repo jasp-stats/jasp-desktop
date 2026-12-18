@@ -204,7 +204,7 @@ public:
 
 						const QString	  &	qmlError()													const;
 						void				setQmlError(const QString &newQmlError);
-						void				sendRScript(const QString & script, const QString & controlName, bool whiteListedVersion)		{ emit sendRScriptSignal(script, controlName, whiteListedVersion, tq(module())); }
+						void				sendRScript(const QString & script, const QString & controlName, bool useDataSetEnv)		{ emit sendRScriptSignal(script, controlName, useDataSetEnv, tq(module())); }
 						void				sendFilter(	const QString & name)																{ emit sendFilterSignal(name, tq(module())); }
 							
 						Filter			*	filter() const;
@@ -262,7 +262,7 @@ public slots:
 
 signals:
 	void			multiDataSetAwareChanged();
-	void			sendRScriptSignal(QString script, QString controlName, bool whiteListedVersion, QString module);
+	void			sendRScriptSignal(QString script, QString controlName, bool useDataSetEnv, QString module);
 	void			sendFilterSignal( QString  name,  QString module);
 	void			formItemChanged();
 	void			qmlErrorChanged();

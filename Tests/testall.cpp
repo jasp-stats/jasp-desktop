@@ -56,7 +56,6 @@
 #include "databridge.h"
 #include "rbridge.h"
 #include "datasetrecipes.h"
-#include "r_functionwhitelist.h"
 #include "analysisbase.h"
 #include "models/listmodel.h"	// the provider-update participation rule + reconcile
 #include "analysisform.h"
@@ -15136,9 +15135,8 @@ void TestAll::testScriptConstructorDataFrameToR()
 void TestAll::testDatasetRecipeRCode()
 {
 	// The recipe generators emit base-R only (tidyr/dplyr live in module libraries that are not
-	// guaranteed on the engine's search path), rename every constructed frame to literal names
-	// immediately (so reshape/merge string arguments never touch the encoded-token namespace),
-	// and must pass the R function whitelist.
+	// guaranteed on the engine's search path) and rename every constructed frame to literal names
+	// immediately (so reshape/merge string arguments never touch the encoded-token namespace).
 	auto columnRef = [](const std::string & name, const std::string & stamp = "", const std::string & filterStamp = "")
 	{
 		Json::Value ref;
@@ -15165,14 +15163,12 @@ void TestAll::testDatasetRecipeRCode()
 		"dfr[[\".__condition__\"]] <- paste(dfr[[\"cond\"]], dfr[[\"direction\"]], sep = \"_\")\n"
 		"out <- reshape(dfr[, c(\"subNr\", \".__condition__\", \"reacTime\")], direction = \"wide\", idvar = c(\"subNr\"), timevar = \".__condition__\", v.names = c(\"reacTime\"))\n"
 		"out\n");
-	R_FunctionWhiteList::scriptIsSafe(longCode);
 
 	// the preview renames ride on the generated names, order-independently
 	Json::Value renamedParams = longParams;
 	renamedParams["renames"]["reacTime.control_up"] = "myWide";
 	const std::string renamedCode = DataSetRecipes::longToWideRCode(renamedParams);
 	QVERIFY(renamedCode.find("names(out)[names(out) == \"reacTime.control_up\"] <- \"myWide\"\n") != std::string::npos);
-	R_FunctionWhiteList::scriptIsSafe(renamedCode);
 
 	// a single condition column is the timevar itself (no combined column)
 	Json::Value singleCondition = longParams;
@@ -15181,7 +15177,6 @@ void TestAll::testDatasetRecipeRCode()
 	const std::string singleCode = DataSetRecipes::longToWideRCode(singleCondition);
 	QVERIFY(singleCode.find("timevar = \"cond\"") != std::string::npos);
 	QVERIFY(singleCode.find(".__condition__") == std::string::npos);
-	R_FunctionWhiteList::scriptIsSafe(singleCode);
 
 	// --- wide to long: groups share the levels; varying is the LIST form (one vector per
 	// group, aligned with v.names - reshape reads a flat varying column-major and shuffles
@@ -15213,7 +15208,6 @@ void TestAll::testDatasetRecipeRCode()
 		"names(dfr) <- c(\"subNr\", \"RT_pre\", \"RT_post\", \"PC_pre\", \"PC_post\")\n"
 		"out <- reshape(dfr, direction = \"long\", idvar = c(\"subNr\"), varying = list(c(\"RT_pre\", \"RT_post\"), c(\"PC_pre\", \"PC_post\")), v.names = c(\"RT\", \"PC\"), times = c(\"pre\", \"post\"), timevar = \"condition\")\n"
 		"out\n");
-	R_FunctionWhiteList::scriptIsSafe(wideCode);
 
 	// --- merge: the primary input is bare, foreign inputs are stamped qualified refs ---
 	Json::Value mergeParams;
@@ -15241,7 +15235,6 @@ void TestAll::testDatasetRecipeRCode()
 	QVERIFY(mergeCode.find("Gamma.MyFilter.") != std::string::npos);	//the extended bare-name chain
 	QVERIFY(mergeCode.find("names(in2) <- c(\"id\", \"score\")") != std::string::npos);
 	QVERIFY(mergeCode.find("out <- merge(in1, in2, c(\"id\"), all.x = TRUE, all.y = FALSE)\n") != std::string::npos);
-	R_FunctionWhiteList::scriptIsSafe(mergeCode);
 
 	// --- validation: incomplete params fail with a ready-to-show message ---
 	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::longToWideRCode(Json::Value(Json::objectValue)), std::runtime_error);

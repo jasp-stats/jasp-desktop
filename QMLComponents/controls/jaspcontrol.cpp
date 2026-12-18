@@ -845,11 +845,11 @@ QVector<JASPControl::ParentKey> JASPControl::getParentKeys()
 	return parentKeys;
 }
 
-void JASPControl::runRScript(const QString &script, bool whiteListedVersion)
+void JASPControl::runRScript(const QString &script, bool useDataSetEnv)
 {
 	QString id = parentListView() ? (parentListView()->name() + "." + parentListViewKey() + "." + name()) : name();
 
-	form()->runRScript(script, id, whiteListedVersion);
+	form()->runRScript(script, id, useDataSetEnv);
 }
 
 void JASPControl::runFilter(const QString & name)

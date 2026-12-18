@@ -94,7 +94,7 @@ public:
 	///< QML/test surface: 0 = Engine, 1 = Storage, canonical (key-sorted) JSON string.
 	Q_INVOKABLE QString		createOptionsJsonAsJson(int format);
 
-	void					runRScript(	const QString & script, const QString & controlName, bool whiteListedVersion);
+	void					runRScript(	const QString & script, const QString & controlName, bool useDataSetEnv);
 	void					runFilter(	const QString & name);
 	
 	Filter				*	filter();

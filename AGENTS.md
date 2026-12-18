@@ -25,6 +25,8 @@ Most test targets depend on `JASPDesktopLib` (cannot build independently); `JASP
 
 After any QML or UI-adjacent change, run `Tests/jaspSmoke.sh` (launches the app offscreen, waits for the main window's QML, fails on any load error). The QML test suite never instantiates `DataPanel.qml`, so a broken tab bar passes every QML test while the application cannot even start — that exact failure has happened. On this box Qt 6.12.1's xcb platform aborts under `xvfb-run` (seen with unit-test binaries too) — use `QT_QPA_PLATFORM=offscreen xvfb-run -a` for everything that does not need real windowing.
 
+Test binaries embed the qrc at link time: after a QML change, relink the suite before running it (`cmake --build build --target JASPQuickTest`), or it silently tests the OLD embedded QML against the CURRENT on-disk test files. The signature is QML API errors for functions that DO exist in the tree — `Property 'X' of object Y is not a function`, `Cannot call method 'X' of undefined` — which masquerades as "stale tests" when the binary is what went stale. (Related grep trap: some types are *inline components* declared inside a consumer file, e.g. `component ColumnSelectList` / `component RecipeFilterBar` live in `DataSetWindow.qml`, so an API search scoped to `QMLComponents/` misses them — search the whole tree before concluding an API is gone.)
+
 A full `/tmp` breaks the sqlite-based test fixtures with misleading `no such table: main.Columns` errors — redirect `TMPDIR` or clean `/tmp` before suspecting the code. The QML suite has load-sensitive async waits (the WebEngine tests' 1s JS callback, the validator debounce). On a loaded machine (check `uptime` — this is a shared 12-user host) those time out and 2–3 tests fail with wait/verify errors while the suite runs several times slower; bump the waits temporarily to confirm before suspecting the code.
 
 ```bash
@@ -43,7 +45,7 @@ Test names (use `-functions` on binary to list all). There are THIRTEEN test exe
 - `JASPTestColumnEncoderContext` — encoder indirection/extra-encodings (depends only on `Common`, unlike the others)
 - `JASPTestEngineImages` — resizes a plot on an engine that never ran an analysis (as after loading a .jasp file) and checks the decoded axis title; needs jaspBase and jaspGraphs from the installed jaspDescriptives module (or `JASP_TEST_MODULE_LIB`) and skips without them
 - `JASPTestBatchResult`, `JASPTestBatchInputsModel` — batch-mode result handling and the File > Batch inputs model (GUI-less)
-- `JASPTestJsonDiff` — the JSON comparison helpers in `jsonutilities.h`; run the binary directly
+- `JASPTestJsonDiff` — the JSON comparison helpers in `jsonutilities.h`; despite "GUI-less", it still needs `QT_QPA_PLATFORM=offscreen xvfb-run -a` on this box (QApplication aborts fatally in `createEventDispatcher` without a display, empty log)
 
 Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails on its hardcoded golden-JSON comparison because trailing spaces are no longer trimmed; it fails on a clean checkout too. (Branch history: before the upstream rebase that brought in the trimming change, the two `testDataImport` CSV/TSV hardcoded-json failures long reported as pre-existing on this branch did not reproduce in a recent full run — 109 passed / 0 failed.)
 

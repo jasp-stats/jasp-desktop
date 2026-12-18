@@ -401,8 +401,7 @@ std::string mergeRCode(const Json::Value & params)
 
 		const std::string target = j == 0 ? frameNames[0] : "out";
 
-		//`by` is positional: the name collides with base R's by() function, and assigning to a
-		//whitelisted function name is exactly what the whitelist scan refuses.
+		//`by` is positional: the name collides with base R's by() function.
 		code += "out <- merge(" + target + ", " + frameNames[j + 1] + ", " + firstKeyLiteralList
 				+ ", all.x = " + (allX ? "TRUE" : "FALSE")
 				+ ", all.y = " + (allY ? "TRUE" : "FALSE") + ")\n";

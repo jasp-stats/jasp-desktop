@@ -24,7 +24,7 @@
 #include "columnutils.h"
 #include "qutils.h"
 #include "databaseinterface.h"
-#include "r_functionwhitelist.h"
+#include "filterexception.h"
 #include <algorithm>
 
 //Installed once per engine session, together with options(JASP.find.package.map), right before a
@@ -573,21 +573,21 @@ void Engine::receiveRCodeMessage(const Json::Value & jsonRequest)
 	std::string rCode			= jsonRequest.get("rCode",			"").asString();
 	int			rCodeRequestId	= jsonRequest.get("requestId",		-1).asInt(),
 				dataSetId		= jsonRequest.get("dataSetId",		-1).asInt();
-	bool		whiteListed		= jsonRequest.get("whiteListed",	true).asBool(),
+	bool		useDataSetEnv	= jsonRequest.get("useDataSetEnv",	true).asBool(),
 				returnLog		= jsonRequest.get("returnLog",		false).asBool(),
 				columnsByName	= jsonRequest.get("columnsByName",	false).asBool();
 
 	if(returnLog)	runRCodeCommander(dataSetId, rCode, columnsByName);
-	else			runRCode(dataSetId, rCode, rCodeRequestId, whiteListed);
+	else			runRCode(dataSetId, rCode, rCodeRequestId, useDataSetEnv);
 }
 
 // Evaluating arbitrary R code (as string) which returns a string
-void Engine::runRCode(int dataSetId, const std::string & rCode, int rCodeRequestId, bool whiteListed)
+void Engine::runRCode(int dataSetId, const std::string & rCode, int rCodeRequestId, bool useDataSetEnv)
 {
 	provideAndUpdateDataSet(dataSetId);
 	
 
-	std::string rCodeResult = whiteListed ? rbridge_evalRCodeWhiteListed(rCode.c_str(), true) : jaspRCPP_evalRCode(rCode.c_str(), true);
+	std::string rCodeResult = useDataSetEnv ? rbridge_evalRCode(rCode.c_str(), true) : jaspRCPP_evalRCode(rCode.c_str(), true);
 	bool		hadError	= rCodeResult == "null";
 
 	if (hadError)	sendRCodeError(rCodeRequestId);

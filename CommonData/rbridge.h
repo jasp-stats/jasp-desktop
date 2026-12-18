@@ -115,7 +115,7 @@ extern "C" {
 	//the shown filter's view and no referenced slices, byte-identical to pre-Phase-7.
 	std::vector<bool>	rbridge_applyFilter(					const std::string & filterCode, const std::string & generatedFilterCode, Filter * ownFilter = nullptr, const std::vector<int> & referencedFilterIds = {});
 	std::string			rbridge_encodeColumnNamesInScript(		const std::string & filterCode, ColumnEncoder * sliceEncoder = nullptr);
-	std::string			rbridge_evalRCodeWhiteListed(			const std::string & rCode, bool setWd, Filter * ownFilter = nullptr, const std::vector<int> & referencedFilterIds = {});
+	std::string			rbridge_evalRCode(						const std::string & rCode, bool setWd, Filter * ownFilter = nullptr, const std::vector<int> & referencedFilterIds = {});
 	std::string			rbridge_evalRComputedColumn(			const std::string & rCode, const std::string & setColumnCode, const std::string & filterName, Filter * ownFilter = nullptr, const std::vector<int> & referencedFilterIds = {});
 	std::string			rbridge_evalRComputedDataSet(			const std::string & rCode, const std::string & outputDataSetName, const std::string & filterToUse, Filter * ownFilter = nullptr, const std::vector<int> & referencedFilterIds = {});
 

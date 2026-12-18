@@ -20,7 +20,7 @@
 #include "columnencoder.h"
 #include "controls/textareabase.h"
 #include "log.h"
-#include "r_functionwhitelist.h"
+#include "filterexception.h"
 #include "workspace.h"
 #include "filter.h"
 
@@ -87,21 +87,7 @@ void BoundControlTextArea::checkSyntax()
 	JASPControl::TextType textType = _textArea->textType();
 
 	if (textType == JASPControl::TextType::TextTypeRcode)
-	{
 		setIsRCode();
-		try
-		{
-			R_FunctionWhiteList::scriptIsSafe(text.toStdString());
-			_textArea->setHasScriptError(false);
-			_textArea->setProperty("infoText", QObject::tr("valid R code"));
-		}
-		catch(filterException & e)
-		{
-			_textArea->setHasScriptError(true);
-			std::string errorMessage(e.what());
-			_textArea->setProperty("infoText", errorMessage.c_str());
-		}
-	}
 
 	setBoundValue(fq(text));
 }

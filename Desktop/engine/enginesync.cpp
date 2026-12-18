@@ -680,9 +680,9 @@ void EngineSync::sendFilterByName(int dataSetId, const QString & name, const QSt
 	_waitingScripts.push(store);
 }
 
-void EngineSync::sendRCode(int dataSetId, const QString & rCode, int requestId, bool whiteListedVersion, QString module)
+void EngineSync::sendRCode(int dataSetId, const QString & rCode, int requestId, bool useDataSetEnv, QString module)
 {
-	_waitingScripts.push(new RScriptStore(dataSetId, requestId, rCode, module, engineState::rCode, whiteListedVersion));
+	_waitingScripts.push(new RScriptStore(dataSetId, requestId, rCode, module, engineState::rCode, useDataSetEnv));
 }
 
 void EngineSync::computeColumn(int dataSetId, const QString & columnName, const QString & computeCode, columnType colType)

@@ -1246,7 +1246,7 @@ void ensureJaspBaseInitialized()
 	gl_jaspBaseInitialized = true;
 }
 
-void sendRScriptHandler(AnalysisForm* form, QString script, QString controlName, bool whiteListedVersion)
+void sendRScriptHandler(AnalysisForm* form, QString script, QString controlName, bool setWd)
 {
 	if (gl_verbose)
 		Log::log() << "R Script " << fq(script) << " sent by " << controlName << std::endl;
@@ -1254,7 +1254,7 @@ void sendRScriptHandler(AnalysisForm* form, QString script, QString controlName,
 	ensureJaspBaseInitialized();
 
 	bool hasError = false;
-	std::string result = rbridge_evalRCodeWhiteListed(fq(script).c_str(), whiteListedVersion);
+	std::string result = rbridge_evalRCode(fq(script).c_str(), setWd);
 
 	if (result == "")
 	{
@@ -1345,7 +1345,7 @@ AnalysisForm* getQmlForm(const QString& qmlFileStr, bool fresh)
 			qmlForm->setAnalysis(analysis);
 		}
 
-		QObject::connect(analysis,	&AnalysisBase::sendRScriptSignal,	[qmlForm](QString script, QString controlName, bool whiteListedVersion, QString module) { sendRScriptHandler(qmlForm, script, controlName, whiteListedVersion); });
+		QObject::connect(analysis,	&AnalysisBase::sendRScriptSignal,	[qmlForm](QString script, QString controlName, bool setWd, QString module) { sendRScriptHandler(qmlForm, script, controlName, setWd); });
 
 		if (gl_qmlFormMap.contains(qmlFileStr))
 			deleteQuickItem(gl_qmlFormMap[qmlFileStr].second); // delete old version of the form
