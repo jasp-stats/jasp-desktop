@@ -138,7 +138,7 @@ component RecipeFilterBar: RowLayout
 		radius:			jaspTheme.borderRadius
 	}
 		Layout.fillWidth:	true
-		placeholderText:	qsTr("Columnfilter")
+		placeholderText:	qsTr("Show columns")
 		selectByMouse:		true
 		font:				jaspTheme.font
 		color:				jaspTheme.textEnabled
@@ -519,11 +519,12 @@ component ColumnSelectList: ColumnLayout
 
 	Rectangle
 	{
-		anchors.fill:	parent
-		color:			jaspTheme.uiBackground
-		border.color:	jaspTheme.uiBorder
-		border.width:	1
-		z:				-100
+		anchors.topMargin:	-1
+		anchors.fill:		parent
+		color:				jaspTheme.white
+		border.color:		jaspTheme.uiBorder
+		border.width:		1
+		z:					-100
 	}
 
 	ColumnLayout

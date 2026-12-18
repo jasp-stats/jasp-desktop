@@ -124,6 +124,7 @@ const Settings::Setting Settings::Values[] = {
 	{"dbImportQuery",				""		},
 	{"dbImportInterval",			0		},
 	{"dbShowWarning",				true	},
+	{"askRecoveryFiles",			true	},
 	{"dbRememberMe",				false	},
 	{"dataNALabel",					"."		},
 	{"guiQtTextRender",				true	},

@@ -675,7 +675,7 @@ void MainWindow::makeConnections()
 
 	connect(_package,				&DataSetPackage::shownFilterChanged,				this,					&MainWindow::updateShownFilterInQmlContext					);
 	connect(_package,				&DataSetPackage::shownFilterChanged,				_filterModel,			&FilterModel::filterChanged,								Qt::QueuedConnection);
-	connect(_package,				&DataSetPackage::filtersCountChanged,				_filterModel,			&FilterModel::filterDropDownListChanged						);
+	connect(_package,				&DataSetPackage::filtersCountChanged,				_filterModel,			&FilterModel::dataSetTabListChanged						);
 	connect(_package,				&DataSetPackage::runComputedColumn,					_engineSync,			&EngineSync::computeColumn,									Qt::QueuedConnection);
 	connect(_package,				&DataSetPackage::runComputedDataSet,				_engineSync,			&EngineSync::computeDataSet,								Qt::QueuedConnection);
 	connect(_package,				&DataSetPackage::checkForDependentAnalyses,			_analyses,				&Analyses::checkForDependentAnalyses);
@@ -1412,6 +1412,14 @@ void MainWindow::checkForRecoveryFile()
 	if (_openedUsingArgs)
 		return;
 
+	//The whole prompt can be turned off ("Don't show again" in the dialog itself, or the
+	//preference in File > Preferences): then autosaves are silently left in place.
+	if (!PreferencesModel::prefs()->askRecoveryFiles())
+	{
+		Log::log() << "[Recovery] Recovery prompt disabled by preference; not offering to recover autosaves." << std::endl;
+		return;
+	}
+
 	const QString platform = QGuiApplication::platformName();
 	if (platform == "offscreen" || platform == "minimal")
 	{
@@ -1449,9 +1457,19 @@ void MainWindow::checkForRecoveryFile()
 
 	Log::log() << "[Recovery] Found recovery file '" << recovery.absoluteFilePath() << "' saved at " << recoveryModified.toString() << std::endl;
 
-	if (MessageForwarder::showYesNo(
+	const MessageForwarder::DialogResponse answer = MessageForwarder::showYesNoNever(
 				tr("Recovery file found"),
-				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to recover it?").arg(recoveryModified.toString())))
+				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to recover it?").arg(recoveryModified.toString()),
+				"", "", tr("Don't show again"));
+
+	if (answer == MessageForwarder::DialogResponse::Never)
+	{
+		//"Don't show again": remember the choice and treat it as declined for this file.
+		PreferencesModel::prefs()->setAskRecoveryFiles(false);
+		Log::log() << "[Recovery] User chose not to be asked again; recovery prompting is now disabled." << std::endl;
+	}
+
+	if (answer == MessageForwarder::DialogResponse::Yes)
 	{
 		Log::log() << "[Recovery] User chose to recover " << recovery.absoluteFilePath() << std::endl;
 		_fileMenu->open(recovery.absoluteFilePath());
@@ -1547,6 +1565,48 @@ void MainWindow::addNewDataSet()
 	
 	setDataSetWindowVisible(true);
 
+}
+
+void MainWindow::addNewComputedDataSet(int dataSetType)
+{
+	//Only the computed dataset types have a recipe to set up: anything else (an out-of-range
+	//value or notComputed, which the menu never offers) is logged and ignored.
+	computedDataSetType type = static_cast<computedDataSetType>(dataSetType);
+
+	switch(type)
+	{
+	case computedDataSetType::rCode:
+	case computedDataSetType::constructorCode:
+	case computedDataSetType::longToWide:
+	case computedDataSetType::wideToLong:
+	case computedDataSetType::merge:			break;
+	default:
+		Log::log() << "MainWindow::addNewComputedDataSet: invalid dataSetType " << dataSetType << ", ignoring." << std::endl;
+		return;
+	}
+
+	//createDataSet() (re)creates the workspace if it is null (e.g. right after a reset on a
+	//fresh JASP) - createComputedDataSet() then reuses the empty shown dataset it leaves behind.
+	if(!_package->workspace())
+		_package->createDataSet();
+
+	//The computed dataset starts from the SHOWN dataset's default filter, if there is one.
+	DataSet * shown = _package->dataSet();
+	int inputFilterId = shown && shown->defaultFilter() ? shown->defaultFilter()->id() : -1;
+
+	//The per-type title reuses the exact user-facing wording of Workspace::dataSetTypeOptions().
+	QString title;
+	for(const QVariant & option : _package->workspace()->dataSetTypeOptions())
+		if(option.toMap()["value"].toInt() == dataSetType)
+		{
+			title = option.toMap()["label"].toString();
+			break;
+		}
+
+	DataSet * newSet = _package->workspace()->createComputedDataSet(fq(title), inputFilterId, type);
+
+	if(newSet)
+		setDataSetWindowVisible(true);
 }
 
 void MainWindow::open(const Json::Value & dbJson)

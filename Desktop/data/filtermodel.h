@@ -15,9 +15,9 @@ class FilterModel : public QObject
 {
 	Q_OBJECT
 
-	Q_PROPERTY( QVariantList	filterDropDownList			READ filterDropDownList								NOTIFY filterDropDownListChanged	)
-	Q_PROPERTY( QVariantList	filterDropDownAnalysisList	READ filterDropDownAnalysisList						NOTIFY filterDropDownListChanged	)
-	Q_PROPERTY( QVariantList	computeFilterDropDownList	READ computeFilterDropDownList						NOTIFY filterDropDownListChanged	)
+	Q_PROPERTY( QVariantList	dataSetTabList				READ dataSetTabList									NOTIFY dataSetTabListChanged		)
+	Q_PROPERTY( QVariantList	filterDropDownAnalysisList	READ filterDropDownAnalysisList						NOTIFY dataSetTabListChanged		)
+	Q_PROPERTY( QVariantList	computeFilterDropDownList	READ computeFilterDropDownList						NOTIFY dataSetTabListChanged		)
 	Q_PROPERTY( Filter		*	filter						READ filter											NOTIFY filterChanged				)
 	Q_PROPERTY( bool			filterVisible				READ filterVisible		WRITE setFilterVisible		NOTIFY filterVisibleChanged			)
 	Q_PROPERTY( bool			showEasyFilter				READ showEasyFilter		WRITE setShowEasyFilter		NOTIFY showEasyFilterChanged		)
@@ -32,7 +32,7 @@ public:
 				Filter		*	filter()									const;
 
 
-				QVariantList	filterDropDownList()						const;
+				QVariantList	dataSetTabList()							const;
 				QVariantList	filterDropDownAnalysisList()				const;
 				QVariantList	computeFilterDropDownList()					const;
 				bool			hasFilter()									const;
@@ -56,7 +56,7 @@ public:
 
 				
 signals:
-				void			filterDropDownListChanged();
+				void			dataSetTabListChanged();
 				void			filterChanged();
 				void			filterVisibleChanged();
 				void			showEasyFilterChanged();

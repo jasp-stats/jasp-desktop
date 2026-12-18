@@ -562,7 +562,7 @@ void ScriptConstructorView::buildChrome()
 	background->setColor(theme ? theme->white() : QColor("white"));
 	_background = background;
 
-	// Faint centred decoration distinguishing a filter from a computed-column constructor.
+	// Faint centred decoration distinguishing the three constructor flavours.
 	ScriptImage * decoration = new ScriptImage(this);
 	decoration->setParentItem(this);
 	decoration->setZ(-2);
@@ -970,6 +970,8 @@ QString ScriptConstructorView::defaultHintText() const
 {
 	return _model.mode() == ScriptConstructorMode::Filter
 		? tr("Welcome to the drag and drop filter!")
+		: _model.mode() == ScriptConstructorMode::ComputedDataSet
+		? tr("Welcome to the drag and drop dataset constructor!")
 		: tr("Welcome to the drag and drop computed column constructor!");
 }
 
@@ -979,9 +981,14 @@ void ScriptConstructorView::updateBackgroundDecoration()
 
 	if(!_backgroundDecoration) return;
 
+	// The watermark marks which constructor this is: filter (funnel), computed dataset
+	// (data table) or computed column (column capital). ComputedDataSet used to fall in
+	// the else branch and showed the computed-column watermark.
 	const QString file = _model.mode() == ScriptConstructorMode::Filter
 		? QString("filterConstructorBackground.png")
-		: QString("columnConstructorBackground.png");
+		: _model.mode() == ScriptConstructorMode::ComputedDataSet
+			? QString("datasetConstructorBackground.png")
+			: QString("columnConstructorBackground.png");
 
 	JaspTheme * theme = JaspTheme::currentTheme();
 
@@ -1140,6 +1147,13 @@ void ScriptConstructorView::buildColumnPalette()
 	//for it - the v1 picker cut limits what is OFFERED, never what is EMITTED (the picker
 	//cut is not the output cut). The context's own columns are already offered
 	//above (bare there), so only the outward refs are added here.
+	//
+	//In Filter mode the palette is scoped to the context dataset: a filter's code can
+	//only reference columns of the dataset the filter itself lives in, so offering any
+	//other dataset's columns would only produce references that never resolve. The
+	//ComputedDataSet and ComputedColumn modes keep the full catalog (a computed dataset
+	//may legitimately merge columns from several datasets). If the context does not
+	//resolve (id < 0 or the filter is gone) Filter mode offers no outward entries at all.
 	if(Workspace * ws = Workspace::singleton())
 	{
 		const QVariantList outward = ws->qualifiedColumnCandidates(_contextFilterId);
@@ -1148,6 +1162,13 @@ void ScriptConstructorView::buildColumnPalette()
 		//section (a context is required to separate "here" from "outward" - the wired
 		//editors always provide one).
 		const int shownDataSetId = ws->shownDataSetId();
+
+		//Filter-mode scoping: resolve the context filter's dataset once, up front.
+		bool	scopeToContextDataSet	= _model.mode() == ScriptConstructorMode::Filter;
+		int		scopeDataSetId			= -1;
+		if(scopeToContextDataSet && _contextFilterId >= 0)
+			if(Filter * contextFilter = ws->filterById(_contextFilterId); contextFilter && contextFilter->data())
+				scopeDataSetId = contextFilter->data()->id();
 
 		for(const QVariant & entryVar : outward)
 		{
@@ -1161,6 +1182,11 @@ void ScriptConstructorView::buildColumnPalette()
 
 			if(_contextFilterId < 0 && entry["dataSetId"].toInt() == shownDataSetId)
 				continue;	//no context: the shown dataset's columns are the plain section's
+
+			//Filter mode: keep only the context dataset's entries; an unresolvable
+			//context (scopeDataSetId still -1) keeps none.
+			if(scopeToContextDataSet && (scopeDataSetId < 0 || entry["dataSetId"].toInt() != scopeDataSetId))
+				continue;
 
 			auto * proto = new ScriptNodeColumn(fq(entry["columnName"].toString()));
 

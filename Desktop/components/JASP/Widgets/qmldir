@@ -12,6 +12,7 @@ DataTableViewColumnHeader   1.0 DataTableViewColumnHeader.qml
 DataTableViewFind           1.0 DataTableViewFind.qml
 FilterWindow                1.0 FilterWindow.qml
 DataSetWindow               1.0 DataSetWindow.qml
+DataSetTabButton            1.0 DataSetTabButton.qml
 JASPDataView                1.0 JASPDataView.qml
 JASPMouseAreaToolTipped     1.0 JASPMouseAreaToolTipped.qml
 ProgressBarHolder           1.0 ProgressBarHolder.qml

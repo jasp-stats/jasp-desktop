@@ -208,6 +208,36 @@ MessageForwarder::DialogResponse MessageForwarder::showYesNoCancel(QString title
 	return DialogResponse::Cancel;
 }
 
+MessageForwarder::DialogResponse MessageForwarder::showYesNoNever(QString title, QString message, QString yesText, QString noText, QString neverText, QMessageBox::Icon icon)
+{
+	if(yesText == "")		yesText		= tr("Yes");
+	if(noText == "")		noText		= tr("No");
+	if(neverText == "")	neverText	= tr("Don't show again");
+
+	logDialog("yes/no/never", title, message, yesText + " / " + noText + " / " + neverText);
+
+	QMessageBox box;
+
+	box.setText(title);
+	box.setInformativeText(message);
+	box.setIcon(icon);
+
+	QPushButton* yesButton =		box.addButton(yesText,		QMessageBox::ButtonRole::YesRole);
+	QPushButton* noButton =			box.addButton(noText,		QMessageBox::ButtonRole::NoRole);
+	//No dedicated role for "never": ActionRole is the catch-all for the extra choice.
+	QPushButton* neverButton =		box.addButton(neverText,	QMessageBox::ButtonRole::ActionRole);
+	box.setDefaultButton(yesButton);
+
+	box.exec();
+
+	QAbstractButton * clicked = box.clickedButton();
+	if		(clicked == yesButton)	return DialogResponse::Yes;
+	else if (clicked == noButton)	return DialogResponse::No;
+	else if (clicked == neverButton) return DialogResponse::Never;
+
+	return DialogResponse::Cancel;
+}
+
 MessageForwarder::DialogResponse MessageForwarder::showSaveDiscardCancel(QString title, QString message, QString saveText, QString discardText, QString cancelText)
 {
 	QMessageBox box;

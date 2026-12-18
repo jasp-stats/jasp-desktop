@@ -83,6 +83,56 @@ Window
 		modulesMenu.opened	= true
 	}
 
+	//The "new dataset" menu: import (the Ctrl/Cmd+O open route), an empty dataset, or one of
+	//the computed dataset types. The labels deliberately match Workspace::dataSetTypeOptions().
+	//Built as the parallel arrays CustomMenu.show expects - the same pattern DataTableView's
+	//showMenu uses - with the separators' empty functions and icons. Shared by the data panel's
+	//tab-row button and the ribbon's "Data-New-Insert" button, anchored to whichever called it.
+	function showNewDataSetMenu(anchorItem)
+	{
+		var newDataSetMenuEntries =
+		[
+			{ text: qsTr("Import dataset…"),	func: function() { mainWindow.openKeyPressed()																		} },
+			{ text: "---"																																							},
+			{ text: qsTr("Empty dataset"),		func: function() { mainWindow.addNewDataSet()																		} },
+			{ text: qsTr("R code"),				func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeRCode)										} },
+			{ text: qsTr("Constructor"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeConstructorCode)								} },
+			{ text: qsTr("Long to wide"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeLongToWide)									} },
+			{ text: qsTr("Wide to long"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeWideToLong)									} },
+			{ text: qsTr("Merge datasets"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeMerge)										} }
+		]
+
+		var menuText		= []
+		var menuFunctions	= []
+		var menuIcons		= []
+		var menuShortcuts	= []
+		var menuEnabled		= []
+
+		for (let i = 0; i < newDataSetMenuEntries.length; i++)
+		{
+			menuText		.push(newDataSetMenuEntries[i]["text"])
+			menuFunctions	.push(newDataSetMenuEntries[i].hasOwnProperty("func") ? newDataSetMenuEntries[i]["func"] : function() {})
+			menuIcons		.push("")
+			menuShortcuts	.push("")
+			menuEnabled		.push(true)
+		}
+
+		customMenu.show(anchorItem,
+		{
+			"hasIcons":		true,
+			"menuTitle":	qsTr("New dataset"),
+			"model":		menuText,
+			"icons":		menuIcons,
+			"shortcut":		menuShortcuts,
+			"enabled":		menuEnabled,
+			"functionCall": function (index)
+			{
+				menuFunctions[index]();
+				customMenu.hideMenus()
+			}
+		}, 0, 0);
+	}
+
 	function changeFocusToModulesMenu()
 	{
 		ribbon.focusModulesMenuButton();
