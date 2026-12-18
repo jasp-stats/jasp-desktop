@@ -13732,8 +13732,9 @@ void TestAll::testScriptConstructorGoldenR()
 void TestAll::testScriptConstructorQualifiedOutwardToR()
 {
 	// ScriptNodeColumn::toR emits the FULL qualified surface form
-	//("Dataset"."Filter"."Column"("Type")) for outward nodes (_dataSetName set), composed
-	//from the RESOLVED slice (Workspace::fullQualifiedColumnRef) - the owner refinement on
+	//Dataset.Filter.Column.Type (the dotted chain, unquoted since the quoted grammar was
+	//removed with the filters-as-data redesign) for outward nodes (_dataSetName set), composed
+	//from the RESOLVED slice - the owner refinement on
 	//The constructor's output is visible R code, so every outward reference uses
 	//the full surface grammar (picker cut != output cut). Own-dataset nodes stay
 	//byte-identical (pinned by testScriptConstructorGoldenR's payloads, which must not move).
@@ -13782,14 +13783,14 @@ void TestAll::testScriptConstructorQualifiedOutwardToR()
 	model.fromJson(formulas({colNode("contNormal", 2, -1, "Beta")}));
 	QCOMPARE(model.toR(), std::string("as.integer(Beta.DEFAULT_FILTER.contNormal.ordinal)\n"));
 
-	//(c2) The numeric-like overrides emit the bare `Name.Type` qualified form with no wrap: the
+	//(c2) The numeric-like overrides emit the bare dotted `Name.Type` chain with no wrap: the
 	//engine reinterprets the stored values at the requested type (storage v2 at read).
 	model.fromJson(formulas({colNode("contNormal", 6, -1, "Beta")}));
-	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"date\")\n"));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal.date\n"));
 	model.fromJson(formulas({colNode("contNormal", 7, -1, "Beta")}));
-	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"datetime\")\n"));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal.datetime\n"));
 	model.fromJson(formulas({colNode("contNormal", 5, -1, "Beta")}));
-	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"currency\")\n"));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal.currency\n"));
 
 	//(d) Outward nodes nest like bare ones (operator composition):
 	model.fromJson(formulas({opNode(">", colNode("contNormal", -1, -1, "Beta", "KeepMyId"), numNode(0))}));

@@ -1307,20 +1307,6 @@ component ColumnSelectList: ColumnLayout
 			visible:			dataSetWindow.currentType === computedDataSetTypeNotComputed
 		}
 
-		// live validation of the qualified references in the R code as typed
-		// (the scanner's first typed error). Non-blocking: it warns, the run itself still
-		// fails loudly at the engine when a reference cannot resolve there.
-		Text
-		{
-			id:					refWarning
-			Layout.fillWidth:	true
-			visible:			dataSetWindow.currentType === computedDataSetTypeRCode && refValidator.error !== ""
-			wrapMode:			Text.Wrap
-			font:				jaspTheme.fontCode
-			color:				jaspTheme.controlWarningTextColor
-			text:				qsTr("Note: ") + refValidator.error
-		}
-
 		// ---------- apply + error ----------
 		RowLayout
 		{
