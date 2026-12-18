@@ -66,6 +66,13 @@ public:
 	const std::string		&	constructorJson()	const { return _constructorJson;		}
 	const std::string		&	constructorR()		const { return _constructorR;			}
 	bool						invalidated()		const { return _invalidated;			}
+	///< Sticky "the loaded results differ from the in-memory copy" flag, set by
+	///  dbLoadResultAndError whenever the values or error changed - including when a
+	///  checkForUpdates pass consumed the change before the reply path could see it. Consumed
+	///  (and cleared) by setInvalidated(false), which hands it to the workspace's validation
+	///  walk: consumers must re-run when the mask they read actually changed, not just when
+	///  their deferred dispatch gate opens.
+	bool						consumeResultsChanged()							{ const bool changed = _resultsChanged; _resultsChanged = false; return changed; }
 	const std::string		&	errorMsg()			const { return _errorMsg;				}
 	const std::vector<bool>	&	filtered()			const { return _filtered;				}
 
@@ -204,6 +211,7 @@ private:
 								_name				= "",
 								_sortColumn			= "";
 	bool						_invalidated		= false;
+	bool						_resultsChanged		= false;	///< sticky, see consumeResultsChanged()
 	bool						_sortAscending		= true;
 	boolvec						_filtered;
 	stringset					_columnsInConstructorJson,

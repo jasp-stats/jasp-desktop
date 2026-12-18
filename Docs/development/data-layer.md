@@ -53,8 +53,27 @@ The recipe generators emit **base R only** (`reshape` / `merge` / `paste` / `dat
 
 These constructed datasets participate in everything else in this document — they have columns with types, encoders and filters like any loaded file, and a multi-dataset aware analysis can reference their columns exactly like any other dataset's.
 
+## Filter interactions: the dependency walk
+
+A filter's **mask** (and every column delivered *through* its slice) is an input of whatever code references it: another filter's mask chain (`F.logical`), a computed column's code, a computed dataset's input or code, an analysis' qualified references. The single source of truth for "what reads what" is the reference scan (`Workspace::resolvedReferencesInCode`, built on `referenceChainCatalog`): each consumer's code is scanned with *its own* context — a filter's `rFilter` + `generatedFilter` with its own id (`referencedFilterIdsForFilter`), a computed column with its compute filter (`referencedFilterIdsForComputedColumn`), a computed dataset via `allInputFilterIds`. The dispatch side (`EngineSync::referencedFilterIdsOf`) uses the very same scanner, so the request sidecar and the dependency walks can never disagree.
+
+Propagation has the same shape as the computed datasets':
+
+- **T1 — invalidate on input change** (`Workspace::propagateFilterInvalidation`, hooked in `Filter::setInvalidated(true)`): the filter's own run is queued when its inputs are settled; every consumer (chained filters, computed columns, computed datasets) is marked invalidated.
+- **Gate**: a consumer dispatches only when every filter it reads is *validated* (`filterInputsSettled`, `Column::iShouldBeSentAgain`, `DataSet::iShouldBeSentAgain`) — a consumer must never compute against a pending mask. References that resolve to nothing (deleted / not-materialised) count as settled: the run fails loudly on them, waiting for a ghost would stall forever.
+- **T2 — settle hook** (`propagateFilterValidation`, on `Filter::setInvalidated(false)`, i.e. the reply path): deferred requests whose gate opened are dispatched, and when the mask *actually changed* (the sticky flag `Filter::consumeResultsChanged`, set by `dbLoadResultAndError` — the reply path's own `changed` is unreliable because `checkForUpdates` may consume it first) consumers are re-marked unless the graph has a cycle.
+- **Cycles** are a warning, never a refusal (`refreshFilterLoopWarnings`): in a cycle every member waits for every other, so the gate alone already stops the storm; the message explains why nothing runs and clears when the circle is broken. Only filter→filter edges deadlock; a cycle through a computed column is a value iteration that converges for deterministic code.
+
+Cross-dataset churn is covered too: `propagateColumnChurnToOtherDataSets` (called from `handleDataSetChanged` and `computedColumnSucceeded`) invalidates computed columns and filters in *other* datasets that reference the churned columns through qualified chains — column-level targeted, not dataset-level. rcode texts are deliberately not rewritten (renames/removals fail loudly on the next run, per the rcode doctrine); constructor JSONs are patched separately (`patchConstructorJsonsForColumnChurn`).
+
+Removing a filter unsticks its consumers (`onFilterRemoved`, called from `removeFilter` and the `checkForUpdates` pruning *before* the filter leaves the workspace — afterwards the scan could no longer see who read it): whatever their gate held back dispatches, and the dangling reference fails loudly at run time.
+
+Analyses re-run on a filter reply in two cases: the filter is *bound* to the analysis (`Analysis::filterByNameDone`'s name match), or the analysis merely *reads* it (its form's `collectFilterIds` contains it, and every referenced filter has settled).
+
+Known limits (accepted): a consumer whose in-flight run started before an input's fresh mask landed keeps its stale result until the next trigger (same flag-based lifecycle as the computed columns); sort-only changes of an input filter also propagate (the consumer's delivered row order changes with the input's sort, so this is correct, just occasionally wasteful); the per-event scans are O(consumers × catalog), fine at interactive scale.
+
 ## Where this is tested
 
 - `Tests/TestLibrary/excel/CurrencyDateTime.*` — the import golden for currency/date/datetime (also the canary for a mislinked freexl: a distro freexl silently drops `inlineStr` cells and the builtin date/time numFmts).
-- `Tests/testall.cpp` — storage round trips (value markers survive save/load), the conversion matrix between types, typed imports and the encoder contract.
+- `Tests/testall.cpp` — storage round trips (value markers survive save/load), the conversion matrix between types, typed imports and the encoder contract. The filter-interaction walks have their own slots: `testChainedFilterInvalidationAndGate`, `testFilterConsumersInvalidatedAndGated`, `testChainedFilterLoopWarning`, `testCrossDataSetColumnChurnPropagates`.
 - `Tests/testediting.cpp` — the data-editing regression suite (edits through the UI survive undo/redo).

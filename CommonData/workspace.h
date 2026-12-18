@@ -161,6 +161,64 @@ public:
 	///  it) once the circle is broken. Loops are a warning, never a refusal (same philosophy as
 	///  computed columns).
 	void							refreshComputedDataSetLoopWarnings();
+
+	// --- the filter-dependency walks (a filter as INPUT of other filters / computed columns /
+	//     computed datasets). The reference scan is the single source of truth for what reads
+	//     what; the walks below only invalidate and (de)queue dispatches, the engine still
+	//     resolves every reference against the live workspace at run time. -------------------
+			///< The filters a FILTER's run code reads: BOTH halves (the hand-written rFilter
+			///  and the constructor-generated generatedFilter), scanned with the filter's own
+			///  id as the bare-name context - exactly what the dispatch side stamps into the
+			///  request's referencedFilterIds sidecar.
+			std::set<int>					referencedFilterIdsForFilter(const Filter * filter);
+			///< The filters a computed column's run code reads. Its compute filter is the
+			///  bare-name context, exactly like the dispatch side (EngineSync::computeColumn).
+			std::set<int>					referencedFilterIdsForComputedColumn(const Column * column);
+			///< The dispatch gate for chained filters: true when every filter `filter`'s run
+			///  code reads is currently validated (live and not invalidated). A filter must
+			///  not run while an input filter's fresh mask is still pending - the run would
+			///  bake the stale mask into its result. References that do not resolve to a live
+			///  filter (deleted, or a stored filter this process has not materialised) count
+			///  as settled: the run fails loudly on them, waiting for a ghost would stall the
+			///  chain forever. `ignoreFilterId` (a filter being removed right now) does not
+			///  count as pending either.
+			bool							filterInputsSettled(const Filter * filter, int ignoreFilterId = -1);
+			///< Same gate for a computed column (its compute code's references).
+			bool							computedColumnInputsSettled(const Column * column, int ignoreFilterId = -1);
+			///< T1: `filter` was invalidated. Emits its run request when its own inputs are
+			///  settled (otherwise the request stays deferred until they are - see T2) and
+			///  marks every consumer invalidated: chained filters, plus the computed columns
+			///  and computed datasets that read its slice. Consumers dispatch only when their
+			///  own inputs have settled, so no consumer ever runs against a pending mask.
+			void							propagateFilterInvalidation(Filter * filter);
+			///< T2: `filter`'s reply was consumed (it validated). `resultsChanged` says whether
+			///  the mask the consumers read actually changed (the sticky flag from
+			///  dbLoadResultAndError): if so every consumer that is not already invalidated is
+			///  re-marked (its results are stale now) - unless the reference graph has a
+			///  cycle, where re-marking would ping-pong forever and the loop message takes
+			///  over instead, exactly like computedDataSetSucceeded. Then (always) every
+			///  consumer that is invalidated and whose inputs are now all settled is
+			///  dispatched: the requests T1 deferred, and the consumers just re-marked.
+			void							propagateFilterValidation(Filter * filter, bool resultsChanged);
+			///< A filter is about to be removed (still in the workspace, so the reference
+			///  scan can still see who reads it): whatever its consumers' dispatch gate held
+			///  back on it dispatches now, ignoring the doomed filter - a dangling reference
+			///  counts as settled and fails loudly at run time, which beats stalling forever.
+			void							onFilterRemoved(Filter * removed);
+			///< The diagnostic loop message for cycles in the filter-reference graph (filters
+			///  reading each other's masks/slices, directly or through other filters). Set on
+			///  the stuck participants while a cycle exists, cleared (and only it) once the
+			///  circle is broken. Loops are a warning, never a refusal: in a cycle every
+			///  member waits for every other, so the dispatch gate alone already stops the
+			///  storm - this only tells the user why nothing runs.
+			void							refreshFilterLoopWarnings();
+			///< Cross-dataset tail of a column churn in `churned`: computed columns and
+			///  filters in OTHER datasets whose code references the churned columns through
+			///  qualified chains get invalidated (their slice content changed; a rename or
+			///  removal breaks their reference, which then fails loudly on the run - rcode
+			///  texts are deliberately not rewritten). Same-dataset consumers are handled by
+			///  the per-dataset walks (handleDataSetChanged / computedColumnSucceeded).
+			void							propagateColumnChurnToOtherDataSets(DataSet * churned, const stringset & churnedColumns);
 	///< Keep every constructor tree in sync with a column churn in `churned`: computed
 	///< datasets' constructorJson (bare nodes only when `churned` is their input - bare names
 	///< are the input dataset's columns), plus every filter's and computed column's
@@ -268,6 +326,11 @@ public slots:
 			///  contributes its filter id. Unresolvable chains are indistinguishable from
 			///  ordinary R symbols (the highlighting is their validation).
 			std::set<int>						referencedFilterIdsInCode(const std::string & code, int contextFilterId = -1);
+			///< The scanner with full provenance: every chain in `code` that resolves through
+			///  the catalog, as its resolved reference (filter id, dataset id, kind, column).
+			///  The filter-id-only collector above is a thin wrapper over this; the dependency
+			///  walks need the column/kind detail to stay targeted.
+			std::vector<WorkspaceChainReference>	resolvedReferencesInCode(const std::string & code, int contextFilterId = -1);
 			///< `contextFilterId` (>= 0): the filter whose namespace bare names resolve in - the
 			///  run's selected input filter. Chains of the form "DS.Col" where DS is THAT
 			///  dataset resolve through the context filter (the selected input filter), not the
@@ -363,6 +426,21 @@ void					enableModified();
 	
 			
 private:
+	///< The consumers of a filter's slice, per kind. Scanned on demand: the code is the only
+	///  place the references live, and a maintained reverse index would have to track every
+	///  code rewrite (renames, constructor edits, undo/redo) to stay truthful.
+	std::vector<Filter *>			filtersReferencingFilter(int filterId);
+	std::vector<Column *>			computedColumnsReferencingFilter(int filterId);
+	std::vector<DataSet *>			computedDataSetsReferencingFilter(int filterId);
+	///< The gate body shared by filterInputsSettled/computedColumnInputsSettled: every id in
+	///  `filterIds` must resolve to a live, validated filter (`ownFilterId` is skipped - a
+	///  self-reference is rejected loudly at run time, never waited for).
+	bool							_referencedFiltersSettled(const std::set<int> & filterIds, int ownFilterId = -1, int ignoreFilterId = -1);
+	///< The cycle detector behind refreshFilterLoopWarnings: depth-first over the
+	///  filter->filter reference edges; true (plus the message and the stuck members) when a
+	///  filter re-enters the current path.
+	bool							filterReferencesHaveLoop(std::string & errorMessage, std::set<int> & stuckMembers);
+
 	std::map<int,DataSet*>			_dataSets;
 	DataSet						*	_shownDataSet			= nullptr;
 	VariableInfo				*	_varInfo				= nullptr;

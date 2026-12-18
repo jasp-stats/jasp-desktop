@@ -761,14 +761,23 @@ void Column::setIndex(int index)
 	incRevision();
 }
 
-bool Column::iShouldBeSentAgain()
+bool Column::iShouldBeSentAgain(int ignoreFilterId)
 {
-	if(!invalidated()) 
+	if(!invalidated())
 		return false;
 
 	for(Column * col : _data->columns())
 		if(col->isComputed() && dependsOn(col->name()) && col->invalidated())
 			return false;
+
+	//A chained compute must not run while a filter it reads (its mask, or a column delivered
+	//through its slice) is still waiting for its own fresh result: the run would bake the
+	//stale mask into the values. The filter's reply re-dispatches the gated compute
+	//(Workspace::propagateFilterValidation), exactly like an invalidated input column does.
+	//`ignoreFilterId` is a filter being removed right now: it stops counting as pending.
+	if(_data->workspace() && !_data->workspace()->computedColumnInputsSettled(this, ignoreFilterId))
+		return false;
+
 	return true;
 }
 
