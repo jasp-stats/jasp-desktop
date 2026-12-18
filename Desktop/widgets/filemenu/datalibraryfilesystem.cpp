@@ -29,6 +29,7 @@
 #include "mainwindow.h"
 #include "modules/dynamicmodules.h"
 #include "modules/ribbonmodel.h"
+#include "gui/preferencesmodel.h"
 #include "modules/datalibrary/datalibrarydescription.h"
 #include "modules/datalibrary/datafile.h"
 
@@ -58,6 +59,19 @@ DataLibraryFileSystem::DataLibraryFileSystem(QObject * parent, QString root) : F
 		connect(DynamicModules::dynMods(), &DynamicModules::dynamicModuleUninstalled,	&_debounceTimer, qOverload<>(&QTimer::start));
 		connect(DynamicModules::dynMods(), &DynamicModules::dataLibraryChanged,			&_debounceTimer, qOverload<>(&QTimer::start));
 	}
+
+	if(PreferencesModel::prefs()) //The debug entries come and go with the developer mode
+		connect(PreferencesModel::prefs(), &PreferencesModel::developerModeChanged,		&_debounceTimer, qOverload<>(&QTimer::start));
+}
+
+///The entries marked as debug (such as debug.csv) are for developers: shown in a debug build of JASP or in developer mode
+bool DataLibraryFileSystem::showDebugEntries()
+{
+#ifdef JASP_DEBUG
+	return true;
+#else
+	return PreferencesModel::prefs() && PreferencesModel::prefs()->developerMode();
+#endif
 }
 
 QQmlContext * DataLibraryFileSystem::qmlContext() const
@@ -298,10 +312,8 @@ void DataLibraryFileSystem::addEntries(FileSystemEntryList & entries, QMap<QStri
 
 		if(!entry)
 			continue;
-#ifndef JASP_DEBUG
-		if(entry->debug())
+		if(entry->debug() && !showDebugEntries())
 			continue;
-#endif
 
 		if(const Modules::DataFolder * subFolder = qobject_cast<const Modules::DataFolder*>(entry))
 			entries.append(createEntry(path + "/" + QString::number(i), subFolder->name(), subFolder->description(), FileSystemEntry::Folder));
