@@ -161,6 +161,12 @@ public:
 
 			///Replace all occurences of columnNames in a string by their encoded versions, taking into account the presence of word boundaries and parentheses.
 			std::string			encodeRScript(std::string text, std::set<std::string> * columnNamesFound = nullptr);
+			///< The bare pass with the caller's EXTRA keys merged in (the reference catalog's
+			///  chains: cross-dataset columns, ".logical" masks, "Row" row numbers). The own
+			///  namespace wins on key collision (it is the primary one), all keys are matched
+			///  longest-first with the usual boundary checks, and the matched keys are reported
+			///  for the caller's bookkeeping.
+			std::string			encodeRScriptWithChains(const std::string & text, const std::map<std::string, std::string> & chainTokens, std::set<std::string> * columnNamesFound = nullptr, std::set<std::string> * shadowedChainKeys = nullptr);
 			std::string			encodeRScript(std::string text, std::map<std::string, std::set<std::string>>& prefixedColumnsFound, const std::set<std::string>& allowedPrefixes);
 			std::string			encodeRScript(std::string text, const std::map<std::string, std::string> & map, const std::vector<std::string> & names, std::set<std::string> * columnNamesFound = nullptr, const std::string& acceptedPrefix = "");
 
@@ -210,6 +216,25 @@ public:
 	/// never a substitute for an encoder instance on live paths. `variants` defaults to the live
 	/// set; the legacy-result tests pin the released triple to match decodeJsonLegacyTokens.
 	static	std::string			tokenForNameInNames(const colTypeMap & names, const std::string & in, const std::string & prefix, const std::string & postfix = "_Encoded", const std::vector<columnType> & variants = _typedVariants);
+
+	/// The reserved token that spells a filter's LOGICAL MASK (its row vector) as data, in the
+	/// exact token shape of the view that owns the referenced filter:
+	/// `JASPColumn_D<dsId>_F<filterId>_filterVector_Encoded`. The reserved middle slot is the
+	/// non-numeric "filterVector" where every minted per-column token carries its numeric mint
+	/// index, so the two namespaces can never collide. The token is COMPOSED only - never minted
+	/// into the name->index space (that maps to real DB column indices and must stay clean) and
+	/// never registered in the decode table: it never flows back out of R, the engine's read path
+	/// materializes the mask into the own frame under exactly this name (see rbridge's
+	/// filter-vector materialization), so there is nothing to decode.
+	static	std::string			filterVectorToken(int dataSetId, int filterId);
+	/// True for exactly the tokens filterVectorToken() composes: the reserved "filterVector"
+	/// middle slot between the D/F id segments and the postfix (minted tokens always carry a
+	/// numeric index there, so a strict shape check can never mistake one for the other).
+	static	bool				isFilterVectorToken(const std::string & token);
+	/// The reserved row-numbers namespace, the twin of filterVectorToken: the 1-based raw row
+	/// indices of the slice's delivered rows (the numbers R already gets as row names), as data.
+	static	std::string			rowNumbersToken(int dataSetId, int filterId);
+	static	bool				isRowNumbersToken(const std::string & token);
 
 	/// The pre-multi-dataset encode prefix every released JASP used (the class default from
 	/// before the D<ds>_F<filter> namespaces): released .jasp files can still hold
@@ -362,7 +387,10 @@ private:
 	static	std::vector<size_t>	getPositionsColumnNameMatches(const std::string & text, const std::string & columnName);
 	static	void				collectColumnNamesFromStringLiterals(const std::string & text, const colMap & map, std::set<std::string> & found);
 			void				collectExtraEncodingsFromMetaJson(const Json::Value & in, colTypeMap & namesCollected) const;
+public:
 	static	void				sortVectorBigToSmall(std::vector<std::string> & vec);
+
+private:
 
 	//Encode-side map builders rooted at a specific encoder (FULL reads its materialized maps,
 	//VIEW composes canonical indices with its own prefix on the fly; both union in the extra

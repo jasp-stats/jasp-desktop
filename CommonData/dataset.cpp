@@ -312,11 +312,14 @@ void DataSet::dbDelete()
 	_dataSetId = -1;
 }
 
-void DataSet::beginBatchedToDB()
+void DataSet::beginBatchedToDB(bool deferModelAnnouncements)
 {
 	if(_writeBatchedToDBDepth == 0)
 		_changedDuringBatch = {};
-	
+
+	if(deferModelAnnouncements)
+		_modelAnnouncementDeferred = true;
+
 	_writeBatchedToDBDepth++;
 }
 
@@ -347,6 +350,19 @@ void DataSet::endBatchedToDB(std::function<void(float)> progressCallback, Column
 		_encoder->setCurrentNames(getColumnTypesMap());
 
 		incRevision(); //Should trigger reload at engine end
+	}
+
+	//The deferred model announcements of an import/sync batch fire here, once: the whole
+	//burst (setColumnCount/setRowCount/createColumn-per-column) collapses into a single
+	//modelReset instead of one or two per column.
+	if(_writeBatchedToDBDepth == 0 && _modelAnnouncementDeferred)
+	{
+		_modelAnnouncementDeferred	= false;
+		const bool dirty			= _modelAnnouncementDirty;
+		_modelAnnouncementDirty		= false;
+
+		if(dirty)
+			refresh();
 	}
 }
 
@@ -1144,7 +1160,7 @@ std::set<int> DataSet::allInputFilterIds() const
 	//scan the engine-request builders do (Workspace::referencedFilterIdsInCode), so the loop
 	//walkers and the engine can never disagree about what this dataset reads.
 	if(_workspace)
-		for(const int filterId : _workspace->referencedFilterIdsInCode(_rCode))
+		for(const int filterId : _workspace->referencedFilterIdsInCode(_rCode, _defaultInputFilterId))
 			ids.insert(filterId);
 
 	return ids;
@@ -1406,9 +1422,18 @@ void DataSet::setDescription(const std::string &desc)
 		emit descriptionChanged();
 }
 
-void DataSet::refresh(bool doColumnsToo)	
-{ 
-	beginResetModel(); 
+void DataSet::refresh(bool doColumnsToo)
+{
+	//Inside a batch that deferred model announcements (an import/sync): skip the reset AND
+	//the change-emissions below - the batch end emits one reset covering the whole burst,
+	//and per-column description/dataFile announcements mid-import are noise anyway.
+	if(_modelAnnouncementDeferred)
+	{
+		_modelAnnouncementDirty = true;
+		return;
+	}
+
+	beginResetModel();
 	
 	
 	if(doColumnsToo)

@@ -363,17 +363,6 @@ FocusScope
 		}
 
 		// outward-reference support for the R code editor (the constructor keeps
-		// its v1 own-dataset palette). The insertion context is the column's COMPUTE FILTER's
-		// id - the same filter the run encodes the output name and reads the slice through
-		// - so the picker's bare candidates are exactly the columns the bare names in
-		// this code resolve to at run time. The validator is debounced and
-		// read-only: it warns, it never triggers a run.
-		JaspControls.QualifiedColumnValidator
-		{
-			id:			computeRefValidator
-			workspace:	dataSetPackage.workspace
-			target:		computeColumnEdit
-		}
 
 		JaspControls.QualifiedColumnPicker
 		{

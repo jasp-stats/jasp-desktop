@@ -633,6 +633,20 @@ void MainWindow::makeConnections()
 	connect(_package,				&DataSetPackage::sendFilterByName,					_engineSync,			&EngineSync::sendFilterByName								);
 	connect(_package,				&DataSetPackage::shownDataSetChanged,				_datasetTableModel,		&DataSetTableModel::handleDataSetChange						);
 	connect(_package,				&DataSetPackage::shownDataSetChanged,				this,					&MainWindow::updateShownFilterInQmlContext					);
+	//A REAL dataset swap (the signal also re-fires from Workspace::refresh with an UNCHANGED
+	//pointer, so track it): the Flickable scroll position and the current cell belong to the
+	//PREVIOUS dataset, so reset both to the origin on a swap - otherwise a new dataset opens
+	//panned to wherever the old one was scrolled (rows/columns half off-screen). The
+	//per-column reset storm of an import used to re-anchor this as a side effect; with the
+	//batch's single end-of-load rebuild it needs to be explicit. setCurrentCell ends in
+	//ensureCurrentCellVisible(), which scrolls the origin back into view on both axes.
+	connect(_package,				&DataSetPackage::shownDataSetChanged,				this,					[this, lastSeen = (DataSet *)nullptr](DataSet * dataSet) mutable
+	{
+		if(dataSet && dataSet != lastSeen && DataSetView::mainDataViewer())
+			DataSetView::mainDataViewer()->setCurrentCell(0, 0, false);
+
+		lastSeen = dataSet;
+	});
 	//Every dataset (not just the currently shown one) must trigger its own reload when it needs to sync.
 	//Qt::UniqueConnection is required because wireDataSetSync is re-run on every shownDataSetChanged
 	//(emitted from both setShownDataSet and refresh) and on dataSetCreated; without it the same
@@ -1459,7 +1473,7 @@ void MainWindow::checkForRecoveryFile()
 
 	const MessageForwarder::DialogResponse answer = MessageForwarder::showYesNoNever(
 				tr("Recovery file found"),
-				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to recover it?").arg(recoveryModified.toString()),
+				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to load it?").arg(recoveryModified.toString()),
 				"", "", tr("Don't show again"));
 
 	if (answer == MessageForwarder::DialogResponse::Never)
@@ -1471,7 +1485,7 @@ void MainWindow::checkForRecoveryFile()
 
 	if (answer == MessageForwarder::DialogResponse::Yes)
 	{
-		Log::log() << "[Recovery] User chose to recover " << recovery.absoluteFilePath() << std::endl;
+		Log::log() << "[Recovery] User chose to load " << recovery.absoluteFilePath() << std::endl;
 		_fileMenu->open(recovery.absoluteFilePath());
 	}
 	else

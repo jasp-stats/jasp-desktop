@@ -8,9 +8,12 @@
 #include "log.h"
 #include "workspace.h"
 
-// QtQuick items are constructed natively (they live in the QtQuick private headers).
+// QtQuick items are constructed natively (they live in the QtQuick/QtQuickTemplates2
+// private headers; both libraries are linked by JASPDesktopLib).
 #include <QtQuick/private/qquicktext_p.h>
 #include <QtQuick/private/qquickrectangle_p.h>
+#include <QtQuick/private/qquicktextinput_p.h>
+#include <QtQuickTemplates2/private/qquicktextfield_p.h>
 
 #include <QQuickWindow>
 #include <QKeyEvent>
@@ -54,16 +57,20 @@ ScriptConstructorView::ScriptConstructorView(QQuickItem * parent)
 			_rCodeDisplay->setProperty("text", rCode());
 	});
 
-	// the outward palette section mirrors the loaded slices, so it must
+	// the column palette is the dataset accordion over the loaded slices, so it must
 	//rebuild whenever the workspace's dataset/filter/column catalog changes - the same
 	//lifecycle the pickers answer by rebuilding their catalog fresh on every open.
-	//schedulePaletteRebuild() is already debounced, and the outward entries are skipped
-	//when the slices they came from are gone (the catalog never offers unresolvable refs).
+	//schedulePaletteRebuild() is already debounced, and a fold state pointing at a gone
+	//dataset/filter simply leaves that level closed (entries are skipped, not crashed on).
 	if(Workspace * ws = Workspace::singleton())
 	{
 		connect(ws, &Workspace::dataSetCreated,			this, [this](){ schedulePaletteRebuild(); });
 		connect(ws, &Workspace::dataSetRemoved,			this, [this](int){ schedulePaletteRebuild(); });
 		connect(ws, &Workspace::dataSetTitleChanged,	this, [this](int){ schedulePaletteRebuild(); });
+		//Filter RENAMES change the palette's display (and the search matching), but the relay
+		//skips the default filter (its name never changes), like the dataset-title signal this
+		//mirrors.
+		connect(ws, &Workspace::filterNameChanged,		this, [this](int){ schedulePaletteRebuild(); });
 		connect(ws, &Workspace::filtersCountChanged,	this, [this](){ schedulePaletteRebuild(); });
 		connect(ws, &Workspace::datasetChanged,			this, [this](int, QStringList, QStringList, QMap<QString,QString>, bool, bool){ schedulePaletteRebuild(); });
 	}
@@ -95,7 +102,12 @@ void ScriptConstructorView::setMode(ScriptConstructorMode newMode)
 		buildOperatorBar();
 		buildColumnPalette();
 		buildFunctionPalette();
-		rebuildFormulaItems();
+
+		// Switching INTO dataset mode seeds the default slate (no-op otherwise); when it
+		// seeds, its reset() already re-rendered the items through the reset connection -
+		// rebuilding again would just throw the freshly built items away.
+		if(!seedComputedDataSetIfEmpty())
+			rebuildFormulaItems();
 	}
 }
 
@@ -117,11 +129,19 @@ void ScriptConstructorView::setConstructorJson(const QString & json)
 		// to apply/discard even though the user did nothing.
 		_lastAppliedJson = tq(_model.toString());
 		setSomethingChanged(false);
+		// A stored EMPTY slate in dataset mode still needs its seeded data.frame row (a no-op
+		// once seeded: the model then serialises to the data.frame, not to this json).
+		seedComputedDataSetIfEmpty();
 		return;
 	}
 
 	_localUndoStack.clear();
 	_model.fromJson(s);
+	// Seed the dataset constructor's default row when the incoming slate serialises to zero
+	// formulas (covers constructorJson: "" and stored empty slates alike); the seeded state is
+	// the CLEAN baseline - _lastAppliedJson tracks it below, so jsonChanged() stays false and
+	// the Apply button is not lit.
+	seedComputedDataSetIfEmpty();
 	_lastAppliedJson = tq(_model.toString());
 	setSomethingChanged(false);
 	emit constructorJsonChanged();
@@ -168,6 +188,12 @@ void ScriptConstructorView::setContextFilterId(int id)
 	if(id == _contextFilterId) return;
 
 	_contextFilterId = id;
+
+	//The context changed (the editor switched to another view/filter): release the fold latch
+	//so the accordion follows the NEW context again. A user fold only ever pins the accordion
+	//against rebuild churn, never against the constructor itself being re-aimed.
+	_userFoldedAccordion = false;
+
 	emit contextFilterIdChanged();
 
 	//The outward palette section is rendered against this context (which columns come out
@@ -241,6 +267,27 @@ int ScriptConstructorView::columnType(const std::string & columnName) const
 	}
 
 	return int(::columnType::scale);
+}
+
+int ScriptConstructorView::contextDataSetId() const
+{
+	// The dataset the constructor is linked with by default: the CONTEXT filter's dataset -
+	// the edited filter (FilterWindow), the selected compute filter (ComputeColumnWindow),
+	// the input filter (dataset constructor). Without a context the shown dataset. Not the
+	// same as shownDataSet in general (the dataset constructor edits the OUTPUT dataset but
+	// reads the INPUT one). Resolved live, like every other workspace lookup (the no-caching
+	// landmine): a late-materialising context filter then answers correctly on the next call.
+	if(Workspace * ws = Workspace::singleton())
+	{
+		if(_contextFilterId >= 0)
+			if(Filter * filter = ws->filterByIdLive(_contextFilterId))	//live only: the context never needs materialisation
+				if(filter->data())
+					return filter->data()->id();
+
+		return ws->shownDataSetId();
+	}
+
+	return -1;
 }
 
 QString ScriptConstructorView::columnDescription(const QString & name) const
@@ -338,7 +385,69 @@ void ScriptConstructorView::schedulePaletteRebuild()
 		cancelDrag();
 		rebuildColumnCache();
 		buildColumnPalette();
+		// The function palette rebuilds along: the search queries filter it too, and the
+		// rebuild is idempotent there (its content only depends on registry + mode + query).
+		buildFunctionPalette();
 	});
+}
+
+void ScriptConstructorView::togglePaletteDataSet(int dataSetId)
+{
+	// Symmetric open/close like the analyses accordion: opening a dataset closes the previously
+	// open one entirely, a fresh dataset shows its filter list - WITH its default filter
+	// opened directly, so the user sees columns immediately (they would otherwise have to
+	// click twice for every dataset they browse).
+	_userFoldedAccordion = true;	//the user expressed a fold preference: never auto-reseed over it
+
+	if(_openDataSetId == dataSetId)
+	{
+		_openDataSetId = -1;
+		_openFilterId = -1;
+	}
+	else
+	{
+		_openDataSetId = dataSetId;
+		_openFilterId = -1;
+
+		if(Workspace * ws = Workspace::singleton())
+			if(DataSet * dataSet = ws->dataSetById(dataSetId))
+				if(dataSet->defaultFilter())
+					_openFilterId = dataSet->defaultFilter()->id();
+	}
+
+	//Deferred (not a direct rebuild): the click comes from inside a palette item's mouse
+	//handler, and the rebuild must not destroy the pressed item under the event - plus the
+	//debounce runs cancelDrag() first, which a live drag on another prototype needs.
+	schedulePaletteRebuild();
+}
+
+void ScriptConstructorView::togglePaletteFilter(int dataSetId, int filterId)
+{
+	// Toggle; sibling filters close implicitly (there is only one open filter).
+	_userFoldedAccordion = true;	//same lock as the dataset toggle
+	_openDataSetId = dataSetId;
+	_openFilterId = (_openFilterId == filterId) ? -1 : filterId;
+	schedulePaletteRebuild();
+}
+
+bool ScriptConstructorView::seedComputedDataSetIfEmpty()
+{
+	// The dataset constructor must open with an empty data.frame row to drop columns into,
+	// whatever its incoming slate was (constructorJson: "" or a stored empty one). The model
+	// seeds itself only when empty (no undo command, reset() only), and the seeded state is
+	// the CLEAN baseline: _lastAppliedJson tracks it so jsonChanged() stays false and the
+	// Apply button is not lit.
+	if(_model.mode() != ScriptConstructorMode::ComputedDataSet || _model.formulaCount() != 0)
+		return false;
+
+	const int formulasBefore = _model.formulaCount();
+	_model.seedComputedDataSetDefault();	// no-op unless mode==ComputedDataSet && empty
+	if(_model.formulaCount() == formulasBefore)
+		return false;
+
+	_lastAppliedJson = tq(_model.toString());
+	setSomethingChanged(false);
+	return true;
 }
 
 void ScriptConstructorView::setFilterErrorMsg(const QString & msg)
@@ -489,8 +598,9 @@ qreal ScriptConstructorView::spacing() const
 
 qreal ScriptConstructorView::desiredMinimumHeight() const
 {
-	// Operator bar + hint line + a little breathing room (mirrors the old constructors).
-	return blockDim() * 1.75 + fontPixelSize() * 2 + blockDim() * 3;
+	// Operator bar + the bottom strip's search box row + hint line + a little breathing room
+	// (mirrors the old constructors, plus the search boxes' strip).
+	return blockDim() * 1.75 + fontPixelSize() * 2 + blockDim() * 3 + blockDim() * 1.5;
 }
 
 // -------------------------------------------------------------------------------------
@@ -536,6 +646,11 @@ void ScriptConstructorView::ensureChromeBuilt()
 	JASPTIMER_SCOPE(ScriptConstructor ensureChromeBuilt);
 
 	buildChrome();
+
+	// Seed the dataset constructor's default slate BEFORE the first item build (and before
+	// _chromeBuilt: seedComputedDataSetIfEmpty's reset() then early-returns inside the rebuild
+	// connection, and the rebuildFormulaItems() below renders the seeded row).
+	seedComputedDataSetIfEmpty();
 	_chromeBuilt = true;
 
 	rebuildFormulaItems();
@@ -653,6 +768,70 @@ void ScriptConstructorView::buildChrome()
 	rCodeDisplay->setZ(5);
 	_rCodeDisplay = rCodeDisplay;
 
+	// The two bottom search boxes (left = datasets/filters/columns, right = functions). Each is
+	// a QQuickTextField (native placeholderText + native accessibility) on a box styled exactly
+	// like the data view's column-filter TextField (DataTableView.qml): controlBackgroundColor,
+	// a 1px buttonBorderColor border and the theme's border radius. Text changes go through
+	// schedulePaletteRebuild() - NEVER a direct rebuild: it is debounced and runs cancelDrag()
+	// first, which is mandatory (rebuilding the palette while a drag holds a prototype would
+	// kill the mouse grab, see the mouse-grab-during-rebuild quirk).
+	auto makeSearchBox = [this, theme](const QString & placeholder)
+		-> QPair<QQuickRectangle*, QQuickTextField*>
+	{
+		QQuickRectangle * box = new QQuickRectangle();
+		box->setParentItem(this);
+		box->setColor(theme ? theme->controlBackgroundColor() : QColor("white"));
+		box->border()->setWidth(1.0);
+		box->border()->setColor(theme ? theme->buttonBorderColor() : QColor("grey"));
+		box->setRadius(theme ? theme->borderRadius() : 4.0);
+		box->setZ(5);
+
+		QQuickTextField * input = new QQuickTextField();
+		input->setParentItem(box);
+		input->setSelectByMouse(true);
+		QFont f = theme ? theme->font() : QFont();
+		f.setPixelSize(static_cast<int>(fontPixelSize()));
+		input->setFont(f);
+		input->setColor(theme ? theme->textEnabled() : QColor("black"));
+		input->setVAlign(QQuickTextInput::AlignVCenter);
+		input->setPlaceholderText(placeholder);
+
+		//The search field is an accessibility entry (the flag makes QtQuick's traversal
+		//enumerate it; the factory hands out the native QAccessibleQuickTextInput interface,
+		//placeholder text included - Qt's own factory answers only "QQuickTextInput").
+		markItemAccessible(input);
+
+		return { box, input };
+	};
+
+	QQuickRectangle * columnBox		= nullptr;
+	QQuickTextField * columnInput	= nullptr;
+	QPair<QQuickRectangle*, QQuickTextField*> columnPair = makeSearchBox(tr("Filter columns..."));
+	columnBox = columnPair.first;
+	columnInput = columnPair.second;
+	_columnSearchBox = columnBox;
+	_columnSearchInput = columnInput;
+
+	QQuickRectangle * functionBox	= nullptr;
+	QQuickTextField * functionInput	= nullptr;
+	QPair<QQuickRectangle*, QQuickTextField*> functionPair = makeSearchBox(tr("Filter functions..."));
+	functionBox = functionPair.first;
+	functionInput = functionPair.second;
+	_functionSearchBox = functionBox;
+	_functionSearchInput = functionInput;
+
+	// Store the query and defer the rebuild; both boxes share the (debounced, drag-safe) path.
+	connect(columnInput, &QQuickTextInput::textChanged, this, [this, columnInput]()
+	{
+		_columnSearchQuery = columnInput->text();
+		schedulePaletteRebuild();
+	});
+	connect(functionInput, &QQuickTextInput::textChanged, this, [this, functionInput]()
+	{
+		_functionSearchQuery = functionInput->text();
+		schedulePaletteRebuild();
+	});
+
 	buildOperatorBar();
 	buildColumnPalette();
 	buildFunctionPalette();
@@ -673,6 +852,19 @@ ScriptNodeItem * ScriptConstructorView::addPrototypeItem(ScriptNode * proto, QQu
 	item->setAcceptsDrops(false);
 	item->setMaxTextWidth(maxTextWidth);
 	item->rebuild();
+
+	// Cursor affordances: the foldable filter entries get the pointing hand (like the dataset
+	// headers), every draggable prototype (columns, functions, operators) the open hand. The
+	// closed hand comes with the drag itself (startDragNew/startDragExisting).
+	if(proto->type() == ScriptNode::Type::Column && static_cast<ScriptNodeColumn*>(proto)->isFilterRef())
+		item->setCursor(Qt::PointingHandCursor);
+	else
+		item->setCursor(Qt::OpenHandCursor);
+
+	//Every palette prototype is an accessibility entry (flag + factory interface, see
+	//markItemAccessible): the flat list of names is what AT reads.
+	markItemAccessible(item);
+
 	return item;
 }
 
@@ -760,8 +952,16 @@ void ScriptConstructorView::layoutAll()
 	bool showRCode = _showGeneratedRCode && _model.mode() != ScriptConstructorMode::Filter;
 	qreal rCodeH = (showRCode && _rCodeDisplay) ? fontPixelSize() * 2 + spacing() * 2 : 0;
 
-	// What is left for the operator bar's siblings once the bottom rows have taken their share.
-	const qreal contentH = std::max(qreal(0), h - barH - hintH - rCodeH);
+	// The bottom strip: the two search boxes (top-aligned with the script area's bottom edge),
+	// the hint between them, and the generated-R display below the hint. The strip is as tall
+	// as the taller of box and hint (the hint may wrap to two lines), plus the R display's
+	// reservation - what is left for the operator bar's siblings shrinks accordingly.
+	const qreal searchBoxH = blockDim() * 1.5;
+	const qreal stripH = std::max(searchBoxH, hintH) + rCodeH;
+
+	const qreal contentH = std::max(qreal(0), h - barH - stripH);
+	// Top of the strip == bottom of the script area == top of the search boxes (explicit request).
+	const qreal stripTop = barH + contentH;
 
 	if(_background)
 	{
@@ -851,7 +1051,7 @@ void ScriptConstructorView::layoutAll()
 	if(_hint)
 	{
 		_hint->setX(columnPaletteW);
-		_hint->setY(h - hintH - rCodeH);
+		_hint->setY(stripTop);	// top-aligned with the search boxes, in the same strip
 		_hint->setWidth(w - columnPaletteW - functionPaletteW);
 		_hint->setHeight(hintH);
 	}
@@ -860,10 +1060,41 @@ void ScriptConstructorView::layoutAll()
 	{
 		_rCodeDisplay->setVisible(showRCode);
 		_rCodeDisplay->setX(columnPaletteW);
-		_rCodeDisplay->setY(h - rCodeH);
+		_rCodeDisplay->setY(h - rCodeH);	// below the hint (which ends exactly here)
 		_rCodeDisplay->setWidth(w - columnPaletteW - functionPaletteW);
 		_rCodeDisplay->setHeight(rCodeH);
 	}
+
+	// The search boxes flank the hint in the bottom strip, each spanning its palette's width.
+	if(_columnSearchBox)
+	{
+		_columnSearchBox->setX(0);
+		_columnSearchBox->setY(stripTop);
+		_columnSearchBox->setWidth(columnPaletteW);
+		_columnSearchBox->setHeight(searchBoxH);
+	}
+	if(_functionSearchBox)
+	{
+		_functionSearchBox->setX(w - functionPaletteW);
+		_functionSearchBox->setY(stripTop);
+		_functionSearchBox->setWidth(functionPaletteW);
+		_functionSearchBox->setHeight(searchBoxH);
+	}
+
+	// The input gets a small inset inside its box; its placeholder is rendered by the
+	// TextField itself (QQuickTextField), so the box has exactly one child to position.
+	auto layoutSearchInput = [&](QQuickItem * box, QQuickTextField * input)
+	{
+		if(!box || !input)
+			return;
+		const qreal inset = spacing() * 2;
+		input->setX(inset);
+		input->setY(0);
+		input->setWidth(std::max(qreal(0), box->width() - 2 * inset));
+		input->setHeight(box->height());
+	};
+	layoutSearchInput(_columnSearchBox, _columnSearchInput);
+	layoutSearchInput(_functionSearchBox, _functionSearchInput);
 
 	if(_trash)
 	{
@@ -1053,25 +1284,43 @@ void ScriptConstructorView::buildFunctionPalette()
 	QQuickItem * content = _functionPalette->content();
 	_clearPaletteChildren(content);
 
+	const ScriptConstructorRegistry & registry = ScriptConstructorRegistry::instance();
+
+	// Function search: case-insensitive substring on the entry name. The operator bar is NOT
+	// filtered - it is the always-visible quick set.
+	const QString query = _functionSearchQuery.trimmed();
+	auto nameMatches = [&query](const std::string & name)
+	{
+		return query.isEmpty() || tq(name).contains(query, Qt::CaseInsensitive);
+	};
+
 	qreal maxW = 0;
 	qreal y = spacing();
-	for(const ScriptFunctionDef & def : ScriptConstructorRegistry::instance().functionsForMode(_model.mode()))
-	{
-		ScriptNodeItem * item = addPrototypeItem(new ScriptNodeFunction(def.name), content);
-		item->setX(spacing());
-		item->setY(y);
-		y += item->preferredHeight() + spacing();
-		maxW = std::max(maxW, item->preferredWidth());
-	}
 
-	for(const ScriptFunctionDef & def : ScriptConstructorRegistry::instance().rowFunctionsForMode(_model.mode()))
+	auto placeItem = [&](ScriptNode * proto)
 	{
-		ScriptNodeItem * item = addPrototypeItem(new ScriptNodeRowFunction(def.name), content);
+		ScriptNodeItem * item = addPrototypeItem(proto, content);
 		item->setX(spacing());
 		item->setY(y);
 		y += item->preferredHeight() + spacing();
 		maxW = std::max(maxW, item->preferredWidth());
-	}
+	};
+
+	// In ComputedDataSet mode the datasetOnly row functions (data.frame) come FIRST: building
+	// the dataset is that constructor's primary action, and functions-first used to push
+	// data.frame to the very bottom of the palette.
+	if(_model.mode() == ScriptConstructorMode::ComputedDataSet)
+		for(const ScriptFunctionDef & def : registry.rowFunctionsForMode(_model.mode()))
+			if(def.datasetOnly && nameMatches(def.name))
+				placeItem(new ScriptNodeRowFunction(def.name));
+
+	for(const ScriptFunctionDef & def : registry.functionsForMode(_model.mode()))
+		if(nameMatches(def.name))
+			placeItem(new ScriptNodeFunction(def.name));
+
+	for(const ScriptFunctionDef & def : registry.rowFunctionsForMode(_model.mode()))
+		if(!def.datasetOnly && nameMatches(def.name))
+			placeItem(new ScriptNodeRowFunction(def.name));
 
 	_functionPaletteContentWidth = maxW + spacing() * 2;
 	_functionPalette->setContentHeight(y);
@@ -1096,20 +1345,11 @@ void ScriptConstructorView::buildColumnPalette()
 	// Clear any previously built column prototypes (rebuilt when the dataset changes).
 	_clearPaletteChildren(content);
 
-	// Columns come from the bound model, falling back to the ColumnsModel singleton.
-	// When bareColumnsFromContext is set (the ComputedDataSet constructor), the bare
-	// prototypes are the CONTEXT dataset's columns instead - they arrive as isBare
-	// entries of the picker catalog below. The bound model is the shown OUTPUT
-	// dataset there, whose columns the constructor's code cannot reference at all
-	// (the run reads the input slice only).
-	QAbstractItemModel * model = _bareColumnsFromContext ? nullptr : (_columnsModel ? _columnsModel : ColumnsModel::singleton());
-	if(!model && !_bareColumnsFromContext)
-		return;
-
-	// One very long column name must not widen the whole palette: cap it at the theme's
-	// text-field width and elide the rest. ScriptNodeItem moves an elided name into its tooltip,
-	// so the full name stays reachable. A column item is icon + spacing + name, and
-	// buildColumnPalette pads the content by spacing() on either side.
+	// One very long name must not widen the whole palette: cap it at the theme's text-field
+	// width and elide the rest. ScriptNodeItem (and the dataset header) moves an elided text
+	// into its tooltip, so the full name stays reachable. An entry is icon + spacing + text,
+	// and the palette pads the content by spacing() on the left (the width bookkeeping below
+	// adds the leading spacing to every entry's right edge).
 	JaspTheme  *	theme		= JaspTheme::currentTheme();
 	const qreal		maxItemW	= (theme ? theme->textFieldWidth() : blockDim() * 10) - spacing() * 2;
 	const qreal		maxTextW	= std::max(blockDim(), maxItemW - blockDim() - spacing());
@@ -1117,99 +1357,276 @@ void ScriptConstructorView::buildColumnPalette()
 	qreal maxW = 0;
 	qreal y = spacing();
 
-	//The bare section: skipped entirely when the prototypes come from the catalog instead.
-	if(model)
-	{
-		int rows = model->rowCount();
-		int nameRole = _nameRole >= 0 ? _nameRole : static_cast<int>(model->roleNames().key("columnName"));
-
-		for(int r = 0; r < rows; r++)
-		{
-			QModelIndex idx = model->index(r, 0);
-			QString name = model->data(idx, nameRole).toString();
-
-			if(name.isEmpty())
-				continue;
-
-			ScriptNodeItem * item = addPrototypeItem(new ScriptNodeColumn(fq(name)), content, maxTextW);
-			item->setX(spacing());
-			item->setY(y);
-			y += item->preferredHeight() + spacing();
-			maxW = std::max(maxW, item->preferredWidth());
-		}
-	}
-
-	// outward column sourcing - the picker catalog's non-bare entries (every
-	//column of every OTHER loaded slice, rendered by the qualified-form grammar against
-	//contextFilterId) join the palette as draggable prototypes. Dropping one stamps the
-	//node with its source slice (dataSetName + filterName, plus the source column's type
-	//as the user type), and ScriptNodeColumn::toR emits the full qualified surface form
-	//for it - the v1 picker cut limits what is OFFERED, never what is EMITTED (the picker
-	//cut is not the output cut). The context's own columns are already offered
-	//above (bare there), so only the outward refs are added here.
-	//
-	//In Filter mode the palette is scoped to the context dataset: a filter's code can
-	//only reference columns of the dataset the filter itself lives in, so offering any
-	//other dataset's columns would only produce references that never resolve. The
-	//ComputedDataSet and ComputedColumn modes keep the full catalog (a computed dataset
-	//may legitimately merge columns from several datasets). If the context does not
-	//resolve (id < 0 or the filter is gone) Filter mode offers no outward entries at all.
 	if(Workspace * ws = Workspace::singleton())
 	{
-		const QVariantList outward = ws->qualifiedColumnCandidates(_contextFilterId);
-		//Without a context (-1) nothing renders bare, so the shown dataset's own columns
-		//would duplicate the plain prototypes built above: they stay out of the outward
-		//section (a context is required to separate "here" from "outward" - the wired
-		//editors always provide one).
-		const int shownDataSetId = ws->shownDataSetId();
+		// The dataset accordion: one header per loaded dataset, its filter entries when open,
+		// the open filter's column entries under it. Everything comes from the catalog, re-
+		// resolved fresh on every rebuild - the fold state is id-based, so it survives.
 
-		//Filter-mode scoping: resolve the context filter's dataset once, up front.
-		bool	scopeToContextDataSet	= _model.mode() == ScriptConstructorMode::Filter;
-		int		scopeDataSetId			= -1;
-		if(scopeToContextDataSet && _contextFilterId >= 0)
-			if(Filter * contextFilter = ws->filterById(_contextFilterId); contextFilter && contextFilter->data())
-				scopeDataSetId = contextFilter->data()->id();
+		//Filter mode scopes the palette to the edited filter's dataset: a filter's code reads
+		//columns of its own dataset, and showing other datasets' columns would suggest
+		//references the user probably does not want. The accordion shape stays: the dataset
+		//header, ALL its filters, the open filter's columns. The chains still reach other
+		//datasets for hand-typing; the palette keeps the user oriented. Computed datasets and
+		//computed columns keep the full catalog (merging several datasets is their purpose).
+		//An unresolvable context falls back to the shown dataset (the user is looking at it).
+		std::vector<WorkspacePaletteDataSet> catalog = ws->paletteCatalog();
 
-		for(const QVariant & entryVar : outward)
+		if(_model.mode() == ScriptConstructorMode::Filter)
 		{
-			const QVariantMap entry = entryVar.toMap();
+			int scopeId = -1;
 
-			//The context's own namespace: already listed above (as plain prototypes) -
-			//unless bareColumnsFromContext, where these isBare entries ARE the bare
-			//section (the context dataset's columns, rendered bare).
-			if(entry.value("isBare", false).toBool() && !_bareColumnsFromContext)
-				continue;
+			if(_contextFilterId >= 0)
+				if(Filter * contextFilter = ws->filterById(_contextFilterId); contextFilter && contextFilter->data())
+					scopeId = contextFilter->data()->id();
 
-			if(_contextFilterId < 0 && entry["dataSetId"].toInt() == shownDataSetId)
-				continue;	//no context: the shown dataset's columns are the plain section's
+			if(scopeId < 0)
+				scopeId = ws->shownDataSetId();
 
-			//Filter mode: keep only the context dataset's entries; an unresolvable
-			//context (scopeDataSetId still -1) keeps none.
-			if(scopeToContextDataSet && (scopeDataSetId < 0 || entry["dataSetId"].toInt() != scopeDataSetId))
-				continue;
+			catalog.erase(std::remove_if(catalog.begin(), catalog.end(),
+								[scopeId](const WorkspacePaletteDataSet & ds){ return ds.id != scopeId; }),
+						catalog.end());
+		}
 
-			auto * proto = new ScriptNodeColumn(fq(entry["columnName"].toString()));
+		// UNTIL THE USER FOLDS SOMETHING, the accordion FOLLOWS the constructor's context:
+		// the context filter open (its columns visible immediately - the UX the flat palette
+		// had, and "the shown filter" the constructor is linked with), else the shown
+		// dataset's default filter. QML may bind contextFilterId late (the filter model
+		// resolves after construction) and the editors switch filters live, so re-seeding on
+		// every rebuild keeps the right filter in view; the first user click sets
+		// _userFoldedAccordion and the fold state is theirs from then on.
+		if(!_userFoldedAccordion)
+		{
+			_openDataSetId	= -1;
+			_openFilterId	= -1;
 
-			//Stamp the source slice only on outward refs: a bare entry (the context's own
-			//namespace) must emit its plain name, so it stays unstamped.
-			if(!entry.value("isBare", false).toBool())
+			if(_contextFilterId >= 0)
+				for(const WorkspacePaletteDataSet & ds : catalog)
+					for(const WorkspacePaletteFilter & f : ds.filters)
+						if(f.id == _contextFilterId)
+						{
+							_openDataSetId = ds.id;
+							_openFilterId = f.id;
+						}
+
+			if(_openDataSetId < 0)
 			{
-				proto->setDataSetName(fq(entry["dataSetTitle"].toString()));
-				proto->setFilterName(fq(entry["filterName"].toString()));
+				const int shownDataSetId = ws->shownDataSetId();
+				for(const WorkspacePaletteDataSet & ds : catalog)
+					if(ds.id == shownDataSetId)
+					{
+						_openDataSetId = ds.id;
+						for(const WorkspacePaletteFilter & f : ds.filters)
+							if(f.isDefault)
+								_openFilterId = f.id;
+					}
+			}
+		}
+
+		// Column search: case-insensitive substring on dataset TITLE, filter NAME and TITLE,
+		// and column NAME. A level is visible when it matches or anything below it matches;
+		// datasets containing nothing matching disappear entirely. Closed datasets stay closed
+		// (the search never auto-expands).
+		const QString query = _columnSearchQuery.trimmed();
+		auto matches = [&query](const QString & text)
+		{
+			return !query.isEmpty() && text.contains(query, Qt::CaseInsensitive);
+		};
+
+		// Per-dataset visibility, computed once and shared by the search fallback below and
+		// the render loop: dsVisible[i] = the dataset matches or anything below it matches;
+		// filterVisible[i][j] = the filter matches or any of its dataset's columns matches.
+		std::vector<bool>			dsVisible(catalog.size(), false);
+		std::vector<std::vector<bool>> filterVisible(catalog.size());
+		for(size_t i = 0; i < catalog.size(); i++)
+		{
+			const WorkspacePaletteDataSet & ds = catalog[i];
+			filterVisible[i].resize(ds.filters.size(), false);
+
+			bool anyColumnMatches = false;
+			for(const WorkspacePaletteColumn & c : ds.columns)
+				anyColumnMatches = anyColumnMatches || matches(c.name);
+
+			bool any = matches(ds.title);
+			for(size_t j = 0; j < ds.filters.size(); j++)
+			{
+				filterVisible[i][j] = matches(ds.filters[j].name) || matches(ds.filters[j].title) || anyColumnMatches;
+				any = any || filterVisible[i][j];
+			}
+			dsVisible[i] = any;
+		}
+
+		// The search renders through an EFFECTIVE fold state: when nothing is effectively open
+		// (the user had nothing open, or the dataset/filter they had open is filtered out of
+		// the visible set), the top dataset (filter) that still has results takes its place -
+		// otherwise a search could match content the user cannot see (closed datasets stay
+		// closed, so the match would be invisible). Deliberately build-local: the real fold
+		// state is untouched, so clearing the query restores exactly what the user had folded.
+		int openDataSetId = _openDataSetId;
+		int openFilterId  = _openFilterId;
+
+		if(!query.isEmpty())
+		{
+			if(openDataSetId >= 0)
+			{
+				bool visible = false;
+				for(size_t i = 0; i < catalog.size(); i++)
+					if(catalog[i].id == openDataSetId)
+					{
+						visible = dsVisible[i];
+						break;
+					}
+
+				if(!visible)
+				{
+					openDataSetId	= -1;
+					openFilterId	= -1;
+				}
 			}
 
-			//The source column's type: the own-dataset type provider cannot answer for
-			//another dataset, so it rides on the node (and with it the type segment of the
-			//emitted reference and the as.character/as.integer wrapping).
-			const int sourceType = entry["columnType"].toInt();
-			if(sourceType > 0)
-				proto->setColumnTypeUser(sourceType);
+			//Nothing effectively open: the first visible dataset stands in for the search.
+			if(openDataSetId < 0)
+				for(size_t i = 0; i < catalog.size(); i++)
+					if(dsVisible[i])
+					{
+						openDataSetId	= catalog[i].id;
+						openFilterId	= -1;
+						break;
+					}
 
-			ScriptNodeItem * item = addPrototypeItem(proto, content, maxTextW);
+			//Within the (effective) open dataset, the open filter must be visible too - or the
+			//first visible one stands in, so the search's column matches render.
+			if(openDataSetId >= 0)
+				for(size_t i = 0; i < catalog.size(); i++)
+				{
+					if(catalog[i].id != openDataSetId)
+						continue;
+
+					if(openFilterId >= 0)
+					{
+						bool visible = false;
+						for(size_t j = 0; j < catalog[i].filters.size(); j++)
+							if(catalog[i].filters[j].id == openFilterId)
+							{
+								visible = filterVisible[i][j];
+								break;
+							}
+
+						if(visible)
+							break;
+
+						openFilterId = -1;
+					}
+
+					for(size_t j = 0; j < catalog[i].filters.size(); j++)
+						if(filterVisible[i][j])
+						{
+							openFilterId = catalog[i].filters[j].id;
+							break;
+						}
+
+					break;
+				}
+		}
+
+		// FLAT layout - the fold structure carries the hierarchy, no indentation: dataset
+		// headers, their filter entries and the open filter's columns all align at the same
+		// left edge. maxW tracks the widest right edge (leading spacing included).
+		auto placeEntry = [&](QQuickItem * item)
+		{
 			item->setX(spacing());
 			item->setY(y);
-			y += item->preferredHeight() + spacing();
-			maxW = std::max(maxW, item->preferredWidth());
+			y += item->height() + spacing();
+			maxW = std::max(maxW, spacing() + item->width());
+		};
+
+		for(size_t dsIndex = 0; dsIndex < catalog.size(); dsIndex++)
+		{
+			const WorkspacePaletteDataSet & ds = catalog[dsIndex];
+
+			if(!query.isEmpty() && !dsVisible[dsIndex])
+				continue;
+
+			ScriptPaletteDatasetHeader * header = new ScriptPaletteDatasetHeader(this, content);
+			header->setTitle(ds.title);
+			header->setOpen(ds.id == openDataSetId);
+			header->setMaxTextWidth(maxTextW);
+			header->setOnClick([this, dataSetId = ds.id]() { togglePaletteDataSet(dataSetId); });
+			header->layout();
+			placeEntry(header);
+
+			if(ds.id != openDataSetId)
+				continue;
+
+			for(size_t filterIndex = 0; filterIndex < ds.filters.size(); filterIndex++)
+			{
+				const WorkspacePaletteFilter & f = ds.filters[filterIndex];
+
+				// Filter entry visible: it matches, or any of its dataset's columns matches.
+				if(!query.isEmpty() && !filterVisible[dsIndex][filterIndex])
+					continue;
+
+				// The filter-as-data entry: a filter-ref prototype (click-to-fold + drag), NOT
+				// a column - columnName stays empty, the node's mapping says the filter's NAME
+				// lives in filterName only. Stamped with the invariant ids so display and
+				// tooltip resolve the CURRENT titles (see ScriptNodeItem::rebuild).
+				auto * proto = new ScriptNodeColumn("");
+				proto->setIsFilterRef(true);
+				proto->setFilterName(fq(f.name));
+				proto->setDataSetName(fq(ds.title));
+				proto->setDataSetId(ds.id);
+				proto->setFilterId(f.id);
+
+				ScriptNodeItem * item = addPrototypeItem(proto, content, maxTextW);
+				item->setClickBeforeDrag([this, dataSetId = ds.id, filterId = f.id]()
+					{ togglePaletteFilter(dataSetId, filterId); });
+
+				//The CONTEXT filter entry is clickable but NOT draggable: this constructor's
+				//code runs on that filter's slice, so its verdict on the frame would be
+				//trivially TRUE - the engine rejects the reference loudly (for the filter
+				//editor it is the circular self-reference). Clickable like the dataset
+				//headers; every other filter stays draggable.
+				if(f.id == _contextFilterId)
+					item->setDragEnabled(false);
+
+				//The fold affordance, same as the dataset headers - but only while closed:
+				//an open filter's entry is already "expanded", growing it would mean nothing.
+				item->setHoverGrow(f.id != openFilterId);
+				placeEntry(item);
+
+				if(f.id != openFilterId)
+					continue;
+
+				// The open filter's columns. Under the CONTEXT filter they render BARE: that
+				// namespace is the editor's own (its emitted references need no qualification),
+				// which covers the filter editor and the bareColumnsFromContext dataset editor
+				// uniformly. Every other filter's columns render stamped with their source
+				// slice - including the context dataset's other filters' columns (an improvement
+				// over the old outward list, which omitted them entirely without a context).
+				for(const WorkspacePaletteColumn & c : ds.columns)
+				{
+					if(!query.isEmpty() && !matches(c.name))
+						continue;
+
+					auto * colProto = new ScriptNodeColumn(fq(c.name));
+					if(f.id != _contextFilterId)
+					{
+						colProto->setDataSetName(fq(ds.title));
+						colProto->setFilterName(fq(f.name));
+						colProto->setDataSetId(ds.id);
+						colProto->setFilterId(f.id);
+
+						// The source column's type rides on the node (the own-dataset type
+						// provider cannot answer for another dataset's column) - and with it
+						// the type segment of the emitted reference.
+						if(c.type > 0)
+							colProto->setColumnTypeUser(c.type);
+					}
+
+					ScriptNodeItem * colItem = addPrototypeItem(colProto, content, maxTextW);
+					placeEntry(colItem);
+				}
+			}
 		}
 	}
 
@@ -1219,6 +1636,28 @@ void ScriptConstructorView::buildColumnPalette()
 	Log::log() << "ScriptConstructor buildColumnPalette created " << content->childItems().size() << " items" << std::endl;
 #endif
 	if(_chromeBuilt) layoutAll();
+}
+
+void ScriptConstructorView::relayoutPaletteEntries()
+{
+	// The hover-grow affordance changed one entry's height: re-stack the flat list below it.
+	// Pure geometry over the EXISTING children (creation order = visual order), so nothing is
+	// destroyed under the cursor - the reason this is not a schedulePaletteRebuild.
+	if(!_columnPalette) return;
+
+	QQuickItem * content = _columnPalette->content();
+	if(!content) return;
+
+	const qreal sp = spacing();
+	qreal y = sp;
+
+	for(QQuickItem * child : content->childItems())
+	{
+		child->setY(y);
+		y += child->height() + sp;
+	}
+
+	_columnPalette->setContentHeight(y);
 }
 
 // =====================================================================================
@@ -1251,6 +1690,7 @@ void ScriptConstructorView::startDragExisting(ScriptNodeItem * item, const QPoin
 	item->setParentItem(this);
 	item->setZ(100);
 	item->setPosition(mapFromScene(scenePos) - _dragOffset);
+	item->setCursor(Qt::ClosedHandCursor);	//the clench while dragging; the item dies at endDrag/cancelDrag
 
 	// Deliberately NOT marking the constructor dirty here: dropping the node back into its
 	// own spot (a plain click) is a no-op and must not enable the Apply button.
@@ -1265,6 +1705,7 @@ void ScriptConstructorView::startDragNew(ScriptNode * newNode, const QPointF & s
 	ScriptNodeItem * item = makeNodeItem(newNode, this);
 	item->setZ(100);
 	item->setPosition(mapFromScene(scenePos));
+	item->setCursor(Qt::ClosedHandCursor);	//the clench while dragging; the item dies at endDrag/cancelDrag
 
 	_draggedItem	= item;
 	_dragIsNew		= true;

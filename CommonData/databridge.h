@@ -26,6 +26,18 @@
 
 class ColumnEncoder;
 
+/// One reserved-token column a slice's frame must materialize: the referenced filter's
+/// logical mask (masks always ride the OWN frame - the mask indexes its dataset's raw rows,
+/// and the read fails loudly for cross-dataset masks) or the slice's 1-based row numbers
+/// ("Row" as data), which ride the frame of their own namespace.
+struct ReservedSliceRef
+{
+	int		dataSetId	= -1;
+	int		filterId	= -1;
+	bool	rowNumbers	= false;	///< false: the filter's logical mask
+	bool	operator==(const ReservedSliceRef & other) const { return dataSetId == other.dataSetId && filterId == other.filterId && rowNumbers == other.rowNumbers; }
+};
+
 /// Ordered handout of the per-dataset slices of a multi-dataset aware analysis run: the Engine fills it,
 /// rbridge_readDataSetRequested() consumes it one read per dataset (see DataBridge::takeMultiDataSetSlice).
 class MultiDataSetSliceQueue
@@ -40,6 +52,10 @@ public:
 		int								dataSetId	= -1;
 		int								filterId	= -1;	///< -1: use the dataset's default filter
 		ColumnEncoder::colsPlusTypes	cols;
+		///< The reserved-token columns this slice's frame must materialize (the masks and
+		///< row numbers the run's code references in THIS namespace). A slice may carry
+		///< only reserved refs and no columns at all (a "Row"-only reference).
+		std::vector<ReservedSliceRef>	reservedRefs;
 	};
 
 	/// Replace the whole queue (an empty vector disables the multi-dataset read-path again); the
@@ -57,6 +73,7 @@ class DataBridge
 {
 public:
 	using MultiDataSetSlice = MultiDataSetSliceQueue::Slice;
+	using ReservedSliceRef  = ::ReservedSliceRef;
 
 	DataBridge(unsigned long sessionID, bool useMemory = false);
 	~DataBridge();

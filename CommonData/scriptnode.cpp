@@ -213,6 +213,22 @@ ScriptNode * ScriptNode::fromJson(const Json::Value & json, ScriptNode * parent)
 		// the outward reference's filter name (absent = the dataset's default filter).
 		if(json.isMember("filterName"))
 			static_cast<ScriptNodeColumn*>(result)->setFilterName(jsonStr(json, "filterName"));
+
+		// Provenance stamps of the redesigned palette (absent = defaults, so old
+		//constructorJson keeps loading): a filter-as-data reference and the invariant
+		//dataset/filter ids the view displays. Mistyped values are skipped, like above.
+		const Json::Value & filterRef = json["filterRef"];
+		if(filterRef.isBool())
+			static_cast<ScriptNodeColumn*>(result)->setIsFilterRef(filterRef.asBool());
+
+		if(json.isMember("isRowRef") && json["isRowRef"].isBool())
+			static_cast<ScriptNodeColumn*>(result)->setIsRowRef(json["isRowRef"].asBool());
+
+		if(json.isMember("dataSetId"))
+			static_cast<ScriptNodeColumn*>(result)->setDataSetId(jsonInt(json, "dataSetId", -1));
+
+		if(json.isMember("filterId"))
+			static_cast<ScriptNodeColumn*>(result)->setFilterId(jsonInt(json, "filterId", -1));
 		break;
 	}
 	case ScriptNodeType::Number:
@@ -644,6 +660,22 @@ Json::Value ScriptNodeColumn::toJson() const
 	if(!_filterName.empty())
 		json["filterName"] = _filterName;
 
+	// Provenance stamps of the redesigned palette, written only when actually stamped:
+	//absent keys mean "legacy node" so old constructorJson keeps loading untouched.
+	//For a filter-as-data reference the referenced filter's name is in filterName and
+	//columnName is empty (the surface form has no column segment).
+	if(_isFilterRef)
+		json["filterRef"] = true;
+
+	if(_isRowRef)
+		json["isRowRef"] = true;
+
+	if(_dataSetId >= 0)
+		json["dataSetId"] = _dataSetId;
+
+	if(_filterId >= 0)
+		json["filterId"] = _filterId;
+
 	if(!_toolTip.empty())
 		json["toolTipText"] = _toolTip;
 
@@ -654,6 +686,31 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 {
 	int			effective	= -1;
 	std::string	baseStr;
+
+	if(_isRowRef)
+	{
+		//The "Row" pseudo-column: the referenced slice's 1-based row numbers as data, as the
+		//extended bare-name chain (the catalog resolves it; the read materializes the numbers
+		//from the frame's own delivery order - properly filtered and sorted).
+		const std::string filterSeg = _filterName.empty() ? DEFAULT_FILTER_NAME : _filterName;
+		return _dataSetName + "." + filterSeg + ".Row";
+	}
+
+	if(_isFilterRef)
+	{
+		// A FILTER used as data yields the filter's logical (boolean) vector: it is emitted
+		//as the full surface form with an EMPTY column segment and the "logical" type
+		//("DataSetTitle"."FilterName"("logical")). Like the column branch below the form is
+		//composed, never re-parsed - but it deliberately does NOT run through the
+		//effectiveColumnType switch: a logical vector must not pick up an as.character/
+		//as.integer wrap, and the user/drop type overrides are meaningless for a filter.
+		//The extended bare-name grammar: "DataSet name.Filter name.logical" (the mask is a
+		//type suffix like the others). Composed from the STORED names verbatim - the run-time
+		//resolution is by name, so a gone dataset/filter fails the run loudly (the loud
+		//failure doctrine: never emit something else than what was meant).
+		const std::string filterSeg = _filterName.empty() ? DEFAULT_FILTER_NAME : _filterName;
+		return _dataSetName + "." + filterSeg + ".logical";
+	}
 
 	if(!_dataSetName.empty())
 	{
@@ -686,22 +743,14 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 		if(effective <= 0)	//columnType::unknown is 0: no resolvable source type
 			effective = int(columnType::scale);
 
-		if(Workspace * ws = Workspace::singleton())
-			baseStr = fq(ws->fullQualifiedColumnRef(tq(_dataSetName), tq(_filterName), _columnName,
-													segmentType > 0 ? static_cast<columnType>(segmentType) : columnType::unknown));
-		else
-		{
-			//No workspace in this process (ad-hoc unit context): compose the full form from
-			//the stored names verbatim - the grammar accepts the DEFAULT_FILTER spelling,
-			//and an unresolvable name fails the run loudly.
-			QualifiedColumnRef ref;
-			ref.dataSetName	= tq(_dataSetName);
-			ref.filterName	= tq(_filterName.empty() ? DEFAULT_FILTER_NAME : _filterName);
-			ref.columnName	= tq(_columnName);
-			if(segmentType > 0)
-				ref.typeName = tq(columnTypeToString(static_cast<columnType>(segmentType)));
-			baseStr = fq(ref.render());
-		}
+		//The extended bare-name chain, composed from the stored names verbatim (the
+		//grammar accepts the DEFAULT_FILTER spelling, and an unresolvable chain fails the
+		//run loudly - names are the contract).
+		const std::string filterSeg = _filterName.empty() ? DEFAULT_FILTER_NAME : _filterName;
+		baseStr = _dataSetName + "." + filterSeg + "." + _columnName;
+
+		if(segmentType > 0)
+			baseStr += "." + columnTypeToString(static_cast<columnType>(segmentType));
 	}
 	else
 	{
@@ -723,6 +772,16 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 
 stringvec ScriptNodeColumn::dragKeys(ScriptConstructorMode) const
 {
+	//A filter reference IS boolean data (the filter's logical vector): it must drop
+	//exactly where booleans belong (the & / | slots, == / !=, data.frame's slots) and
+	//allBoolean() requires boolean roots in filter mode. This must win over the
+	//drop-time type: a filter ref has no column type.
+	if(_isRowRef)
+		return {"number"};	//row numbers are a numeric vector
+
+	if(_isFilterRef)
+		return {"boolean"};
+
 	if(_columnTypeDrop != -1)
 		return ScriptConstructorRegistry::dropKeysForColumnType(_columnTypeDrop);
 

@@ -445,33 +445,40 @@ Term Term::fromStorageTermObject(const Json::Value & json, const columnTypeVec &
 	return term;
 }
 
-// see the header block on QualifiedTermComponent. Wiring only: the grammar
-//helpers (QualifiedColumnRef::parse + Workspace::resolveQualifiedColumnRef) do all the work -
-//ids only come back out, the resolution runs against the LIVE workspace per call.
+// see the header block on QualifiedTermComponent. Wiring only: the reference catalog does
+//all the work - the component string is looked up as a whole chain (exactly what
+//renderQualifiedColumnRef emits), ids only come back out, the resolution runs against the
+//LIVE workspace per call.
 QualifiedTermComponent resolveQualifiedTermComponent(const QString & component)
 {
 	QualifiedTermComponent out;
 	out.bareName = component;
 
-	QualifiedColumnRef ref;
-	QString parseError;
-	if (!QualifiedColumnRef::parse(component, ref, parseError) || ref.isBare())
-		return out;	//no reference at all, or the bare production (untouched)
+	//A bare component (no dataset segment) is not a cross-dataset reference: untouched,
+	//and no workspace is needed to say so.
+	if (!component.contains('.'))
+		return out;
 
 	Workspace * workspace = Workspace::singleton();
 	if (!workspace)
-		throw std::runtime_error("Cannot resolve the qualified column reference '" + fq(component) + "': no dataset is loaded.");
+		throw std::runtime_error("Cannot resolve the column reference '" + fq(component) + "': no dataset is loaded.");
 
-	ResolvedQualifiedColumn resolved;
-	QString error;
-	if (workspace->resolveQualifiedColumnRef(ref, resolved, error) != QualifiedRefError::none)
-		throw std::runtime_error(fq(error));	//typed, ready-to-show
+	for(const WorkspaceChainReference & ref : workspace->referenceChainCatalog())
+	{
+		if(ref.chain != fq(component) || ref.kind != WorkspaceChainReference::Kind::column)
+			continue;
 
-	out.bareName		= tq(resolved.columnName);
-	out.filterId		= resolved.filterId;
-	out.type			= resolved.type;
-	out.qualified		= true;
-	out.hasTypeSegment	= !ref.typeName.isEmpty();
+		out.bareName		= tq(ref.columnName);
+		out.filterId		= ref.filterId;
+		out.type			= ref.type;
+		out.qualified		= true;
+		out.hasTypeSegment	= ref.type != columnType::unknown;
+		return out;
+	}
+
+	//Not a resolvable chain: a bare dotted name (height.cm) or an unresolvable chain (a typo
+	//or a gone dataset). Both stay untouched/bare - the run-time encoding and R give the loud
+	//failure; the highlighting is the editor-side validation.
 	return out;
 }
 

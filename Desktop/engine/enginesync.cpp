@@ -53,8 +53,8 @@ static std::set<int> referencedFilterIdsOf(const Filter * filter)
 
 	if(Workspace::singleton() && filter)
 	{
-		ids = Workspace::singleton()->referencedFilterIdsInCode(filter->rFilter());
-		for(const int id : Workspace::singleton()->referencedFilterIdsInCode(filter->generatedFilter()))
+		ids = Workspace::singleton()->referencedFilterIdsInCode(filter->rFilter(), filter->id());
+		for(const int id : Workspace::singleton()->referencedFilterIdsInCode(filter->generatedFilter(), filter->id()))
 			ids.insert(id);
 	}
 
@@ -598,8 +598,12 @@ int EngineSync::sendFilter(int dataSetId, const QString & generatedFilter, const
 	std::set<int> & referencedIds = _waitingFilters.back()->referencedFilterIds;
 	if(Workspace::singleton())
 	{
-		referencedIds = Workspace::singleton()->referencedFilterIdsInCode(filter.toStdString());
-		for(const int filterId : Workspace::singleton()->referencedFilterIdsInCode(generatedFilter.toStdString()))
+		//The context is the dataset's shown filter: the filter run's bare names resolve in its
+		//namespace, and its chains ("DS.Col" of this dataset) read through it.
+		const int contextFilterId = Workspace::singleton()->dataSetById(dataSetId) && Workspace::singleton()->dataSetById(dataSetId)->shownFilter()
+									? Workspace::singleton()->dataSetById(dataSetId)->shownFilter()->id() : -1;
+		referencedIds = Workspace::singleton()->referencedFilterIdsInCode(filter.toStdString(), contextFilterId);
+		for(const int filterId : Workspace::singleton()->referencedFilterIdsInCode(generatedFilter.toStdString(), contextFilterId))
 			referencedIds.insert(filterId);
 	}
 
@@ -705,7 +709,15 @@ void EngineSync::computeColumn(int dataSetId, const QString & columnName, const 
 	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
 	//resolve them either.
 	if(Workspace::singleton())
-		_waitingCompCols.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString());
+	{
+		//The context is the column's COMPUTE FILTER (the dropdown selection): its chains
+		//("DS.Col" of the compute filter's dataset) read through it, like the bare names do.
+		DataSet * compDataSet = Workspace::singleton()->dataSetById(dataSetId);
+		Column * compColumn = compDataSet ? compDataSet->column(fq(columnName)) : nullptr;
+		const int contextFilterId = compDataSet && compColumn
+									? Workspace::singleton()->filterIdByName(dataSetId, tq(compColumn->computeFilter())) : -1;
+		_waitingCompCols.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), contextFilterId);
+	}
 }
 
 void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int defaultInputFilterId)
@@ -732,7 +744,7 @@ void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int 
 	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
 	//resolve them either.
 	if(Workspace::singleton())
-		_waitingCompDataSets.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString());
+		_waitingCompDataSets.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), defaultInputFilterId);
 }
 
 void EngineSync::processFilterScript()

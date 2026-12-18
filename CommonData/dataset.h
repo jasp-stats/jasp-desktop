@@ -128,9 +128,18 @@ public:
 			void			dbLoad(int id = -1, std::function<void(float)> progressCallback = [](float){}, Version doUpgradeFrom = Version());
 			void			dbDelete();
 
-			void			beginBatchedToDB();
+			///< Opens a db-write batch. `deferModelAnnouncements` (the importer's load/sync):
+			///  while the batch is open, refresh() skips its modelReset and the batch end emits
+			///  exactly ONE covering the whole burst - an N-column import then costs one
+			///  viewport rebuild instead of 2N (createColumn's own refresh() plus SortedData's
+			///  forwarded reset, one pair per column). Editing batches keep the default: their
+			///  resets must stay synchronous (the editing suite reads the view right after).
+			void			beginBatchedToDB(bool deferModelAnnouncements = false);
 			void			endBatchedToDB(std::function<void(float)> progressCallback = [](float){}, Columns columns={});
 			void			endBatchedToDB(Columns columns) { endBatchedToDB([](float){}, columns); }
+			///< True while a batch that deferred model announcements is open: SortedData skips
+			///  forwarding the per-event resets (the batch end's single reset supersedes them).
+			bool			modelAnnouncementsDeferred()	const { return _modelAnnouncementDeferred;	}
 			
 			void			removeColumn(	const	std::string &	name	);
 			void			removeColumn(			size_t			index	);
@@ -389,6 +398,8 @@ private:
 	int						_dataSetId				= -1,
 							_rowCount				= -1,
 							_writeBatchedToDBDepth	= 0;
+	bool					_modelAnnouncementDeferred	= false,
+							_modelAnnouncementDirty		= false;
 	ColumnSet				_changedDuringBatch		= {};
 	long					_dataFileTimestamp		= 0;
 	std::string				_dataFilePath,

@@ -15,6 +15,7 @@ class ScriptPalette;
 class QAbstractItemModel;
 class QKeyEvent;
 class ColumnsModel;
+class QQuickTextField;
 
 ///
 /// C++ replacement for the old QML FilterConstructor / ComputedColumnsConstructor.
@@ -42,15 +43,14 @@ class ScriptConstructorView : public QQuickItem, public ScriptColumnTypeProvider
 	Q_PROPERTY( bool				deferUntilVisible		READ deferUntilVisible		WRITE setDeferUntilVisible	NOTIFY deferUntilVisibleChanged	)
 	///< the bare-name fallback namespace of the editor hosting this
 	///  constructor - the edited filter (FilterWindow), the selected compute filter
-	///  (ComputeColumnWindow). The outward section of the column palette is the picker
-	///  catalog (Workspace::qualifiedColumnCandidates) rendered against it: the context's
-	///  own columns are already offered as the plain prototypes above it, so only non-bare
-	///  entries join the palette. -1 = no context: every candidate renders qualified.
+	///  (ComputeColumnWindow). The column palette is the dataset accordion over
+	///  Workspace::paletteCatalog(): the CONTEXT filter's namespace renders
+	///  BARE (its dataset's columns as plain prototypes), every other filter's columns render
+	///  stamped with their source slice. -1 = no context: nothing is bare.
 	Q_PROPERTY( int					contextFilterId			READ contextFilterId		WRITE setContextFilterId	NOTIFY contextFilterIdChanged	)
-	///< When set (ComputedDataSet constructor): the bare column prototypes are the CONTEXT
-	///  dataset's columns (they arrive as isBare entries of the picker catalog) instead of the
-	///  bound columns model - that model is the shown OUTPUT dataset here, whose columns the
-	///  generated code cannot reference (the run reads the input slice only).
+	///< Superseded by the accordion: the context filter's namespace is the bare one there
+	///  (both editor kinds render their columns through it), so the palette build no longer
+	///  branches on this. Retained for QML compatibility (the constructors still bind it).
 	Q_PROPERTY( bool				bareColumnsFromContext	READ bareColumnsFromContext	WRITE setBareColumnsFromContext	NOTIFY bareColumnsFromContextChanged )
 
 public:
@@ -88,6 +88,14 @@ public:
 
 	// ScriptColumnTypeProvider: resolve a column's actual type from the columns model.
 	int					columnType(const std::string & columnName) const override;
+
+	///< The dataset this constructor is linked with by default: the CONTEXT filter's dataset
+	///  (the edited filter's for FilterWindow, the compute filter's for ComputeColumnWindow,
+	///  the input filter's for the dataset constructor); without a context the shown dataset.
+	///  NOT the same as shownDataSet in general. The palette renders PLAIN names for
+	///  everything from here - the D<dsId>.F<filterId> / D<dsId>."title" shorthand is only
+	///  for dropped nodes whose source dataset differs.
+	int					contextDataSetId() const;
 
 	// Cached (O(1)) column info used by ScriptNodeItem while building tooltips.
 	QString				columnDescription(const QString & name) const;
@@ -127,6 +135,13 @@ public:
 
 	void				nodeEdited();
 	void				refresh() { rebuildFormulaItems(); }
+
+	///< Re-stacks the column palette's flat entry list from the children's current heights
+	///  (the hover-grow affordance changes one entry's height, the ones below must move).
+	///  Pure geometry: no item is created or destroyed, so it is safe under the cursor (a
+	///  rebuild here would kill the hovered item - the palette-rebuild landmine).
+	///  Called by the palette's hover-aware items (dataset headers, filter entries).
+	void				relayoutPaletteEntries();
 	ScriptNodeItem	*	makeNodeItem(ScriptNode * node, QQuickItem * parent);
 
 	/// Non-droppable prototype item for the palette / operator bar (positions and max-width
@@ -190,6 +205,19 @@ private:
 	void				setHintText(const QString & text);
 	QString				defaultHintText() const;
 
+	/// Accordion fold toggles (called from the palette items' click callbacks): view-local
+	/// state only - folding never touches Workspace::setShownDataSet. Both defer the rebuild
+	/// through schedulePaletteRebuild (no palette destruction under a live mouse press).
+	void				togglePaletteDataSet(int dataSetId);
+	void				togglePaletteFilter(int dataSetId, int filterId);
+
+	/// Seeds the ComputedDataSet constructor's default slate (one empty data.frame row) when
+	/// the model serializes to zero formulas, and marks the seeded state as the clean
+	/// baseline (_lastAppliedJson tracks it: jsonChanged() stays false, Apply not lit).
+	/// Returns whether it actually seeded (its reset() then re-renders the items through the
+	/// reset connection, so the caller need not rebuild).
+	bool				seedComputedDataSetIfEmpty();
+
 	void				clearHover();
 
 	/// Aborts an in-flight drag and cleans up its item (+ an unowned freshly-spawned node).
@@ -221,13 +249,30 @@ private:
 											_trash,
 											_trashIcon,
 											_hint,
-											_rCodeDisplay;
+											_rCodeDisplay,
+											_columnSearchBox,
+											_functionSearchBox;
+	// The TextFields inside the two search boxes (forward-declared: only the .cpp touches them).
+	QPointer<QQuickTextField>				_columnSearchInput,
+											_functionSearchInput;
 	QPointer<ScriptPalette>					_columnPalette,
 											_functionPalette;
 	std::map<ScriptNode*, ScriptNodeItem*>	_nodeItems;
 	QList<ScriptNodeItem*>					_rootItems;
 	qreal									_columnPaletteContentWidth	= 0,
 											_functionPaletteContentWidth = 0;
+	QString									_columnSearchQuery,
+											_functionSearchQuery;
+
+	// Accordion fold state of the column palette (id-based, so a rebuild that re-resolves the
+	// catalog from fresh workspace data preserves it). -1 = nothing open. UNTIL the user folds
+	// something themselves the fold state re-seeds on every rebuild (it follows the constructor's
+	// context); the first user fold latches it (_userFoldedAccordion), and switching the
+	// constructor's context (setContextFilterId) releases the latch again so the new context
+	// lands in view.
+	int										_openDataSetId	= -1,
+											_openFilterId	= -1;
+	bool									_userFoldedAccordion	= false;
 
 	// Column lookup caches, rebuilt in a single pass (see rebuildColumnCache()).
 	QHash<QString,int>						_columnTypesByName,

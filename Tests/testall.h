@@ -486,34 +486,9 @@ private slots:
 	// everywhere" mechanically.
 	void	testEditsAnnounceCorrectSignals();
 
-	// the user-qualified column-reference grammar - pure
-	// parse/render: the three grammar levels + the bare production, roundtrip
-	// parse(render(x)) == x for names with dots/quotes/backslashes/unicode, exactly two
-	// escapes (\" and \\, anything else rejected), case-insensitive type segment normalized
-	// to the canonical columnType spelling, and every malformed shape rejected with a message.
-	void	testQualifiedColumnRefParseRenderRoundTrip();
 
-	// resolution against the live Workspace - full form, "DS"."Col" (default
-	// filter), unique-filter "F"."Col", the flagship same-name column addressed through two
-	// filters of one dataset (distinct filterIds), duplicate columns across datasets, the
-	// type segment winning over lookup, dataset-title precedence over filter names, and every
-	// typed rejection (ambiguous filter name listing candidates, unknown dataset/filter/
-	// column, bare refusal) distinguishable.
-	void	testQualifiedColumnRefResolveAgainstWorkspace();
 
-	// the context-aware minimal render - plain-name passthrough inside the
-	// context's default namespace, shortest still-resolvable form outside it ("DS"."Col" /
-	// unique "F"."Col" / full form), type segment only when asked for, dead/absent filter ids
-	// render empty (loud-failure doctrine), and every emitted qualified form roundtrips
-	// through parse+resolve to the exact (dataSetId, filterId, column) it was built from.
-	void	testQualifiedColumnRefRenderMinimal();
 
-	// the in-code scanner for qualified references (QualifiedColumnRef::scanText)
-	// - finds every >=2-segment surface form in R code text with byte positions, skips R
-	// comments and string literals wholesale (a surface form inside them is user text), never
-	// counts a bare name (quoted or not) as a reference, tolerates whitespace, and only ever
-	// returns candidates the strict parse accepts.
-	void	testQualifiedColumnRefScanInCode();
 
 	// Workspace::referencedFilterIdsInCode - the desktop-side scan that builds
 	// the transient `referencedFilterIds` request sidecar: distinct resolved filter ids (self-
@@ -528,6 +503,33 @@ private slots:
 	// Pure C++ (no R calls), hence unit-tested here; the out-of-process behaviour is pinned in
 	// TestEngine's slice tests.
 	void	testPrepareSliceRunScript();
+
+	// ColumnEncoder::filterVectorToken / isFilterVectorToken - the reserved
+	//filter-as-data namespace: exactly the composed shape matches, and the strict shape
+	//check can never mistake a minted token (numeric middle slot), a truncated/malformed
+	//shape or surrounding garbage for one.
+	void	testFilterVectorTokenShape();
+
+	// The import/sync batch defers the per-column model announcements: a
+	//fresh N-column load costs ONE reset at batch end (plus columnsReorder's single
+	//structural reset) instead of two per column (createColumn's refresh plus SortedData's
+	//forwarded reset) - the storm that made a 256-column load emit hundreds of resets and
+	//re-rebuild the viewport after every one of them.
+	void	testImportDoesNotStormModelResets();
+
+	// Workspace::filterByIdLive - the display-side lookup answers with LIVE filters only:
+	//a filter that lives on purely as a db row (a named filter nobody has selected yet,
+	//e.g. after a reopened file) is NOT attached by a browsing surface - no materialisation,
+	//no filter object created. The run-time paths keep materialising via filterById.
+	void	testFilterByIdLiveDoesNotMaterialise();
+
+	// rbridge_prepareSliceRunScript - the filter-as-data side: the ("logical")
+	//surface form is rewritten into the reserved filterVector token (never a column token),
+	//the (datasetId, filterId) pair rides the OWN slice (a vector-only filter gets NO slice
+	//frame - the mask is the data, not a row filter), the self-reference fails the
+	//run loudly (trivially-TRUE verdict on the own frame / circular on a filter run), and
+	//sidecar staleness is enforced like for column refs.
+	void	testPrepareSliceRunScriptFilterVectors();
 
 	// the editor-side catalog + validation surface of the qualified
 	// grammar - Workspace::qualifiedColumnCandidates (every column of every filter of every
@@ -546,6 +548,34 @@ private slots:
 	// the loud stale-slice degradation (stored names kept, typed unknownDataSet at scan).
 	// Own-dataset nodes stay byte-identical (the known-red golden payloads must not move).
 	void	testScriptConstructorQualifiedOutwardToR();
+
+	// the constructors' filter-as-data emission - ScriptNodeColumn with
+	// isFilterRef emits the full "Dataset"."Filter"("logical") surface form (no
+	// as.character/as.integer wrapping: the filter's logical vector wraps as nothing), the
+	// dataset title resolved LIVE from the stamped id (a rename is followed; only a gone
+	// dataset degrades to the stored names - the loud unknownDataSet surface), the default
+	// filter as the internal DEFAULT_FILTER spelling, and the filter refs collected by the
+	// sidecar scan like any other reference.
+	void	testScriptConstructorFilterRefToR();
+
+	// the filter-as-data node/model mechanics - serialization and clone round-trips of the
+	// filterRef/dataSetId/filterId stamps, the boolean drag keys (a filter-ref root passes
+	// allBoolean where a plain column root still fails it), and
+	// ScriptConstructorModel::seedComputedDataSetDefault (ComputedDataSet + empty slate ->
+	// exactly one data.frame node with a trailing empty slot, no undo command, idempotent,
+	// no-op in the other modes).
+	void	testScriptConstructorFilterRefModelAndSeed();
+
+	// the filter-as-data grammar + the accordion catalog - ("logical")/("boolean")
+	// tails on the 2-segment form resolve to the filter (filterAsData, ids filled; both
+	// spellings accepted), 3-segment + tail is a typed error, untyped refs still mean
+	// COLUMNS (columns win name conflicts - only the tail selects the filter), the emitted
+	// forms resolve back through the sidecar scan, fullQualifiedFilterRef (live title by
+	// id, verbatim fallback title, empty filterName -> DEFAULT_FILTER) and
+	// Workspace::paletteCatalog (THE TAB ORDER: ascending dataset id, default filter first
+	// then the named ones in registration order, all filters incl. the default flagged,
+	// every column exactly once per dataset - no context-first reshuffling).
+	void	testQualifiedFilterRefGrammarAndCatalog();
 
 	// cross-dataset dependency invalidation - a qualified reference that was
 	// valid when typed can be invalidated WITHOUT any edit on the editor side, and every kind
