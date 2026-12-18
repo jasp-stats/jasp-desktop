@@ -716,13 +716,14 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 	{
 		// an OUTWARD reference - the node carries the source slice's dataset
 		//(and optionally its filter) - is emitted as the FULL qualified surface form
-		//("Dataset"."Filter"."Column"("Type")). The
+		//Dataset.Filter.Column.Type (the dotted chain, unquoted since the quoted grammar was
+		//removed with the filters-as-data redesign). The
 		//constructor's output is visible R code, so every outward reference uses the full
-		//surface grammar (picker cut != output cut). The form is COMPOSED from the resolved
-		//slice (Workspace::fullQualifiedColumnRef), never by re-parsing text. The type
-		//provider only knows the own dataset's columns, so it is deliberately not consulted
-		//here: the source type comes from the user override the palette stamps at drag time,
-		//else live from the referenced dataset's column.
+		//surface grammar (picker cut != output cut). The form is COMPOSED from the stored
+		//names verbatim (the grammar accepts the DEFAULT_FILTER spelling), never by re-parsing
+		//text. The type provider only knows the own dataset's columns, so it is deliberately
+		//not consulted here: the source type comes from the user override the palette stamps
+		//at drag time, else live from the referenced dataset's column.
 		columnType sourceType = columnType::unknown;
 
 		if(_columnTypeUser > 0)
@@ -760,13 +761,12 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 		baseStr = _columnName + "." + columnTypeToString(static_cast<columnType>(effective));
 	}
 	
-	// Its very hard to compare different levels with each other. 
+	// Its very hard to compare different levels with each other.
 	switch(effective)
 	{
-	default:							[[fallthrough]]								;
-	case int(columnType::nominal):		return "as.character(" +	baseStr + ")"	;
 	case int(columnType::ordinal):		return "as.integer("   +	baseStr + ")"	;
-	case int(columnType::scale):		return						baseStr			;
+	case int(columnType::nominal):		return "as.character(" +	baseStr + ")"	;
+	default:							return baseStr;	//scale, and the numeric-like date/datetime/currency: the bare `Name.Type` token resolves at the requested type (storage-v2 reinterpretation at read)
 	}
 }
 

@@ -11,4 +11,4 @@ Example: with id column `patient`, condition column `time` (levels "pre"/"post")
 
 The preview under the lists shows the generated wide column names (measure name, a dot, and the condition level combination). Each generated name can be overridden by typing a custom name in the field next to it. The preview needs the condition columns to have levels; for columns without labels it bows out with a warning - the conversion itself always runs on the data's values.
 
-As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the reshape is transformed to the requested type on demand, while the source column keeps its own type.
+As everywhere in JASP, clicking a column's type icon opens a menu with all column types (scale, ordinal, nominal, date, datetime, currency): picking one transforms the data entering the reshape to the requested type on demand, while the source column keeps its own type. Types the column cannot serve (the numeric-like ones on a text column) are greyed out.

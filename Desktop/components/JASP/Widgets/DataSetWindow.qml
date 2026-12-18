@@ -36,10 +36,11 @@ FocusScope
 	property bool				collapsed:			false
 	property real				expandedHeight:		-1
 
-	//The window's content height: the SplitView pane (DataPanel) is sized to this. A manual
-	//drag writes an explicit SplitView.preferredHeight that then shadows the content height
-	//until the next re-fit (window open or type switch), so the user's resize is respected
-	//in between.
+	//The pane's height is FIXED per state (not content-derived): small for plain data, big for
+	//the editor/constructor/recipe panes - see resizeToContent. The implicitHeight below is
+	//only consulted in the creation frame: Component.onCompleted pins an explicit
+	//SplitView.preferredHeight right away, and drags / collapse / expand / type switches write
+	//it too, so the pinned value shadows the implicit from then on.
 	readonly property real		contentHeight:		content.implicitHeight + 2 * jaspTheme.generalAnchorMargin
 	implicitHeight:				contentHeight
 
@@ -47,10 +48,9 @@ FocusScope
 	//so the user can shrink the pane down to exactly this by hand.
 	readonly property real		collapsedHeight:	contentHeader.height + 2 * jaspTheme.generalAnchorMargin
 
-	//Pin the pane's size to the content: called when the window opens and when the type
-	//switches. An explicit SplitView.preferredHeight (written by a manual drag or by
-	//collapse/expand) shadows this window's implicitHeight, so the content height must be
-	//written explicitly - an "unset" sentinel cannot be re-armed from QML.
+	//Pin the pane to the state's fixed size: called when the window opens and when the type
+	//switches. A manual drag or collapse/expand writes an explicit SplitView.preferredHeight
+	//that is respected until the next pin.
 	function resizeToContent()
 	{
 		var loader = parent
@@ -105,6 +105,7 @@ FocusScope
 	property alias dataSetConstructor:	dataSetConstructor
 	property alias codeEditRectangle:	codeEditRectangle
 	property alias codeEdit:			codeEdit
+	property alias longToWideFilter:		longToWideFilter
 	property alias longToWideIdList:		longToWideIdList
 	property alias longToWideConditionList:	longToWideConditionList
 	property alias longToWideMeasureList:	longToWideMeasureList
@@ -112,9 +113,9 @@ FocusScope
 	property alias wideToLongGroupsRepeater:	wideToLongGroupsRepeater
 	property alias mergeInputsRepeater:			mergeInputsRepeater
 
-// One filter bar per recipe pane (not per list): a name-contains field plus the three type
-// toggles, shared by every ColumnSelectList in the pane - the lists bind their filter state
-// to it, so one filter narrows all of the pane's lists at once.
+// One filter bar per recipe pane (not per list): a name-contains field plus one toggle per
+// column type, shared by every ColumnSelectList in the pane - the lists bind their filter
+// state to it, so one filter narrows all of the pane's lists at once.
 component RecipeFilterBar: RowLayout
 {
 	id:				filterBar
@@ -123,8 +124,51 @@ component RecipeFilterBar: RowLayout
 	property bool	showScale:		true
 	property bool	showOrdinal:	true
 	property bool	showNominal:	true
+	property bool	showDate:		true
+	property bool	showDatetime:	true
+	property bool	showCurrency:	true
 
 	readonly property real	rowIconSize:	18 * jaspTheme.uiScale
+	readonly property alias	toggleCount:	typeToggleRepeater.count
+
+	//The type toggles' state lives in the bools above (QML does not track field writes on a
+	//JS object), these helpers keep the Repeater and the lists declarative.
+	function	typeShown(t)
+	{
+		//nominalText/unknown have no toggle and are always shown - the same convention as the
+		//data table's toggles (datasettablemodel.cpp); the fall-through below is the currency
+		//toggle, so they must be kept out of it.
+		if(t !== columnTypeScale && t !== columnTypeOrdinal && t !== columnTypeNominal
+			&& t !== columnTypeDate && t !== columnTypeDatetime && t !== columnTypeCurrency)
+			return true
+
+		return	t === columnTypeScale		? showScale
+			:	t === columnTypeOrdinal		? showOrdinal
+			:	t === columnTypeNominal		? showNominal
+			:	t === columnTypeDate		? showDate
+			:	t === columnTypeDatetime	? showDatetime
+			:	showCurrency
+	}
+
+	function	toggleShown(t)
+	{
+		if(t === columnTypeScale)			showScale		= !showScale
+		else if(t === columnTypeOrdinal)	showOrdinal		= !showOrdinal
+		else if(t === columnTypeNominal)	showNominal		= !showNominal
+		else if(t === columnTypeDate)		showDate		= !showDate
+		else if(t === columnTypeDatetime)	showDatetime	= !showDatetime
+		else								showCurrency	= !showCurrency
+	}
+
+	function	typeName(t)
+	{
+		return	t === columnTypeScale		? qsTr("scale")
+			:	t === columnTypeOrdinal		? qsTr("ordinal")
+			:	t === columnTypeNominal		? qsTr("nominal")
+			:	t === columnTypeDate		? qsTr("date")
+			:	t === columnTypeDatetime	? qsTr("date/time")
+			:	qsTr("currency")
+	}
 
 	TextField
 	{
@@ -148,48 +192,40 @@ component RecipeFilterBar: RowLayout
 
 	Repeater
 	{
-		model:	[columnTypeScale, columnTypeOrdinal, columnTypeNominal]
+		id:		typeToggleRepeater
+		model:	[columnTypeScale, columnTypeOrdinal, columnTypeNominal, columnTypeDate, columnTypeDatetime, columnTypeCurrency]
 
 		JaspControls.MenuButton
 		{
 			required property int modelData
 
-			readonly property bool	shown:	modelData === columnTypeScale	? filterBar.showScale
-											: modelData === columnTypeOrdinal	? filterBar.showOrdinal
-											:	filterBar.showNominal
-
-			readonly property string	typeName:	modelData === columnTypeScale ? qsTr("scale")
-											: modelData === columnTypeOrdinal ? qsTr("ordinal")
-											: qsTr("nominal")
+			readonly property bool		shown:		filterBar.typeShown(modelData)
+			readonly property string	typeName:	filterBar.typeName(modelData)
 
 			height:				filterBar.rowIconSize + 8 * jaspTheme.uiScale
 			width:				height
 			iconSource:			columnsModel ? columnsModel.getColumnIcon(modelData) : ""
 			opacity:			shown ? 1 : 0.3
 			toolTip:			shown ? qsTr("Hide %1 columns").arg(typeName) : qsTr("Show %1 columns").arg(typeName)
-			onClicked:
-			{
-				if(modelData === columnTypeScale)			filterBar.showScale = !filterBar.showScale
-				else if(modelData === columnTypeOrdinal)	filterBar.showOrdinal = !filterBar.showOrdinal
-				else										filterBar.showNominal = !filterBar.showNominal
-			}
+			onClicked:			filterBar.toggleShown(modelData)
 		}
 	}
 }
 
 // One reusable column-selection list for the recipe panes. Rows of [type icon, name,
 // checkbox] flow horizontally (the panes are wide); the pane's RecipeFilterBar supplies the
-// filter state (nameFilter + the three type toggles), so one filter narrows all of a pane's
+// filter state (nameFilter + the type toggles), so one filter narrows all of a pane's
 // lists at once.
 //
-// Clicking a row's type icon cycles scale -> ordinal -> nominal for THAT entry - the
-// constructor's transform-on-demand override: the generated R references the column at
-// the requested type (the engine transforms the incoming data on demand) while the source
-// dataset's stored type is untouched. While an override differs from the column's real
-// type the icon shows the transformed variant. Cycling an unselected column selects it.
+// Clicking a row's type icon opens the type menu: all used column types (the order contract
+// shared with the data table's toggles), each with its type icon and the current one checked.
+// Picking one SETS that type for THAT entry - the transform-on-demand override: the generated
+// R references the column at the requested type (the engine reinterprets the incoming data on
+// demand) while the source dataset's stored type is untouched. The types a column cannot
+// serve (date/datetime/currency on a string-based column) are disabled in the menu.
 //
 // The selection state lives in a C++ model (`selection`, a RecipeColumnEntries owned by
-// Workspace's recipe params): toggles and type-override clicks go through its mutators,
+// Workspace's recipe params): toggles and type-override picks go through its mutators,
 // and every row binding reads its `entries` property - so the rows stay in sync by
 // construction, with no array juggling or binding re-arming in QML.
 component ColumnSelectList: ColumnLayout
@@ -200,37 +236,36 @@ component ColumnSelectList: ColumnLayout
 	property list<var>		options:	[]			// [{name, type}] - the columns with their real stored types
 	property RecipeColumnEntries selection:	null		// the model that owns the selection + overrides
 
-	//filter state, supplied by the pane's RecipeFilterBar (one bar per pane, shared by its lists)
-	property string	nameFilter:		""
-	property bool	showScale:		true
-	property bool	showOrdinal:	true
-	property bool	showNominal:	true
+	//filter state, supplied by the pane's RecipeFilterBar (one bar per pane, shared by its
+	//lists): the name filter stays per-list (the tests set it directly), the type toggles
+	//live on the bar and are consulted through `paneFilter`.
+	property string			nameFilter:		""
+	property RecipeFilterBar	paneFilter:	null
 
 	readonly property real	rowIconSize:	18 * jaspTheme.uiScale
 
 	//The test seam (and the checkbox onToggled body): flip one column's membership.
 	function toggleOption(name)	{ if(selection) selection.toggle(name) }
 
-	//Click on a row's type icon: cycle the entry's requested type (constructor semantics:
-	//unset -> scale -> ordinal -> nominal -> scale, like ScriptNodeItem's icon cycle).
-	function toggleTypeOverride(name)
+	//Set a column's requested type directly (no more cycling): the generated R references the
+	//column at the requested type and the engine reinterprets the stored values on demand
+	//(see typeOverrideAllowed for what a column can serve).
+	function setTypeOverride(name, type)
 	{
-		if(!selection)
-			return
+		if(selection)
+			selection.setOverride(name, type)
+	}
 
-		var current = -1
-		var entries = selection.entries
-		for(var i = 0; i < entries.length; i++)
-			if(entries[i].columnName === name)
-			{
-				current = entries[i].columnType !== undefined ? entries[i].columnType : -1
-				break
-			}
-
-		var next = current === columnTypeScale ? columnTypeOrdinal
-					: current === columnTypeOrdinal ? columnTypeNominal
-					: columnTypeScale
-		selection.setOverride(name, next)
+	//Whether the row may offer `t` as an override for a column of real type `realType`: the
+	//classic three transform through the labels path on any column, but date/datetime/currency
+	//deliver through the numeric path (the storage-v2 reinterpretation at read), which a
+	//string-based column cannot serve - those get the -disabled icon variant on its rows.
+	function typeOverrideAllowed(t, realType)
+	{
+		if(t === columnTypeDate || t === columnTypeDatetime || t === columnTypeCurrency)
+			return	realType === columnTypeScale	|| realType === columnTypeCurrency
+				||	realType === columnTypeDate		|| realType === columnTypeDatetime
+		return true
 	}
 
 	//The type the row's icon shows: the entry's override when set, else the real stored type.
@@ -280,9 +315,7 @@ component ColumnSelectList: ColumnLayout
 		{
 			var option = options[i]
 			if(needle !== "" && option.name.toLowerCase().indexOf(needle) < 0)		continue
-			if(option.type === columnTypeOrdinal && !showOrdinal)					continue
-			if(option.type === columnTypeNominal && !showNominal)					continue
-			if(option.type === columnTypeScale && !showScale)						continue
+			if(paneFilter && !paneFilter.typeShown(option.type))					continue
 			out.push(option)
 		}
 		return out
@@ -357,7 +390,7 @@ component ColumnSelectList: ColumnLayout
 						{
 							anchors.fill:		parent
 							source:				columnsModel ? columnsModel.getColumnIcon(listRoot.effectiveTypeOf(optionCheck.modelData),
-																																		listRoot.overrideDiffers(optionCheck.modelData.name)) : ""
+																							listRoot.overrideDiffers(optionCheck.modelData.name)) : ""
 							sourceSize.width:	listRoot.rowIconSize
 							sourceSize.height:	listRoot.rowIconSize
 							mipmap:				true
@@ -366,7 +399,37 @@ component ColumnSelectList: ColumnLayout
 						MouseArea
 						{
 							anchors.fill:	parent
-							onClicked:		listRoot.toggleTypeOverride(optionCheck.modelData.name)
+							onClicked:		typeMenu.popup(typeIcon, 0, typeIcon.height)
+						}
+
+						Menu
+						{
+							id:		typeMenu
+
+							Repeater
+							{
+								model:	[columnTypeScale, columnTypeOrdinal, columnTypeNominal, columnTypeDate, columnTypeDatetime, columnTypeCurrency]
+
+								MenuItem
+								{
+									required property int modelData
+
+									text:			paneFilter ? paneFilter.typeName(modelData) : String(modelData)
+									font:			jaspTheme.font
+									enabled:		listRoot.typeOverrideAllowed(modelData, optionCheck.modelData.type)
+									checkable:		true
+									checked:		listRoot.effectiveTypeOf(optionCheck.modelData) === modelData
+									onTriggered:
+									{
+										listRoot.setTypeOverride(optionCheck.modelData.name, modelData)
+
+										//clicking an item toggles `checked` imperatively, which drops the
+										//binding above; re-arm it, else a same-type pick leaves the current
+										//type unchecked the next time the menu opens
+										checked = Qt.binding(function() { return listRoot.effectiveTypeOf(optionCheck.modelData) === modelData })
+									}
+								}
+							}
 						}
 					}
 
@@ -472,9 +535,9 @@ component ColumnSelectList: ColumnLayout
 	{
 		ensureMergeInputs()
 
-		//A type switch re-fits the pane to the new type's content (see resizeToContent).
+		//A type switch re-pins the pane to the state's fixed size (see resizeToContent).
 		//callLater so the repeater-driven pane content (merge inputs etc.) exists before the
-		//content height is read. While collapsed (or not yet shown) the pane keeps its size.
+		//pane height is pinned. While collapsed (or not yet shown) the pane keeps its size.
 		if(visible && !collapsed)
 			Qt.callLater(resizeToContent)
 	}
@@ -791,9 +854,7 @@ component ColumnSelectList: ColumnLayout
 						options:	dataSetWindow.inputColumnInfos
 						selection:	workspace.longToWideParams.idColumns
 						nameFilter:	longToWideFilter.nameFilter
-						showScale:	longToWideFilter.showScale
-						showOrdinal:	longToWideFilter.showOrdinal
-						showNominal:	longToWideFilter.showNominal
+						paneFilter:	longToWideFilter
 					}
 
 					ColumnSelectList
@@ -803,9 +864,7 @@ component ColumnSelectList: ColumnLayout
 						options:	dataSetWindow.inputColumnInfos
 						selection:	workspace.longToWideParams.conditionColumns
 						nameFilter:	longToWideFilter.nameFilter
-						showScale:	longToWideFilter.showScale
-						showOrdinal:	longToWideFilter.showOrdinal
-						showNominal:	longToWideFilter.showNominal
+						paneFilter:	longToWideFilter
 					}
 
 					ColumnSelectList
@@ -815,9 +874,7 @@ component ColumnSelectList: ColumnLayout
 						options:	dataSetWindow.inputColumnInfos
 						selection:	workspace.longToWideParams.measureColumns
 						nameFilter:	longToWideFilter.nameFilter
-						showScale:	longToWideFilter.showScale
-						showOrdinal:	longToWideFilter.showOrdinal
-						showNominal:	longToWideFilter.showNominal
+						paneFilter:	longToWideFilter
 					}
 
 					// preview of the generated wide columns; rename by editing the right-hand field
@@ -969,9 +1026,7 @@ component ColumnSelectList: ColumnLayout
 						options:	dataSetWindow.inputColumnInfos
 						selection:	workspace.wideToLongParams.idColumns
 						nameFilter:	wideToLongFilter.nameFilter
-						showScale:	wideToLongFilter.showScale
-						showOrdinal:	wideToLongFilter.showOrdinal
-						showNominal:	wideToLongFilter.showNominal
+						paneFilter:	wideToLongFilter
 					}
 
 					Repeater
@@ -999,9 +1054,7 @@ component ColumnSelectList: ColumnLayout
 									options:	dataSetWindow.inputColumnInfos
 									selection:	workspace.wideToLongParams.group(index).measureColumns
 									nameFilter:	wideToLongFilter.nameFilter
-									showScale:	wideToLongFilter.showScale
-									showOrdinal:	wideToLongFilter.showOrdinal
-									showNominal:	wideToLongFilter.showNominal
+									paneFilter:	wideToLongFilter
 								}
 							}
 
@@ -1187,6 +1240,14 @@ component ColumnSelectList: ColumnLayout
 								}
 							}
 
+							//one filter bar per input: it narrows this input's two lists at once
+							//(same shape as the single-input panes)
+							RecipeFilterBar
+							{
+								id:					mergeInputFilter
+								Layout.fillWidth:	true
+							}
+
 							ColumnSelectList
 							{
 								id:			mergeKeysList
@@ -1194,6 +1255,8 @@ component ColumnSelectList: ColumnLayout
 								listTitle:	index === 0 ? qsTr("Match rows on (key columns)") : qsTr("Match rows on (key columns, in the same order as input 1)")
 								options:	mergeInputItem.columnInfos
 								selection:	mergeInputItem.mergeInput.keyColumns
+								nameFilter:	mergeInputFilter.nameFilter
+								paneFilter:	mergeInputFilter
 							}
 
 							ColumnSelectList
@@ -1203,6 +1266,8 @@ component ColumnSelectList: ColumnLayout
 								listTitle:	qsTr("Columns to include")
 								options:	mergeInputItem.nonKeyInfos
 								selection:	mergeInputItem.mergeInput.columns
+								nameFilter:	mergeInputFilter.nameFilter
+								paneFilter:	mergeInputFilter
 							}
 
 							Rectangle
@@ -1240,20 +1305,6 @@ component ColumnSelectList: ColumnLayout
 		{
 			Layout.fillHeight:	true
 			visible:			dataSetWindow.currentType === computedDataSetTypeNotComputed
-		}
-
-		// live validation of the qualified references in the R code as typed
-		// (the scanner's first typed error). Non-blocking: it warns, the run itself still
-		// fails loudly at the engine when a reference cannot resolve there.
-		Text
-		{
-			id:					refWarning
-			Layout.fillWidth:	true
-			visible:			dataSetWindow.currentType === computedDataSetTypeRCode && refValidator.error !== ""
-			wrapMode:			Text.Wrap
-			font:				jaspTheme.fontCode
-			color:				jaspTheme.controlWarningTextColor
-			text:				qsTr("Note: ") + refValidator.error
 		}
 
 		// ---------- apply + error ----------

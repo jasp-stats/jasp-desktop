@@ -251,6 +251,7 @@ protected:
 	void				mouseReleaseEvent(QMouseEvent * event) override;
 	void				mouseDoubleClickEvent(QMouseEvent * event) override;
 	void				hoverEnterEvent(QHoverEvent * event) override;
+	void				hoverMoveEvent(QHoverEvent * event) override;
 	void				hoverLeaveEvent(QHoverEvent * event) override;
 	bool				eventFilter(QObject * obj, QEvent * event) override;
 
@@ -268,6 +269,18 @@ private:
 	ScriptDropSpot* makeDropSpot(const DropTarget & target, const QString & placeholder);
 	void			clearLeaves();
 	void			addLeaf(QQuickItem * leaf);
+
+	///< Builds and opens the column's type menu (all used types, the current one checked, the
+	///  types this context cannot serve disabled) at `pos`, in THIS item's coordinates.
+	void			openTypeMenu(const QPointF & pos);
+
+	///< The column's stored type: an outward node looks it up in the REFERENCED dataset (the
+	///  type provider only knows the own dataset's columns), the own dataset's columns come
+	///  from the provider.
+	int				columnActualType(ScriptNodeColumn * col) const;
+	///< Whether the type menu may offer `t` on this column: the slot's specs, plus the
+	///  numeric-delivery limit (a string-based column cannot serve date/datetime/currency).
+	bool			typeIconAllowed(int t, int actualType, const intset & slotAllowed) const;
 
 	///< The slot whose argument-name leaf contains `localPos` (a position in THIS item's
 	///  coordinates), or -1. Only datasetOnly row functions render label leaves.
@@ -292,6 +305,7 @@ private:
 	QPointer<QQuickTextInput>	_labelInput;
 	int							_labelSlot		= -1;
 	bool						_cancelLabelEdit	= false;
+	bool						_typeMenuClick		= false;	///< the press was on the type icon: the release opens the type menu
 	QPointer<QQuickItem>		_openParen,
 								_closeParen,
 								_overline,

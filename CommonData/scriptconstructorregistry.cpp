@@ -275,6 +275,9 @@ stringvec ScriptConstructorRegistry::dropKeysForColumnType(int colType)
 	{
 	case columnType::scale:		return {"number"};
 	case columnType::ordinal:	return {"string", "ordered"};
+	case columnType::currency:	return {"number"};					//amounts are numbers
+	case columnType::date:		return {"number", "ordered"};		//numeric-like and comparable
+	case columnType::datetime:	return {"number", "ordered"};		//numeric-like and comparable
 	default:					return {"string"}; // nominal (and anything else)
 	}
 }

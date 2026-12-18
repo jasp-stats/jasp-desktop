@@ -2248,13 +2248,19 @@ stringvec Column::dataAsRLevels(intvec & values, const boolvec & filter)
 	}
 }
 
-doublevec Column::dataAsRDoubles(const boolvec &filter) const
+doublevec Column::dataAsRDoubles(const boolvec &filter, columnType asType) const
 {
 	JASPTIMER_SCOPE(Column::dataAsRDoubles);
-	
+
 	doublevec doubles;
-		
+
 	assert(filter.size() == rowCount() || filter.size() == 0);
+
+	//The cells are interpreted AT `asType` (storage v2's converter handles the cross-unit
+	//marked cells and the plain doubles take the requested type's default unit) - this is the
+	//transform-on-demand the constructor/recipe type overrides ride on. `unknown` means the
+	//column's own type: the historical behavior (and what a plain scale request keeps getting).
+	const columnType	interpretAs	= asType == columnType::unknown ? _type : asType;
 
 	//depending on whether filter is usable (length is data length) we filter out rows we dont need
 	bool useFilter = filter.size() == rowCount();
@@ -2273,13 +2279,13 @@ doublevec Column::dataAsRDoubles(const boolvec &filter) const
 				const Cell c = cell(row);
 				
 				if(!std::isnan(c.number))
-					doubles.push_back(isEmptyValue(c.number) ? EmptyValues::missingValueDouble : _interpretCellAsType(c.number, c.marker, _type));
+					doubles.push_back(isEmptyValue(c.number) ? EmptyValues::missingValueDouble : _interpretCellAsType(c.number, c.marker, interpretAs));
 				else
 				{
 					double parsed = EmptyValues::missingValueDouble;
 					
 					if(c.text && !c.text->empty() && !isEmptyValue(*c.text))
-						_parseStoredStringForType(*c.text, _type, parsed);
+						_parseStoredStringForType(*c.text, interpretAs, parsed);
 					
 					doubles.push_back(parsed);
 				}
@@ -2302,14 +2308,14 @@ doublevec Column::dataAsRDoubles(const boolvec &filter) const
 				//materialized (its original is text, e.g. after a nominal -> currency/date/datetime
 				//flip) parses lazily as this column's type. Nothing is rewritten, failures land as
 				//missing (NA), never dropped.
-				value = _interpretCellAsType(l->originalValueAsDouble(), l->marker(), _type);
+				value = _interpretCellAsType(l->originalValueAsDouble(), l->marker(), interpretAs);
 
 				if(std::isnan(value))
 				{
 					const std::string raw = l->originalValueAsString(false, true);
-					
+
 					if(!raw.empty() && !isEmptyValue(raw))
-						_parseStoredStringForType(raw, _type, value);
+						_parseStoredStringForType(raw, interpretAs, value);
 				}
 			}
 			

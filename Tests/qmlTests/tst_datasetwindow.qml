@@ -83,7 +83,7 @@ TestCase
 
 	function test_checklist_type_override_flows_into_code()
 	{
-		//The type icons cycle a per-entry override (constructor semantics): the generated R
+		//The type icons set a per-entry override directly (no more cycling): the generated R
 		//must reference the column at the requested type (transform on demand), while the
 		//entry stays a plain params object - the source dataset is never touched.
 		var shown = useType(computedDataSetTypeLongToWide)
@@ -95,12 +95,11 @@ TestCase
 			compare(win.workspace.longToWideParams.idColumns.entries.length, 1)
 			verify(win.workspace.longToWideParams.idColumns.entries[0].columnType === undefined)	//no override yet
 
-			//unset -> scale -> ordinal -> nominal (the constructor's cycle)
-			win.longToWideIdList.toggleTypeOverride(col)
+			win.longToWideIdList.setTypeOverride(col, columnTypeScale)
 			compare(win.workspace.longToWideParams.idColumns.entries[0].columnType, columnTypeScale)
-			win.longToWideIdList.toggleTypeOverride(col)
+			win.longToWideIdList.setTypeOverride(col, columnTypeOrdinal)
 			compare(win.workspace.longToWideParams.idColumns.entries[0].columnType, columnTypeOrdinal)
-			win.longToWideIdList.toggleTypeOverride(col)
+			win.longToWideIdList.setTypeOverride(col, columnTypeNominal)
 			compare(win.workspace.longToWideParams.idColumns.entries[0].columnType, columnTypeNominal)
 
 			//with the override at nominal the bare reference gets the constructor's wrap
@@ -111,10 +110,22 @@ TestCase
 			verify(result.code.indexOf("as.character(" + col + ".nominal)") >= 0, "The nominal override is not in the generated code:\n" + result.code)
 
 			//an ordinal override wraps with as.integer
-			win.longToWideIdList.toggleTypeOverride(col)	//nominal -> scale
-			win.longToWideIdList.toggleTypeOverride(col)	//scale -> ordinal
+			win.longToWideIdList.setTypeOverride(col, columnTypeOrdinal)
 			result = dataSetPackage.workspace.generateRecipeRCode(dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeLongToWide))
 			verify(result.code.indexOf("as.integer(" + col + ".ordinal)") >= 0, "The ordinal override is not in the generated code:\n" + result.code)
+
+			//the numeric-like types emit the bare `Name.Type` token: the engine reinterprets the
+			//stored values at the requested type, so there is no wrap
+			win.longToWideIdList.setTypeOverride(col, columnTypeDate)
+			result = dataSetPackage.workspace.generateRecipeRCode(dataSetPackage.workspace.recipeRequestJson(computedDataSetTypeLongToWide))
+			verify(result.code.indexOf(col + ".date") >= 0, "The date override is not in the generated code:\n" + result.code)
+
+			//a string-based column cannot serve the numeric-delivery types (greyed out in the
+			//row), while the classic three stay available everywhere
+			verify(!win.longToWideIdList.typeOverrideAllowed(columnTypeDate, columnTypeNominal))
+			verify(!win.longToWideIdList.typeOverrideAllowed(columnTypeCurrency, columnTypeOrdinal))
+			verify(win.longToWideIdList.typeOverrideAllowed(columnTypeDate, columnTypeScale))
+			verify(win.longToWideIdList.typeOverrideAllowed(columnTypeNominal, columnTypeDate))
 		}
 		finally
 		{
@@ -341,6 +352,50 @@ TestCase
 			shown.rCode = ""
 			if(orgInputFilterId >= 0)
 				shown.defaultInputFilterId = orgInputFilterId
+			resetType(shown)
+		}
+	}
+
+	function test_recipe_filter_bar_toggles_hide_their_type()
+	{
+		//The pane's filter bar offers one toggle per used column type (six since currency/date/
+		//datetime joined), and toggling one hides exactly that type from the pane's lists.
+		//NB: the harness input here is the "Second" dataset (nominal/ordinal columns), so the
+		//toggled type must be taken from the column itself, not assumed.
+		var shown = useType(computedDataSetTypeLongToWide)
+		try
+		{
+			var col = firstColumnName()
+			var colType = -1
+			for(var i = 0; i < win.inputColumnInfos.length; i++)
+				if(win.inputColumnInfos[i].name === col)
+					colType = win.inputColumnInfos[i].type
+			verify(colType >= 0)
+
+			verify(win.longToWideFilter.typeShown(colType))
+			win.longToWideFilter.toggleShown(colType)
+			verify(!win.longToWideFilter.typeShown(colType))
+			var names = win.longToWideIdList.filteredOptions.map(function(o) { return o.name })
+			verify(names.indexOf(col) < 0, "the column must be hidden after toggling its type off")
+
+			win.longToWideFilter.toggleShown(colType)
+			names = win.longToWideIdList.filteredOptions.map(function(o) { return o.name })
+			verify(names.indexOf(col) >= 0, "the column must be shown again after toggling back on")
+
+			//every used type has its own toggle, all on by default (the count pins the bar's
+			//Repeater: a dropped type would no longer be offered at all)
+			compare(win.longToWideFilter.toggleCount, 6)
+			var toggleTypes = [columnTypeScale, columnTypeOrdinal, columnTypeNominal, columnTypeDate, columnTypeDatetime, columnTypeCurrency]
+			for(var t = 0; t < toggleTypes.length; t++)
+				verify(win.longToWideFilter.typeShown(toggleTypes[t]), "type " + toggleTypes[t] + " has no toggle on the filter bar")
+		}
+		finally
+		{
+			//leave all toggles on for the tests that sort after this one
+			var toggleTypes2 = [columnTypeScale, columnTypeOrdinal, columnTypeNominal, columnTypeDate, columnTypeDatetime, columnTypeCurrency]
+			for(var t2 = 0; t2 < toggleTypes2.length; t2++)
+				if(!win.longToWideFilter.typeShown(toggleTypes2[t2]))
+					win.longToWideFilter.toggleShown(toggleTypes2[t2])
 			resetType(shown)
 		}
 	}

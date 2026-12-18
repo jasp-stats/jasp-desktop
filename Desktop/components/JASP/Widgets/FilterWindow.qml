@@ -237,7 +237,7 @@ FocusScope
 				anchors
 				{
 					top:		parent.top
-					bottom:		filterRefWarning.top
+					bottom:		filterErrorScroll.top
 					left:		parent.left
 					right:		parent.right
 				}
@@ -417,33 +417,10 @@ FocusScope
 			// DEFINITION - there is deliberately no fallback/dataset-selection UI here.
 			// What the R editor gains is the outward surface: insertion of qualified references
 			// from the other loaded slices (the picker; insertion = the verbatim
-			// renderQualifiedColumnRef output with context = the edited filter's id) and live
-			// validation of what the user typed (non-blocking warning; the run still fails
-			// loudly at the engine). The easy constructor below stays v1: its
+			// renderQualifiedColumnRef output with context = the edited filter's id).
+			// The easy constructor below stays v1: its
 			// palette offers only the own dataset's columns (the v1 scope cut), so its JSON
 			// column references stay as today for own-dataset picks.
-			Text
-			{
-				id:					filterRefWarning
-				visible:			filterRefValidator.error !== ""
-				height:				visible ? contentHeight + 4 * jaspTheme.uiScale : 0
-
-				anchors
-				{
-					left:			parent.left
-					right:			parent.right
-					bottom:			filterErrorScroll.top
-					leftMargin:		2 * jaspTheme.uiScale
-					rightMargin:	2 * jaspTheme.uiScale
-					bottomMargin:	visible ? 2 * jaspTheme.uiScale : 0
-				}
-
-				wrapMode:	Text.Wrap
-				font.family:	jaspTheme.fontCode.family
-				font.pixelSize:	baseFontSize * preferencesModel.uiScale
-				color:		jaspTheme.controlWarningTextColor
-				text:		qsTr("Note: ") + filterRefValidator.error
-			}
 
 			ScrollView
 			{

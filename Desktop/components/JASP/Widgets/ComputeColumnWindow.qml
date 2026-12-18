@@ -110,7 +110,7 @@ FocusScope
 			anchors
 			{
 				top:			parent.top
-				bottom:			computeRefWarning.top
+				bottom:			computeColumnErrorScroll.top
 				left:			parent.left
 				right:			parent.right
 				topMargin:		1
@@ -214,31 +214,6 @@ FocusScope
 										: -1
 			}
 
-		}
-
-		// live validation of the qualified references in the R code as typed
-		// (the scanner's first typed error). Non-blocking: it warns, the run itself still
-		// fails loudly at the engine when a reference cannot resolve there.
-		Text
-		{
-			id:					computeRefWarning
-			visible:			isRCode && computeRefValidator.error !== ""
-			height:				visible ? contentHeight + 4 * jaspTheme.uiScale : 0
-
-			anchors
-			{
-				left:			parent.left
-				right:			parent.right
-				bottom:			computeColumnErrorScroll.top
-				leftMargin:		2 * jaspTheme.uiScale
-				rightMargin:	2 * jaspTheme.uiScale
-				bottomMargin:	visible ? 2 * jaspTheme.uiScale : 0
-			}
-
-			wrapMode:	Text.Wrap
-			font:		jaspTheme.fontCode
-			color:		jaspTheme.controlWarningTextColor
-			text:		qsTr("Note: ") + computeRefValidator.error
 		}
 
 		ScrollView

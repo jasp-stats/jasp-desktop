@@ -734,18 +734,13 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 		resultCol.isDatetime	= false;
 		resultCol.timezone		= nullptr;
 
-		//The doubles path serves the numeric-like requests whose values the stored doubles already
-		//represent: scale (as always), currency (plain amounts - money identity does not ride the
-		//values), and date/datetime requested as themselves (explicitly, or implicitly through the
-		//`unknown` fallback resolving to the column's own type). The last two additionally get the
-		//native R classes stamped on in jasprcpp. Any other request - a date asked of a datetime
-		//column or vice versa, or of strings - would need a real conversion (the remaining cells
-		//of the read-variant matrix (column type x requested variant)) and keeps the old levels path: no silent reinterpretation
-		//at read time.
+		//Scale requests keep the own-type interpretation (also for non-numeric sources: the
+		//historical behavior). The other numeric-like requests reinterpret the stored cells AT
+		//the requested type through the storage-v2 converter - but only from a numeric-like
+		//source: a string-based column has no doubles to reinterpret (such a request keeps the
+		//levels path; no silent string parsing at read time).
 		const bool	doublesRequest	=	requestedType == columnType::scale
-										||	(requestedType == columnType::currency && columnTypeIsNumeric(colType))
-										||	(requestedType == columnType::date     && colType == columnType::date)
-										||	(requestedType == columnType::datetime && colType == columnType::datetime);
+										||	(columnTypeIsNumeric(requestedType) && columnTypeIsNumeric(colType));
 
 		if (doublesRequest)
 		{
@@ -761,7 +756,7 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 			//path resolves it to as well.
 			resultCol.timezone	= resultCol.isDatetime ? strdup(QColumnUtils::timeZoneIdFor(column->timezone()).c_str()) : nullptr;
 
-			doublevec values = column->dataAsRDoubles(filterToUse);
+			doublevec values = column->dataAsRDoubles(filterToUse, requestedType == columnType::scale ? columnType::unknown : requestedType);
 
 			//Bounded like the row numbers above: a lagging mask makes dataAsRDoubles return all rows
 			//(its filter contract is size == rowCount or empty), which must not run past the buffer.
@@ -993,9 +988,7 @@ extern "C" RBridgeColumnDescription* STDCALL rbridge_readDataSetDescription(RBri
 		//that type (checked before isScale in jasprcpp), and stays a labels-factor for everything
 		//else (see the delivery path for the exact rule).
 		const bool	doublesRequest	=	requestedType == columnType::scale
-										||	(requestedType == columnType::currency && columnTypeIsNumeric(colType))
-										||	(requestedType == columnType::date     && colType == columnType::date)
-										||	(requestedType == columnType::datetime && colType == columnType::datetime);
+										||	(columnTypeIsNumeric(requestedType) && columnTypeIsNumeric(colType));
 
 		resultCol.isScale	= doublesRequest;
 		resultCol.isOrdinal = requestedType == columnType::ordinal;
