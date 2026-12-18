@@ -160,7 +160,7 @@ Item
 	{
 		id:			filterRow
 		x:			root.innerPadding
-		y:			nameRow.y + nameRow.height + root.rowSpacing
+		y:			nameRow.y + nameRow.height + root.rowSpacing + root.offset
 		spacing:	root.rowSpacing
 
 		Repeater
