@@ -1,9 +1,14 @@
 name: 'Windows'
 
 on:
+   push:
+     branches: [development]
    pull_request:
      paths: ['**.cpp', '**.h', '**.R', '**.cmake', '**.txt', '**.in', '.github/workflows/windows.yml']
    workflow_dispatch:
+
+permissions:
+   contents: read
 
 jobs:
 
@@ -136,10 +141,9 @@ jobs:
    
     runs-on: windows-2022
     env:
-       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
        JASP_R_VERSION: '4.5.3'
        
-    name: build test on Windows
+    name: Build Windows x64 desktop
         
     steps:
 
@@ -177,7 +181,7 @@ jobs:
                  exit 1
              }
              C:\rtools45\msys2_shell.cmd -defterm -here -no-start -ucrt64 -lc "tar -xzf readstat-1.1.9.tar.gz"
-             C:\rtools45\msys2_shell.cmd -defterm -here -no-start -ucrt64 -lc "unset CFLAGS CPPFLAGS; cd readstat-1.1.9 && ./configure --disable-dependency-tracking --host=${MINGW_CHOST} --build=${MINGW_CHOST} --prefix=${MINGW_PREFIX} CFLAGS='-g -O2 -Wno-error=use-after-free' CXXFLAGS='-g -O2 -Wno-error=use-after-free' && sed -i 's/-D_spawnv=spawnv//g' Makefile && make -j2 && make install"
+             C:\rtools45\msys2_shell.cmd -defterm -here -no-start -ucrt64 -lc "unset CFLAGS CPPFLAGS; cd readstat-1.1.9 && ./configure --disable-dependency-tracking --host=`${MINGW_CHOST} --build=`${MINGW_CHOST} --prefix=`${MINGW_PREFIX} CFLAGS='-g -O2 -Wno-error=use-after-free' CXXFLAGS='-g -O2 -Wno-error=use-after-free' && sed -i 's/-D_spawnv=spawnv//g' Makefile && make -j2 && make install"
 
       - name: Download and build rdata
         shell: pwsh
@@ -213,7 +217,10 @@ jobs:
             cmake -S . -B jasp-build `
             -DCMAKE_GENERATOR="Ninja" `
             -DCMAKE_BUILD_TYPE="Release" `
-            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
+            -DCMAKE_INSTALL_PREFIX="$PWD/windows-package" `
+            -DLOCAL_MODULES_BUILD=OFF `
+            -DINSTALL_R_MODULES=ON `
             -DBUILD_TESTS=ON `
             -DVS_PATH="C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\\VC" `
             -DRTOOLS_PATH="C:/rtools45/ucrt64"
@@ -285,3 +292,41 @@ jobs:
                     exit $LASTEXITCODE
                 }
             }
+
+      - name: Package Windows desktop
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+            $PSNativeCommandUseErrorActionPreference = $true
+            cmake --install jasp-build
+            Copy-Item Tools/windows/zip/staticRuntimeInfo.json windows-package/
+            Copy-Item COPYING.txt windows-package/
+
+            $required = @(
+                "JASPDesktop.exe",
+                "JASPEngine.exe",
+                "Qt6Core.dll",
+                "platforms/qwindows.dll",
+                "R/bin/R.exe",
+                "Resources/Translations/jaspDesktop-bo.qm",
+                "Modules/modules-settings.json"
+            )
+            $moduleSettings = Get-Content windows-package/Modules/modules-settings.json -Raw | ConvertFrom-Json
+            foreach ($module in $moduleSettings.common) {
+                $required += "Modules/manifests/${module}_manifest.json"
+            }
+            foreach ($path in $required) {
+                if (-not (Test-Path (Join-Path windows-package $path) -PathType Leaf)) {
+                    throw "Missing package file: $path"
+                }
+            }
+            tar.exe -a -cf Tibetan-JASP-Windows-x64.zip -C windows-package .
+
+      - name: Upload Windows ZIP
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+            name: Tibetan-JASP-Windows-x64-${{ github.sha }}
+            path: Tibetan-JASP-Windows-x64.zip
+            if-no-files-found: error
+            compression-level: 0
