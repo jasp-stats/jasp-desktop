@@ -13112,6 +13112,22 @@ void TestAll::testDataLibraryFromModules()
 	QVERIFY(booksRow < moduleRow);
 	QVERIFY(firstFileRow == -1 || moduleRow < firstFileRow);
 
+	//The debug data set of JASP itself is a file at the root, after the folders: only for developers (a debug build or developer mode)
+	const bool developerModeBefore = PreferencesModel::prefs()->developerMode();
+	PreferencesModel::prefs()->setDeveloperMode(false);
+	fs.refresh();
+	QCOMPARE(findEntry("Debug Dataset (JASP Team, 2017)").path.isEmpty(), !DataLibraryFileSystem::showDebugEntries());
+
+	PreferencesModel::prefs()->setDeveloperMode(true);
+	QVERIFY(DataLibraryFileSystem::showDebugEntries());
+	fs.refresh();
+	const FileSystemEntry debugData = findEntry("Debug Dataset (JASP Team, 2017)");
+	PreferencesModel::prefs()->setDeveloperMode(developerModeBefore);
+	fs.refresh();
+
+	QCOMPARE(debugData.entryType,	FileSystemEntry::CSV);
+	QCOMPARE(debugData.path,		QDir::cleanPath(AppDirs::examples() + "/debug.csv"));
+
 	fs.setPath(moduleFolder.path);
 	fs.refresh();
 
@@ -13148,11 +13164,8 @@ void TestAll::testDataLibraryFromModules()
 	names.clear();
 	for(const FileSystemEntry & entry : fs.entries())
 		names << entry.name;
-#ifdef JASP_DEBUG
-	QCOMPARE(names, QStringList({"Second", "Debug only"}));
-#else
-	QCOMPARE(names, QStringList({"Second"}));
-#endif
+	if(DataLibraryFileSystem::showDebugEntries())	QCOMPARE(names, QStringList({"Second", "Debug only"}));
+	else											QCOMPARE(names, QStringList({"Second"}));
 	QCOMPARE(fs.entries()[0].path, examples + "/sub/Second.jasp");
 
 	//The examples of a module are read-only, as the ones of JASP itself

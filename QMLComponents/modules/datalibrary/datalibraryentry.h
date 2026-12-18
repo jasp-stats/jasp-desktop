@@ -35,7 +35,7 @@ class DataLibraryEntry : public QQuickItem
 
 	Q_PROPERTY(QString	name		READ name			WRITE setName			NOTIFY nameChanged			)
 	Q_PROPERTY(QString	description	READ description	WRITE setDescription	NOTIFY descriptionChanged	)
-	Q_PROPERTY(bool		debug		READ debug			WRITE setDebug			NOTIFY debugChanged			) ///< Only shown in a debug build of JASP
+	Q_PROPERTY(bool		debug		READ debug			WRITE setDebug			NOTIFY debugChanged			) ///< Only shown in a debug build of JASP or in developer mode
 
 public:
 	explicit DataLibraryEntry(QQuickItem * parent = nullptr);
