@@ -45,6 +45,9 @@ FocusScope
 	property bool compact:			hasBreadCrumbs && model.description !== ""
 	///The height of a row without a description: the icon keeps this size, also when the description makes the row higher.
 	readonly property real rowHeight:	40 * preferencesModel.uiScale
+	///A compact entry with an associated data file keeps its data file button (with its icon and the name) at full row height, the description goes below it.
+	///Without a data file the name takes just one line of text, with the description right under it.
+	readonly property bool compactTitleRow:	compact && model.associated_datafile === ""
 
 	onAllHoveredChanged:	if(allHovered) { ListView.currentIndex = index; forceActiveFocus(); }
 
@@ -69,7 +72,7 @@ FocusScope
 	Rectangle
 	{
 		id:					rectTitle
-		height:				!compact ? rowHeight : Math.max(rowHeight, rectTitleAndDataFile.height + compactDescription.contentHeight + 8 * preferencesModel.uiScale)
+		height:				!compact ? rowHeight : Math.max(rowHeight, rectTitleAndDataFile.height + compactDescription.anchors.topMargin + compactDescription.contentHeight + 8 * preferencesModel.uiScale)
 		width:				parent.width
 		anchors.left:		parent.left
 		anchors.right:		parent.right
@@ -222,7 +225,7 @@ FocusScope
 			{
 				id:					textTitle
 
-				height:				compact ? implicitHeight + 6 * preferencesModel.uiScale : hasBreadCrumbs ?  rectTitle.height : rectTitle.height / 2
+				height:				compactTitleRow ? implicitHeight + 6 * preferencesModel.uiScale : compact ? rowHeight - 2 : hasBreadCrumbs ?  rectTitle.height : rectTitle.height / 2
 				anchors.top:		parent.top
 				anchors.left:		associatedDatafileImage.right
 				anchors.right:		parent.right
@@ -232,7 +235,7 @@ FocusScope
 				color:					jaspTheme.textEnabled
 				font:					jaspTheme.font
 				horizontalAlignment:	Text.AlignLeft
-				verticalAlignment:		compact ? Text.AlignBottom : Text.AlignVCenter
+				verticalAlignment:		compactTitleRow ? Text.AlignBottom : Text.AlignVCenter
 				elide:					Text.ElideMiddle
 			}
 		}
@@ -243,6 +246,7 @@ FocusScope
 			visible:				compact
 
 			anchors.top:			rectTitleAndDataFile.bottom
+			anchors.topMargin:		compactTitleRow ? 0 : 4 * preferencesModel.uiScale
 			anchors.left:			rectTitleAndDataFile.left
 			anchors.right:			parent.right
 			anchors.leftMargin:		10 * preferencesModel.uiScale
