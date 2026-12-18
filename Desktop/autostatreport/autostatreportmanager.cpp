@@ -617,7 +617,7 @@ QString AutostatReportManager::_buildRWrapper(const QString& scriptPath, int ana
 		"    rpcPort    = %5L\n"
 		"  )\n"
 		"}, error = function(e) {\n"
-		"  cat('AUTOSTATREPORT_ERROR: ', conditionMessage(e), '\\n', sep = '')\n"
+		"  cat('\\nAUTOSTATREPORT_ERROR: ', conditionMessage(e), '\\n', sep = '')\n"
 		"})\n"
 	).arg(escapedLib)
 	 .arg(escapedPath)
