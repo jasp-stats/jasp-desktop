@@ -148,11 +148,6 @@ private slots:
 	// not. synchingExternally() must not report a synch that nobody is actually doing.
 	void	testSynchingExternallyRequiresWatcher();
 
-	// The user's flow: open a csv, edit a cell (synching switches off), save as .jasp, close, reopen.
-	// Both the synching-off and the hand edit must survive that round trip: opening the saved file
-	// used to force the synching back on and immediately re-import the csv over the edit.
-	void	testManualEditsSurviveSaveAndReload();
-
 	// DataExporter tests
 	void	testDataExporterShownDataSetOnly();
 
@@ -680,6 +675,19 @@ private slots:
 	void	testCliSyncExportChainFailsOnBadDataFile();
 	void	testCliSyncExportWaitsForAnalysesToSettle();
 
+	// The user's flow: open a csv, edit a cell (synching switches off), save as .jasp, close, reopen.
+	// Both the synching-off and the hand edit must survive that round trip: opening the saved file
+	// used to force the synching back on and immediately re-import the csv over the edit. Must stay
+	// below the locale-sensitive data tests (constructing a MainWindow installs the interface-locale
+	// hooks process-wide) and next to the other MainWindow-constructing tests, which carry the same
+	// constraint - see testMainWindowShowsFilterWindow's note about being last.
+	void	testManualEditsSurviveSaveAndReload();
+
+	// The complement of the above: a workspace saved with the synching ON must come back synched,
+	// with the watcher re-armed but WITHOUT re-importing the (unchanged) data file - and it must
+	// catch up when the file did change while JASP was closed.
+	void	testSavedSynchingReopensWithoutReimport();
+
 	// The msg's of an Upgrades.qml (above the form and on a control) have to be on the analysis
 	// before it is added to the Analyses model, because that is where its form gets created.
 	void	testUpgradeMsgsAreSetBeforeAnalysisIsStored();
@@ -788,7 +796,7 @@ private:
 	void					_findTimingTest(bool useDebugCsv);				///< Shared body of the two find timing tests
 	bool					_checkDoSyncFake();
 	static bool				_writeTextFile(const QString & path, const QByteArray & contents);
-	QSignalSpy			*	_newMainWindowWithExitSpy(MainWindow *& mw);
+	QSignalSpy			*	_newMainWindowWithExitSpy(MainWindow *& mw, bool batchRun = true);
 	static QString			_writeUpgradeTestModule(const QString & moduleName, const QByteArray & upgradesQml);
 	static bool				_batchErrorsAreOnlyMissingModules(MainWindow * mw);
 	QQuickItem			*	_findQuickItemByName(const QString & objectName);

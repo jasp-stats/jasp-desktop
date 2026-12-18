@@ -27,11 +27,14 @@ void DataSetSyncer::startFileSyncing(const QString & filePath)
 
 	QString absPath = fi.absoluteFilePath();
 
+	//Captured before any (re)stamping below: it is the timestamp the dataset was last synced from,
+	//and the catch-up guards further down compare the file's mtime against exactly that.
+	const qint64 previousTimestamp = _dataSet->dataFileTimestamp();
+
 	if(_fileWatcher && _fileWatcher->files().contains(absPath))
 	{
 		//The watcher can still be in place while the synching itself was turned off (a manual edit does
 		//exactly that, see DataSet::setManualEdits), so turn it back on instead of doing nothing.
-		const long previousTimestamp = _dataSet->dataFileTimestamp();
 		_dataSet->setDataFile(absPath.toStdString(), fi.lastModified().toSecsSinceEpoch());
 		_dataSet->setDataFileSynch(true);
 
@@ -55,6 +58,14 @@ void DataSetSyncer::startFileSyncing(const QString & filePath)
 	_fileWatcher->addPath(absPath);
 	_dataSet->setDataFile(absPath.toStdString(), fi.lastModified().toSecsSinceEpoch());
 	_dataSet->setDataFileSynch(true);
+
+	//Same catch-up as the already-watched branch above: while nobody was watching (JASP was closed, or
+	//the synching was switched off) the file may have changed, and then the dataset is stale and the
+	//file leads. Only an actually newer mtime may trigger the re-import, though: callers that know the
+	//data matches the file as it is right now (a fresh import, a generated data file) have already
+	//stamped the current mtime, so for them this is a no-op.
+	if(fi.lastModified().toSecsSinceEpoch() > previousTimestamp)
+		doSync();
 }
 
 void DataSetSyncer::stopFileSyncing(bool isExit)

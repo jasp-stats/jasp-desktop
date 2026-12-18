@@ -355,17 +355,12 @@ void FileMenu::finalizeFileEvent()
 				//Bookkeeping: remember which data file belongs to this workspace. Only a plain data-file
 				//open *starts* the synching (opening the file is the request for it); for a jasp open the
 				//saved dataFileSynch flag rules - a workspace saved with hand edits must come back with
-				//the synching off, and the re-arm for a saved synching workspace happens in the block
-				//below and in MainWindow::fileEventRequestFinalize. A save must leave the synching
-				//exactly as the user left it.
+				//the synching off, and a save must leave the synching exactly as the user left it. The
+				//re-arm for a saved synching workspace is deliberately NOT done here: startFileSyncing
+				//stamps the file's current mtime, which would erase the "the csv changed while JASP was
+				//closed" signal before MainWindow::fileEventRequestFinalize (called below) can compare
+				//against the saved timestamp and offer to reload it.
 				setCurrentDataFile(datafile, event->operation() == FileEvent::FileOpen && event->type() != Utils::FileType::jasp);
-				if	(	event->operation() == FileEvent::FileOpen
-					&& !event->isReadOnly()
-					&&	event->type() == Utils::FileType::jasp
-					&& !DataSetPackage::pkg()->isReadOnlyFile()
-					&&	DataSetPackage::pkg()->dataSet()->dataFileSynch()
-				)
-					DataSetPackage::pkg()->dataSet()->syncer().startFileSyncing(datafile);
 			}
 
 			QFileInfo info(event->path());

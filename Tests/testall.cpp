@@ -66,6 +66,10 @@
 #include <limits>
 #include <random>
 #include <QElapsedTimer>
+#include <QApplication>
+#include <QMessageBox>
+#include <QAbstractButton>
+#include <QLocale>
 #include "data/asyncloader.h"
 #include "data/fileevent.h"
 #include "utils.h"
@@ -2519,7 +2523,10 @@ void TestAll::testSyncerFileChangeEmitsSignal()
 	f.write("x,y\n1,2\n");
 	f.close();
 
-	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), 0);
+	//Stamp the file's current mtime (not 0): arming the watcher catches up on an actually newer
+	//file, and this test wants the arm itself to be quiet - the syncRequired it pins is the one
+	//from the file change *while watching*.
+	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), QFileInfo(testFilePath).lastModified().toSecsSinceEpoch());
 
 	syncer.startFileSyncing(testFilePath);
 	QVERIFY(syncer.isFileSyncing());
@@ -2783,7 +2790,9 @@ void TestAll::testSyncerRetriesFileChangeMissedDuringSync()
 	f.write("x,y\n1,2\n");
 	f.close();
 
-	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), 0);
+	//Stamp the file's current mtime (not 0) so arming the watcher does not itself catch up and hold
+	//the sync guard: this test drives the missed-change replay deterministically via fileChanged.
+	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), QFileInfo(testFilePath).lastModified().toSecsSinceEpoch());
 
 	syncer.startFileSyncing(testFilePath);
 	QVERIFY(syncer.isFileSyncing());
@@ -3154,6 +3163,11 @@ void TestAll::testStartFileSyncingDirectlyAlsoClearsManualEdits()
 	const QString csvPath = tempDir.filePath("regen.csv");
 	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n"));
 
+	//Stamp the csv's current mtime (the direct importer leaves the dataset's timestamp at 0):
+	//arming the watcher then does not itself catch up and hold the sync guard, so the re-import
+	//spy below really pins the already-watched branch's catch-up guard.
+	ds->setDataFileAndTimeStamp(csvPath.toStdString(), QFileInfo(csvPath).lastModified().toSecsSinceEpoch());
+
 	ds->syncer().startFileSyncing(csvPath);
 	QVERIFY(_pkg->synchingExternally());
 
@@ -3168,10 +3182,15 @@ void TestAll::testStartFileSyncingDirectlyAlsoClearsManualEdits()
 	//FileMenu::setCurrentDataFile does when a generated data file lands (and FileMenu::
 	//setDataFileWatcher(true) on the way back). A stale flag would block the next edit from switching
 	//the synching off again: DataSet::setManualEdits(true) would see no change and return early.
+	//Re-arming an already-watched file must also not re-import it: the file did not change since the
+	//last sync, and a re-import here throws away manual edits (DataSetSyncer::startFileSyncing only
+	//catches up on an actually newer mtime, same guard as fileChanged).
+	QSignalSpy reimports(ds, &DataSet::syncRequired);
 	ds->syncer().startFileSyncing(csvPath);
 
 	QVERIFY(_pkg->synchingExternally());
 	QVERIFY(!_pkg->manualEdits());
+	QCOMPARE(reimports.count(), 0);
 
 	//...so a next hand edit must again switch the synching off, instead of leaving it on while the
 	//data diverges from the file that the watcher will then sync over.
@@ -3215,117 +3234,6 @@ void TestAll::testSynchingExternallyRequiresWatcher()
 	QVERIFY(!_pkg->synchingExternally());
 }
 
-void TestAll::testManualEditsSurviveSaveAndReload()
-{
-	//The reported flow: open a csv, edit a cell (which switches the external synching off), save as
-	//.jasp, close, reopen the .jasp. The round trip must preserve exactly what was saved: the
-	//synching-off and the hand edit. It used to come back with the synching forced on (FileMenu::
-	//setCurrentDataFile re-arms it on *every* save and open, ignoring the saved flag) and with the
-	//edit reverted by an immediate re-import of the csv (the second startFileSyncing hits the
-	//already-watched branch of DataSetSyncer::startFileSyncing, which doSync()ed without checking
-	//whether the file had actually changed).
-
-	//The files must live outside the session dir: the MainWindow teardown below removes it (and
-	//everything in it), and the saved .jasp has to survive into session 2.
-	QTemporaryDir tempDir;
-	QVERIFY(tempDir.isValid());
-	const QString	csvPath		= tempDir.filePath("manual.csv"),
-					jaspPath	= tempDir.filePath("manual.jasp");
-	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n3,4\n"));
-	QVERIFY(!QFileInfo::exists(jaspPath));
-
-	//Like _newMainWindowWithExitSpy, but NOT batch: batch mode force-disables the synching on every
-	//open (MainWindow::fileEventRequestFinalize), which is not the flow under test here.
-	auto newNonBatchMainWindow = [](MainWindow *& mw)
-	{
-		TempFiles::init(ProcessInfo::currentPID());
-		qputenv("JASP_TEST_BACKENDLESS", "1");
-		delete PreferencesModel::prefs();
-		QCoreApplication::setApplicationName("JASPTest"); //so checkForUpdates() stays out of the way
-		mw = new MainWindow(nullptr, false);
-		DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
-	};
-
-	//--- Session 1: open the csv, edit, save -----------------------------------------------
-	MainWindow * mw = nullptr;
-	newNonBatchMainWindow(mw);
-
-	mw->_resultsJsInterface->setResultsLoaded(true);
-	mw->open(csvPath);
-
-	DataSet * ds = nullptr;
-	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
-	//The synching is armed by FileMenu::finalizeFileEvent, which runs after the import itself:
-	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000);
-	QVERIFY(DataSetPackage::pkg()->synchingExternally()); //a csv import starts out synched with its file
-
-	QVERIFY(ds->setData(ds->index(0, 0), QVariant("99"), int(dataPkgRoles::value)));
-	QVERIFY(DataSetPackage::pkg()->manualEdits());
-	QVERIFY(!DataSetPackage::pkg()->synchingExternally()); //the hand edit switched the synching off
-
-	FileEvent * saveEvent = new FileEvent(mw, FileEvent::FileSave);
-	QVERIFY(saveEvent->setPath(jaspPath));
-	QSignalSpy saveSpy(saveEvent, &FileEvent::completed);
-	saveEvent->starts();
-	QTRY_COMPARE_WITH_TIMEOUT(saveSpy.count(), 1, 30000);
-	QVERIFY(saveEvent->isSuccessful());
-
-	//Let the queued finalizeFileEvent run: in the real app the event loop keeps spinning after a
-	//save, and its setCurrentDataFile used to force the synching back on right there.
-	QTest::qWait(1000);
-
-	//Saving must not switch the synching back on behind the user's back:
-	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
-
-	delete mw; //the teardown removes the session dir (and its database)
-	TempFiles::init(ProcessInfo::currentPID());
-
-	//--- Session 2: reopen the saved .jasp ---------------------------------------------------
-	mw = nullptr;
-	newNonBatchMainWindow(mw);
-
-	mw->_resultsJsInterface->setResultsLoaded(true);
-	mw->open(jaspPath);
-
-	ds = nullptr;
-	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
-
-	//And the hand edit must still be there. The (buggy) re-import rode an async sync, so give it
-	//every chance to land before concluding the value survived: this must keep holding.
-	for (int i = 0; i < 20; i++)
-	{
-		QCOMPARE(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99"));
-		QTest::qWait(100);
-	}
-
-	//The saved state said synching-off; reopening must not silently re-enable it:
-	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
-
-	delete mw;
-	TempFiles::init(ProcessInfo::currentPID());
-
-	//--- Session 3: the csv changed while the file was closed --------------------------------
-	//Even when the data file changed on disk in the meantime, reopening a workspace that was saved
-	//with hand edits must keep the synching off and keep the edits: the saved state rules, exactly
-	//like DataSetSyncer::fileChanged honours a switched-off synching.
-	QVERIFY(_writeTextFile(csvPath, "a,b\n7,8\n3,4\n"));
-
-	mw = nullptr;
-	newNonBatchMainWindow(mw);
-
-	mw->_resultsJsInterface->setResultsLoaded(true);
-	mw->open(jaspPath);
-
-	ds = nullptr;
-	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
-
-	//The hand edit still leads, and no re-import replaced it with the csv's new "7":
-	QCOMPARE(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99"));
-	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
-
-	delete mw;
-	TempFiles::init(ProcessInfo::currentPID());
-}
 
 void TestAll::testUndoChangedSurvivesWorkspaceRecreation()
 {
@@ -12485,7 +12393,7 @@ bool TestAll::_batchErrorsAreOnlyMissingModules(MainWindow * mw)
 //Constructs a full MainWindow the way the command line sees it and detaches exitSignal from
 //QApplication::exit (which the constructor wires up and which would quit the test event loop),
 //returning a spy on the signal instead. The spy is parented to nothing; delete it after use.
-QSignalSpy * TestAll::_newMainWindowWithExitSpy(MainWindow *& mw)
+QSignalSpy * TestAll::_newMainWindowWithExitSpy(MainWindow *& mw, bool batchRun)
 {
 	//A previous MainWindow teardown took the whole session directory (and its database) with it,
 	//while MainWindow wants to create its own DatabaseInterface in there again.
@@ -12505,10 +12413,12 @@ QSignalSpy * TestAll::_newMainWindowWithExitSpy(MainWindow *& mw)
 
 	try
 	{
-		//In batch mode, because that is what the command-line chain under test is: since #6318 the
-		//chain ends in finishBatchRun(), which returns right away when the window was not started
-		//for a batch, so without this nothing ever exits.
-		mw = new MainWindow(nullptr, true);
+		//In batch mode (the default), because that is what the command-line chain under test is:
+		//since #6318 the chain ends in finishBatchRun(), which returns right away when the window
+		//was not started for a batch, so without this nothing ever exits. The non-batch flavour is
+		//for tests that drive the interactive flow, where batch mode would force-disables the
+		//external synching on every open (MainWindow::fileEventRequestFinalize).
+		mw = new MainWindow(nullptr, batchRun);
 	}
 	catch(const std::exception & e)
 	{
@@ -12662,6 +12572,265 @@ void TestAll::testCliSyncExportWaitsForAnalysesToSettle()
 
 	//The MainWindow teardown took the session directory (and its database) with it; following tests
 	//still expect it to exist.
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+void TestAll::testManualEditsSurviveSaveAndReload()
+{
+	//The reported flow: open a csv, edit a cell (which switches the external synching off), save as
+	//.jasp, close, reopen the .jasp. The round trip must preserve exactly what was saved: the
+	//synching-off and the hand edit. It used to come back with the synching forced on (FileMenu::
+	//setCurrentDataFile re-arms it on *every* save and open, ignoring the saved flag) and with the
+	//edit reverted by an immediate re-import of the csv (the re-arm hit DataSetSyncer::
+	//startFileSyncing, which doSync()ed without checking whether the file had actually changed).
+
+	//The files must live outside the session dir: the MainWindow teardown below removes it (and
+	//everything in it), and the saved .jasp has to survive into session 2.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	csvPath		= tempDir.filePath("manual.csv"),
+					jaspPath	= tempDir.filePath("manual.jasp");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n3,4\n"));
+	QVERIFY(!QFileInfo::exists(jaspPath));
+
+	//Whatever happens below (a failed QVERIFY included), the test must hand the suite back the
+	//state it found: its MainWindow teardowns destroy their PreferencesModel, and later
+	//AnalysisForm-constructing tests would then lazily install a bare PreferencesModelBase that
+	//asserts against the next MainWindow's model (see testReleasedFormatFileUpgradesOnLoad's
+	//tail). And constructing a MainWindow installs the interface-locale hooks process-wide, while
+	//the locale-sensitive tests in this suite run without them (see interfaceLocale's scope guard).
+	const QLocale localeBefore = QLocale();
+	auto restoreSuiteState = qScopeGuard([this, &localeBefore]
+	{
+		delete PreferencesModelBase::preferences();
+		if(!PreferencesModel::prefs())
+			new PreferencesModel(this);
+
+		QLocale::setDefault(localeBefore);
+		ColumnUtils::setCurrentQLocaleId("C");
+		ColumnUtils::setDecimalPoint(".");
+		ColumnUtils::setAlternativeDoubleToString(nullptr, nullptr);
+		ColumnUtils::setAlternativeDateToString(nullptr);
+		ColumnUtils::setExtraStringToNumber(nullptr, nullptr);
+		ColumnUtils::setExtraStringToDate(nullptr);
+	});
+
+	//Non-batch: batch mode force-disables the synching on every open
+	//(MainWindow::fileEventRequestFinalize), which is not the flow under test here.
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, /*batchRun=*/false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(csvPath);
+
+	DataSet * ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+	//The synching is armed by FileMenu::finalizeFileEvent, which runs after the import itself:
+	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000);
+
+	QVERIFY(ds->setData(ds->index(0, 0), QVariant("99"), int(dataPkgRoles::value)));
+	QVERIFY(DataSetPackage::pkg()->manualEdits());
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally()); //the hand edit switched the synching off
+
+	FileEvent * saveEvent = new FileEvent(mw, FileEvent::FileSave);
+	QVERIFY(saveEvent->setPath(jaspPath));
+	QSignalSpy saveSpy(saveEvent, &FileEvent::completed);
+	saveEvent->starts();
+	QTRY_COMPARE_WITH_TIMEOUT(saveSpy.count(), 1, 30000);
+	QVERIFY(saveEvent->isSuccessful());
+
+	//Let the queued finalizeFileEvent run: in the real app the event loop keeps spinning after a
+	//save, and its setCurrentDataFile used to force the synching back on right there.
+	QTest::qWait(1000);
+
+	//Saving must not switch the synching back on behind the user's back:
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw; //the teardown removes the session dir (and its database)
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 2: reopen the saved .jasp ---------------------------------------------------
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+
+	//And the hand edit must still be there. The (buggy) re-import rode an async sync, so give it
+	//every chance to land before concluding the value survived: this must keep holding.
+	for (int i = 0; i < 20; i++)
+	{
+		QCOMPARE(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99"));
+		QTest::qWait(100);
+	}
+
+	//The saved state said synching-off; reopening must not silently re-enable it:
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 3: the csv changed while the file was closed --------------------------------
+	//Even when the data file changed on disk in the meantime, reopening a workspace that was saved
+	//with hand edits must keep the synching off and keep the edits: the saved state rules, exactly
+	//like DataSetSyncer::fileChanged honours a switched-off synching.
+	QVERIFY(_writeTextFile(csvPath, "a,b\n7,8\n3,4\n"));
+
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+
+	//The hand edit still leads, and no re-import replaced it with the csv's new "7":
+	QCOMPARE(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99"));
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+void TestAll::testSavedSynchingReopensWithoutReimport()
+{
+	//The complement of testManualEditsSurviveSaveAndReload: a workspace saved with the synching ON
+	//must come back synched, with the watcher re-armed, but WITHOUT re-importing the (unchanged)
+	//data file. The re-arm used to run twice (FileMenu and MainWindow) and the second call hit
+	//DataSetSyncer::startFileSyncing's already-watched branch, which doSync()ed unconditionally.
+	//And when the data file DID change while JASP was closed, reopening must offer to reload it
+	//(the "Datafile changed" prompt) instead of silently swallowing the change: the re-arm used to
+	//stamp the file's current mtime over the saved timestamp before that comparison could run.
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	csvPath		= tempDir.filePath("synched.csv"),
+					jaspPath	= tempDir.filePath("synched.jasp");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n3,4\n"));
+	QVERIFY(!QFileInfo::exists(jaspPath));
+
+	//Same suite-state reasoning as in testManualEditsSurviveSaveAndReload:
+	const QLocale localeBefore = QLocale();
+	auto restoreSuiteState = qScopeGuard([this, &localeBefore]
+	{
+		delete PreferencesModelBase::preferences();
+		if(!PreferencesModel::prefs())
+			new PreferencesModel(this);
+
+		QLocale::setDefault(localeBefore);
+		ColumnUtils::setCurrentQLocaleId("C");
+		ColumnUtils::setDecimalPoint(".");
+		ColumnUtils::setAlternativeDoubleToString(nullptr, nullptr);
+		ColumnUtils::setAlternativeDateToString(nullptr);
+		ColumnUtils::setExtraStringToNumber(nullptr, nullptr);
+		ColumnUtils::setExtraStringToDate(nullptr);
+	});
+
+	//--- Session 1: open the csv, save -------------------------------------------------------
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(csvPath);
+
+	DataSet * ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000);
+
+	FileEvent * saveEvent = new FileEvent(mw, FileEvent::FileSave);
+	QVERIFY(saveEvent->setPath(jaspPath));
+	QSignalSpy saveSpy(saveEvent, &FileEvent::completed);
+	saveEvent->starts();
+	QTRY_COMPARE_WITH_TIMEOUT(saveSpy.count(), 1, 30000);
+	QVERIFY(saveEvent->isSuccessful());
+	QTest::qWait(1000); //let the queued finalizeFileEvent run
+
+	QVERIFY(DataSetPackage::pkg()->synchingExternally()); //no hand edits: saving keeps the synching on
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 2: reopen, csv unchanged ----------------------------------------------------
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	//Every re-import of the data file reports through the loader's syncCompleted (FileSyncData
+	//events), so this spy sees any churn during the open:
+	QSignalSpy reimports(mw->_loader, &AsyncLoader::syncCompleted);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000); //still synched
+
+	//The csv did not change since the save, so nothing may have been re-imported during the open:
+	QCOMPARE(reimports.count(), 0);
+
+	//Positive control: the watcher really is armed - changing the csv re-imports it.
+	QVERIFY(_writeTextFile(csvPath, "a,b\n9,8\n3,4\n"));
+	QTRY_COMPARE_WITH_TIMEOUT(reimports.count(), 1, 30000);
+	QTRY_COMPARE_WITH_TIMEOUT(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("9"), 30000);
+
+	//Save the re-imported state, so session 3 reopens a workspace whose timestamp matches the csv:
+	FileEvent * resaveEvent = new FileEvent(mw, FileEvent::FileSave);
+	QVERIFY(resaveEvent->setPath(jaspPath));
+	QSignalSpy resaveSpy(resaveEvent, &FileEvent::completed);
+	resaveEvent->starts();
+	QTRY_COMPARE_WITH_TIMEOUT(resaveSpy.count(), 1, 30000);
+	QVERIFY(resaveEvent->isSuccessful());
+	QTest::qWait(1000);
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 3: reopen, csv changed while closed ------------------------------------------
+	//The saved state has the synching on and the csv is newer: reopening must offer to reload it.
+	//That offer is the modal "Datafile changed" dialog, which nothing in a test answers - so this
+	//test answers it itself (Yes: reload), which also exercises the full catch-up path.
+	QVERIFY(_writeTextFile(csvPath, "a,b\n7,6\n3,4\n"));
+
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	QSignalSpy reimports3(mw->_loader, &AsyncLoader::syncCompleted);
+
+	//The auto-answerer must fire inside the dialog's own modal event loop, hence an app-wide timer.
+	//showYesNo() builds its Yes-button with addButton(text, role) - not a standard button, so
+	//button(QMessageBox::Yes) would be null - but it does set the default button: click that.
+	QTimer autoAnswer;
+	connect(&autoAnswer, &QTimer::timeout, mw, []()
+	{
+		if(QWidget * active = QApplication::activeModalWidget())
+			if(QMessageBox * box = qobject_cast<QMessageBox*>(active))
+				if(QAbstractButton * answer = box->defaultButton())
+					answer->click();
+	});
+	autoAnswer.start(100);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+
+	//The catch-up asked (via the auto-answered prompt) and re-imported the newer csv:
+	QTRY_COMPARE_WITH_TIMEOUT(reimports3.count(), 1, 30000);
+	QTRY_COMPARE_WITH_TIMEOUT(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("7"), 30000);
+	QVERIFY(DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw;
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
