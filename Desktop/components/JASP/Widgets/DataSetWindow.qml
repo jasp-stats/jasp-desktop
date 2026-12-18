@@ -1295,17 +1295,6 @@ component ColumnSelectList: ColumnLayout
 
 	// outward-reference support for the dataset R code. The input-filter DropDown above is THE
 	// fallback encoder selection for bare names in this editor (the "input filter" row): the
-	// picker's context is that selected input filter's id - the same filter the run reads the
-	// input slice through (EngineSync::computeDataSet -> engine resolves defaultInputFilterId)
-	// - so its own-dataset columns come out of the picker as the bare names that resolve at
-	// run time. This is a plain dataset rCode context (no compute filter of its own). The
-	// validator is debounced and read-only: it warns, it never triggers a run.
-	JaspControls.QualifiedColumnValidator
-	{
-		id:			refValidator
-		workspace:	workspace
-		target:		codeEdit
-	}
 
 	JaspControls.QualifiedColumnPicker
 	{

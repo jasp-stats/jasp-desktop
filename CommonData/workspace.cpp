@@ -2,6 +2,7 @@
 #include <QSet>
 #include <functional>
 #include "workspace.h"
+#include "columnencoder.h"
 #include "qutils.h"
 #include "log.h"
 #include "undostack.h"
@@ -449,6 +450,21 @@ Filter *Workspace::filterById(int id)
 	return nullptr;
 }
 
+Filter *Workspace::filterByIdLive(int id) const
+{
+	//The DISPLAY-side twin of filterById, deliberately WITHOUT the db materialisation: it only
+	//answers with filters that are live objects right now. The constructor's palette, context
+	//resolution and tooltips run on every rebuild/hover - letting them attach a stored filter
+	//of another dataset (loadStoredFilter -> dbLoad) would make a browsing surface mutate real
+	//datasets. Materialisation stays the business of the run-time paths (the engine's request
+	//handling and referencedFilterIdsInCode), which keep using filterById.
+	for(auto & idDataSet : _dataSets)
+		if(idDataSet.second->filter(id))
+			return idDataSet.second->filter(id);
+
+	return nullptr;
+}
+
 Column *Workspace::shownColumn() const
 {
 	return shownDataSet() ? shownDataSet()->shownColumn() : nullptr;
@@ -858,380 +874,204 @@ bool Workspace::resolveDataSetSelectionValue(const QString &optionName, const Js
 // (the parse/render surface mirrors the selection surface above: human strings,
 // exact resolution against the live workspace, typed rejections with ready-to-show messages.)
 
-//The accepted type-segment spellings are THE columnType names (case-insensitive, canonical on
-//output), built from the enum's own map so the grammar can never drift from it.
-static bool columnTypeFromSurfaceName(const QString & raw, columnType & out)
+
+
+
+
+
+std::vector<WorkspaceChainReference> Workspace::referenceChainCatalog(int contextFilterId)
 {
-	static const std::map<QString, columnType> spellings = []()
+	//The context: the dataset the selected filter belongs with. Its short-form chains
+	//("DS.Col") resolve through the CONTEXT filter - the filter the editor's dropdown
+	//selected (a computed column's compute filter, a computed dataset's input filter) - not
+	//through the dataset's default filter. Other datasets fall back to their default filter.
+	Filter * contextFilter = contextFilterId >= 0 ? filterById(contextFilterId) : nullptr;
+	DataSet * contextDataSet = contextFilter && contextFilter->data() ? contextFilter->data() : nullptr;
+	//THE catalog of the extended bare-name grammar. Everything is matched by the ColumnEncoder
+	//scan as whole keys (longest first, boundary-checked), so the only ambiguity left is
+	//deliberate and documented: a real column's chain always wins over the pseudo chains
+	//(".logical" mask, "Row" row numbers) with the same text, and the caller's own bare names
+	//overlay the catalog last (the own namespace is the primary one).
+	std::vector<WorkspaceChainReference> out;
+	std::map<std::string, bool> claimed;	//chain -> a column chain already claimed it
+
+	const auto emitRef = [&out, &claimed](WorkspaceChainReference ref)
 	{
-		std::map<QString, columnType> map;
-		for(const auto & idName : columnTypeToStringMap())
-			map.emplace(QString::fromStdString(idName.second).toLower(), columnType(idName.first));
-		return map;
-	}();
+		if(claimed.count(ref.chain))
+			return;	//columns win: a real column's chain suppresses the pseudo chain with the same text
+		claimed[ref.chain] = true;
+		out.push_back(std::move(ref));
+	};
 
-	const auto it = spellings.find(raw.toLower());
+	//Filter-name uniqueness across all loaded datasets (the short "F.Col" form's rule). The
+	//default filters all share the internal DEFAULT_FILTER name, so they never pass this.
+	std::map<std::string, int> filterNameCount;
+	for(const auto & idData : _dataSets)
+		for(const Filter * f : idData.second->filters())
+			filterNameCount[f->name()]++;
 
-	if(it == spellings.end())
-		return false;
-
-	out = it->second;
-	return true;
-}
-
-static QStringList columnTypeSurfaceSpellings()
-{
-	QStringList spellings;
-	for(const auto & idName : columnTypeToStringMap())
-		spellings.push_back(QString::fromStdString(idName.second));
-	return spellings;
-}
-
-QString QualifiedColumnRef::escapeSegment(const QString & raw)
-{
-	QString escaped;
-	escaped.reserve(raw.size());
-
-	for(const QChar & c : raw)
+	for(const auto & idData : _dataSets)
 	{
-		if(c == '"' || c == '\\')
-			escaped += '\\';
-		escaped += c;
+		DataSet * ds = idData.second;
+		if(!ds)
+			continue;
+
+		const QString dsSeg = ds->title();
+
+		for(Filter * f : ds->filters())
+		{
+			const QString fSeg = tq(f->name());
+			ColumnEncoder * view = f->columnEncoder();
+			if(!view)
+				continue;
+
+			//Column chains: "DS.F.Col" (+ the delivered-type variants, exactly the mint's),
+			//plus the default-filter short form "DS.Col" and the unique-filter form "F.Col".
+			const bool isDefault = f == ds->defaultFilter();
+			const bool fUnique = filterNameCount[f->name()] == 1;
+
+			//The short-form chains of the CONTEXT dataset carry the CONTEXT filter's token
+			//and id (the filter the dropdown selected), not the default filter's - the
+			//dropdown is authoritative for its own dataset.
+			const bool dsIsContext = contextDataSet && ds->id() == contextDataSet->id();
+			ColumnEncoder * shortFormView = dsIsContext ? contextFilter->columnEncoder() : view;
+			const int shortFormFilterId = dsIsContext ? contextFilterId : f->id();
+
+			for(const Column * col : ds->columns())
+			{
+				//A just-churned name may not be minted in this view yet (the rename lands in
+				//the mint on the next refresh): no chain for it - the reference it belonged to
+				//stops resolving, which is the invalidation the editors surface.
+				if(!view->shouldEncode(col->name()))
+					continue;
+
+				const QString colSeg = col->nameQ();
+				const std::string token = view->encode(col->name());
+
+				const auto emitColumn = [&](const QString & chainText, columnType requested)
+				{
+					WorkspaceChainReference ref;
+					ref.chain		= fq(chainText);
+					ref.token		= token;
+					ref.dataSetId	= ds->id();
+					ref.filterId	= f->id();
+					ref.columnName	= col->name();
+					ref.type		= requested;
+					ref.kind		= WorkspaceChainReference::Kind::column;
+					emitRef(std::move(ref));
+				};
+
+				emitColumn(dsSeg + "." + fSeg + "." + colSeg, col->type());
+
+				for(columnType variant : ColumnEncoder::_typedVariants)
+					emitColumn(dsSeg + "." + fSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+
+				if(isDefault)
+				{
+					const std::string shortToken = shortFormView->encode(col->name());
+
+					const auto emitShort = [&](const QString & chainText, columnType requested)
+					{
+						WorkspaceChainReference ref;
+						ref.chain		= fq(chainText);
+						ref.token		= shortToken;
+						ref.dataSetId	= ds->id();
+						ref.filterId	= shortFormFilterId;
+						ref.columnName	= col->name();
+						ref.type		= requested;
+						ref.kind		= WorkspaceChainReference::Kind::column;
+						emitRef(std::move(ref));
+					};
+
+					emitShort(dsSeg + "." + colSeg, col->type());
+					for(columnType variant : ColumnEncoder::_typedVariants)
+						emitShort(dsSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+				}
+
+				if(fUnique)
+				{
+					emitColumn(fSeg + "." + colSeg, col->type());
+					for(columnType variant : ColumnEncoder::_typedVariants)
+						emitColumn(fSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+				}
+			}
+
+			//The filter-as-data mask ("logical" like the other type suffixes) and the Row
+			//row-numbers pseudo-column. Columns win: emit() suppresses these when a real
+			//column's chain claimed the same text.
+			const auto emitMask = [&](const QString & chainText)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(chainText);
+				ref.token		= ColumnEncoder::filterVectorToken(ds->id(), f->id());
+				ref.dataSetId	= ds->id();
+				ref.filterId	= f->id();
+				ref.kind		= WorkspaceChainReference::Kind::mask;
+				emitRef(std::move(ref));
+			};
+
+			emitMask(dsSeg + "." + fSeg + ".logical");
+			if(isDefault)
+			{
+				//The context dataset's short-form mask rides the CONTEXT filter - the
+				//circularity guard in prepare still rejects self-references through it.
+				WorkspaceChainReference ref;
+				ref.chain		= fq(dsSeg + ".logical");
+				ref.token		= ColumnEncoder::filterVectorToken(ds->id(), shortFormFilterId);
+				ref.dataSetId	= ds->id();
+				ref.filterId	= shortFormFilterId;
+				ref.kind		= WorkspaceChainReference::Kind::mask;
+				emitRef(std::move(ref));
+			}
+			if(fUnique)
+				emitMask(fSeg + ".logical");
+
+			const auto emitRow = [&](const QString & chainText)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(chainText);
+				ref.token		= ColumnEncoder::rowNumbersToken(ds->id(), f->id());
+				ref.dataSetId	= ds->id();
+				ref.filterId	= f->id();
+				ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+				emitRef(std::move(ref));
+			};
+
+			emitRow(dsSeg + "." + fSeg + ".Row");
+			if(isDefault)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(dsSeg + ".Row");
+				ref.token		= ColumnEncoder::rowNumbersToken(ds->id(), shortFormFilterId);
+				ref.dataSetId	= ds->id();
+				ref.filterId	= shortFormFilterId;
+				ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+				emitRef(std::move(ref));
+			}
+			if(fUnique)
+				emitRow(fSeg + ".Row");
+		}
+
+		//The context slice's bare "Row": the 1-based row numbers of the rows the selected
+		//filter delivers. Only with a context (a foreign dataset has no bare Row).
+		if(contextFilter)
+		{
+			WorkspaceChainReference ref;
+			ref.chain		= "Row";
+			ref.token		= ColumnEncoder::rowNumbersToken(contextDataSet->id(), contextFilterId);
+			ref.dataSetId	= contextDataSet->id();
+			ref.filterId	= contextFilterId;
+			ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+			emitRef(std::move(ref));
+		}
 	}
-
-	return escaped;
-}
-
-QString QualifiedColumnRef::render() const
-{
-	QStringList parts;
-
-	if(!dataSetName.isEmpty())
-		parts.push_back(dataSetName);
-	if(!filterName.isEmpty())
-		parts.push_back(filterName);
-	parts.push_back(columnName); //always present
-
-	QString out;
-
-	for(const QString & part : parts)
-	{
-		if(!out.isEmpty())
-			out += '.';
-		out += '"' + escapeSegment(part) + '"';
-	}
-
-	if(!typeName.isEmpty())
-		out += "(\"" + escapeSegment(typeName) + "\")";
 
 	return out;
 }
 
-bool QualifiedColumnRef::parse(const QString & text, QualifiedColumnRef & out, QString & error)
-{
-	out		= QualifiedColumnRef();
-	error.clear();
 
-	int			pos		= 0;
-	const int	size	= text.size();
 
-	auto skipSpaces = [&pos, &text, size]()
-	{
-		while(pos < size && text[pos].isSpace())
-			++pos;
-	};
 
-	//One quoted segment; `pos` sits on the opening quote. Exactly two escapes exist (" and
-	//\); a backslash before anything else is rejected, which keeps parse(render(x)) == x and
-	//leaves no ambiguity about what a backslash inside a name means.
-	auto parseQuotedSegment = [&](QString & value) -> bool
-	{
-		++pos; //opening quote
-
-		while(pos < size)
-		{
-			const QChar c = text[pos];
-
-			if(c == '\\')
-			{
-				if(pos + 1 >= size)
-				{
-					error = "a trailing backslash at the end of the reference is not a complete escape";
-					return false;
-				}
-
-				const QChar escaped = text[pos + 1];
-
-				if(escaped != '"' && escaped != '\\')
-				{
-					error = "invalid escape '\\" + QString(escaped) + "' in a quoted segment (only \\\" and \\\\ exist)";
-					return false;
-				}
-
-				value += escaped;
-				pos += 2;
-			}
-			else if(c == '"')
-			{
-				++pos; //closing quote
-				return true;
-			}
-			else
-			{
-				value += c;
-				++pos;
-			}
-		}
-
-		error = "unterminated quoted segment (missing closing '\"')";
-		return false;
-	};
-
-	skipSpaces();
-
-	if(pos >= size)
-	{
-		error = "The column reference is empty";
-		return false;
-	}
-
-	if(text[pos] != '"')
-	{
-		//The bare production: the whole (trimmed) text is the unqualified column name. Dots
-		//are never split here - bare handling is the callers' context fallback.
-		out.columnName = text.trimmed();
-		return true;
-	}
-
-	QStringList segments;
-	QString		typeSegment;
-
-	QString segment;
-	if(!parseQuotedSegment(segment))
-		return false;
-	segments.push_back(segment);
-
-	for(;;)
-	{
-		skipSpaces();
-
-		if(pos >= size)
-			break;
-
-		if(text[pos] == '.')
-		{
-			++pos;
-			skipSpaces();
-
-			if(pos >= size || text[pos] != '"')
-			{
-				error = "expected a quoted segment after '.'";
-				return false;
-			}
-
-			if(segments.size() >= 3)
-			{
-				error = "a column reference has at most three segments: \"Dataset\".\"Filter\".\"Column\"";
-				return false;
-			}
-
-			segment.clear();
-			if(!parseQuotedSegment(segment))
-				return false;
-			segments.push_back(segment);
-		}
-		else if(text[pos] == '(')
-		{
-			++pos;
-			skipSpaces();
-
-			if(pos >= size || text[pos] != '"')
-			{
-				error = "the type segment must be a quoted column type name, e.g. (\"scale\")";
-				return false;
-			}
-
-			segment.clear();
-			if(!parseQuotedSegment(segment))
-				return false;
-
-			skipSpaces();
-			if(pos >= size || text[pos] != ')')
-			{
-				error = "expected ')' after the type segment";
-				return false;
-			}
-			++pos;
-
-			skipSpaces();
-			if(pos < size)
-			{
-				error = "unexpected text after the type segment: '" + text.mid(pos) + "'";
-				return false;
-			}
-
-			typeSegment = segment;
-			break;
-		}
-		else
-		{
-			error = "unexpected character '" + QString(text[pos]) + "' after a segment: expected '.', '(\"Type\")' or the end of the reference";
-			return false;
-		}
-	}
-
-	if(!typeSegment.isEmpty())
-	{
-		columnType parsed = columnType::unknown;
-
-		if(!columnTypeFromSurfaceName(typeSegment, parsed))
-		{
-			error = "unknown column type \"" + typeSegment + "\" (known: " + columnTypeSurfaceSpellings().join(", ") + ")";
-			return false;
-		}
-
-		out.typeName = tq(columnTypeToString(parsed)); //canonical spelling
-	}
-
-	if(segments.size() == 1)
-	{
-		//A quoted bare reference: still unqualified (the quotes change nothing about context).
-		out.columnName = segments[0];
-		return true;
-	}
-
-	out.dataSetName	= segments[0];
-	out.columnName	= segments.back();
-
-	if(segments.size() == 3)
-		out.filterName = segments[1];
-
-	return true;
-}
-
-QualifiedRefError Workspace::resolveQualifiedColumnRef(const QualifiedColumnRef & ref, ResolvedQualifiedColumn & out, QString & error) const
-{
-	out		= ResolvedQualifiedColumn();
-	error.clear();
-
-	if(ref.isBare())
-	{
-		error = "The column reference '" + ref.columnName + "' is unqualified: a bare name resolves through its context (the filter's own dataset, the selected input filter or the analysis host), not through the workspace";
-		return QualifiedRefError::unqualifiedReference;
-	}
-
-	DataSet * dataSet	= nullptr;
-	Filter	* filter	= nullptr;
-
-	if(!ref.filterName.isEmpty())
-	{
-		//Full form "Dataset"."Filter"."Column": dataset by title, filter by name inside it
-		//(DataSet::filter matches named filters and the default filter by its internal
-		//DEFAULT_FILTER_NAME spelling).
-		dataSet = dataSetByTitle(ref.dataSetName);
-
-		if(!dataSet)
-		{
-			QStringList titles;
-			for(const auto & idData : _dataSets)
-				titles.push_back(idData.second->title());
-			error = "No loaded dataset is titled '" + ref.dataSetName + "' (loaded: " + titles.join(", ") + ")";
-			return QualifiedRefError::unknownDataSet;
-		}
-
-		filter = dataSet->filter(fq(ref.filterName));
-
-		if(!filter)
-		{
-			QStringList filterNames;
-			for(const Filter * f : dataSet->filters())
-				filterNames.push_back(f->nameQ());
-
-			error = "Dataset '" + ref.dataSetName + "' has no filter named '" + ref.filterName + "' (its filters: " + filterNames.join(", ") + ")";
-			return QualifiedRefError::unknownFilterInDataSet;
-		}
-	}
-	else
-	{
-		//Two-segment form "X"."Column": X is a dataset title first (its default filter), and
-		//only when no dataset is titled X is it a filter name - and then only when UNIQUE
-		//across all loaded datasets. No clever fall-through when the title matches:
-		//dataset-title precedence is exact, like the selection surface above.
-		dataSet = dataSetByTitle(ref.dataSetName);
-
-		if(dataSet)
-		{
-			filter = dataSet->defaultFilter();
-
-			if(!filter)
-			{
-				error = "Dataset '" + ref.dataSetName + "' has no default filter (yet)";
-				return QualifiedRefError::unknownFilterInDataSet;
-			}
-		}
-		else
-		{
-			QList<DataSet *> candidates;
-			for(const auto & idData : _dataSets)
-				if(idData.second->filter(fq(ref.dataSetName)))
-					candidates.push_back(idData.second);
-
-			if(candidates.size() > 1)
-			{
-				QStringList titles;
-				for(const DataSet * candidate : candidates)
-					titles.push_back(candidate->title());
-
-				error = "The filter name '" + ref.dataSetName + "' is used in several datasets (" + titles.join(", ") + "): qualify it with the dataset, e.g. \"" + candidates.first()->title() + "\".\"" + ref.dataSetName + "\".\"" + ref.columnName + "\"";
-				return QualifiedRefError::ambiguousFilterName;
-			}
-
-			if(candidates.empty())
-			{
-				QStringList titles;
-				for(const auto & idData : _dataSets)
-					titles.push_back(idData.second->title());
-				error = "'" + ref.dataSetName + "' matches no loaded dataset title and no filter name (loaded datasets: " + titles.join(", ") + ")";
-				return QualifiedRefError::filterNameMatchesNothing;
-			}
-
-			dataSet	= candidates.first();
-			filter	= dataSet->filter(fq(ref.dataSetName));
-		}
-	}
-
-	Column * column = dataSet->column(fq(ref.columnName));
-
-	if(!column)
-	{
-		QStringList columnNames;
-		for(const Column * c : dataSet->columns())
-			columnNames.push_back(tq(c->name()));
-
-		error = "Dataset '" + ref.dataSetName + "' has no column named '" + ref.columnName + "' (its columns: " + columnNames.join(", ") + ")";
-		return QualifiedRefError::unknownColumn;
-	}
-
-	out.dataSetId	= dataSet->id();
-	out.filterId	= filter->id();
-	out.columnName	= fq(ref.columnName);
-	out.type		= column->type();
-
-	if(!ref.typeName.isEmpty())
-	{
-		columnType stamped = columnType::unknown;
-
-		if(!columnTypeFromSurfaceName(ref.typeName, stamped))
-		{
-			error = "Unknown column type \"" + ref.typeName + "\" in the reference";
-			return QualifiedRefError::unknownTypeName;
-		}
-
-		out.type = stamped; //the type segment wins over the lookup
-	}
-
-	return QualifiedRefError::none;
-}
 
 QString Workspace::renderQualifiedColumnRef(int contextFilterId, int filterId, const std::string & columnName, columnType type)
 {
@@ -1259,257 +1099,74 @@ QString Workspace::renderQualifiedColumnRef(int contextFilterId, int filterId, c
 	if(context && context->id() == target->id())
 		return tq(columnName);
 
-	QualifiedColumnRef ref;
-	ref.columnName	= tq(columnName);
-
-	if(type != columnType::unknown)
-		ref.typeName = tq(columnTypeToString(type));
-
 	DataSet * dataSet = target->data();
 
+	//The extended bare-name chain, minimal form: the plain name inside the caller's own
+	//namespace (handled above), "DS.Col" for a default filter, "F.Col" when the filter name
+	//is unique across all loaded datasets, the full "DS.F.Col" otherwise - every emitted
+	//form resolves through the reference catalog by construction.
+	std::string out = columnName;
+
 	if(dataSet->defaultFilter() && dataSet->defaultFilter()->id() == filterId)
+		out = fq(dataSet->title()) + "." + out;			//"DS.Col"
+	else
 	{
-		ref.dataSetName = dataSet->title(); //"DS"."Col" - a default filter needs no filter segment
-		return ref.render();
+		out = target->name() + "." + out;				//"F.Col"
+
+		int matches = 0;
+		for(const auto & idData : _dataSets)
+			if(idData.second->filter(target->name()))
+				++matches;
+
+		if(matches != 1)
+			out = fq(dataSet->title()) + "." + out;		//"DS.F.Col"
 	}
-
-	//"F"."Col" only when the filter name is unique across all loaded datasets - the minimal
-	//form must roundtrip through resolveQualifiedColumnRef, so an ambiguous name is never
-	//emitted (it would not resolve again).
-	int matches = 0;
-	for(const auto & idData : _dataSets)
-		if(idData.second->filter(target->name()))
-			++matches;
-
-	if(matches == 1)
-	{
-		ref.filterName = target->nameQ();
-		return ref.render();
-	}
-
-	ref.dataSetName	= dataSet->title();
-	ref.filterName	= target->nameQ();
-	return ref.render();
-}
-
-QString Workspace::fullQualifiedColumnRef(const QString & dataSetTitle, const QString & filterName, const std::string & columnName, columnType type) const
-{
-	// the constructors' outward emission composes the FULL surface form from
-	//the resolved pieces (see the header). The type segment is the caller's effective type;
-	//it is omitted when unknown (the type segment is optional, and stamping
-	//"unknown" would poison the type-wins rule at run).
-	QualifiedColumnRef ref;
-
-	ref.columnName	= tq(columnName);
 
 	if(type != columnType::unknown)
-		ref.typeName = tq(columnTypeToString(type));
+		out += "." + columnTypeToString(type);
 
-	//Resolve the slice live: a resolvable reference emits its CURRENT title/name (the
-	//resolved objects are the emission's source of truth - never re-parsed text). An
-	//unresolvable dataset title keeps the stored names verbatim: the emitted form then
-	//no longer resolves, and the run fails LOUDLY with the typed unknownDataSet error
-	//instead of silently degrading to a bare name. An
-	//empty stored filter name still means the default filter (the DEFAULT_FILTER
-	//spelling), so the emitted form stays the full form the node meant.
-	DataSet * dataSet = dataSetByTitle(dataSetTitle);
-
-	if(!dataSet)
-	{
-		ref.dataSetName	= dataSetTitle;
-		ref.filterName	= filterName.isEmpty() ? tq(DEFAULT_FILTER_NAME) : filterName;
-		return ref.render();
-	}
-
-	ref.dataSetName = dataSet->title();
-
-	//"" means the dataset's default filter (the v1 constructor nodes carry the dataset
-	//only); a stored filter name is resolved by NAME - the default filter's own name is
-	//the internal DEFAULT_FILTER spelling, which the qualified-reference grammar accepts in the full
-	//form. An unresolvable stored name keeps verbatim (loud unknownFilterInDataSet at run).
-	Filter * filter = filterName.isEmpty() ? dataSet->defaultFilter() : dataSet->filter(fq(filterName));
-
-	ref.filterName = filter ? tq(filter->name()) : filterName;
-
-	return ref.render();
+	return tq(out);
 }
 
-std::vector<QualifiedRefOccurrence> QualifiedColumnRef::scanText(const std::string & code)
-{
-	// the in-code scanner of the surface forms. The grammar is
-	//ASCII-structural (quotes, '.', '(' ')'), so the scan runs on bytes; segment CONTENT may
-	//be any UTF-8 - each candidate's exact byte range is re-parsed by the strict parse()
-	//before it counts, so the scanner and the parser can never disagree about what a
-	//reference is. The grammar's whitespace tolerance is honored between segments.
-	std::vector<QualifiedRefOccurrence> occurrences;
 
-	const size_t size = code.size();
-	size_t pos = 0;
 
-	auto skipSpaces = [&](size_t & p)
-	{
-		while(p < size && (code[p] == ' ' || code[p] == '\t' || code[p] == '\n' || code[p] == '\r'))
-			++p;
-	};
 
-	//Skip one R string literal (either quote style) starting at `p` (code[p] is the opening
-	//quote); returns the position after the closing quote, or `size` when unterminated. An
-	//escaped anything cannot close the literal.
-	auto skipRStringLiteral = [&](size_t p) -> size_t
-	{
-		const char delim = code[p++];
-		while(p < size)
-		{
-			if(code[p] == '\\')		{ p += 2; continue; }
-			if(code[p] == delim)	return p + 1;
-			++p;
-		}
-		return size;
-	};
-
-	while(pos < size)
-	{
-		const char c = code[pos];
-
-		if(c == '#')	//an R comment: nothing inside it is a reference
-		{
-			while(pos < size && code[pos] != '\n')
-				++pos;
-			continue;
-		}
-
-		if(c != '"' && c != '\'')	{ ++pos; continue; }	//everything else: a candidate can only start at a double quote
-
-		if(c == '\'')
-		{
-			//A single-quoted R string literal: skipped wholesale, exactly like a double-quoted
-			//one - a surface form inside it is user text, not a reference.
-			pos = skipRStringLiteral(pos);
-			continue;
-		}
-
-		//Candidate: quoted segment, then ('.' quoted segment){1,2} and the optional
-		//('("Type")') tail, whitespace tolerated between the pieces.
-		size_t										p			= pos;
-		std::vector<std::pair<size_t, size_t>>		segRanges;	//[begin, end) incl. the quotes
-		bool										valid		= true;
-
-		auto trySegment = [&]() -> bool
-		{
-			if(p >= size || code[p] != '"')
-				return false;
-
-			const size_t segStart = p++;
-
-			while(p < size)
-			{
-				if(code[p] == '\\')			{ if(p + 1 >= size) return false; p += 2; continue; }
-				if(code[p] == '"')			{ segRanges.push_back({segStart, ++p}); return true; }
-				++p;
-			}
-
-			return false; //unterminated
-		};
-
-		if(trySegment())
-			for(;;)
-			{
-				size_t q = p;
-				skipSpaces(q);
-
-				if(q < size && code[q] == '.')
-				{
-					if(segRanges.size() >= 3)	{ valid = false; p = q; break; }	//4 segments: not our grammar, and the rest must not rescan as a shifted ref
-
-					++q;
-					skipSpaces(q);
-					p = q;
-
-					if(!trySegment())			{ valid = false; break; }
-					continue;
-				}
-
-				if(q < size && code[q] == '(')	//the optional type tail - only when it is ("...")
-				{
-					++q;
-					skipSpaces(q);
-
-					if(q < size && code[q] == '"')
-					{
-						p = q;
-						if(!trySegment())		{ valid = false; break; }
-						skipSpaces(p);
-						if(p < size && code[p] == ')')	++p;
-						else							{ valid = false; break; }
-					}
-					//an '(' with no quote behind it belongs to the R code (mean("B"."x")): the
-					//candidate simply ends before it
-				}
-
-				break; //no more continuation
-			}
-		else
-			valid = false;
-
-		if(valid && segRanges.size() >= 2)
-		{
-			QualifiedColumnRef ref;
-			QString error;
-			//The strict parser validates the candidate (escape discipline, type spelling,
-			//segment count); only a parse-accepted >=2-segment shape is a reference.
-			if(QualifiedColumnRef::parse(QString::fromUtf8(code.data() + pos, int(p - pos)), ref, error) && !ref.isBare())
-			{
-				occurrences.push_back({ pos, p, ref });
-				pos = p;
-				continue;
-			}
-		}
-
-		//Not a reference: skip the whole consumed candidate span. For a plain string literal
-		//that is the same as skipping the literal (the bare production IS one); for failed
-		//shapes it matters that the REMAINDER must not rescan as a shifted reference (a
-		//4-segment shape would otherwise degrade into a 3-segment one). On VALID R code this
-		//cannot swallow a real reference: an unescaped '."' after a string's closing quote is
-		//a syntax error in R, so any candidate spanning a string boundary only arises in
-		//already-invalid code - the run fails loudly there either way.
-		pos = p > pos ? p : pos + 1;
-	}
-
-	return occurrences;
-}
-
-std::set<int> Workspace::referencedFilterIdsInCode(const std::string & code, QString * firstError, QualifiedRefError * firstErrorKind) const
+std::set<int> Workspace::referencedFilterIdsInCode(const std::string & code, int contextFilterId)
 {
 	std::set<int> filterIds;
 
-	if(firstError)		firstError->clear();
-	if(firstErrorKind)	*firstErrorKind = QualifiedRefError::none;
-
-	for(const QualifiedRefOccurrence & occurrence : QualifiedColumnRef::scanText(code))
+	//The extended bare-name chains first: every chain that resolves contributes its filter id.
+	//Unresolvable chains are indistinguishable from ordinary R symbols here (the highlighting
+	//is their validation) - the run fails on them loudly at prepare time.
 	{
-		ResolvedQualifiedColumn resolved;
-		QString error;
-		const QualifiedRefError kind = resolveQualifiedColumnRef(occurrence.ref, resolved, error);
+		const std::vector<WorkspaceChainReference> catalog = referenceChainCatalog(contextFilterId);
+		std::map<std::string, int> chainFilterIds;
+		ColumnEncoder::colMap tokens;
+		ColumnEncoder::colVec names;
 
-		if(kind != QualifiedRefError::none)
+		for(const WorkspaceChainReference & ref : catalog)
 		{
-			//Unresolvable here: it contributes no slice, and the omission is logged - never
-			//silent. The engine re-scans the very same code at run time and fails the run
-			//LOUDLY with this kind + message when it still cannot resolve (the error
-			//surface; the loud-failure doctrine forbids a silent fallback to nothing).
-			Log::log() << "Workspace::referencedFilterIdsInCode: the reference '" << occurrence.ref.render().toStdString()
-					   << "' does not resolve: " << error.toStdString() << " (contributes no slice; the engine will fail the run loudly if it cannot resolve it at run time either)" << std::endl;
-
-			if(firstErrorKind && *firstErrorKind == QualifiedRefError::none)
-				*firstErrorKind = kind;
-			if(firstError && firstError->isEmpty())	//the FIRST error only (scan order)
-				*firstError = error;
-
-			continue;
+			chainFilterIds[ref.chain] = ref.filterId;
+			tokens[ref.chain] = ref.token;
 		}
 
-		filterIds.insert(resolved.filterId);
+		for(const auto & nameToken : tokens)
+			names.push_back(nameToken.first);
+
+		ColumnEncoder::sortVectorBigToSmall(names);
+
+		std::set<std::string> found;
+		ColumnEncoder::fallbackEncoder()->encodeRScript(code, tokens, names, &found);
+
+		for(const std::string & key : found)
+		{
+			const auto chainIt = chainFilterIds.find(key);
+			if(chainIt != chainFilterIds.end())
+				filterIds.insert(chainIt->second);
+		}
 	}
+
+
 
 	return filterIds;
 }
@@ -1581,15 +1238,51 @@ QVariantList Workspace::qualifiedColumnCandidates(int contextFilterId)
 	return out;
 }
 
-QString Workspace::qualifiedRefErrorInCode(const QString & code) const
+std::vector<WorkspacePaletteDataSet> Workspace::paletteCatalog() const
 {
-	//Exactly the scanner's typed first error; empty string = all references resolve.
-	//Bare names are never errors here (the editors' context fallback is not this helper's
-	//business - it is codified at each editor's insertion context).
-	QString error;
-	referencedFilterIdsInCode(code.toStdString(), &error);
-	return error;
+	//Const on purpose: the accordion's catalog is a strictly read-only surface over the LIVE
+	//objects (defaultFilter()/filters()/columns()) - no materialisation, ever (the display-side
+	//doctrine of filterByIdLive).
+	std::vector<WorkspacePaletteDataSet> out;
+
+	//THE TAB ORDER, exactly: Workspace::dataSets() is _dataSets' ascending-id iteration, the
+	//same order FilterModel::filterDropDownList (the dataset tabs above the data) uses. No
+	//context-first pull-out: the accordion is a browsing surface and must never reshuffle
+	//when the edited filter's dataset differs or when a new dataset joins mid-session.
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * dataSet = idData.second;
+		if(!dataSet)
+			continue;
+
+		WorkspacePaletteDataSet entry;
+		entry.id	= dataSet->id();
+		entry.title	= dataSet->title();
+
+		//ALL filters of the dataset, the default one included and flagged: each is
+		//referenceable as data through the filter-as-data form. Default first, then the
+		//named ones in registration order - again the tabs' order (filterDropDownList).
+		Filter * defaultFilter = dataSet->defaultFilter();
+		if(defaultFilter)
+			entry.filters.push_back({ defaultFilter->id(), tq(defaultFilter->name()), defaultFilter->title(), true });
+		for(Filter * filter : dataSet->filters())
+			if(filter != defaultFilter)
+				entry.filters.push_back({ filter->id(), tq(filter->name()), filter->title(), false });
+
+		//ALL columns ONCE, in DATA order (the dataset's column index order - the order the
+		//spreadsheet shows them in): the accordion groups by dataset, so unlike
+		//qualifiedColumnCandidates there is no per-(filter, column) namespace product here.
+		//getColumnTypesMap() would alphabetise (std::map), which reads wrong next to the
+		//tab-ordered datasets above.
+		for(const Column * col : dataSet->columns())
+			entry.columns.push_back({ tq(col->name()), static_cast<int>(col->type()) });
+
+		out.push_back(std::move(entry));
+	}
+
+	return out;
 }
+
 
 int Workspace::filterIdByName(int dataSetId, const QString & filterName)
 {

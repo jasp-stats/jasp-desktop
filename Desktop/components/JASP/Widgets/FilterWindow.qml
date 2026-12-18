@@ -608,17 +608,6 @@ FocusScope
 			}
 
 			// outward-reference support for the R filter editor. The insertion
-			// context is the EDITED filter's id (filterModel.currentFilterId): its own dataset's
-			// columns come out of the picker as the bare names (the host-bound fallback), everything
-			// else as the minimal qualified surface form. The validator is debounced and
-			// read-only: it warns, it never triggers a run (the re-trigger belongs to the
-			// apply paths, which always re-scan fresh code at queue time).
-			JaspControls.QualifiedColumnValidator
-			{
-				id:			filterRefValidator
-				workspace:	dataSetPackage.workspace
-				target:		filterEdit
-			}
 
 			JaspControls.QualifiedColumnPicker
 			{

@@ -508,8 +508,18 @@ void SortedData::onSourceStructureChanged()
 	_rowSorter	. clear();
 	_deliveryRowsScratch . clear();
 
-	beginResetModel();
-	endResetModel();
+	//EXCEPT inside an import/sync batch that deferred the DataSet's own announcements: there
+	//the per-event forwarded reset is exactly the storm (one reset per column, two with
+	//createColumn's refresh) - the batch end emits ONE reset that supersedes the whole burst.
+	//The stale-mark + queued re-sort above still run, so the delivery mapping is rebuilt once
+	//for the batch like always.
+	DataSet * batchedSource = dataSetSource();
+
+	if(!(batchedSource && batchedSource->modelAnnouncementsDeferred()))
+	{
+		beginResetModel();
+		endResetModel();
+	}
 
 	queueReSort();
 }

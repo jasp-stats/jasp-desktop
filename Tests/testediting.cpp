@@ -108,6 +108,19 @@ void TestEditing::_loadDebugCsv()
 	//this whole suite) only runs on a visible view.
 	QTRY_VERIFY(_view->isVisible());
 	QTRY_VERIFY(_view->getColumnHeader(0) != nullptr);
+
+	//Let the queued UI work that newDataLoaded triggered (MainWindow::populateUIfromDataSet and
+	//friends) run to completion before the test body starts interacting. The import batch's
+	//single end-of-load rebuild no longer provides the storm of rebuilds that used to give the
+	//queued populate a natural settling window, and these two QTRYs short-circuit (headers are
+	//already built by the batch-end reset) - so without this wait, a test body racing the
+	//populate sees the layout churn mid-interaction (the right-click tests).
+	QTest::qWait(100);
+
+	//...and make sure the view owns the keyboard again: the queued populate (or the visibility
+	//changes it drives) may have moved active focus, and the F2/typing tests drive the grid
+	//through window-level key events.
+	_view->forceActiveFocus();
 }
 
 //Convenience: the expanded model is the view's model, and going through it is exactly what the UI
@@ -257,6 +270,11 @@ void TestEditing::testCellEditorKeysCommitAndCancel()
 
 	const QString wasShown	= _view->shownText(row, col);
 	const QString wasData	= _dataSet->data(_dataSet->index(row, col)).toString();
+
+	//The results webview's delayed populate-JS (setScrollAtAll) can steal active focus between
+	//the click and here (it lands whenever the webengine gets around to it), and window-level
+	//key events go to the focused item: make sure the grid owns the keyboard before driving it.
+	_view->forceActiveFocus();
 
 	QTest::keyClick(window, Qt::Key_F2);
 	QTRY_VERIFY(_view->editing());

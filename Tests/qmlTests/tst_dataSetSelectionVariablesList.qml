@@ -767,9 +767,9 @@ Item
 			try
 			{
 				//The host's default selection is the shown dataset's current filter (dataset 1's
-				//default) - that is the CONTEXT namespace for bare names; the qualified
-				//reference points at "Second"'s default-filter slice.
-				host.text = 'x <- TestInts + "Second"."SecondOnly"'
+				//default) - that is the CONTEXT namespace for bare names; the chain points at
+				//"Second"'s default-filter slice.
+				host.text = 'x <- TestInts + Second.SecondOnly'
 				host.applyRequest()
 				wait(50)
 
@@ -783,21 +783,19 @@ Item
 						"the bare name (context namespace) and the qualified reference (Second's slice) form DIFFERENT tokens: " + tokens)
 
 				compare(String(options.qualifiedCodeBox.modelOriginal),
-						'x <- TestInts + "Second"."SecondOnly"',
+						'x <- TestInts + Second.SecondOnly',
 						"the original text stays raw (rCode stays raw in storage)")
 
-				//An unresolvable reference: loud, typed, non-blocking - the text is left
-				//unencoded (the bare pass must not mangle it) and the error shows.
-				host.text = 'y <- "Nope"."SecondOnly"'
+				//An unresolvable chain is indistinguishable from an ordinary R symbol at scan
+				//time (the documented trade): it is left raw - not mangled into context tokens -
+				//and the run fails on it loudly at R level. The highlighting is the validation.
+				host.text = 'y <- Nope.SecondOnly'
 				host.applyRequest()
 				wait(50)
 
 				options = JSON.parse(jaspForm.createOptionsJsonAsJson(0))
-				compare(String(options.qualifiedCodeBox.model), 'y <- "Nope"."SecondOnly"',
-						"an unresolvable reference is left raw, not mangled into context tokens")
-				verify(host.hasScriptError, "the text area reports the error state")
-				verify(String(host.infoText).indexOf("'Nope'") !== -1,
-						"the typed message names the missing slice, got: " + host.infoText)
+				compare(String(options.qualifiedCodeBox.model), 'y <- Nope.SecondOnly',
+						"an unresolvable chain is left raw, not mangled into context tokens")
 			}
 			finally
 			{
@@ -832,13 +830,11 @@ Item
 				compare(dependentB.model.termProvenanceForTest().join(","), "SecondOnly@" + secondId,
 						"the term keeps its foreign-origin stamp through the bind (no destination stamping)")
 
-				//...and the emission qualifies it: the dataset-title minimal form, no bare
-				//".scale" suffix (the qualified form owns its ("scale") segment).
+				//...and the emission qualifies it: the extended bare-name chain (the dataset-title
+				//minimal form; the .scale suffix IS the delivery type now, like any type).
 				var syntax = form.rSyntaxText
-				verify(syntax.indexOf('"Second"."SecondOnly"') !== -1,
-						"the outward term emits the qualified minimal form, got: " + syntax)
-				verify(syntax.indexOf("SecondOnly.scale") === -1,
-						"no bare .type suffix is appended to a qualified form, got: " + syntax)
+				verify(syntax.indexOf("Second.SecondOnly.scale") !== -1,
+						"the outward term emits the chain form, got: " + syntax)
 			}
 			finally
 			{

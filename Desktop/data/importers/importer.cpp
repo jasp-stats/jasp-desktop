@@ -162,7 +162,7 @@ void Importer::loadDataSet(const std::string &locator, DataSet * dataSet, std::f
 		};
 		
 
-		dataSet->beginBatchedToDB();
+		dataSet->beginBatchedToDB(true);	//defer the model announcements: one reset at batch end instead of two per column
 		dataSet->setDescription(_importDataSet->description());
 		dataSet->setColumnCount(columnCount);
 		dataSet->setRowCount(rowCount);
@@ -263,7 +263,7 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 		processed += cells;
 	};
 	
-	dataSet->beginBatchedToDB();
+	dataSet->beginBatchedToDB(true);	//defer the model announcements: one reset at batch end instead of two per column
 
 	
 	dataSet->setRowCount(_importDataSet->rowCount());

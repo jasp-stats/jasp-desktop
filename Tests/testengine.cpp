@@ -1332,7 +1332,7 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 	Column * target = _data->column("contGamma");
 	QVERIFY2(target, "ds1 should have contGamma");
 	target->setCodeType(computedColumnType::rCode);
-	target->setRCode("contGamma * 0 + mean(\"Beta\".\"KeepPos\".\"contNormal\")");
+	target->setRCode("contGamma * 0 + mean(Beta.KeepPos.contNormal)");
 
 	QSignalSpy computeSpy(_engineRep, SIGNAL(computeColumnSucceeded(int, const QString &, const QString &, bool)));
 	QVERIFY2(computeSpy.isValid(), "Spy is broken!");
@@ -1370,7 +1370,7 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 	QSignalSpy filterSpy(_engineRep, SIGNAL(filterDone(int)));
 	QVERIFY2(filterSpy.isValid(), "Spy is broken!");
 
-	const std::string outwardFilter = "contNormal > mean(\"Beta\".\"KeepPos\".\"contNormal\")";
+	const std::string outwardFilter = "contNormal > mean(Beta.KeepPos.contNormal)";
 	_data->defaultFilter()->setRFilter(outwardFilter);
 	_engines->sendFilter(_data->id(), "", tq(outwardFilter));
 
@@ -1405,8 +1405,10 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 		QCOMPARE(response[1].toString(), QString("contcor2"));
 		QVERIFY2(!response[3].toBool(), "An unresolvable reference must not report a data change");
 		const QString warning = response[2].toString();
-		QVERIFY2(warning.contains("does not resolve"), qPrintable("Expected the loud typed error, got: " + warning));
-		QVERIFY2(warning.contains("Nope"), qPrintable("The typed error should name the reference, got: " + warning));
+		//The chain grammar's documented trade: the unresolvable chain fails at R level.
+		QVERIFY2(!warning.isEmpty(), "An unresolvable reference must fail the compute loudly");
+		QVERIFY2(warning.contains("Nope") || warning.contains("not found"),
+				qPrintable("Expected the loud failure to name the broken reference, got: " + warning));
 	}
 
 	badTarget->checkForUpdates();
@@ -1482,7 +1484,7 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 	QVERIFY2(expectedSliceRows > 0, "KeepPos's filter would keep no rows - fixture is wrong");
 
 	//The constructor-generated code, built through the real ScriptConstructorModel -> toR
-	//emission: contNormal > mean("Beta"."KeepPos"."contNormal"("scale"), na.rm=TRUE).
+	//emission: contNormal > mean(Beta.KeepPos.contNormal.scale, na.rm=TRUE).
 	ScriptConstructorModel model;
 	model.setMode(ScriptConstructorMode::Filter);
 
@@ -1524,7 +1526,7 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 	model.fromJson(tree);
 
 	const QString generated = tq(model.toR());
-	QVERIFY2(generated.contains("\"Beta\".\"KeepPos\".\"contNormal\""), qPrintable("Unexpected constructor emission: " + generated));
+	QVERIFY2(generated.contains("Beta.KeepPos.contNormal"), qPrintable("Unexpected constructor emission: " + generated));
 
 	//A by-name filter whose constructor half carries the outward reference: applying it
 	//(setConstructorR, the FilterWindow easy-constructor path) auto-queues the run.
@@ -1581,15 +1583,279 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 		}
 
 	QVERIFY2(invalidatedReply, "The invalidated filter never answered");
-	QVERIFY2(invalidationError.contains("does not resolve"), qPrintable("Expected the loud typed error, got: " + invalidationError));
-	QVERIFY2(invalidationError.contains("KeepPos"), qPrintable("The typed error should name the missing filter, got: " + invalidationError));
+	//The chain grammar's documented trade (see testFilterVectorReferencesEndToEnd): the rename
+	//surfaces as R's own loud failure instead of the deprecated grammar's typed message.
+	QVERIFY2(!invalidationError.isEmpty(), "The invalidated reference must fail the run");
+	QVERIFY2(invalidationError.contains("KeepPos") || invalidationError.contains("not found"),
+			qPrintable("Expected the loud failure to name the broken reference, got: " + invalidationError));
 
 	_data->checkForUpdates();
-	QTRY_VERIFY2(tq(ctorRef->errorMsg()).contains("KeepPos"), qPrintable("The filter error surface should carry the typed invalidation error, got: " + QString::fromStdString(ctorRef->errorMsg())));
+	QTRY_VERIFY2(tq(ctorRef->errorMsg()).contains("KeepPos") || tq(ctorRef->errorMsg()).contains("not found"),
+			qPrintable("The filter error surface should carry the loud invalidation, got: " + QString::fromStdString(ctorRef->errorMsg())));
 
 	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
 }
 
+///A filter referenced AS DATA (Alpha.KeepGamma.logical) must run end-to-end through
+///the by-name request path: the engine materializes the referenced filter's logical mask as a
+///reserved-token column of the run's own frame (aligned by raw row index), so the
+///constructor's generated code combines the two filters' verdicts row-wise. The referenced
+///filter must live on the SAME dataset as the run's own filter - a mask indexes its dataset's
+///raw rows, so cross-dataset filter-as-data cannot align and fails loudly at the read (the
+///prepare-level unit side is pinned in TestAll::testPrepareSliceRunScriptFilterVectors).
+///Value-pinned against the same db values the engine reads; renaming the referenced filter
+///invalidates the reference LOUDLY like any other reference kind.
+void TestEngine::testFilterVectorReferencesEndToEnd()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_data->setTitle("Alpha");
+
+	Filter * keepGamma = _data->createFilter("KeepGamma", true);
+	QVERIFY2(keepGamma, "Could not create KeepGamma!");
+	keepGamma->setRFilter("contGamma > 0");
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	//KeepGamma must have RUN once: the value-pin below needs its REAL verdicts (contGamma > 0)
+	//in the db (written on every Filter::setFilterVector -> filterWrite; the prepare pass
+	//syncs them via the sidecar-driven checkForUpdates). NB: a never-run filter would
+	//materialize its stored DEFAULT-1 verdicts (keep everything) without failing - that
+	//behavior is pinned in testFilterVectorReadSideBehavior.
+	bool keepGammaRan = false;
+	while(!keepGammaRan && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "KeepGamma")
+				keepGammaRan = response[2].toString().isEmpty();	//only a run without an error counts
+		}
+
+	QVERIFY2(keepGammaRan, "KeepGamma never ran engine-side");
+
+	//The constructor-generated code, built through the real ScriptConstructorModel -> toR
+	//emission: Alpha.KeepGamma.logical & (contNormal.scale > 0).
+	ScriptConstructorModel model;
+	model.setMode(ScriptConstructorMode::Filter);
+
+	Json::Value filterRef;
+	filterRef["nodeType"]		= "Column";
+	filterRef["filterRef"]		= true;
+	filterRef["columnName"]		= "";
+	filterRef["columnTypeUser"]	= -1;
+	filterRef["columnTypeDrop"]	= -1;
+	filterRef["dataSetName"]	= _data->title().toStdString();
+	filterRef["dataSetId"]		= _data->id();
+	filterRef["filterName"]		= "KeepGamma";
+	filterRef["filterId"]		= keepGamma->id();
+
+	Json::Value own;
+	own["nodeType"]			= "Column";
+	own["columnName"]		= "contNormal";
+	own["columnTypeUser"]	= -1;
+	own["columnTypeDrop"]	= -1;
+
+	Json::Value num;
+	num["nodeType"]	= "Number";
+	num["value"]	= 0;
+
+	Json::Value greater;
+	greater["nodeType"]			= "Operator";
+	greater["operator"]			= ">";
+	greater["leftArgument"]		= own;
+	greater["rightArgument"]	= num;
+
+	Json::Value conjunction;
+	conjunction["nodeType"]			= "Operator";
+	conjunction["operator"]			= "&";
+	conjunction["leftArgument"]		= filterRef;
+	conjunction["rightArgument"]	= greater;
+
+	Json::Value tree;
+	tree["formulas"] = Json::arrayValue;
+	tree["formulas"].append(conjunction);
+
+	model.fromJson(tree);
+
+	const QString generated = tq(model.toR());
+	QVERIFY2(generated.contains("Alpha.KeepGamma.logical"), qPrintable("Unexpected constructor emission: " + generated));
+
+	//A by-name filter whose constructor half carries the filter-as-data reference: applying
+	//it (setConstructorR, the FilterWindow easy-constructor path) auto-queues the run.
+	Filter * ctorRef2 = _data->createFilter("CtorRef2", true);
+	QVERIFY2(ctorRef2, "Could not create CtorRef2!");
+	ctorRef2->setConstructorR(fq(generated));
+
+	bool ctorRefRan		= false;
+	QString ctorRefError;
+	while(!ctorRefRan && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CtorRef2")
+			{
+				ctorRefError	= response[2].toString();
+				ctorRefRan		= ctorRefError.isEmpty();
+			}
+		}
+
+	QVERIFY2(ctorRefRan, qPrintable("The filter-as-data filter never ran cleanly: " + ctorRefError));
+
+	//Value-pinned: the run keeps exactly the rows where BOTH verdicts hold, computed from
+	//the same db values the engine reads (independent oracle, as in the outward test above).
+	_data->checkForUpdates();
+
+	{
+		const Json::Value gammaData		= _data->column("contGamma")->jsonForCompare()["data"];
+		const Json::Value normalData	= _data->column("contNormal")->jsonForCompare()["data"];
+		QVERIFY2(gammaData.isArray() && gammaData.size() > 0 && gammaData.size() == normalData.size(), "fixture columns have the wrong shape");
+
+		const boolvec & filtered = ctorRef2->filtered();
+		QCOMPARE(int(filtered.size()), int(gammaData.size()));
+
+		for(int i = 0; i < int(gammaData.size()); ++i)
+			QCOMPARE(filtered[i], std::stod(gammaData[i].asString()) > 0 && std::stod(normalData[i].asString()) > 0);
+	}
+
+	//(b) The invalidation leg: renaming the REFERENCED filter invalidates the filter-as-data
+	//reference too - the re-run fails LOUDLY with the typed message, nothing tombstoned.
+	keepGamma->setName("KeepGammaRenamed");
+	_engines->sendFilterByName(_data->id(), "CtorRef2", "*");
+
+	bool invalidatedReply = false;
+	QString invalidationError;
+	while(!invalidatedReply && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CtorRef2")
+			{
+				invalidationError	= response[2].toString();
+				invalidatedReply	= true;
+			}
+		}
+
+	QVERIFY2(invalidatedReply, "The invalidated filter never answered");
+	//The chain grammar's documented trade: an unresolvable chain is indistinguishable from an
+	//ordinary R symbol at scan time, so the rename surfaces as R's own loud failure (object
+	//not found) instead of the deprecated grammar's typed message. The run still fails
+	//loudly, nothing tombstoned; the constructor's id stamps are the hook for a future
+	//typed invalidation in the editor.
+	QVERIFY2(!invalidationError.isEmpty(), "The invalidated filter-as-data reference must fail the run");
+	QVERIFY2(invalidationError.contains("KeepGamma") || invalidationError.contains("not found"),
+			qPrintable("Expected the loud failure to name the broken reference, got: " + invalidationError));
+
+	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
+
+///The read-side behavior of filter-as-data, end-to-end: a cross-dataset reference fails the
+///run LOUDLY and TYPED (its mask indexes the other dataset's rows, which share no row space
+///with this frame) EVEN when the referenced filter never ran - the dataset check runs before
+///the mask lookup, so the error names the real problem instead of sending the user chasing a
+///mask that was never the issue. And a filter that never ran still has well-defined stored
+///verdicts: its FilterValues column is created as DEFAULT 1 (keep everything), exactly what
+///its default rFilter would produce on a first run - referencing it as data materializes
+///those verdicts and the run succeeds, value-pinned against the db. Nothing tombstoned,
+///nothing silently degraded. The prepare-level unit side of these mechanics is pinned in
+///TestAll::testPrepareSliceRunScriptFilterVectors.
+void TestEngine::testFilterVectorReadSideBehavior()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_data->setTitle("Alpha");
+
+	//(a) Cross-dataset: Alpha's filter references Beta's filter as data. Beta's filter is
+	//created but NEVER run (no mask anywhere - live or db), so if the mask lookup ran first
+	//the error would be the misleading "run the filter first"; the dataset-mismatch check
+	//must fire first and name the actual problem.
+	DataSet * beta = _pkg->createDataSet();
+	QVERIFY2(beta, "Could not create Beta!");
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+	beta->setTitle("Beta");
+	Filter * betaF = beta->createFilter("BetaF", true);
+	QVERIFY2(betaF, "Could not create BetaF!");	//no setRFilter: it never runs, no mask is ever written
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	Filter * crossRef = _data->createFilter("CrossRef", true);
+	QVERIFY2(crossRef, "Could not create CrossRef!");
+	crossRef->setConstructorR(fq("Beta.BetaF.logical & contNormal > 0"));
+
+	bool crossAnswered = false;
+	QString crossError;
+	while(!crossAnswered && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CrossRef")
+			{
+				crossError		= response[2].toString();
+				crossAnswered	= true;
+			}
+		}
+
+	QVERIFY2(crossAnswered, "The cross-dataset filter never answered");
+	QVERIFY2(!crossError.isEmpty(), "A cross-dataset filter-as-data reference must fail the run");
+	QVERIFY2(crossError.contains("belongs to another dataset"), qPrintable("Expected the dataset-mismatch error, got: " + crossError));
+
+	//(b) Same dataset, never-run filter: its stored verdicts still exist - the FilterValues
+	//column is created as DEFAULT 1 (keep everything), which is exactly what the filter's
+	//default rFilter would produce on a first run - so the mask materializes and the run
+	//SUCCEEDS. Value-pinned: the combined verdicts are the never-run filter's all-TRUE
+	//conjugated with contNormal > 0, i.e. exactly the rows with contNormal > 0.
+	Filter * neverRan = _data->createFilter("NeverRan", true);
+	QVERIFY2(neverRan, "Could not create NeverRan!");	//no setRFilter/constructorR: never queued, never run
+
+	Filter * maskRef = _data->createFilter("MaskRef", true);
+	QVERIFY2(maskRef, "Could not create MaskRef!");
+	maskRef->setConstructorR(fq("Alpha.NeverRan.logical & contNormal > 0"));
+
+	bool maskAnswered = false;
+	QString maskError;
+	while(!maskAnswered && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "MaskRef")
+			{
+				maskError		= response[2].toString();
+				maskAnswered	= true;
+			}
+		}
+
+	QVERIFY2(maskAnswered, "The mask-ref filter never answered");
+	QVERIFY2(maskError.isEmpty(), qPrintable("A never-run filter's stored (DEFAULT 1) verdicts should materialize, got: " + maskError));
+
+	//Value-pinned against the same db values the engine reads (independent oracle, as in the
+	//happy-path test above): the run keeps exactly the rows where contNormal > 0.
+	_data->checkForUpdates();
+	{
+		const Json::Value normalData = _data->column("contNormal")->jsonForCompare()["data"];
+		QVERIFY2(normalData.isArray() && normalData.size() > 0, "fixture column has the wrong shape");
+
+		const boolvec & filtered = maskRef->filtered();
+		QCOMPARE(int(filtered.size()), int(normalData.size()));
+
+		for(int i = 0; i < int(normalData.size()); ++i)
+			QCOMPARE(filtered[i], std::stod(normalData[i].asString()) > 0);
+	}
+
+	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
 ///The R bridge delivers date/datetime columns as native R vectors: a date column
 ///requested as itself arrives as `Date`, a datetime column as `POSIXct` with the column's
 ///timezone as `tzone`, and a currency column as a plain numeric whose code comes from

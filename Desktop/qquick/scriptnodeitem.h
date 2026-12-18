@@ -4,12 +4,18 @@
 #include <QQuickItem>
 #include <QPointer>
 #include <QtQuick/private/qquickimage_p.h>
+#include <functional>
 #include "scriptconstructormodel.h"
 
 class ScriptConstructorView;
 class ScriptNodeItem;
 class QQuickTextInput;
 class QQuickText;
+
+///Marks a C++-built QQuickItem as an accessibility-tree entry: QtQuick's tree traversal keys
+///on QQuickItemPrivate's isAccessible flag (an interface alone is never enumerated), so every
+///palette entry and search field that should be reachable gets this. Announces ObjectCreated.
+void markItemAccessible(QQuickItem * item);
 
 ///
 /// QQuickImage with the settings the constructor used in its inline-QML Image component:
@@ -115,6 +121,62 @@ private:
 };
 
 ///
+/// The dataset header of the accordion column palette: the dataset title with the spreadsheet
+/// glyph. NOT draggable - a plain click (press + release without a real drag) folds/unfolds via
+/// the callback the view installs; there is no expander icon, the fold affordance is the
+/// hover-grow on CLOSED headers (the entries below re-stack); the tooltip carries the full
+/// title so an elided one stays reachable.
+class ScriptPaletteDatasetHeader : public QQuickItem
+{
+	Q_OBJECT
+
+public:
+	explicit ScriptPaletteDatasetHeader(ScriptConstructorView * view, QQuickItem * parent = nullptr);
+
+	void			setTitle(const QString & title);
+	void			setOpen(bool open);
+	///< Caps the title's text width like the palette items' maxTextWidth: longer titles are
+	///  elided and carried by the tooltip instead (one long dataset name must not widen the
+	///  whole palette).
+	void			setMaxTextWidth(qreal maxTextWidth) { _maxTextWidth = maxTextWidth; relayout(); }
+	void			setOnClick(std::function<void()> onClick) { _onClick = std::move(onClick); }
+
+	void			layout();
+	qreal			preferredWidth() const { return _preferredWidth; }
+	qreal			preferredHeight() const { return _preferredHeight; }
+
+	///< The display title (what AT reads as the button's name); empty until setTitle.
+	QString			title() const { return _title; }
+	///< The click action, exposed for accessibility's press action (a plain invocation of the
+	///  fold toggle, no mouse state involved).
+	void			activate() { if(_onClick) _onClick(); }
+
+protected:
+	void			mousePressEvent(QMouseEvent * event) override;
+	void			mouseMoveEvent(QMouseEvent * event) override;
+	void			mouseReleaseEvent(QMouseEvent * event) override;
+	void			hoverEnterEvent(QHoverEvent * event) override;
+	void			hoverLeaveEvent(QHoverEvent * event) override;
+
+private:
+	void			ensureLeaves();
+	void			relayout();
+
+	ScriptConstructorView	*	_view = nullptr;
+	QPointer<QQuickText>		_text;
+	QPointer<ScriptImage>		_dsIcon;		///< the dataset glyph in front of the title
+	std::function<void()>		_onClick;
+	QString						_title;
+	QPointF						_pressScenePos;
+	qreal						_preferredWidth	= 0,
+								_preferredHeight = 0,
+								_maxTextWidth	= 0;
+	bool						_open		= false,
+								_moved		= false,
+								_hovered	= false;	///< the hover-grow affordance (the fold hint)
+};
+
+///
 /// Visual representation of a single ScriptNode. Creates native QtQuick leaf items
 /// (QQuickText, ScriptImage, QQuickTextInput, QQuickCheckBox) for its content plus
 /// ScriptDropSpot children for its slots, and lays them out. Contains no formula logic:
@@ -150,8 +212,35 @@ public:
 	/// palette, where one very long column name would otherwise widen the whole palette.
 	void			setMaxTextWidth(qreal maxTextWidth) { _maxTextWidth = maxTextWidth; }
 
+	///< Opt-in click-before-drag mode for palette prototypes that must answer a plain click
+	///  (the accordion's filter entries fold/unfold) while still spawning the normal drag when
+	///  the press MOVES: the press only grabs and records, the spawn happens on the first move
+	///  beyond blockDim()/2, and a release without one runs the callback instead.
+	void			setClickBeforeDrag(std::function<void()> onClick) { _onClick = std::move(onClick); }
+
+	///< Opt-OUT of the drag half of click-before-drag: the item stays clickable (folds) but a
+	///  moving press never spawns a drag. For the accordion's filter entries whose drop could
+	///  never run anyway - the context filter is the run's own slice, so dropping it is the
+	///  circular self-reference the engine rejects loudly. Clickable, like the dataset headers.
+	void			setDragEnabled(bool draggable) { _draggable = draggable; }
+
+	///< Opt-in hover-grow affordance for the palette's foldable prototypes (the accordion's
+	///  filter entries, like the dataset headers): hovering slightly increases the item's
+	///  height and re-stacks the entries below - the fold hint the expander icon used to give.
+	void			setHoverGrow(bool grow) { _hoverGrow = grow; }
+
 	QString			toolTip() const { return _toolTip; }
 	void			setToolTip(const QString & toolTip);
+
+	///< What assistive technology reads as the item's name: the label text leaf (a palette
+	///  prototype has exactly one), falling back to the tooltip for input-based nodes.
+	QString			accessibleName() const;
+	///< True when the item carries a click action (the foldable filter entries) - drives the
+	///  accessibility role and press action.
+	bool			hasClickAction() const { return static_cast<bool>(_onClick); }
+	///< The click action, exposed for accessibility's press action (a plain invocation of the
+	///  fold toggle, no mouse state involved).
+	void			activate() { if(_onClick) _onClick(); }
 
 signals:
 	void			toolTipChanged();
@@ -213,8 +302,16 @@ private:
 	bool						_acceptsDrops		= true,
 								_nested				= false,
 								_showParens			= false,
-								_textElided			= false;
+								_textElided			= false,
+								_hoverGrow			= false,
+								_hovered			= false;
 	QString						_toolTip;
+
+	// click-before-drag state (only used when _onClick is set)
+	std::function<void()>		_onClick;
+	QPointF						_pressScenePos;
+	bool						_clickSpawned	= false,
+								_draggable		= true;
 };
 
 ///

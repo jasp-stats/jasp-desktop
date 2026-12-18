@@ -31,6 +31,8 @@ private slots:
 	void	testScriptConstructorFuzz();
 	void	testQualifiedSliceReferencesEndToEnd();
 	void	testQualifiedConstructorReferencesEndToEnd();
+	void	testFilterVectorReferencesEndToEnd();
+	void	testFilterVectorReadSideBehavior();
 	void    testBatchAnalysis();
 	void    testBatchCreationGate();
 	void	testDateDatetimeNativeDelivery();

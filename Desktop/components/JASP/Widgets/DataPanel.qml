@@ -150,7 +150,7 @@ Rectangle
 							//dataset's tab counts as inactive (the old header's active state was
 							//false then): the filter window closes, the switch itself is a no-op,
 							//and the DataSetWindow force-opens if the variables window is up.
-							if(isShown && !filterModel.filterVisible)
+							if(isShown)
 								mainWindow.dataSetWindowVisible = !mainWindow.dataSetWindowVisible
 							else
 							{
@@ -158,8 +158,7 @@ Rectangle
 								if(!isShown)
 									dataSetPackage.workspace.setShownDataSet(entryDataSetName)
 								
-								if(columnModel.visible)
-									mainWindow.dataSetWindowVisible = true
+								mainWindow.dataSetWindowVisible = true
 							}
 						}
 

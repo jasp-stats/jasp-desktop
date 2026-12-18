@@ -82,6 +82,13 @@ public:
 	void			setRowFunctionChildLabel(ScriptNodeRowFunction * node, int slot, const std::string & label);
 	void			clear();
 
+	/// Seeds the initial empty data.frame row of the dataset constructor: one root
+	/// ScriptNodeRowFunction("data.frame") with a trailing empty slot. Initialization,
+	/// not an edit - the row is pushed DIRECTLY into _formulas (no undo command: Ctrl+Z
+	/// right after opening must not remove it) and announced with reset(). No-op unless
+	/// the mode is ComputedDataSet and there are no formulas yet.
+	void			seedComputedDataSetDefault();
+
 	/// Resolves where a freshly created node should go when the user did not drop it anywhere specific.
 	DropTarget		findReasonableInsertionSpot(ScriptNode * node) const;
 

@@ -262,6 +262,12 @@ void ScriptConstructorModel::resolveColumnTypeDrop(ScriptNodeColumn * col, const
 	// column type, then scale/ordinal/nominal in order.
 	col->setColumnTypeDrop(-1);
 
+	// A filter reference is not a column: its data is the filter's logical vector, so it
+	//has no column type to resolve - a slot accepting "number" must not stamp a type
+	//override onto it (the view would render a type icon, toR would carry a dead segment).
+	if(col->isFilterRef() || col->isRowRef())
+		return;
+
 	if(slotKeys.empty())
 		return;
 
@@ -547,6 +553,23 @@ void ScriptConstructorModel::clear()
 	beginEdit();
 	deleteAllFormulas();
 	endEdit(tr("Clear all"));
+	emit reset();
+}
+
+void ScriptConstructorModel::seedComputedDataSetDefault()
+{
+	// Initialization, not an edit: the dataset constructor must open with an empty
+	//data.frame row to drop columns into, but Ctrl+Z right after opening must not undo
+	//the constructor into nothing - so this bypasses beginEdit/endEdit (and thus the
+	//undo stack) entirely, and reset() (not changed()) tells the view to rebuild items.
+	//The shape matches what fromJson seeds for an empty row function: one free slot.
+	if(_mode != ScriptConstructorMode::ComputedDataSet || !_formulas.empty())
+		return;
+
+	auto * rowFunc = new ScriptNodeRowFunction("data.frame");
+	rowFunc->ensureTrailingEmptySlot();
+	_formulas.push_back(rowFunc);
+
 	emit reset();
 }
 

@@ -165,7 +165,17 @@ void DataSetTableModel::onShownFilterChanged()
 
 void DataSetTableModel::handleDataSetChange(DataSet * dataSet)
 {
-	setSourceModel(dataSet ? dataSet->shownFilter()->sortedData() : nullptr);
+	QAbstractItemModel * model = dataSet ? dataSet->shownFilter()->sortedData() : nullptr;
+
+	//Re-anchoring onto the source we already follow would invalidate() + reset() the proxy for
+	//nothing: shownDataSetChanged also fires when the shown dataset did not actually change,
+	//and each of those resets nukes the viewport for a full recalculation. The source's own
+	//signals carry any real content change; the swap itself only matters when it IS a swap
+	//(a shown-filter change swaps the source in onShownFilterChanged, so it is unaffected).
+	if(sourceModel() == model)
+		return;
+
+	setSourceModel(model);
 
 	invalidate();
 	beginResetModel();
