@@ -21,8 +21,7 @@
 #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
 #include <QtQuick/private/qaccessiblequicktextinput_p.h> //split out (and exported) only since Qt 6.11
 #endif
-#include <QtQuickTemplates2/private/qquickmenu_p.h>
-#include <QtQuickTemplates2/private/qquickmenuitem_p.h>
+#include <QtQuick/private/qquickmousearea_p.h>
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/QQmlEngine>
 
@@ -547,20 +546,6 @@ void ScriptTrashItem::hoverLeaveEvent(QHoverEvent * event)
 	QToolTip::hideText();
 	event->accept();
 }
-
-///
-/// The column node's type menu. C++-constructed controls do not run the QQmlParserStatus
-/// protocol, and QQuickPopup::setVisible silently no-ops while the popup is incomplete - so
-/// the menu never opened on the first try. The protected componentComplete() is therefore
-/// exposed and called before popup().
-///
-class TypeMenu : public QQuickMenu
-{
-public:
-	using QQuickMenu::QQuickMenu;
-
-	void completeNow() { componentComplete(); }
-};
 
 // =====================================================================================
 // Minimal accessibility for the palette's interactive items
@@ -1968,55 +1953,121 @@ void ScriptNodeItem::openTypeMenu(const QPointF & pos)
 		return;
 
 	//All used types (the order contract shared with the data table toggles and the recipe
-	//filter bars), each with its type icon, the current one checked, and the ones this context
-	//cannot serve DISABLED (greyed by the menu styling): the slot's specs, and - for
-	//date/datetime/currency - string-based columns, which deliver through the numeric path and
-	//cannot serve them. Picking an entry sets the type directly (no more cycling).
+	//filter bars), each with its type icon and friendly name, the current one bold, and the
+	//ones this context cannot serve greyed out (-disabled icon, dimmed text): the slot's
+	//specs, and - for date/datetime/currency - string-based columns, which deliver through
+	//the numeric path and cannot serve them. Picking an entry sets the type directly (no
+	//more cycling).
 	auto whyNotASet = _view->model()->allowedColumnTypes(_node);
 	const auto allowed = intset(whyNotASet.begin(), whyNotASet.end());
 	const int actualType	= columnActualType(col);
 	const int effectiveType	= col->effectiveColumnType(actualType);
 
-	TypeMenu * typeMenu = new TypeMenu(this);
-	typeMenu->setTitle(tr("Set column type"));
+	//The chooser is a plain item in the view's own tree - NOT a QQuickMenu: the constructor's
+	//chrome is C++-built items anyway, and a "real" menu drags in the native-menu/platform
+	//paths (which is exactly what never showed, macOS in particular). The catcher item below
+	//swallows the next click anywhere else and closes the chooser.
+	QQuickItem * viewItem = _view;
+
+	QQuickItem * chooser = new QQuickItem(viewItem);
+	chooser->setZ(1000);
+	chooser->setPosition(QPointF(0, 0));
+	chooser->setSize(QSizeF(viewItem->width(), viewItem->height()));
+
+	JaspTheme * theme = JaspTheme::currentTheme();
+	const qreal iconDim	= _view->blockDim();
+	const qreal rowH	= iconDim + 8;
+	const qreal margin	= 4;
+
+	QQuickRectangle * panel = new QQuickRectangle(chooser);
+	panel->setParentItem(chooser);
+	panel->setColor(theme ? theme->controlBackgroundColor() : QColor("white"));
+	panel->border()->setColor(theme ? theme->uiBorder() : QColor("gray"));
+	panel->border()->setWidth(1);
+	panel->setRadius(theme ? theme->borderRadius() : 3);
+
+	qreal y		= margin;
+	qreal maxTextW	= 0;
 
 	for(int t : ScriptConstructorModel::_usedColumnTypes())
 	{
-		QQuickMenuItem * item = new QQuickMenuItem();
-		item->setText(QColumnUtils::getTypeFriendly(static_cast<columnType>(t)));
+		const bool isAllowed	= typeIconAllowed(t, actualType, allowed);
+		const bool isEffective	= t == effectiveType;
 
-		QQuickIcon icon;
-		icon.setSource(QUrl(themeIconPath() + "/" + getIconFilename(static_cast<columnType>(t), varIconType::DefaultIconType)));
-		item->setIcon(icon);
+		QQuickItem * row = new QQuickItem(panel);
+		row->setParentItem(panel);
+		row->setPosition(QPointF(margin, y));
+		row->setHeight(rowH);
 
-		item->setCheckable(true);
-		item->setChecked(t == effectiveType);
-		item->setEnabled(typeIconAllowed(t, actualType, allowed));
+		ScriptImage * icon = new ScriptImage(row);
+		icon->setParentItem(row);
+		icon->setSource(QUrl(themeIconPath() + "/" + getIconFilename(static_cast<columnType>(t), isAllowed ? varIconType::DefaultIconType : varIconType::DisabledIconType)));
+		icon->setPosition(QPointF(0, (rowH - iconDim) / 2));
+		icon->setSize(QSizeF(iconDim, iconDim));
+		icon->setImplicitWidth(iconDim);
+		icon->setImplicitHeight(iconDim);
 
-		const QPointer<ScriptNodeColumn> colGuard(col);
-		connect(item, &QQuickMenuItem::triggered, this, [this, colGuard, picked = t]()
+		QQuickText * label = new QQuickText(row);
+		label->setParentItem(row);
+		label->setText(QColumnUtils::getTypeFriendly(static_cast<columnType>(t)));
+		label->setFont(viewFont(_view, isEffective));
+		label->setColor(theme ? (isAllowed ? theme->textEnabled() : theme->textDisabled()) : QColor("black"));
+		label->setPosition(QPointF(iconDim + 6, (rowH - label->implicitHeight()) / 2));
+
+		const qreal rowW = iconDim + 6 + label->implicitWidth();
+		row->setWidth(rowW);
+		maxTextW = qMax(maxTextW, label->implicitWidth());
+
+		if(isAllowed)
 		{
-			if(!colGuard)
-				return;
+			QQuickMouseArea * area = new QQuickMouseArea(row);
+			area->setParentItem(row);
+			area->setPosition(QPointF(0, 0));
+			area->setSize(QSizeF(rowW, rowH));
+			area->setCursorShape(Qt::PointingHandCursor);
 
-			_view->model()->setColumnTypeUser(colGuard, picked);
-			_view->refresh();
-			_view->nodeEdited();
-		});
+			const QPointer<ScriptNodeColumn>	colGuard(col);
+			const QPointer<QQuickItem>		chooserGuard(chooser);
+			connect(area, &QQuickMouseArea::clicked, this, [this, colGuard, chooserGuard, picked = t]()
+			{
+				if(chooserGuard)
+					chooserGuard->deleteLater();	//close the chooser before the refresh rebuilds the tree
 
-		typeMenu->addItem(item);
+				if(!colGuard || !_view)
+					return;
+
+				_view->model()->setColumnTypeUser(colGuard, picked);
+				_view->refresh();
+				_view->nodeEdited();
+			});
+		}
+
+		y += rowH;
 	}
 
-	//C++-constructed controls do not run the QQmlParserStatus protocol: without this the
-	//popup's d->complete stays false and QQuickPopup::setVisible silently no-ops - the menu
-	//never opens (which is exactly what happened on the first try).
-	typeMenu->completeNow();
+	const qreal panelW	= maxTextW + iconDim + 6 + 2 * margin;
+	const qreal panelH	= y + margin;
+	panel->setSize(QSizeF(panelW, panelH));
 
-	//A fresh menu per click (so the checked state is always correct): drop it once it closes,
-	//else closed menus accumulate as hidden children of the node item.
-	connect(typeMenu, &QQuickPopup::aboutToHide, typeMenu, &QObject::deleteLater);
+	QPointF viewPos = viewItem->mapFromItem(this, pos);
+	viewPos.setX(qBound(qreal(0), viewPos.x(), qMax(qreal(0), viewItem->width() - panelW)));
+	viewPos.setY(qBound(qreal(0), viewPos.y(), qMax(qreal(0), viewItem->height() - panelH)));
+	panel->setPosition(viewPos);
 
-	typeMenu->popup(this, pos);
+	//The catcher is a full-view sibling of the panel (z under it): clicks anywhere outside the
+	//panel land here and close the chooser; clicks on the panel/rows never reach it.
+	QQuickMouseArea * catcher = new QQuickMouseArea(chooser);
+	catcher->setParentItem(chooser);
+	catcher->setPosition(QPointF(0, 0));
+	catcher->setSize(chooser->size());
+	catcher->setZ(-1);	//under the panel (a sibling of it inside the chooser)
+
+	const QPointer<QQuickItem> chooserGuard(chooser);
+	connect(catcher, &QQuickMouseArea::clicked, this, [chooserGuard]()
+	{
+		if(chooserGuard)
+			chooserGuard->deleteLater();
+	});
 }
 
 void ScriptNodeItem::mouseDoubleClickEvent(QMouseEvent * event)
@@ -2041,9 +2092,29 @@ void ScriptNodeItem::hoverEnterEvent(QHoverEvent * event)
 	event->accept();
 }
 
+void ScriptNodeItem::hoverMoveEvent(QHoverEvent * event)
+{
+	//The type icon is a click target (opens the type chooser) on real column nodes: point at
+	//it, default cursor elsewhere (the rest of the node starts a drag).
+	if(_view && _node && _node->type() == ScriptNode::Type::Column && _acceptsDrops)
+	{
+		auto * col = static_cast<ScriptNodeColumn*>(_node.data());
+		if(!col->isFilterRef() && !col->isRowRef() && event->position().x() < _view->blockDim())
+		{
+			setCursor(Qt::PointingHandCursor);
+			event->accept();
+			return;
+		}
+	}
+
+	unsetCursor();
+	event->accept();
+}
+
 void ScriptNodeItem::hoverLeaveEvent(QHoverEvent * event)
 {
 	QToolTip::hideText();
+	unsetCursor();
 
 	if(_hoverGrow && _view && _hovered)
 	{

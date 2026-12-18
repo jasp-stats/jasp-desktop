@@ -251,6 +251,7 @@ protected:
 	void				mouseReleaseEvent(QMouseEvent * event) override;
 	void				mouseDoubleClickEvent(QMouseEvent * event) override;
 	void				hoverEnterEvent(QHoverEvent * event) override;
+	void				hoverMoveEvent(QHoverEvent * event) override;
 	void				hoverLeaveEvent(QHoverEvent * event) override;
 	bool				eventFilter(QObject * obj, QEvent * event) override;
 
