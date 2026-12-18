@@ -2418,8 +2418,17 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 						qint64 currentDataFileTimestamp = QFileInfo(dataFilePath).lastModified().toSecsSinceEpoch();
 						if (currentDataFileTimestamp > _package->dataSet()->dataFileTimestamp())
 						{
-							setCheckAutomaticSync(true);
-							_package->dataSet()->syncer().startFileSyncing(dataFilePath);
+							//The data file changed while JASP was closed. That only leads to a reload
+							//when the saved state has the synching on (the file leads): then offer to
+							//reload it. A workspace saved with hand edits has the synching off *by
+							//choice* - reopening it must not silently switch the synching back on
+							//(nor re-import the file over those edits), exactly like DataSetSyncer::
+							//fileChanged honours a synching that was switched off.
+							if (_package->dataSet()->dataFileSynch())
+							{
+								setCheckAutomaticSync(true);
+								_package->dataSet()->syncer().startFileSyncing(dataFilePath);
+							}
 						}
 						else if (_package->dataSet()->dataFileSynch())
 							//This workspace was saved while synching, but the watcher died with the previous
@@ -3064,7 +3073,11 @@ void MainWindow::startDataEditorEventCompleted(FileEvent* event, bool startEdito
 	if (event->isSuccessful())
 	{
 		Log::log() << "[MainWindow::startDataEditorEventCompleted] Event successful, updating dataset" << std::endl;
-		_package->dataSet()->setDataFile(event->path().toStdString());
+		//Stamp the file's mtime together with the path: the data matches this file as it is right now
+		//(it was just generated from this dataset, or just imported from it), and a later
+		//startFileSyncing (setSyncFile below) must not read a stale timestamp as "the file changed
+		//since the last sync" and re-import what this dataset already holds.
+		_package->dataSet()->setDataFile(event->path().toStdString(), QFileInfo(event->path()).lastModified().toSecsSinceEpoch());
 		Log::log() << "[MainWindow::startDataEditorEventCompleted] Dataset file set to: " << event->path().toStdString() << std::endl;
 		_package->setFileReadOnly(false);
         _fileMenu->setSyncFile(event);
