@@ -144,7 +144,7 @@ Item
 		{
 			id:						deleteDataSetButton
 			visible:				root.isShown
-			height:					nameButton.height - 2 * jaspTheme.generalAnchorMargin
+			//height:					nameButton.height - 2 * jaspTheme.generalAnchorMargin
 			width:					height
 			radius:					height
 			anchors.right:			parent.right
