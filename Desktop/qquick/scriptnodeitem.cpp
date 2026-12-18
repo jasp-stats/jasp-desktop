@@ -15,7 +15,9 @@
 #include <QtQuickTemplates2/private/qquickcheckbox_p.h>
 #include <QtQuickTemplates2/private/qquicktextfield_p.h>
 #include <QtQuick/private/qquickitem_p.h>
-#include <QtQuick/private/qaccessiblequicktextinput_p.h>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+#include <QtQuick/private/qaccessiblequicktextinput_p.h> //split out (and exported) only since Qt 6.11
+#endif
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/QQmlEngine>
 
@@ -693,8 +695,10 @@ static QAccessibleInterface * scriptConstructorAccessibleFactory(const QString &
 
 	//Qt's own factory answers only "QQuickTextInput"; the templates subclass the search boxes
 	//use would otherwise get NO interface even on a direct query.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
 	if(classname == QStringLiteral("QQuickTextField"))
 		return new QAccessibleQuickTextInput(qobject_cast<QQuickTextField *>(object));
+#endif
 
 	return nullptr;
 }
