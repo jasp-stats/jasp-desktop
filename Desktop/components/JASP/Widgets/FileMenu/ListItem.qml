@@ -181,10 +181,10 @@ FocusScope
 			{
 				id :			associatedDatafileImage
 
-				height:			0.95 * parent.height
+				height:			hasBreadCrumbs ? firstFileOrFolderImage.height : 0.95 * parent.height //In the Data Library as big as the icon of the JASP file
 				width:			model.associated_datafile === "" ? 0 : height
 				anchors.left:	parent.left
-				anchors.top:	parent.top
+				anchors.verticalCenter:	parent.verticalCenter
 
 
 				fillMode:		Image.PreserveAspectFit
