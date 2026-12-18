@@ -142,7 +142,8 @@ else()
                QmlWorkerScript
                QuickWidgets
                QuickPrivate
-               QuickTemplates2Private)
+               QuickTemplates2Private
+               QuickEffectsPrivate)
 
   find_package(
     Qt6WebEngineQuick
