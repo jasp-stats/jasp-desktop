@@ -118,6 +118,7 @@ public:
 	bool					formCompleted()					const	{ return _formCompleted;	}
 	bool					showRButton()					const	{ return _showRButton;		}
 	bool					developerMode()					const	{ return _developerMode;	}
+	bool					showDebugControls()				const;	///< Controls with `debug: true` are shown only in developer mode and only in the forms of the developer-mode module
 	QString					rSyntaxText()					const;
 	bool					showAllROptions()				const;
 	bool					isAnnotated()					const;

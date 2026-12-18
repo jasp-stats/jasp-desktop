@@ -164,7 +164,7 @@ Analyses are the most important element, and you should always have at least one
   | `preloadData`  | Optional: Whether it can handle getting the dataset as an argument to the R-function. If not entered the default is taken from Description.               |
   | `hasWrapper`   | Optional: Overrides the module's `hasWrappers` for this analysis (the two are combined with a logical or, so it can only turn a wrapper on). When set JASP calls `<func>Internal` for this analysis. |
   | `enabled`      | Optional: Whether the analysis can be run at all (default `true`).                                                                                        |
-  | `debug`        | Optional: Developer-only analysis, only shown in developer mode.                                                                                          |
+  | `debug`        | Optional: Developer-only analysis, only shown in developer mode for the module loaded by it.                                                              |
   
   
 
