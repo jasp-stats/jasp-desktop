@@ -312,8 +312,8 @@ bool Filter::dbLoadResultAndError()
 	//know that the mask the consumers read actually changed.
 	if(changed)
 		_resultsChanged = true;
-	 
-	 calculateFilteredRowCount();
+
+	calculateFilteredRowCount();
 	 
 	 return changed;
 }

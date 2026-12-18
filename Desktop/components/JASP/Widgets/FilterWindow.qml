@@ -364,12 +364,14 @@ FocusScope
 							//filterModel.filter and the new filter's rFilterChanged does not fire on a
 							//swap, so after the first keystroke the editor kept showing the PREVIOUS
 							//filter's code - and applying it would have written it into the newly shown
-							//filter. (The generated-filter box above keeps its live binding: it is
-							//read-only, so the binding never dies.)
+							//filter. Unlike an rFilter change of the same filter (the user's text wins
+							//while they type), a SWITCH is never the user editing: the resync runs even
+							//when the editor holds focus (programmatic switches via shortcut/RPC/undo
+							//do not move focus first). (The generated-filter box above keeps its live
+							//binding: it is read-only, so the binding never dies.)
 							Connections
 							{
 								target:					filterModel
-								enabled:				!filterEdit.activeFocus
 								function onFilterChanged()
 								{
 									if(filterModel.filter)

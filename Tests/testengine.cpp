@@ -350,7 +350,7 @@ void TestEngine::testComputedDataSet()
 	while((computed->invalidated() || computed->defaultFilter()->invalidated()) && filterWait.elapsed() < 30000)
 		QCoreApplication::processEvents();
 	QVERIFY2(!computed->invalidated(),					"the computed dataset never settled after its compute");
-	QVERIFY2(!computed->defaultFilter()->invalidated(), "the input dataset's default filter never re-ran after the compute");
+	QVERIFY2(!computed->defaultFilter()->invalidated(), "the computed dataset's own default filter never re-ran after the compute");
 
 	//A second computed dataset that uses the first one as its input must wait for it to be valid,
 	//then cascade.

@@ -249,7 +249,7 @@ void DataSet::removeFilter(Filter *f)
 	//the gate held back on it - a dangling reference then fails loudly at run time instead of
 	//stalling the consumer invalidated forever.
 	if(_workspace)
-		_workspace->onFilterRemoved(f);
+		_workspace->onFilterRemoved(f, true);	//the input-clearing loop below runs right after
 
 	f->dbDelete();
 
@@ -2042,7 +2042,6 @@ void DataSet::handleDataSetChanged( int						dataSetID,
 									bool					hasNewColumns)
 {
 	assert(_dataSetId == dataSetID);
-
 
 	std::string concatenatedMissings = fq(missingColumns.join(", "));
 

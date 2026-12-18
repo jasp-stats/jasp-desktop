@@ -12316,6 +12316,83 @@ void TestAll::testCrossDataSetColumnChurnPropagates()
 	QVERIFY(!reader->invalidated());
 	QVERIFY(!crossFiltered->invalidated());
 	QCOMPARE(colSpy.count(), 0);
+
+	//Churn arriving through computedColumnSucceeded (a computed column's fresh values) is a
+	//data change for the cross-dataset consumers too.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	ws->computedColumnSucceeded(alpha->id(), "contNormal", QString(), true);
+
+	QVERIFY2(reader->invalidated(), "a computed column's fresh values must invalidate the cross-dataset reader");
+	QCOMPARE(colSpy.count(), 1);
+
+	//A RENAME: the reference scan can no longer see the (now dead) chain, so the textual
+	//fallback catches it - the consumer is invalidated and its re-run fails loudly on the
+	//broken reference (the rcode doctrine), instead of silently keeping stale values.
+	//Column::setName announces the churn itself.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	Column * renamed = alpha->column("contNormal");
+	QVERIFY(renamed);
+	renamed->setNameManually("contNormal2");	//the UI rename path: announces the churn itself
+
+	QVERIFY2(reader->invalidated(), "a rename of a referenced column must invalidate the cross-dataset reader");
+
+	//A REMOVAL: same fallback, same reasoning.
+	reader->setInvalidated(false);
+	crossFiltered->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), {}, QStringList{ "contGamma" }, {}, false, false);
+
+	QVERIFY2(crossFiltered->invalidated(), "a removal of a referenced column must invalidate the cross-dataset filter");
+	QVERIFY2(!reader->invalidated(), "a removal of a column the reader does not use must not touch it");
+
+}
+
+void TestAll::testDataSetRemovalUnsticksConsumers()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * alpha = _pkg->dataSet();
+	QVERIFY(ws && alpha);
+
+	//Beta: a second dataset with a chained filter reading alpha's filter's mask.
+	CSVImporter importer;
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+	beta->setTitle("Beta");
+
+	Filter * a = alpha->createFilter("removalA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+
+	Filter * b = beta->createFilter("removalB", true);
+	QVERIFY(b);
+	b->setRFilter("removalA.logical & contGamma > 0");
+
+	//Beta is fresh; alpha's filter is pending: b is deferred behind it.
+	a->setInvalidated(true);
+	QVERIFY(b->invalidated());
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	//Closing alpha (the shown dataset) unsticks b: its gate opens (the reference dangles,
+	//the run will fail loudly) and the deferred request is dispatched.
+	ws->deleteShownDataSet();
+
+	QVERIFY2(ws->dataSetById(alpha->id()) == nullptr, "precondition: alpha is gone");
+
+	int bRuns = 0;
+	for(const QVariantList & args : runSpy)
+		if(args.size() > 1 && args[1].toString() == "removalB")
+			bRuns++;
+	QVERIFY2(bRuns >= 1, "the consumer deferred on the removed dataset's filter must be dispatched");
+	QVERIFY(b->invalidated());	//the dispatch is not a reply; b's own (failing) run would clear it
 }
 
 void TestAll::testSyncerExportModifyReimportChangesDetected()

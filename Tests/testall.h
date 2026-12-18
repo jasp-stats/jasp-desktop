@@ -683,6 +683,11 @@ private slots:
 	// an unrelated column changes.
 	void	testCrossDataSetColumnChurnPropagates();
 
+	// Closing a dataset unsticks the consumers that were deferred on its filters: their gate
+	// opens (the reference now dangles -> the run fails loudly) and whatever the gate held
+	// back dispatches, instead of stalling invalidated forever.
+	void	testDataSetRemovalUnsticksConsumers();
+
 	// Sync + export integration tests
 	void	testSyncerExportModifyReimport();
 	void	testSyncerExportModifyReimportChangesDetected();
