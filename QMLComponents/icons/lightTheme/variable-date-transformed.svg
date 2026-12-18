@@ -29,4 +29,38 @@
   <circle cx="18.1" cy="28.0" r="1.45" fill="#000000" />
   <circle cx="23.0" cy="28.0" r="1.45" fill="#000000" />
   </g>
+  <g
+   transform="matrix(-2,0,0,2,9.5507202,1)"
+   id="g1074">
+   <rect
+   x="0"
+   y="0"
+   rx="4"
+   ry="4"
+   fill="#000000"
+   width="2"
+   height="8"
+   id="asterisk1" />
+
+   <rect
+   x="0"
+   y="0"
+   rx="4"
+   ry="4"
+   transform="rotate(120,1,4)"
+   fill="#000000"
+   width="2"
+   height="8"
+   id="asterisk2" />
+   <rect
+   x="0"
+   y="0"
+   rx="4"
+   ry="4"
+   transform="rotate(-120,1,4)"
+   fill="#000000"
+   width="2"
+   height="8"
+   id="asterisk3" />
+</g>
 </svg>
