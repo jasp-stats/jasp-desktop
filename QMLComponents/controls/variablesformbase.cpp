@@ -45,37 +45,32 @@ void VariablesFormBase::componentComplete()
 	QQuickItem* contentItems = property("contentItems").value<QQuickItem*>();
 	QList<QQuickItem*> items = contentItems->childItems();
 
-	bool debugMode = false;
-#ifdef JASP_DEBUG
-	debugMode = true;
-#endif
-
 	for (QQuickItem* item : items)
 	{
 		JASPControl* control = qobject_cast<JASPControl*>(item);
 		if (!control) continue;
 
 		if (debug())	control->setDebug(true);
-		if (debugMode || !control->debug())
+
+		// Debug controls are taken as well: whether they are shown is known only later (see AnalysisForm::showDebugControls),
+		// VariablesForm.qml leaves them out of the layout while they are hidden.
+		VariablesListBase* variablesList = qobject_cast<VariablesListBase*>(control);
+		if (variablesList)
 		{
-			VariablesListBase* variablesList = qobject_cast<VariablesListBase*>(control);
-			if (variablesList)
+			if (variablesList->listViewType() == JASPControl::ListViewType::AvailableVariables)
 			{
-				if (variablesList->listViewType() == JASPControl::ListViewType::AvailableVariables)
-				{
-					if (_availableVariablesList)
-						addControlError(tr("Only 1 Available Variables list can be set in a VariablesForm"));
+				if (_availableVariablesList)
+					addControlError(tr("Only 1 Available Variables list can be set in a VariablesForm"));
 
-					_availableVariablesList = variablesList;
-				}
-				else
-					_allAssignedVariablesList.push_back(control);
+				_availableVariablesList = variablesList;
 			}
-			if (control != _availableVariablesList)
-				_allJASPControls.push_back(control);
-
-			control->setParentItem(this);
+			else
+				_allAssignedVariablesList.push_back(control);
 		}
+		if (control != _availableVariablesList)
+			_allJASPControls.push_back(control);
+
+		control->setParentItem(this);
 	}
 
 	if (!_availableVariablesList)

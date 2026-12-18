@@ -60,16 +60,13 @@ JASPControl::JASPControl(QQuickItem *parent) : QQuickItem(parent)
 	connect(this, &JASPControl::infoChanged,			[this] () { if (_toolTip.isEmpty())		setToolTip(info());				});
 	connect(this, &JASPControl::toolTipChanged,			[this] () { setShouldStealHover(		!_toolTip.isEmpty());			});
 	connect(this, &JASPControl::indentChanged,			[this] () { QQmlProperty(this, "Layout.leftMargin", qmlContext(this)).write( (indent() && JaspTheme::currentTheme()) ? JaspTheme::currentTheme()->indentationLength() : 0); });
-	connect(this, &JASPControl::debugChanged,			[this] () { _setBackgroundColor(); _setVisible(); } );
-	connect(this, &JASPControl::parentDebugChanged,		[this] () { _setBackgroundColor(); _setVisible(); } );
+	connect(this, &JASPControl::debugChanged,			[this] () { _setBackgroundColor(); setVisibleByDebug(); } );
+	connect(this, &JASPControl::parentDebugChanged,		[this] () { _setBackgroundColor(); setVisibleByDebug(); } );
 	connect(this, &JASPControl::boundValueChanged,		this,		&JASPControl::_resetBindingValue);
 	connect(this, &JASPControl::activeFocusChanged,		this,		&JASPControl::_setFocus);
 	connect(this, &JASPControl::activeFocusChanged,		this,		&JASPControl::_notifyFormOfActiveFocus);
-							 
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
-							 
-	if(pref)
-		connect(pref, &PreferencesModelBase::developerModeChanged, this, [this](){ _setVisible(); });
+	// A QML binding on visible (e.g. `visible: bayesian`) may show again a control hidden by debug: hide it again.
+	connect(this, &QQuickItem::visibleChanged,			this,		[this] () { if (isVisible() && _isHiddenByDebug()) setVisible(false); });
 }
 
 JASPControl::~JASPControl()
@@ -148,16 +145,22 @@ void JASPControl::_setBackgroundColor()
 		background()->setProperty("color", JaspTheme::currentTheme()->debugBackgroundColor());
 }
 
-void JASPControl::_setVisible()
+bool JASPControl::_isHiddenByDebug() const
 {
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
-	bool isDeveloperMode = pref ? pref->developerMode() : false;
+	return (debug() || parentDebug()) && !(_form && _form->showDebugControls());
+}
 
-	if (!isDeveloperMode && (debug() || parentDebug()))
-		setVisible(false);
-								 
-	if(isDeveloperMode && (debug() || parentDebug()))
-		setVisible(true);
+void JASPControl::setVisibleByDebug()
+{
+	// Debug controls are shown only in the forms of the module loaded in developer mode.
+	// The analysis of the form (and so its module) is known only after the control is completed:
+	// the control is hidden first, and the form calls this again when it sets its controls up.
+	// The debug property is set by the developer of the analysis, and switching developer mode reloads the forms:
+	// so nothing else changes whether a debug control is shown.
+	if (!debug() && !parentDebug())
+		return;
+
+	setVisible(!_isHiddenByDebug());
 }
 
 void JASPControl::_resetBindingValue()
@@ -194,7 +197,6 @@ void JASPControl::componentComplete()
 {
 	QQuickItem::componentComplete();
 	_setBackgroundColor();
-	_setVisible();
 
 	connect(this, &JASPControl::initializedChanged, this, &JASPControl::_checkControlName);
 
@@ -218,6 +220,7 @@ void JASPControl::componentComplete()
 	QQmlContext* context = qmlContext(this);
 	bool isDynamic = context->contextProperty("isDynamic").toBool();
 	_form = context->contextProperty("form").value<AnalysisForm*>();
+	setVisibleByDebug(); // A row control knows here its analysis, the static controls of a form get it from AnalysisForm::_setUp
 
 	if (!isDynamic && _form)
 	{
@@ -365,7 +368,6 @@ QList<JASPControl*> JASPControl::getChildJASPControls(const QQuickItem * item, b
 	if (!item)
 		return result;
 
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
 	QList<QQuickItem*> childItems = item->childItems();
 
 	for (QQuickItem* childItem : childItems)
@@ -374,7 +376,7 @@ QList<JASPControl*> JASPControl::getChildJASPControls(const QQuickItem * item, b
 
 		if (childControl)
 		{
-			if (!pref->developerMode() && childControl->debug())
+			if (childControl->_isHiddenByDebug())
 				continue;
 
 			if (collapseStructuralControls && childControl->controlType() == ControlType::GroupBox && !childControl->hasLabelOrInfo())

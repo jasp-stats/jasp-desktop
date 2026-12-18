@@ -592,7 +592,10 @@ void AnalysisForm::_setUp()
 	QList<JASPControl*> controls = _controls.values();
 
 	for (JASPControl* control : controls)
+	{
 		control->setUp();
+		control->setVisibleByDebug(); // Now the analysis, and so whether debug controls are shown, is known
+	}
 
 	sortControls(controls);
 
@@ -1719,6 +1722,15 @@ void AnalysisForm::setShowRButton(bool showRButton)
 	_showRButton = showRButton;
 
 	emit showRButtonChanged();
+}
+
+bool AnalysisForm::showDebugControls() const
+{
+	// Only the analyses of the module loaded by developer mode show their debug controls, not the other modules.
+	// Asked from the analysis and not from _developerMode, which is set only after the controls are set up.
+	PreferencesModelBase	*	pref	= PreferencesModelBase::preferences();
+	Modules::DynamicModule	*	module	= _analysis ? _analysis->dynamicModule() : nullptr;
+	return pref && pref->developerMode() && module && module->isDevMod();
 }
 
 void AnalysisForm::setDeveloperMode(bool developerMode)
