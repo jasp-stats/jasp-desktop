@@ -53,7 +53,8 @@ JASPWidgets.md_textView = JASPWidgets.objectView.extend({
 
     // Build editing surface — textarea styled like Quill's Snow theme
     var wrapper = document.createElement("div");
-    wrapper.style.cssText = "border:1px solid #ccc; border-radius:3px;";
+    wrapper.style.cssText =
+      "border:1px solid #ccc; border-radius:3px; width:min(70em, calc(100vw - 8em)); max-width:100%;";
 
     var toolbar = document.createElement("div");
     toolbar.style.cssText =

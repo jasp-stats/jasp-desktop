@@ -47,7 +47,10 @@
     }
      .jasp-notes {
          break-inside: avoid;
-    }
+     }
+     .jasp-md-text {
+         max-width: 100%;
+     }
      .jasp-table-primitive {
          break-inside: avoid;
     }
