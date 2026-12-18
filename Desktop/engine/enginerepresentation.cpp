@@ -550,7 +550,7 @@ void EngineRepresentation::runScriptOnProcess(RScriptStore * scriptStore)
 		json["typeRequest"]		= engineStateToString(_engineState);
 		json["rCode"]			= scriptStore->script.toStdString();
 		json["requestId"]		= scriptStore->requestId;
-		json["whiteListed"]		= scriptStore->whiteListedVersion;
+		json["useDataSetEnv"]	= scriptStore->useDataSetEnv;
 		json["returnLog"]		= scriptStore->returnLog;
 		json["dataSetId"]		= scriptStore->dataSetId;
 		json["columnsByName"]	= scriptStore->columnsByName;

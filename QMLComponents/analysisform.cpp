@@ -90,12 +90,12 @@ AnalysisForm::~AnalysisForm()
 	Log::log() << "~AnalysisForm " << this << std::endl;
 }
 
-void AnalysisForm::runRScript(const QString & script, const QString & controlName, bool whiteListedVersion)
+void AnalysisForm::runRScript(const QString & script, const QString & controlName, bool useDataSetEnv)
 {
 	if(_analysis && !_removed)
 	{
-		if(_valueChangedSignalsBlocked == 0)	_analysis->sendRScript(script, controlName, whiteListedVersion);
-		else									_waitingRScripts.push(std::make_tuple(script, controlName, whiteListedVersion));
+		if(_valueChangedSignalsBlocked == 0)	_analysis->sendRScript(script, controlName, useDataSetEnv);
+		else									_waitingRScripts.push(std::make_tuple(script, controlName, useDataSetEnv));
 	}
 }
 

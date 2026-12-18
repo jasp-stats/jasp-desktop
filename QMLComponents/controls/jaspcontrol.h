@@ -229,7 +229,7 @@ public:
 	bool							addDependency(		JASPControl* item);
 	void							removeDependency(	JASPControl* item);
 	virtual JASPControl			*	getChildControl(	const QString & key, const QString & name)	{ return nullptr; }
-	void							runRScript(			const QString & script, bool whiteListedVersion = true);
+	void							runRScript(			const QString & script, bool useDataSetEnv = true);
 	void							runFilter(			const QString & name);
 	virtual void					rScriptDoneHandler(	const QString & result);
 	virtual void					filterDoneHandler(	int dataSetID, const QString & name, const QString & error);

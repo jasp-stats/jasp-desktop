@@ -185,7 +185,7 @@ signals:
 	void analysisDataSpecChanged(		Analysis *	source);
 	void analysisOverwriteUserdata(		Analysis *	source);
 	void analysisStatusChanged(			Analysis *	source);
-	void sendRScript(					int dataSetId, QString		script, int requestID, bool whiteListedVersion, QString module);
+	void sendRScript(					int dataSetId, QString		script, int requestID, bool useDataSetEnv, QString module);
 	void sendFilterByName(				int dataSetId, QString		name,	QString module);
 
 	void analysisSelectedIndexResults(	int			row);
@@ -221,7 +221,7 @@ public:
 								 bool includeDesc, bool useDelta);
 
 private slots:
-	void sendRScriptHandler(QString script, QString controlName, bool whiteListedVersion, QString module);
+	void sendRScriptHandler(QString script, QString controlName, bool useDataSetEnv, QString module);
 	void sendFilterHandler(	QString name, QString module);
 	
 

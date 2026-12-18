@@ -749,7 +749,7 @@ void Analyses::filterByNameDone(int dataSetId, QString name, QString error)
 	});
 }
 
-void Analyses::sendRScriptHandler(QString script, QString controlName, bool whiteListedVersion, QString module)
+void Analyses::sendRScriptHandler(QString script, QString controlName, bool useDataSetEnv, QString module)
 {
 	Analysis* analysis = qobject_cast<Analysis*>(sender());
 	_scriptIDMap[_scriptRequestID] = qMakePair(analysis, controlName);
@@ -759,7 +759,7 @@ void Analyses::sendRScriptHandler(QString script, QString controlName, bool whit
 	Filter * filter = analysis ? analysis->filter() : nullptr;
 	int dsId = filter ? filter->data()->id() : -1;
 
-	emit sendRScript(dsId, script, _scriptRequestID++, whiteListedVersion, module);
+	emit sendRScript(dsId, script, _scriptRequestID++, useDataSetEnv, module);
 }
 
 void Analyses::sendFilterHandler(QString name, QString module)
