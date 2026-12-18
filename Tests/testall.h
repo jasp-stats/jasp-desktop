@@ -139,6 +139,10 @@ private slots:
 	// even though another dataset was already edited by hand.
 	void	testManualEditsAreTrackedPerDataSet();
 
+	// Two datasets, each loaded from (and synching with) its own data file: editing one, changing one
+	// of the files on disk, and re-arming one must all leave the other dataset's synching untouched.
+	void	testSynchingIsDecoupledBetweenDataSets();
+
 	// The synching can also be switched back on straight on the syncer (FileMenu::setCurrentDataFile when
 	// a generated data file lands). That must clear the manual-edits flag too, or the *next* hand edit
 	// leaves the synching on and the watcher silently reverts it.

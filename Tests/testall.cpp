@@ -3113,6 +3113,98 @@ void TestAll::testManualEditsAreTrackedPerDataSet()
 	dsB->syncer().stopFileSyncing();
 }
 
+void TestAll::testSynchingIsDecoupledBetweenDataSets()
+{
+	//Two datasets, each loaded from (and synching with) its own data file: the syncers, file watchers
+	//and synch flags are all per dataset, so editing one, changing one of the files on disk, and
+	//re-arming one must leave the other dataset's synching completely untouched. The ribbon state
+	//(`synchingExternally`) follows the *shown* dataset, and switching the shown one re-announces it.
+
+	_pkg = new DataSetPackage(this);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	csvA = tempDir.filePath("a.csv"),
+					csvB = tempDir.filePath("b.csv");
+	QVERIFY(_writeTextFile(csvA, "a,b\n1,2\n"));
+	QVERIFY(_writeTextFile(csvB, "p,q\n3,4\n"));
+
+	auto loadInto = [&](DataSet * ds, const QString & csv)
+	{
+		_pkg->workspace()->setShownDataSet(ds);
+		CSVImporter importer;
+		importer.loadDataSet(fq(csv), ds, [](int){});
+		//Stamp what the real load path's bookkeeping stamps (AsyncLoader::loadPackage): the direct
+		//importer leaves the timestamp at 0, and arming the watcher on a file "newer than never
+		//synced" would itself catch up and hold the sync guard.
+		ds->setDataFileAndTimeStamp(fq(csv), QFileInfo(csv).lastModified().toSecsSinceEpoch());
+	};
+
+	//A synchs with csvA, B with csvB - two live watchers at the same time:
+	DataSet * dsA = _pkg->createDataSet();
+	QVERIFY(dsA);
+	loadInto(dsA, csvA);
+	dsA->syncer().startFileSyncing(csvA);
+
+	DataSet * dsB = _pkg->createDataSet();
+	QVERIFY(dsB);
+	loadInto(dsB, csvB);
+	dsB->syncer().startFileSyncing(csvB);
+
+	QVERIFY(dsA->dataFileSynch() && dsA->syncer().isFileSyncing());
+	QVERIFY(dsB->dataFileSynch() && dsB->syncer().isFileSyncing());
+
+	//What the ribbon shows follows the shown dataset, and switching the shown one re-announces it:
+	QSignalSpy announceSpy(_pkg, &DataSetPackage::synchingExternallyChanged);
+	QVERIFY(_pkg->synchingExternally()); //B is shown (loaded last), and B is synching
+
+	_pkg->workspace()->setShownDataSet(dsA);
+	QVERIFY(announceSpy.count() > 0); //the switch was announced, not silently swallowed
+	QVERIFY(_pkg->synchingExternally()); //now A is shown, and A is synching too
+
+	//Editing A by hand switches off A's synching - and nothing else:
+	QVERIFY(dsA->setData(dsA->index(0, 0), QVariant("99"), int(dataPkgRoles::value)));
+	QVERIFY(dsA->manualEdits());
+	QVERIFY(!dsA->dataFileSynch());
+	QVERIFY(dsB->manualEdits() == false);
+	QVERIFY(dsB->dataFileSynch()); //B keeps synching with csvB
+	QVERIFY(!_pkg->synchingExternally()); //A is the shown one, and A is no longer synching
+
+	_pkg->workspace()->setShownDataSet(dsB);
+	QVERIFY(_pkg->synchingExternally()); //B is shown again, and B is still synching
+	_pkg->workspace()->setShownDataSet(dsA);
+	QVERIFY(!_pkg->synchingExternally()); //and A is still not
+
+	//Changing csvB re-syncs B and leaves A alone (A's watcher watches csvA, not csvB):
+	QSignalSpy	syncsA(&dsA->syncer(), &DataSetSyncer::syncRequired),
+				syncsB(&dsB->syncer(), &DataSetSyncer::syncRequired);
+	//The sync guard compares whole seconds (toSecsSinceEpoch), so the rewrite must land in a later
+	//second than B's stamp, or fileChanged sees "not newer" and ignores it:
+	QTest::qWait(1100);
+	QVERIFY(_writeTextFile(csvB, "p,q\n5,6\n"));
+	QTRY_COMPARE_WITH_TIMEOUT(syncsB.count(), 1, 30000);
+	QCOMPARE(syncsA.count(), 0);
+	QCOMPARE(dsA->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99")); //A's edit untouched
+
+	//Changing csvA while A's synching is off must be ignored (fileChanged honours the flag) - and
+	//must not reach B's watcher either:
+	QVERIFY(_writeTextFile(csvA, "a,b\n7,8\n"));
+	QTest::qWait(1000);
+	QCOMPARE(syncsA.count(), 0);
+	QCOMPARE(syncsB.count(), 1);
+
+	//Re-arming A (what the ribbon's Synchronisation-on does) catches A up with csvA - and leaves B alone:
+	_pkg->setSynchingExternally(true);
+	QTRY_COMPARE_WITH_TIMEOUT(syncsA.count(), 1, 30000); //A's file changed while it was not synched
+	QCOMPARE(syncsB.count(), 1);
+	QVERIFY(dsA->dataFileSynch());
+	QVERIFY(dsB->dataFileSynch());
+	QVERIFY(_pkg->synchingExternally()); //A is shown, and A synches again
+
+	dsA->syncer().stopFileSyncing();
+	dsB->syncer().stopFileSyncing();
+}
+
 void TestAll::testLabelEditDoesNotStopSynching()
 {
 	_pkg = new DataSetPackage(this);
