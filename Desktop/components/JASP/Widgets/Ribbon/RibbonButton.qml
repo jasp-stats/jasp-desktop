@@ -103,6 +103,14 @@ Item
 		//binding is the same tracking showMyMenu does, so a second click closes the menu again.
 		if (ribbonButton.moduleName === "Data-New-Insert")
 		{
+			//Toggle parity with the mouse path: a second activation (Accessible press, or
+			//Return if the menu never took focus) closes the menu instead of re-opening it.
+			if (customMenu.visible && customMenu.sourceItem == ribbonButton)
+			{
+				customMenu.hideMenus();
+				myMenuOpen = false;
+				return;
+			}
 			customMenu.hideMenus()
 			mainWindowRoot.showNewDataSetMenu(ribbonButton)
 			myMenuOpen = Qt.binding(function() { return customMenu.visible && customMenu.sourceItem == ribbonButton; });

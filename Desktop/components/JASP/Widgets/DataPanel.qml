@@ -219,9 +219,9 @@ Rectangle
 					Layout.fillWidth: true
 				}
 
-				//all the way on the right: opens the "new dataset" menu (shared with the ribbon's
-				//New Data button), next to it there is always a filter "+" as well, and two
-				//adjacent "+"-buttons read as one
+				//all the way on the right: opens the "new dataset" menu (shared with the
+				//ribbon's New Data button). The add-filter "+" lives inside the shown
+				//dataset's group now, so this is the only "+" on the row.
 				JaspControls.MenuButton
 				{
 					id:					addDataSetButtonTop

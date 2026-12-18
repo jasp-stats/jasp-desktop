@@ -83,7 +83,7 @@ Window
 		modulesMenu.opened	= true
 	}
 
-	//The "new dataset" menu: import (exactly the Ctrl/Cmd+O route), an empty dataset, or one of
+	//The "new dataset" menu: import (the Ctrl/Cmd+O open route), an empty dataset, or one of
 	//the computed dataset types. The labels deliberately match Workspace::dataSetTypeOptions().
 	//Built as the parallel arrays CustomMenu.show expects - the same pattern DataTableView's
 	//showMenu uses - with the separators' empty functions and icons. Shared by the data panel's
@@ -108,7 +108,7 @@ Window
 		var menuShortcuts	= []
 		var menuEnabled		= []
 
-		for (var i = 0; i < newDataSetMenuEntries.length; i++)
+		for (let i = 0; i < newDataSetMenuEntries.length; i++)
 		{
 			menuText		.push(newDataSetMenuEntries[i]["text"])
 			menuFunctions	.push(newDataSetMenuEntries[i].hasOwnProperty("func") ? newDataSetMenuEntries[i]["func"] : function() {})
