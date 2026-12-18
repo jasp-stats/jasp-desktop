@@ -95,6 +95,8 @@ if(NOT FLATPAK_USED)
       # constructor leaf items) and QQuickCheckBox:
       QuickPrivate
       QuickTemplates2Private
+      # The type chooser's shadow underneath (scriptnodeitem.cpp builds a C++ RectangularShadow):
+      QuickEffectsPrivate
   )
   if(NOT USE_QT_STATIC_LIBS)
     find_package(

@@ -22,6 +22,7 @@
 #include <QtQuick/private/qaccessiblequicktextinput_p.h> //split out (and exported) only since Qt 6.11
 #endif
 #include <QtQuick/private/qquickmousearea_p.h>
+#include <QtQuickEffects/private/qquickrectangularshadow_p.h>
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/QQmlEngine>
 
@@ -1982,9 +1983,7 @@ void ScriptNodeItem::openTypeMenu(const QPointF & pos)
 	QQuickRectangle * panel = new QQuickRectangle(chooser);
 	panel->setParentItem(chooser);
 	panel->setColor(theme ? theme->controlBackgroundColor() : QColor("white"));
-	panel->border()->setColor(theme ? theme->uiBorder() : QColor("gray"));
-	panel->border()->setWidth(1);
-	panel->setRadius(theme ? theme->borderRadius() : 3);
+	panel->setRadius(0);	//sharp corners, no border - like the datasetview's columntype changer
 
 	qreal y		= margin;
 	qreal maxTextW	= 0;
@@ -1994,10 +1993,14 @@ void ScriptNodeItem::openTypeMenu(const QPointF & pos)
 		const bool isAllowed	= typeIconAllowed(t, actualType, allowed);
 		const bool isEffective	= t == effectiveType;
 
-		QQuickItem * row = new QQuickItem(panel);
+		//Row background + hover/selected highlights in the datasetview columntype changer's
+		//scheme (CustomMenu's delegate): the current choice keeps itemSelectedColor with white
+		//text and wins over hover; hovered rows get buttonColorHovered; the rest transparent.
+		QQuickRectangle * row = new QQuickRectangle(panel);
 		row->setParentItem(panel);
 		row->setPosition(QPointF(margin, y));
 		row->setHeight(rowH);
+		row->setColor(Qt::transparent);
 
 		//C++-built rows have no QQmlContext, and the image loader resolves through it (see
 		//ScriptImage's ctor comment - without a context the pixmap completes EMPTY, which is
@@ -2017,8 +2020,8 @@ void ScriptNodeItem::openTypeMenu(const QPointF & pos)
 		QQuickText * label = new QQuickText(row);
 		label->setParentItem(row);
 		label->setText(QColumnUtils::getTypeFriendly(static_cast<columnType>(t)));
-		label->setFont(viewFont(_view, isEffective));
-		label->setColor(theme ? (isAllowed ? theme->textEnabled() : theme->textDisabled()) : QColor("black"));
+		label->setFont(viewFont(_view, false));
+		label->setColor(theme ? (isEffective ? theme->white() : isAllowed ? theme->textEnabled() : theme->textDisabled()) : QColor("black"));
 		label->setPosition(QPointF(iconDim + 6, (rowH - label->implicitHeight()) / 2));
 
 		const qreal rowW = iconDim + 6 + label->implicitWidth();
@@ -2032,6 +2035,20 @@ void ScriptNodeItem::openTypeMenu(const QPointF & pos)
 			area->setPosition(QPointF(0, 0));
 			area->setSize(QSizeF(rowW, rowH));
 			area->setCursorShape(Qt::PointingHandCursor);
+			area->setHoverEnabled(true);
+
+			//hover highlight (the selected row keeps itemSelectedColor and wins over hover)
+			if(!isEffective)
+			{
+				const QPointer<QQuickRectangle>		rowGuard(row);
+				const QPointer<QQuickMouseArea>		areaGuard(area);
+				connect(area, &QQuickMouseArea::hoveredChanged, this, [this, rowGuard, areaGuard, theme]()
+				{
+					if(!rowGuard || !areaGuard || !theme)
+						return;
+					rowGuard->setColor(areaGuard->hovered() ? theme->buttonColorHovered() : QColor(Qt::transparent));
+				});
+			}
 
 			const QPointer<ScriptNodeColumn>	colGuard(col);
 			const QPointer<QQuickItem>		chooserGuard(chooser);
@@ -2060,6 +2077,19 @@ void ScriptNodeItem::openTypeMenu(const QPointF & pos)
 	viewPos.setX(qBound(qreal(0), viewPos.x(), qMax(qreal(0), viewItem->width() - panelW)));
 	viewPos.setY(qBound(qreal(0), viewPos.y(), qMax(qreal(0), viewItem->height() - panelH)));
 	panel->setPosition(viewPos);
+
+	//The shadow underneath, like the datasetview's columntype changer (CustomMenu's menuShadow)
+	QQuickRectangularShadow * shadow = new QQuickRectangularShadow(chooser);
+	shadow->setParentItem(chooser);
+	shadow->setPosition(viewPos);
+	shadow->setSize(QSizeF(panelW, panelH));
+	shadow->setColor(theme ? theme->shadow() : QColor(0, 0, 0, 80));
+	shadow->setBlur(5);
+	shadow->setSpread(2);
+	shadow->setOffset(QVector2D(2, 2));
+	shadow->setRadius(0);
+	shadow->setZ(0);
+	panel->setZ(1);
 
 	//The catcher is a full-view sibling of the panel (z under it): clicks anywhere outside the
 	//panel land here and close the chooser; clicks on the panel/rows never reach it.
