@@ -760,13 +760,12 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 		baseStr = _columnName + "." + columnTypeToString(static_cast<columnType>(effective));
 	}
 	
-	// Its very hard to compare different levels with each other. 
+	// Its very hard to compare different levels with each other.
 	switch(effective)
 	{
-	default:							[[fallthrough]]								;
-	case int(columnType::nominal):		return "as.character(" +	baseStr + ")"	;
 	case int(columnType::ordinal):		return "as.integer("   +	baseStr + ")"	;
-	case int(columnType::scale):		return						baseStr			;
+	case int(columnType::nominal):		return "as.character(" +	baseStr + ")"	;
+	default:							return baseStr;	//scale, and the numeric-like date/datetime/currency: the bare `Name.Type` token resolves at the requested type (storage-v2 reinterpretation at read)
 	}
 }
 

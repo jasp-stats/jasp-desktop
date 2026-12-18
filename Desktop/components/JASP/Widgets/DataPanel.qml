@@ -274,12 +274,11 @@ Rectangle
 		Loader
 		{
 			id:							dataSetLoader
-			//No declarative preferredHeight: the DataSetWindow sizes itself to its content
-			//(implicitHeight, which SplitView uses while preferredHeight is unset) and pins the
-			//pane's height itself on open and on type switches (DataSetWindow::resizeToContent).
-			//A manual drag writes an explicit preferredHeight, which the window respects until
-			//the next re-fit. The minimum lets the user shrink the pane all the way down to the
-			//window's header strip.
+			//No declarative preferredHeight: the DataSetWindow pins the pane's height itself on
+			//open and on type switches (DataSetWindow::resizeToContent: a fixed small height for
+			//plain data, a fixed big one for the computed types). A manual drag writes an
+			//explicit preferredHeight, which is respected until the next pin. The minimum lets
+			//the user shrink the pane all the way down to the window's header strip.
 			SplitView.minimumHeight:	dataSetLoader.item ? dataSetLoader.item.collapsedHeight : preferencesModel.uiScale * 100
 			SplitView.maximumHeight:	splitViewData.height
 			

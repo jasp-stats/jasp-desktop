@@ -819,7 +819,7 @@ How to use the dataset constructor
 
 The "Constructor" dataset type builds your dataset with drag &amp; drop nodes, the same way the computed column and filter constructors work - but the result is a whole dataset: the constructor generates the R code (a `data.frame`) that defines the dataset's rows and columns.
 
-The palette on the left shows the columns of the input data (the dataset as loaded, through the selected input filter). Drag a column into the constructor to use its values; drag functions from the function palette to transform or combine them. Each column's type icon shows its type, and clicking the icon on a placed column cycles scale -> ordinal -> nominal: the data entering the constructor is transformed to the requested type on demand, while the original column in the dataset keeps its own type.
+The palette on the left shows the columns of the input data (the dataset as loaded, through the selected input filter). Drag a column into the constructor to use its values; drag functions from the function palette to transform or combine them. Each column's type icon shows its type, and clicking the icon on a placed column opens a menu with all column types (scale, ordinal, nominal, date, datetime, currency): pick one and the data entering the constructor is transformed to the requested type on demand, while the original column in the dataset keeps its own type. Types the slot does not accept (and the numeric-like ones on a text column) are greyed out.
 
 To use a column of another dataset or filter, use the outward-reference picker (the palette's catalog section): those columns are inserted as qualified references and the run loads that slice for you.
 
@@ -842,7 +842,7 @@ Example: with id column `patient`, condition column `time` (levels "pre"/"post")
 
 The preview under the lists shows the generated wide column names (measure name, a dot, and the condition level combination). Each generated name can be overridden by typing a custom name in the field next to it. The preview needs the condition columns to have levels; for columns without labels it bows out with a warning - the conversion itself always runs on the data's values.
 
-As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the reshape is transformed to the requested type on demand, while the source column keeps its own type.
+As everywhere in JASP, clicking a column's type icon opens a menu with all column types (scale, ordinal, nominal, date, datetime, currency): picking one transforms the data entering the reshape to the requested type on demand, while the source column keeps its own type. Types the column cannot serve (the numeric-like ones on a text column) are greyed out.
 )for_c++_include");
 }
 QString AllHelp::datasetmerge()
@@ -859,7 +859,7 @@ How to use Merge datasets
 
 Example: dataset A has `patient` and `bloodpressure`, dataset B has `pid` and `medication`; merge them with A's key `patient` and B's key `pid` to get one dataset with `patient`, `bloodpressure` and `medication`.
 
-As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the merge is transformed to the requested type on demand, while the source column keeps its own type.
+As everywhere in JASP, clicking a column's type icon opens a menu with all column types (scale, ordinal, nominal, date, datetime, currency): picking one transforms the data entering the merge to the requested type on demand, while the source column keeps its own type. Types the column cannot serve (the numeric-like ones on a text column) are greyed out.
 )for_c++_include");
 }
 QString AllHelp::datasetrcode()
@@ -905,7 +905,7 @@ How to use Wide-to-long
 
 Example: with id column `patient` and one measure group `RT_pre`/`RT_post`, the result has one row per patient per occasion, with the columns `patient`, a levels column (named in the field below) containing "pre"/"post", and the value column `RT`.
 
-As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the reshape is transformed to the requested type on demand, while the source column keeps its own type.
+As everywhere in JASP, clicking a column's type icon opens a menu with all column types (scale, ordinal, nominal, date, datetime, currency): picking one transforms the data entering the reshape to the requested type on demand, while the source column keeps its own type. Types the column cannot serve (the numeric-like ones on a text column) are greyed out.
 )for_c++_include");
 }
 QString AllHelp::easyfilterconstructor()

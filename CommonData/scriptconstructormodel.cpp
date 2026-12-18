@@ -290,7 +290,7 @@ void ScriptConstructorModel::resolveColumnTypeDrop(ScriptNodeColumn * col, const
 		return;
 	}
 
-	for(int t : {int(columnType::scale), int(columnType::ordinal), int(columnType::nominal)})
+	for(int t : _usedColumnTypes())
 	{
 		if(accepts(t))
 		{
@@ -411,12 +411,12 @@ DropTarget ScriptConstructorModel::findReasonableInsertionSpot(ScriptNode * node
 std::vector<int> ScriptConstructorModel::allowedColumnTypes(ScriptNode * node) const
 {
 	if(!node || !node->parent())
-		return {int(columnType::scale), int(columnType::ordinal), int(columnType::nominal)}; // root: unconstrained
+		return _usedColumnTypes(); // root: unconstrained
 
 	const stringvec keys = containingSlotKeys(node, _mode);
 
 	std::vector<int> out;
-	for(int t : {int(columnType::scale), int(columnType::ordinal), int(columnType::nominal)})
+	for(int t : _usedColumnTypes())
 		if(keysOverlap(ScriptConstructorRegistry::dropKeysForColumnType(t), keys))
 			out.push_back(t);
 	return out;

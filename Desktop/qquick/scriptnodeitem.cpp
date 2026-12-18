@@ -13,11 +13,16 @@
 #include <QtQuick/private/qquickrectangle_p.h>
 #include <QtQuick/private/qquicktextinput_p.h>
 #include <QtQuickTemplates2/private/qquickcheckbox_p.h>
+#include <QtQuick/private/qquickrectangle_p.h>
+#include <QtQuick/private/qquicktextinput_p.h>
+#include <QtQuickTemplates2/private/qquickcheckbox_p.h>
 #include <QtQuickTemplates2/private/qquicktextfield_p.h>
 #include <QtQuick/private/qquickitem_p.h>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
 #include <QtQuick/private/qaccessiblequicktextinput_p.h> //split out (and exported) only since Qt 6.11
 #endif
+#include <QtQuickTemplates2/private/qquickmenu_p.h>
+#include <QtQuickTemplates2/private/qquickmenuitem_p.h>
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/QQmlEngine>
 
@@ -542,6 +547,20 @@ void ScriptTrashItem::hoverLeaveEvent(QHoverEvent * event)
 	QToolTip::hideText();
 	event->accept();
 }
+
+///
+/// The column node's type menu. C++-constructed controls do not run the QQmlParserStatus
+/// protocol, and QQuickPopup::setVisible silently no-ops while the popup is incomplete - so
+/// the menu never opened on the first try. The protected componentComplete() is therefore
+/// exposed and called before popup().
+///
+class TypeMenu : public QQuickMenu
+{
+public:
+	using QQuickMenu::QQuickMenu;
+
+	void completeNow() { componentComplete(); }
+};
 
 // =====================================================================================
 // Minimal accessibility for the palette's interactive items
@@ -1098,11 +1117,47 @@ void ScriptNodeItem::setNested(bool nested)
 
 bool ScriptNodeItem::shouldDrag(qreal x) const
 {
-	// For columns the icon (leftmost blockDim) is a click target for changing the type, not a drag handle.
+	// For columns the icon (leftmost blockDim) is a click target for opening the type menu, not a drag handle.
 	if(_node && _node->type() == ScriptNode::Type::Column && _acceptsDrops)
 		return x >= _view->blockDim();
 
 	return true;
+}
+
+int ScriptNodeItem::columnActualType(ScriptNodeColumn * col) const
+{
+	//An outward node's type lives in the REFERENCED dataset: the type provider only knows the
+	//own dataset's columns and would answer with a wrong (same-named) column's type there, so
+	//look the column up in the referenced dataset - the same lookup the code emission does
+	//(ScriptNodeColumn::toR). A stale slice (dataset gone) falls back to scale: the run fails
+	//loudly downstream anyway. The user type override wins when stamped.
+	if(!col->dataSetName().empty())
+	{
+		if(col->columnTypeUser() > 0)
+			return col->columnTypeUser();
+
+		if(Workspace * ws = Workspace::singleton())
+			if(DataSet * dataSet = ws->dataSetByTitle(tq(col->dataSetName())))
+				if(Column * column = dataSet->column(col->columnName()))
+					return int(column->type());
+
+		return int(columnType::scale);
+	}
+
+	return _view->model()->columnTypeProvider() ? _view->model()->columnTypeProvider()->columnType(col->columnName()) : int(columnType::scale);
+}
+
+bool ScriptNodeItem::typeIconAllowed(int t, int actualType, const intset & slotAllowed) const
+{
+	//A date/datetime/currency request delivers through the numeric path (the storage-v2
+	//reinterpretation at read): a column whose stored values are strings cannot serve it, so
+	//those types are greyed out for it as well. The classic three transform through the labels
+	//path and stay available on every column.
+	if((t == int(columnType::date) || t == int(columnType::datetime) || t == int(columnType::currency))
+		&& !columnTypeIsNumeric(static_cast<columnType>(actualType)))
+		return false;
+
+	return slotAllowed.count(t) > 0;
 }
 
 void ScriptNodeItem::rebuild()
@@ -1215,21 +1270,12 @@ void ScriptNodeItem::rebuild()
 		}
 		else
 		{
-			int actual = int(columnType::scale);
-			if(!col->dataSetName().empty())
-			{
-				// an outward node's type lives on the node (the source column's
-				//type, stamped at drag time); the type provider only knows the own dataset's
-				//columns and would answer with a wrong (same-named) column's type here.
-				if(col->columnTypeUser() > 0)
-					actual = col->columnTypeUser();
-			}
-			else if(_view->model()->columnTypeProvider())
-				actual = _view->model()->columnTypeProvider()->columnType(col->columnName());
+			int actual = columnActualType(col);
 			int effective = col->effectiveColumnType(actual);
 
-			// A column whose effective type differs from its dataset type gets the "transformed"
-			// icon (the one with the asterisk).
+			//A column whose effective type differs from its dataset type gets the "transformed"
+			//icon (the one with the asterisk). Clicking the icon opens the type menu (all used
+			//types; the ones this context cannot serve disabled - see mousePressEvent).
 			varIconType iconType = (effective == actual) ? varIconType::DefaultIconType : varIconType::TransformedIconType;
 			makeImage(getIconFilename(static_cast<columnType>(effective), iconType));
 
@@ -1810,12 +1856,14 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 
 	if(!shouldDrag(event->position().x()))
 	{
-		// Clicking a column's icon cycles its requested type (scale -> ordinal -> nominal -> scale).
+		//Press on the icon zone: a click (press + release both here) opens the type menu on
+		//RELEASE (see mouseReleaseEvent) - opening mid-press would drop the in-flight release
+		//into the freshly shown menu.
 		if(_node && _node->type() == ScriptNode::Type::Column)
 		{
 			auto * col = static_cast<ScriptNodeColumn*>(_node.data());
 
-			//A filter/row reference has no column type to cycle (the icon is not a type
+			//A filter/row reference has no column type to set (the icon is not a type
 			//selector for them): the click does nothing.
 			if(col->isFilterRef() || col->isRowRef())
 			{
@@ -1823,41 +1871,10 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 				return;
 			}
 
-			// When the column sits in a restrictive drop slot (e.g. a numeric argument of a
-			// function) its type is constrained to what the slot accepts; tell the user instead
-			// of silently cycling to a type that would just be reverted.
-			auto whyNotASet = _view->model()->allowedColumnTypes(_node);
-			const auto allowed = intset(whyNotASet.begin(), whyNotASet.end());
-			if(allowed.size() < 2)
-			{
-				QStringList names;
-				for(int t : allowed)
-					names << QColumnUtils::getTypeFriendly(static_cast<columnType>(t));
-
-				// Non-modal, transient tooltip near the clicked icon (translatable via tr()).
-				const QString message = tr("Only %1 allowed in this context.").arg(names.join(tr("/")));
-				QToolTip::showText(event->globalPosition().toPoint(), message, nullptr, QRect(), 30000);
-
-				event->accept();
-				return;
-			}
-
-			// Cycle scale -> ordinal -> nominal -> scale; unset or out-of-range starts at scale.
-			int next = col->columnTypeUser();
-			do
-			{
-				switch(static_cast<columnType>(next))
-				{
-				case columnType::scale:		next = int(columnType::ordinal);	break;
-				case columnType::ordinal:	next = int(columnType::nominal);	break;
-				default:					next = int(columnType::scale);		break;
-				}
-			}
-			while(!allowed.count(next));
-			
-			_view->model()->setColumnTypeUser(col, next);
-			_view->refresh();
-			_view->nodeEdited();
+			//Press on the icon zone: a click (press + release both here) opens the type menu on
+			//RELEASE (see mouseReleaseEvent) - opening mid-press would drop the in-flight
+			//release into the freshly shown menu.
+			_typeMenuClick = true;
 			event->accept();
 			return;
 		}
@@ -1865,6 +1882,10 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 		event->ignore();
 		return;
 	}
+
+	//Any press that is not an icon-click press cancels a stale icon-click flag, so a later
+	//drag's release can never take the type-menu branch (see mouseReleaseEvent).
+	_typeMenuClick = false;
 
 	grabMouse();
 	_view->startDragExisting(this, event->scenePosition());
@@ -1905,6 +1926,19 @@ void ScriptNodeItem::mouseMoveEvent(QMouseEvent * event)
 
 void ScriptNodeItem::mouseReleaseEvent(QMouseEvent * event)
 {
+	if(_typeMenuClick)
+	{
+		_typeMenuClick = false;
+		ungrabMouse();
+
+		//A click = press + release both inside the icon zone: open the type menu there.
+		if(!shouldDrag(event->position().x()))
+			openTypeMenu(event->position());
+
+		event->accept();
+		return;
+	}
+
 	ungrabMouse();
 
 	if(!_acceptsDrops && _onClick && !_clickSpawned)
@@ -1920,6 +1954,69 @@ void ScriptNodeItem::mouseReleaseEvent(QMouseEvent * event)
 	if(_view)
 		_view->endDrag(event->scenePosition());
 	event->accept();
+}
+
+void ScriptNodeItem::openTypeMenu(const QPointF & pos)
+{
+	if(!_node || _node->type() != ScriptNode::Type::Column)
+		return;
+
+	auto * col = static_cast<ScriptNodeColumn*>(_node.data());
+
+	//A filter/row reference has no column type to set (same rule as the press handler).
+	if(col->isFilterRef() || col->isRowRef())
+		return;
+
+	//All used types (the order contract shared with the data table toggles and the recipe
+	//filter bars), each with its type icon, the current one checked, and the ones this context
+	//cannot serve DISABLED (greyed by the menu styling): the slot's specs, and - for
+	//date/datetime/currency - string-based columns, which deliver through the numeric path and
+	//cannot serve them. Picking an entry sets the type directly (no more cycling).
+	auto whyNotASet = _view->model()->allowedColumnTypes(_node);
+	const auto allowed = intset(whyNotASet.begin(), whyNotASet.end());
+	const int actualType	= columnActualType(col);
+	const int effectiveType	= col->effectiveColumnType(actualType);
+
+	TypeMenu * typeMenu = new TypeMenu(this);
+	typeMenu->setTitle(tr("Set column type"));
+
+	for(int t : ScriptConstructorModel::_usedColumnTypes())
+	{
+		QQuickMenuItem * item = new QQuickMenuItem();
+		item->setText(QColumnUtils::getTypeFriendly(static_cast<columnType>(t)));
+
+		QQuickIcon icon;
+		icon.setSource(QUrl(themeIconPath() + "/" + getIconFilename(static_cast<columnType>(t), varIconType::DefaultIconType)));
+		item->setIcon(icon);
+
+		item->setCheckable(true);
+		item->setChecked(t == effectiveType);
+		item->setEnabled(typeIconAllowed(t, actualType, allowed));
+
+		const QPointer<ScriptNodeColumn> colGuard(col);
+		connect(item, &QQuickMenuItem::triggered, this, [this, colGuard, picked = t]()
+		{
+			if(!colGuard)
+				return;
+
+			_view->model()->setColumnTypeUser(colGuard, picked);
+			_view->refresh();
+			_view->nodeEdited();
+		});
+
+		typeMenu->addItem(item);
+	}
+
+	//C++-constructed controls do not run the QQmlParserStatus protocol: without this the
+	//popup's d->complete stays false and QQuickPopup::setVisible silently no-ops - the menu
+	//never opens (which is exactly what happened on the first try).
+	typeMenu->completeNow();
+
+	//A fresh menu per click (so the checked state is always correct): drop it once it closes,
+	//else closed menus accumulate as hidden children of the node item.
+	connect(typeMenu, &QQuickPopup::aboutToHide, typeMenu, &QObject::deleteLater);
+
+	typeMenu->popup(this, pos);
 }
 
 void ScriptNodeItem::mouseDoubleClickEvent(QMouseEvent * event)

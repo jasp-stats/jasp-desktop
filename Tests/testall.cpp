@@ -1924,6 +1924,68 @@ void TestAll::testCsvImportTypedColumns()
 	QCOMPARE(label->getValue(0), std::string("hello"));
 }
 
+///The transform-on-demand hook the constructor/recipe type overrides ride on:
+///dataAsRDoubles(filter, asType) reinterprets the stored cells AT the requested type (storage
+///v2's _interpretCellAsType: cross-unit markers convert timezone-correctly, plain doubles take
+///the requested type's default unit). The cross-unit pairs are the point - a date column asked
+///for datetime delivers seconds, a datetime column asked for date delivers days - and the
+///default (unknown) read stays bit-identical to the historical own-type interpretation.
+///Regression for the read that only converted the labeled branch and let the plain numeric
+///cells through unconverted.
+void TestAll::testDataAsRDoublesAsType()
+{
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	_pkg		= new DataSetPackage(this);
+	_importer	= new CSVImporter(false);
+
+	auto	previewPicked	= csvPreviewPicked(QLocale(QLocale::English, QLocale::UnitedStates));
+
+	const QString csvPath = _testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv");
+	_importer->loadDataSet(fq(csvPath), _pkg->createDataSet(), [](int){});
+
+	Column * when	= _pkg->dataSet()->column("When");	//date: cells stored as days since 1970-01-01
+	Column * stamp	= _pkg->dataSet()->column("Stamp");	//datetime: cells stored as epoch seconds UTC
+	QVERIFY(when && stamp);
+	QCOMPARE(when->type(), columnType::date);
+	QCOMPARE(stamp->type(), columnType::datetime);
+
+	//The default (unknown = own type) read is the historical one: raw stored numbers.
+	doublevec own = when->dataAsRDoubles({});
+	QCOMPARE(own.size(), size_t(3));
+	QCOMPARE(own[0], 19737.0);
+
+	//date requested AS datetime: the Days cells convert to midnight-that-day seconds (the
+	//columns carry no timezone, which resolves to UTC).
+	doublevec asSeconds = when->dataAsRDoubles({}, columnType::datetime);
+	QCOMPARE(asSeconds.size(), size_t(3));
+	QCOMPARE(asSeconds[0], 19737.0 * 86400.0);
+	QCOMPARE(asSeconds[1], 19722.0 * 86400.0);
+	QCOMPARE(asSeconds[2], 18321.0 * 86400.0);
+
+	//datetime requested AS date: the Seconds cells truncate to calendar days in the column's
+	//timezone (UTC here): 2024-01-15T10:30 -> day 19737, 2023-12-31T23:59:59 -> day 19722.
+	doublevec asDays = stamp->dataAsRDoubles({}, columnType::date);
+	QCOMPARE(asDays.size(), size_t(3));
+	QCOMPARE(asDays[0], 19737.0);
+	QCOMPARE(asDays[1], 19722.0);
+	QCOMPARE(asDays[2], 18321.0);
+
+	//Same-type requests: the own values, unchanged.
+	doublevec stampOwn = stamp->dataAsRDoubles({}, columnType::datetime);
+	QCOMPARE(stampOwn[0], 19737.0 * 86400.0 + 10 * 3600 + 30 * 60);
+	doublevec whenOwn = when->dataAsRDoubles({}, columnType::date);
+	QCOMPARE(whenOwn[0], 19737.0);
+
+	//Scale/currency requests of marked cells: the converter has no unit to convert to, so the
+	//raw stored number comes through (same values the own-type read delivers).
+	doublevec asScale = stamp->dataAsRDoubles({}, columnType::scale);
+	QCOMPARE(asScale[0], 19737.0 * 86400.0 + 10 * 3600 + 30 * 60);
+	doublevec asCurrency = when->dataAsRDoubles({}, columnType::currency);
+	QCOMPARE(asCurrency[0], 19737.0);
+}
+
 ///Synchronising re-derives the per-column types from the file's own content (see CSVImportColumn::detectColumnType), so an
 ///unchanged file changes nothing: the raw text the import hands over (see testCsvImportTypedColumns) parses, per column, to
 ///exactly what the columns store, however differently they are shown.
@@ -13720,6 +13782,15 @@ void TestAll::testScriptConstructorQualifiedOutwardToR()
 	model.fromJson(formulas({colNode("contNormal", 2, -1, "Beta")}));
 	QCOMPARE(model.toR(), std::string("as.integer(Beta.DEFAULT_FILTER.contNormal.ordinal)\n"));
 
+	//(c2) The numeric-like overrides emit the bare `Name.Type` qualified form with no wrap: the
+	//engine reinterprets the stored values at the requested type (storage v2 at read).
+	model.fromJson(formulas({colNode("contNormal", 6, -1, "Beta")}));
+	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"date\")\n"));
+	model.fromJson(formulas({colNode("contNormal", 7, -1, "Beta")}));
+	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"datetime\")\n"));
+	model.fromJson(formulas({colNode("contNormal", 5, -1, "Beta")}));
+	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"currency\")\n"));
+
 	//(d) Outward nodes nest like bare ones (operator composition):
 	model.fromJson(formulas({opNode(">", colNode("contNormal", -1, -1, "Beta", "KeepMyId"), numNode(0))}));
 	QCOMPARE(model.toR(), std::string("(Beta.KeepMyId.contNormal.scale > 0)\n"));
@@ -14923,45 +14994,59 @@ void TestAll::testScriptConstructorAllowedColumnTypes()
 		return std::find(allowed.begin(), allowed.end(), type) != allowed.end();
 	};
 
-	// Root column: unconstrained, all three types allowed.
+	// Root column: unconstrained, all six used types allowed.
 	model.fromJson(formulas({colNode("contNormal")}));
 	{
 		const std::vector<int> allowed = model.allowedColumnTypes(model.formulaAt(0));
-		QCOMPARE(allowed.size(), size_t(3));
+		QCOMPARE(allowed.size(), size_t(6));
 		QVERIFY(isAllowed(model.formulaAt(0), 1));
 		QVERIFY(isAllowed(model.formulaAt(0), 2));
 		QVERIFY(isAllowed(model.formulaAt(0), 3));
+		QVERIFY(isAllowed(model.formulaAt(0), 5));	//currency
+		QVERIFY(isAllowed(model.formulaAt(0), 6));	//date
+		QVERIFY(isAllowed(model.formulaAt(0), 7));	//datetime
 	}
 
-	// Column in a numeric operator slot (+): only scale.
+	// Column in a numeric operator slot (+): the numeric-like types (scale, currency, date,
+	// datetime - Date + numeric and mean(Date) are valid R).
 	model.fromJson(formulas({opNode("+", colNode("contNormal"), numNode(1))}));
 	{
 		auto * op = dynamic_cast<ScriptNodeOperator*>(model.formulaAt(0));
 		QVERIFY(op);
 		const std::vector<int> allowed = model.allowedColumnTypes(op->leftChild());
-		QCOMPARE(allowed.size(), size_t(1));
+		QCOMPARE(allowed.size(), size_t(4));
 		QVERIFY(isAllowed(op->leftChild(), 1));
+		QVERIFY(isAllowed(op->leftChild(), 5));
+		QVERIFY(isAllowed(op->leftChild(), 6));
+		QVERIFY(isAllowed(op->leftChild(), 7));
 	}
 
-	// Column in a comparison operator slot (>): scale and ordinal.
+	// Column in a comparison operator slot (>): scale, ordinal, currency, date, datetime
+	// (everything numeric-like or ordered; nominal is neither).
 	model.fromJson(formulas({opNode(">", colNode("contNormal"), numNode(0))}));
 	{
 		auto * op = dynamic_cast<ScriptNodeOperator*>(model.formulaAt(0));
 		QVERIFY(op);
 		const std::vector<int> allowed = model.allowedColumnTypes(op->leftChild());
-		QCOMPARE(allowed.size(), size_t(2));
+		QCOMPARE(allowed.size(), size_t(5));
 		QVERIFY(isAllowed(op->leftChild(), 1));
 		QVERIFY(isAllowed(op->leftChild(), 2));
+		QVERIFY(isAllowed(op->leftChild(), 5));
+		QVERIFY(isAllowed(op->leftChild(), 6));
+		QVERIFY(isAllowed(op->leftChild(), 7));
 	}
 
-	// Column in a numeric function argument (mean): only scale.
+	// Column in a numeric function argument (mean): the numeric-like types.
 	model.fromJson(formulas({funcNode("mean", {funcArg("values", {"number"}, colNode("contNormal"))})}));
 	{
 		auto * func = dynamic_cast<ScriptNodeFunction*>(model.formulaAt(0));
 		QVERIFY(func);
 		const std::vector<int> allowed = model.allowedColumnTypes(func->childAt(0));
-		QCOMPARE(allowed.size(), size_t(1));
+		QCOMPARE(allowed.size(), size_t(4));
 		QVERIFY(isAllowed(func->childAt(0), 1));
+		QVERIFY(isAllowed(func->childAt(0), 5));
+		QVERIFY(isAllowed(func->childAt(0), 6));
+		QVERIFY(isAllowed(func->childAt(0), 7));
 	}
 
 	// Column in a string function argument (hasSubstring): ordinal and nominal.

@@ -9,4 +9,4 @@ How to use Merge datasets
 
 Example: dataset A has `patient` and `bloodpressure`, dataset B has `pid` and `medication`; merge them with A's key `patient` and B's key `pid` to get one dataset with `patient`, `bloodpressure` and `medication`.
 
-As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the merge is transformed to the requested type on demand, while the source column keeps its own type.
+As everywhere in JASP, clicking a column's type icon opens a menu with all column types (scale, ordinal, nominal, date, datetime, currency): picking one transforms the data entering the merge to the requested type on demand, while the source column keeps its own type. Types the column cannot serve (the numeric-like ones on a text column) are greyed out.
