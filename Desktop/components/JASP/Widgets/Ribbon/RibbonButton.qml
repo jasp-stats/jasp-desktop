@@ -37,6 +37,9 @@ Item
 	property string	source		: ""
 	//Ribbon-specific enabled state: `enabled` on Item is reserved for the real (a11y/input) state,
 	//which follows this one so grayed buttons stop reacting and screen readers see them disabled.
+	//Except for modules: a disabled Item gets no mouse input at all, and a grayed module (no data
+	//loaded yet) must still be draggable to another spot. Those stay enabled and every interaction
+	//other than the drag checks ribbonEnabled instead.
 	property bool	ribbonEnabled	: true
 	property bool	separator	: false
 	property bool	isModule	: false //Only actual modules can be dragged to another spot in the ribbon
@@ -47,12 +50,12 @@ Item
 	property bool	myMenuOpen	: false
 	property bool	showPressed	: ribbonButton.activeFocus || myMenuOpen
 
-	enabled			: ribbonEnabled
+	enabled			: ribbonEnabled || isModule
 
 	Accessible.role:			Accessible.Button
 	Accessible.name:			text
 	Accessible.description:		toolTip
-	Accessible.onPressAction:	startOrShowMenu()
+	Accessible.onPressAction:	if (ribbonButton.ribbonEnabled && ribbonButton.ready) startOrShowMenu()
 
 
 	property real _imgIndWidth: backgroundImage.width + (menuIndicator.visible ? (menuIndicator.width + menuIndicator.anchors.leftMargin) * 2 : 0)
@@ -71,7 +74,7 @@ Item
 		}
 		else if (event.key === Qt.Key_Return || event.key === Qt.Key_Space)
 		{
-			if (ribbonButton.enabled && ribbonButton.ready)
+			if (ribbonButton.ribbonEnabled && ribbonButton.ready)
 			{
 				ribbonButton.startOrShowMenu();
 				event.accepted = true;
@@ -79,7 +82,7 @@ Item
 		}
 		else if (event.key === Qt.Key_Down)
 		{
-			if (ribbonButton.ready && ribbonButton.enabled)
+			if (ribbonButton.ready && ribbonButton.ribbonEnabled)
 				ribbonButton.showMyMenu();
 			event.accepted = true;
 		}
@@ -351,7 +354,7 @@ Item
 		id					: buttonContent
 		width				: ribbonButton.implicitWidth //Not parent.implicitWidth: while being dragged the parent is the ribbon
 		height				: jaspTheme.ribbonButtonHeight
-		scale				: preferencesModel.ribbonBarHeightScale * (mice.containsMouse && !ribbonButton.showPressed ? jaspTheme.ribbonScaleHovered : 1)
+		scale				: preferencesModel.ribbonBarHeightScale * (mice.containsMouse && ribbonButton.ribbonEnabled && !ribbonButton.showPressed ? jaspTheme.ribbonScaleHovered : 1)
 		visible				: !separator
 		color			: separator || !(showPressed || buttonContent.Drag.active) ? "transparent" : jaspTheme.grayLighter
 
@@ -425,7 +428,7 @@ Item
 			z:			1
 			width:		(37 / 28) * height
 			height:		jaspTheme.ribbonButtonHeight - ( (2 * jaspTheme.ribbonButtonPadding) + innerText.anchors.topMargin + innerText.height ) //28
-			opacity:	ribbonButton.enabled ? 1 : 0.5
+			opacity:	ribbonButton.ribbonEnabled ? 1 : 0.5
 			smooth:		true
 			mipmap:		true
 			fillMode:	Image.PreserveAspectFit
@@ -509,7 +512,7 @@ Item
 			width:				visible ? height : 0
 			anchors.top:		backgroundImage.top
 			source:				jaspTheme.iconPath + "/toolbutton-menu-indicator.svg"
-			opacity:			ribbonButton.enabled ? 1 : 0.5
+			opacity:			ribbonButton.ribbonEnabled ? 1 : 0.5
 			visible:			ribbonButton.menu && ribbonButton.menu.rowCount() > 1
 		}
 
@@ -520,7 +523,7 @@ Item
 			anchors.horizontalCenter	: backgroundImage.horizontalCenter
 			anchors.top					: backgroundImage.bottom
 			anchors.topMargin			: 5 * preferencesModel.uiScale
-			color						: ribbonButton.enabled ? jaspTheme.black : jaspTheme.gray
+			color						: ribbonButton.ribbonEnabled ? jaspTheme.black : jaspTheme.gray
 			font						: jaspTheme.fontRibbon
 			renderType					: Text.QtRendering //Because this might be transformed and ugly if done natively
 		}
@@ -531,8 +534,8 @@ Item
 			anchors.fill	: parent
 			hoverEnabled	: true
 			acceptedButtons	: Qt.LeftButton
-			cursorShape		: buttonContent.Drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-			enabled			: ribbonButton.enabled
+			cursorShape		: buttonContent.Drag.active ? Qt.ClosedHandCursor : ribbonButton.ribbonEnabled ? Qt.PointingHandCursor : Qt.OpenHandCursor
+			enabled			: ribbonButton.enabled //Also for a grayed module, which can only be dragged
 
 			//A click is only delivered when the press did not turn into a drag, so the same mouse area can open
 			//the menu and pick the button up. Deliberately unbounded: minimumX and maximumX are measured in the
@@ -549,7 +552,7 @@ Item
 
 			onClicked: (mouse)=>
 			{
-				if(!ribbonButton.ready) return; //Be patient!
+				if(!ribbonButton.ready || !ribbonButton.ribbonEnabled) return; //Be patient! Or grayed: only a drag then
 
 				if (myMenuOpen)
 				{
