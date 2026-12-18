@@ -9,8 +9,16 @@
 #
 list(APPEND CMAKE_MESSAGE_CONTEXT Engine)
 
-file(GLOB HEADER_FILES "${CMAKE_CURRENT_LIST_DIR}/*.h")
-file(GLOB SOURCE_FILES "${CMAKE_CURRENT_LIST_DIR}/*.cpp")
+# enumerated explicitly; add new files by hand (no more globbing) — top-level files only, subdirectories have their own CMakeLists
+set(HEADER_FILES
+	"engine.h"
+)
+
+# enumerated explicitly; add new files by hand (no more globbing) — top-level files only, subdirectories have their own CMakeLists
+set(SOURCE_FILES
+	"engine.cpp"
+	"main.cpp"
+)
 
 add_executable(
     JASPEngine

@@ -38,7 +38,12 @@
 
 list(APPEND CMAKE_MESSAGE_CONTEXT R-Interface)
 
-file(GLOB SOURCE_FILES    "${PROJECT_SOURCE_DIR}/Common/json/*.cpp")
+# enumerated explicitly; add new files by hand (no more globbing)
+set(SOURCE_FILES
+	"${PROJECT_SOURCE_DIR}/Common/json/json_reader.cpp"
+	"${PROJECT_SOURCE_DIR}/Common/json/json_value.cpp"
+	"${PROJECT_SOURCE_DIR}/Common/json/json_writer.cpp"
+)
 list(APPEND SOURCE_FILES  "${CMAKE_CURRENT_LIST_DIR}/jasprcpp.cpp")
 list(APPEND HEADER_FILES  "${CMAKE_CURRENT_LIST_DIR}/jasprcpp.h")
 list(APPEND HEADER_FILES  "${CMAKE_CURRENT_LIST_DIR}/jasprcpp_interface.h")

@@ -2,8 +2,16 @@
 
 list(APPEND CMAKE_MESSAGE_CONTEXT SyntaxInterface)
 
-file(GLOB_RECURSE HEADER_FILES	"${CMAKE_CURRENT_LIST_DIR}/*.h")
-file(GLOB_RECURSE SOURCE_FILES	"${CMAKE_CURRENT_LIST_DIR}/*.cpp")
+# enumerated explicitly; add new files by hand (no more globbing)
+set(HEADER_FILES
+	"syntaxbridge.h"
+	"syntaxbridge_interface.h"
+)
+
+# enumerated explicitly; add new files by hand (no more globbing)
+set(SOURCE_FILES
+	"syntaxbridge.cpp"
+)
 
 add_library(SyntaxInterface SHARED ${SOURCE_FILES} ${HEADER_FILES})
 qt_add_resources(SyntaxInterface "Dummy" FILES Dummy.qml)

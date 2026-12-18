@@ -182,6 +182,7 @@ Item
 		JaspControls.MenuButton
 		{
 			id:				addFilterButton
+			y:				root.offset
 			visible:		root.isShown
 			width:			height
 			radius:			height
