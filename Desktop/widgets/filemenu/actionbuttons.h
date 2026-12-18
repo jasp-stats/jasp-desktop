@@ -13,7 +13,7 @@ class ActionButtons : public QAbstractListModel
 	Q_PROPERTY(int				width			READ width			WRITE setWidth			NOTIFY widthChanged			)
 
 public:
-    enum FileOperation {None = 0, New, Open, Save, SaveAs, SaveAsEncrypt, ExportResults, ExportData, SyncData, Close, Preferences, Contact, Community, About};
+    enum FileOperation {None = 0, New, Open, Save, SaveAs, ExportResults, ExportData, SyncData, Close, Preferences, Contact, Community, About};
 	Q_ENUM(FileOperation)
 
 	struct DataRow { FileOperation operation; QString name; bool enabled; std::set<ResourceButtons::ButtonType> resourceButtons; };
@@ -32,6 +32,7 @@ public:
 
 	Q_INVOKABLE	void selectButtonUp();
 	Q_INVOKABLE	void selectButtonDown();
+	Q_INVOKABLE	void selectFirstButtonIfNoneSelected();
 
 	std::set<ResourceButtons::ButtonType> resourceButtonsForButton(FileOperation button);
 	void refresh();

@@ -82,11 +82,18 @@ void JASPImporter::loadDataSet(const std::string &path, std::function<void(int)>
 	case Compatibility::NotCompatible:
 	{
 		if (DataSetPackage::pkg()->jaspVersion() < JASPImporter::minJaspVersion)
+		{
+			QString fileVersion = DataSetPackage::pkg()->jaspVersion().isEmpty()
+				? QString::fromStdString("older than " + JASPImporter::minJaspVersion.asString())
+				: QString::fromStdString(DataSetPackage::pkg()->jaspVersion().asString());
+			Log::log() << "Opening a JASP file of version " << fq(fileVersion) << ", which is not supported anymore: its analyses cannot be restored in this version of JASP." << std::endl;
+
 			throw LoaderException(
 				fq(tr("The JASP file is too old (%1) and is not supported anymore.\n"
 					  "Load and save it first in an intermediate JASP version (between %2 and 0.96.1) to upgrade your JASP file to a compatible version")
-					   .arg(DataSetPackage::pkg()->jaspVersion().isEmpty() ? "older than " + (JASPImporter::minJaspVersion.asString()) : DataSetPackage::pkg()->jaspVersion().asString())
+					   .arg(fileVersion)
 					   .arg(JASPImporter::minJaspVersion.asString())));
+		}
 		else
 			throw LoaderException("The file version is too new.\nPlease update to the latest version of JASP to view this file.");
 	}

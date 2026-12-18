@@ -17,6 +17,7 @@
 //
 
 #include "fileevent.h"
+#include "widgets/filemenu/datalibraryfilesystem.h"
 #include "exporters/exporter.h"
 #include "exporters/dataexporter.h"
 #include "exporters/resultexporter.h"
@@ -192,7 +193,7 @@ void FileEvent::chain(FileEvent *event, bool resetDataSet)
 
 bool FileEvent::isExample() const
 {
-	return path().startsWith(AppDirs::examples());
+	return DataLibraryFileSystem::isExample(path());
 }
 
 void FileEvent::setSilent(bool newSilent)

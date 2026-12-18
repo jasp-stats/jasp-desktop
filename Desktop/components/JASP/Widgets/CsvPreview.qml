@@ -16,6 +16,7 @@
 // <http://www.gnu.org/licenses/>.
 //
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import JASP.Controls as JC
 import JASP.Widgets
@@ -31,6 +32,7 @@ Window
 	modality:               Qt.ApplicationModal
 	color:                  jaspTheme.white
 
+
 	property real windowPadding: 20 * jaspTheme.uiScale
 
 	onVisibleChanged:
@@ -38,7 +40,13 @@ Window
 		if (!visible) return
 
 		submitButton.forceActiveFocus()
+		// The window can become visible before it is active (and screen readers
+		// may sync focus at activation time): re-assert Load so Enter always
+		// means "load this file".
+		Qt.callLater(function() { if (csvPreviewWindow.visible) submitButton.forceActiveFocus(); })
 	}
+
+	onActiveChanged: if (active) submitButton.forceActiveFocus()
 
 	onClosing:
 	{
@@ -153,6 +161,7 @@ Window
 				JC.DropDown
 				{
 					id:						importLanguage
+					activeFocusOnTab:		true
 					label:					qsTr("Read numbers as written in")
 					values:					csvPreviewModel.languages
 					startValue:				csvPreviewModel.language
@@ -168,6 +177,7 @@ Window
 				JC.CheckBox
 				{
 					id:						moreLanguages
+					activeFocusOnTab:		true
 					anchors.verticalCenter:	importLanguage.verticalCenter
 					label:					qsTr("More languages")
 					toolTip:				qsTr("Offer every language instead of the ones JASP is translated into, and let the territory be chosen as well.")
@@ -184,6 +194,7 @@ Window
 			JC.DropDown
 			{
 				id:						importTerritory
+				activeFocusOnTab:		true
 				label:					qsTr("Territory")
 				values:					csvPreviewModel.territories
 				startValue:				csvPreviewModel.territory
@@ -289,20 +300,29 @@ Window
 
 			delegate:					Rectangle
 			{
-				implicitHeight:			theText.contentHeight + jaspTheme.generalAnchorMargin
-				implicitWidth:			theText.contentWidth  + jaspTheme.generalAnchorMargin
+				id:						cellRoot
+
+				implicitHeight:			cellColumn.implicitHeight + jaspTheme.generalAnchorMargin
+				implicitWidth:			cellColumn.implicitWidth  + jaspTheme.generalAnchorMargin
 
 				color:					jaspTheme.white
 				border.width:			1
 				border.color:			jaspTheme.uiBorder
 
-				Text
+				Column
 				{
-					id:					theText
-					text:				modelData
-					color:				jaspTheme.textEnabled
-					font:				jaspTheme.font
+					id:					cellColumn
 					anchors.centerIn:	parent
+					spacing:			jaspTheme.generalAnchorMargin / 4
+
+					Text
+					{
+						id:					theText
+						text:				model.display
+						color:				jaspTheme.textEnabled
+						font:				jaspTheme.font
+						anchors.horizontalCenter: parent.horizontalCenter
+					}
 				}
 			}
 		}
@@ -323,6 +343,7 @@ Window
 		JC.Button
 		{
 			id: submitButton
+			activeFocusOnTab:		true
 			text: qsTr("Load")
 			width: buttons.buttonWidth
 
@@ -336,6 +357,7 @@ Window
 		JC.Button
 		{
 			id: cancelButton
+			activeFocusOnTab:		true
 			text: qsTr("Cancel")
 			width: buttons.buttonWidth
 			onClicked:

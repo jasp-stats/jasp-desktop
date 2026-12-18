@@ -50,6 +50,32 @@
 					"schema": {
 						"type": "integer"
 					}
+				},
+				{
+					"name": "title",
+					"required": false,
+					"description": "Optional custom title for the analysis. Defaults to the analysis's own default title.",
+					"schema": {
+						"type": "string"
+					}
+				},
+				{
+					"name": "aiLabel",
+					"required": false,
+					"description": "If true (default), ' (AI)' is appended to the title to mark the analysis as AI-created. Deterministic report scripts pass false.",
+					"schema": {
+						"type": "boolean",
+						"default": true
+					}
+				},
+				{
+					"name": "lockForm",
+					"required": false,
+					"description": "If true, the options form of the new analysis is disabled for the user from the start; options can still be set with analysis_run. Report scripts pass true so the user cannot change options while the report is being built, then freeze the analysis with analysis_composeResults (readOnly). Default false.",
+					"schema": {
+						"type": "boolean",
+						"default": false
+					}
 				}
 			],
 			"result": {
@@ -160,7 +186,7 @@
 		},
 		{
 			"name": "analysis_setFilter",
-			"summary": "Switch which dataset/filter an analysis runs on: selecting a dataset is selecting one of its filters (see data_info's filters). Mirrors the dataset/filter selection in the UI; options keep the provenance they were selected with.",
+			"summary": "Switch which dataset/filter an analysis runs on: selecting a dataset is selecting one of its filters (see data_info's filters). Mirrors the dataset/filter selection in the UI; options keep the provenance they were selected with. Returns an error for a read-only report (analysis_composeResults readOnly, analysis_createAnnotation): its results are frozen.",
 			"x-displayName": "Set Analysis Dataset/Filter",
 			"params": [
 				{
@@ -217,7 +243,7 @@
 		},
 		{
 			"name": "analysis_run",
-			"summary": "Set options and run an analysis, blocking up to timeoutMs for the R engine to finish. Combines setOptions + results in one call. Use analysis_results to poll if the timeout fires.",
+			"summary": "Set options and run an analysis, blocking up to timeoutMs for the R engine to finish. Combines setOptions + results in one call. Use analysis_results to poll if the timeout fires. Returns an error, without applying any option, for a read-only report (analysis_composeResults readOnly, analysis_createAnnotation): it never runs again.",
 			"x-displayName": "Run Analysis",
 			"x-failOnStateDiverged": true,
 			"params": [
@@ -838,11 +864,19 @@
 									},
 									"type": {
 										"type": "string",
-										"description": "Column type: unknown, scale, ordinal, nominal, or nominalText."
+										"description": "Column type: unknown, scale, ordinal, nominal, nominalText, currency, date, or datetime."
 									},
 									"distinctCount": {
 										"type": "integer",
 										"description": "Number of distinct values (nominal/ordinal columns only)."
+									},
+									"currencyCode": {
+										"type": "string",
+										"description": "ISO 4217 currency code (currency columns only)."
+									},
+									"timezone": {
+										"type": "string",
+										"description": "IANA timezone id (datetime columns only)."
 									}
 								},
 								"required": ["name", "type"]
@@ -1024,6 +1058,14 @@
 									"distinctCount": {
 										"type": "integer",
 										"description": "Number of distinct values (nominal/ordinal columns only)."
+									},
+									"currencyCode": {
+										"type": "string",
+										"description": "ISO 4217 currency code (currency columns only)."
+									},
+									"timezone": {
+										"type": "string",
+										"description": "IANA timezone id (datetime columns only)."
 									}
 								},
 								"required": ["name", "type"]
@@ -1031,6 +1073,33 @@
 						}
 					},
 					"required": ["status", "loaded"]
+				}
+			}
+		},
+		{
+			"name": "data_close",
+			"summary": "Close (delete) a dataset in the workspace: same teardown as closing its tab in the UI (sqlite tables removed, memory freed). No confirmation.",
+			"x-displayName": "Close Data",
+			"params": [
+				{
+					"name": "dataSetId",
+					"required": false,
+					"description": "Optional id of the dataset to close. Omit (or -1) to close the currently shown dataset.",
+					"schema": {
+						"type": "integer"
+					}
+				}
+			],
+			"result": {
+				"name": "data_close_result",
+				"description": "Success with the id of the closed dataset.",
+				"schema": {
+					"type": "object",
+					"properties": {
+						"status": { "type": "string", "description": "Always 'success'." },
+						"closedDataSetId": { "type": "integer", "description": "The id of the dataset that was closed." }
+					},
+					"required": ["status", "closedDataSetId"]
 				}
 			}
 		},
@@ -1164,6 +1233,15 @@
 					"schema": {
 						"type": "string",
 						"default": "complete"
+					}
+				},
+				{
+					"name": "readOnly",
+					"required": false,
+					"description": "If true, the target analysis becomes a read-only report: its form is disabled and it is never run again, so the composed results cannot be overwritten by an option change or refresh (analysis_run and analysis_setFilter on it return an error; analysis_composeResults may still recompose it). Meant for deterministic report scripts that compose into an analysis they created and ran themselves; unlike an annotation of another analysis, the analysis keeps its own results and plot files. The target must be finished (not running). Defaults to false.",
+					"schema": {
+						"type": "boolean",
+						"default": false
 					}
 				}
 			],

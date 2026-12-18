@@ -174,6 +174,7 @@ public:
 	static QList<JASPControl*>		getChildJASPControls(const QQuickItem* item, bool collapseStructuralControls = false);
 
 	virtual void					setUp()										{}
+			void					setVisibleByDebug();	///< A control with debug (or parentDebug) is visible only if its form shows debug controls, see AnalysisForm::showDebugControls
 	/// Dataset/filter selection lives on HOSTS (VariablesListBase, TextAreaBase, ...): a host with
 	/// an active selection hands out its own VariableInfo (provider = the selected Filter) here.
 	/// the old parent-chain resolution walk is DELETED - consumers resolve
@@ -281,7 +282,6 @@ public slots:
 private slots:
 	void	_hightlightBorder();
 	void	_setBackgroundColor();
-	void	_setVisible();
 	void	_hoveredChangedSlot() { emit hoveredChanged(); }
 	void	_resetBindingValue();
 	void	_setFocus();
@@ -329,12 +329,14 @@ protected:
 	void					componentComplete()									override;
 	void					setCursorShape(int shape);
 	void					setParentDebugToChildren(bool debug);
+	bool					_isHiddenByDebug()									const;	///< debug (or parentDebug) is set and the form does not show debug controls, see AnalysisForm::showDebugControls
 	void					focusInEvent(QFocusEvent* event)					override;
 	bool					eventFilter(QObject *watched, QEvent *event)		override;
 	bool					checkOptionName(const QString& name);
 	void					_addExplicitDependency(const QVariant& depends);
 	void					_insertDependency(JASPControl* item);
 	bool					dependingControlsAreInitialized();
+	void					_dropDeferredInitialization();
 	virtual void			_setInitialized(const Json::Value &value);
 	virtual QString			printLabelMD(int depth)												const;
 	virtual JASPControls	getMDSubItems(const QQuickItem* parentItem = nullptr)	const;
@@ -342,6 +344,8 @@ protected:
 protected:
 	Set						_depends;		// The controls this one depends on. Raw pointers: kept in sync with _dependents, so that a destroyed control removes itself from here.
 	Set						_dependents;	// The controls that have this one in their _depends.
+	std::vector<QMetaObject::Connection>
+							_deferredInitialization;	// setInitialized waiting for the controls this one depends on: dropped as soon as the control is initialized, so a stale value never rebinds it.
 	ControlType				_controlType;
 	AnalysisForm*			_form						= nullptr;
 	QString					_name,

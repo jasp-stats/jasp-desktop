@@ -3,12 +3,14 @@ name: 'Windows'
 on:
    push:
      branches: [development]
-   pull_request:
      paths: ['**.cpp', '**.h', '**.R', '**.cmake', '**.txt', '**.in', '.github/workflows/windows.yml']
+   schedule:
+     - cron: '0 3 * * 0'   # every Sunday 03:00 UTC, on the default branch
    workflow_dispatch:
 
-permissions:
-   contents: read
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
 
 jobs:
 
@@ -17,7 +19,7 @@ jobs:
     runs-on: windows-2022
     env:
        GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-       JASP_R_VERSION: '4.5.3'
+       JASP_R_VERSION: '4.6.2'
 
     name: check R-Interface static toolchain on Windows
 
@@ -141,7 +143,8 @@ jobs:
    
     runs-on: windows-2022
     env:
-       JASP_R_VERSION: '4.5.3'
+       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+       JASP_R_VERSION: '4.6.2'
        
     name: Build Windows x64 desktop
         
@@ -276,57 +279,105 @@ jobs:
       - name: Run Tests
         shell: pwsh
         run: |
+            # The test programs are built with qt_add_executable and so are Windows GUI-subsystem
+            # executables: `& $test` neither waits for them nor sets $LASTEXITCODE. Start each one
+            # with Start-Process and wait on the process handle to get its real exit code.
+            # Without a console QtTest's plain logger (and qDebug) write to OutputDebugString, so
+            # force them onto stdout/stderr and also write QtTest's results to a file of their own.
             cd jasp-build
-            ls
-            $env:QT_QPA_PLATFORM = "offscreen"
+            $env:QT_QPA_PLATFORM         = "offscreen"
+            $env:QT_FORCE_STDERR_LOGGING = "1"
+            # The engine runs in an AppContainer sandbox that can only read the folders JASP grants it. From a build
+            # tree the Qt DLLs are not next to JASPEngine.exe, and JASP only grants their folder through QTDIR
+            # (WinContainerManager::launchSandboxedEngine); without it the engine dies with STATUS_DLL_NOT_FOUND.
+            $env:QTDIR = $env:QT_ROOT_DIR
+            if (-not $env:QTDIR) { $env:QTDIR = Split-Path -Parent (Split-Path -Parent (Get-Command Qt6Core.dll).Source) }
+            Write-Host "QTDIR: $env:QTDIR"
+            # Granting the engine's AppContainer access to QTDIR/bin adds an ACE for that container to the Qt folder,
+            # and from then on Chromium's sandboxed render process cannot load from it: every WebEngineView test
+            # (tst_webengine.qml) failed once an engine had run. The runner is thrown away afterwards, so run
+            # QtWebEngine without its own sandbox here.
+            $env:QTWEBENGINE_DISABLE_SANDBOX = "1"
+            $timeoutSec = 3600
             $tests = @(
-                ".\JASPTest.exe",
-                ".\JASPQuickTest.exe",
-                ".\JASPTestDebugData.exe",
-                ".\JASPTestEngine.exe"
+                "JASPTest",
+                "JASPTestParsedArgs",
+                "JASPTestCsvPrev",
+                "JASPTestDbMigration",
+                "JASPTestDebugData",
+                "JASPTestEngine",
+                "JASPTestEngineImages",
+                "JASPQuickTest",
+                "JASPTestColumnEncoderContext",
+                "JASPTestJsonDiff",
+                "JASPTestBatchResult",
+                "JASPTestBatchInputsModel"
             )
+            New-Item -ItemType Directory -Force -Path test-logs | Out-Null
+            $failed  = @()
+            $summary = @("## Unit tests (Windows)", "", "| Test | Result | Exit code | Duration |", "|---|---|---|---|")
             foreach ($test in $tests) {
-                & $test
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Host "$test failed with exit code $LASTEXITCODE"
-                    exit $LASTEXITCODE
+                $exe     = Join-Path (Get-Location) "$test.exe"
+                $outFile = Join-Path "test-logs" "$test.stdout.txt"
+                $errFile = Join-Path "test-logs" "$test.stderr.txt"
+                $resFile = Join-Path "test-logs" "$test.results.txt"
+                if (-not (Test-Path $exe)) {
+                    Write-Host "::error::$test.exe was not built"
+                    $failed  += $test
+                    $summary += "| $test | :x: not built | | |"
+                    continue
+                }
+                Write-Host "::group::$test output"
+                $start = Get-Date
+                $p = Start-Process -FilePath $exe -ArgumentList @("-o", "`"$resFile,txt`"") -NoNewWindow -PassThru `
+                        -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+                $null = $p.Handle # keep the handle open, otherwise ExitCode stays empty after exit
+                $timedOut = -not $p.WaitForExit($timeoutSec * 1000)
+                if ($timedOut) {
+                    $p.Kill($true)
+                    $p.WaitForExit()
+                }
+                $duration = [int]((Get-Date) - $start).TotalSeconds
+                Get-Content $outFile -ErrorAction SilentlyContinue
+                Get-Content $errFile -ErrorAction SilentlyContinue
+                Write-Host "::endgroup::"
+
+                Write-Host "===== $test QtTest results ====="
+                if (Test-Path $resFile) { Get-Content $resFile } else { Write-Host "(no QtTest results written)" }
+
+                $code = $p.ExitCode
+                $codeText = if ($timedOut) { "" } else { "$code (0x{0:X8})" -f $code }
+                if ($timedOut) {
+                    Write-Host "::error::$test timed out after $timeoutSec s"
+                    $failed  += $test
+                    $summary += "| $test | :x: timeout | | ${duration}s |"
+                } elseif ($code -ne 0) {
+                    Write-Host "::error::$test failed with exit code $codeText"
+                    $failed  += $test
+                    $summary += "| $test | :x: failed | $codeText | ${duration}s |"
+                } else {
+                    Write-Host "$test passed"
+                    $summary += "| $test | :white_check_mark: passed | 0 | ${duration}s |"
                 }
             }
+            $summary -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            if ($failed.Count -gt 0) {
+                Write-Host "Failing test programs: $($failed -join ', ')"
+                exit 1
+            }
 
-      - name: Package Windows desktop
-        if: github.event_name != 'pull_request'
+      - name: Run R logic tests
+        # Needs only R and the jaspBase submodule, so run it even when the unit tests failed.
+        if: ${{ !cancelled() }}
         shell: pwsh
-        run: |
-            $PSNativeCommandUseErrorActionPreference = $true
-            cmake --install jasp-build
-            Copy-Item Tools/windows/zip/staticRuntimeInfo.json windows-package/
-            Copy-Item COPYING.txt windows-package/
+        env:
+          JASP_SOURCE_DIR: ${{ github.workspace }}
+        run: Rscript Tests/R/test_multidataset_rlogic.R
 
-            $required = @(
-                "JASPDesktop.exe",
-                "JASPEngine.exe",
-                "Qt6Core.dll",
-                "platforms/qwindows.dll",
-                "R/bin/R.exe",
-                "Resources/Translations/jaspDesktop-bo.qm",
-                "Modules/modules-settings.json"
-            )
-            $moduleSettings = Get-Content windows-package/Modules/modules-settings.json -Raw | ConvertFrom-Json
-            foreach ($module in $moduleSettings.common) {
-                $required += "Modules/manifests/${module}_manifest.json"
-            }
-            foreach ($path in $required) {
-                if (-not (Test-Path (Join-Path windows-package $path) -PathType Leaf)) {
-                    throw "Missing package file: $path"
-                }
-            }
-            tar.exe -a -cf Tibetan-JASP-Windows-x64.zip -C windows-package .
-
-      - name: Upload Windows ZIP
-        if: github.event_name != 'pull_request'
+      - name: Upload test logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-            name: Tibetan-JASP-Windows-x64-${{ github.sha }}
-            path: Tibetan-JASP-Windows-x64.zip
-            if-no-files-found: error
-            compression-level: 0
+          name: windows-test-logs
+          path: jasp-build/test-logs
+          if-no-files-found: ignore

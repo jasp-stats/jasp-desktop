@@ -30,6 +30,11 @@
 #include "controls/textinputbase.h"
 #include "controls/componentslistbase.h"
 #include "controls/variablesformbase.h"
+#include "controls/tableviewbase.h"
+#include "controls/factorsformbase.h"
+#include "controls/factorlevellistbase.h"
+#include "controls/inputlistbase.h"
+#include "controls/colorpickerbase.h"
 #include "controls/rowcontrols.h"
 #include "models/listmodel.h"
 #include "log.h"
@@ -342,6 +347,13 @@ void AnalysisForm::_setUpModels()
 
 void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 {
+	// First the direct dependencies of every control, before any closure is computed: the closure of a control reads the
+	// depends() of the controls it depends on, so if these were recorded in the same loop, a dependency that comes later in
+	// the list would still miss its own explicit dependencies (e.g. those of its `depends:`). Its set could then end up as
+	// big as (or bigger than) the set of the control depending on it, and sort after it: a form that is already set up
+	// (R syntax, every parse of jaspSyntax) then binds that control before its dependency, as all its dependencies are
+	// initialized and nothing defers it (jaspSurvival: the modifier rows bound before the model terms they get their
+	// variables from, so these were not encoded).
 	for (JASPControl* control : controls)
 	{
 		control->addExplicitDependency();
@@ -358,7 +370,10 @@ void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 		//deferred init in JASPControl::setInitialized would not wait for the selection either).
 		if (JASPControl* selectionControl = control->selectionDependency())
 			control->addDependency(selectionControl);		//guards self and already-known edges
+	}
 
+	for (JASPControl* control : controls)
+	{
 		JASPControls depends(control->depends().begin(), control->depends().end());
 
 		// By adding at the end of the vector new dependencies, this makes sure that these dependencies of these new dependencies are
@@ -367,10 +382,8 @@ void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 		// Afterwards, if a control depends (directly or indirectly) of another control, the number of elements in its 'depends' set is then
 		// automatically strictly bigger than the 'depends' set of all controls it depends on.
 		// We have then simply to use the size of their 'depends' set, to sort the controls.
-		// (the closure is a single pass in list order, so a set that grows later can leave two
-		// controls tied rather than ordered; stable_sort keeps such ties deterministic across runs,
-		// and JASPControl::setInitialized deferring on its uninitialized dependencies is what makes
-		// a residual tie bind in the right order regardless.)
+		// (this needs the direct dependencies of all controls, recorded in the loop above. Controls that do not depend on each
+		// other can be tied: stable_sort keeps them in a deterministic order.)
 		for (size_t index = 0; index < depends.size(); index++)
 		{
 			JASPControl					* depend		= depends[index];
@@ -579,7 +592,10 @@ void AnalysisForm::_setUp()
 	QList<JASPControl*> controls = _controls.values();
 
 	for (JASPControl* control : controls)
+	{
 		control->setUp();
+		control->setVisibleByDebug(); // Now the analysis, and so whether debug controls are shown, is known
+	}
 
 	sortControls(controls);
 
@@ -943,7 +959,6 @@ void AnalysisForm::addControlError(JASPControl* control, QString message, bool t
 		controlErrorMessageItem->setProperty("control", QVariant::fromValue(control));
 		controlErrorMessageItem->setProperty("warning", warning);
 		controlErrorMessageItem->setProperty("closeable", closeable);
-		controlErrorMessageItem->setProperty("testIt", "ZZZZ");
 		controlErrorMessageItem->setProperty("messageError", message);
 		controlErrorMessageItem->setParentItem(container);
 		QMetaObject::invokeMethod(controlErrorMessageItem, "showMessage", Qt::QueuedConnection, Q_ARG(QVariant, temporary));
@@ -1709,6 +1724,15 @@ void AnalysisForm::setShowRButton(bool showRButton)
 	emit showRButtonChanged();
 }
 
+bool AnalysisForm::showDebugControls() const
+{
+	// Only the analyses of the module loaded by developer mode show their debug controls, not the other modules.
+	// Asked from the analysis and not from _developerMode, which is set only after the controls are set up.
+	PreferencesModelBase	*	pref	= PreferencesModelBase::preferences();
+	Modules::DynamicModule	*	module	= _analysis ? _analysis->dynamicModule() : nullptr;
+	return pref && pref->developerMode() && module && module->isDevMod();
+}
+
 void AnalysisForm::setDeveloperMode(bool developerMode)
 {
 	if (_developerMode == developerMode)
@@ -2028,13 +2052,19 @@ Json::Value AnalysisForm::_controlOptionMeta(JASPControl* ctrl, bool includeDesc
 		break;
 
 	case JASPControl::ControlType::ComponentsList:
+	case JASPControl::ControlType::TabView: // TabView IS a ComponentsListBase: same rows, displayed as tabs
 	{
 		entry["kind"] = "array";
-		if (includeDescriptions)
-			entry["instruction"] = "Set to an array of objects. Each object requires a 'value' field (a unique row identifier, e.g. [\"Exponential\"]). Additional properties per object are described in rowControls. If value is missing or empty, the row is silently dropped.";
-		entry["shape"] = ctrl->boundControl()->createJson();
-
 		auto* compList = qobject_cast<ComponentsListBase*>(ctrl);
+		if (includeDescriptions)
+		{
+			const std::string rowIdKey = compList ? fq(compList->optionKeyValue()) : "value";
+			entry["instruction"] = "Set to an array of objects. Each object requires a '" + rowIdKey + "' field (a unique row identifier). Additional properties per object are described in rowControls. If '" + rowIdKey + "' is missing or empty, the row is silently dropped.";
+		}
+		entry["shape"] = ctrl->boundControl()->createJson();
+		if (compList)
+			entry["rowKey"] = fq(compList->optionKeyValue());
+
 		if (compList && compList->model())
 		{
 			const auto& allRowControls = compList->model()->getAllRowControls();
@@ -2081,6 +2111,62 @@ Json::Value AnalysisForm::_controlOptionMeta(JASPControl* ctrl, bool includeDesc
 				}
 			}
 		}
+		break;
+	}
+
+	case JASPControl::ControlType::TableView:
+	{
+		entry["kind"] = "table";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of column objects: every object needs 'name' (column name string), 'levels' (array of row-name strings, identical for every column) and 'values' (array with exactly one entry per level: string, integer or double; null/bool/object entries become empty cells).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		break;
+	}
+
+	case JASPControl::ControlType::FactorsForm:
+	{
+		entry["kind"] = "factors";
+		auto* factorsForm = qobject_cast<FactorsFormBase*>(ctrl);
+		const std::string factorKey = factorsForm ? fq(factorsForm->optionKeyValue()) : "value";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of factor objects: every object needs 'name' (unique factor name string), 'title' (display title string) and '" + factorKey + "' (array of terms; a term is a variable name string, or an array of strings for an interaction).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		entry["rowKey"] = factorKey;
+		break;
+	}
+
+	case JASPControl::ControlType::FactorLevelList:
+	{
+		entry["kind"] = "levels";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of factor objects: every object needs 'name' (factor name string) and 'levels' (array of level-name strings).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		auto* levelList = qobject_cast<FactorLevelListBase*>(ctrl);
+		if (levelList)
+		{
+			if (!levelList->factorName().isEmpty())
+				entry["factorName"] = levelList->factorName().toStdString();
+			if (!levelList->levelName().isEmpty())
+				entry["levelName"] = levelList->levelName().toStdString();
+		}
+		break;
+	}
+
+	case JASPControl::ControlType::InputListView:
+	{
+		entry["kind"] = "array";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of values: plain strings, or objects that carry the row key when rows have their own controls (see the shape example).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		break;
+	}
+
+	case JASPControl::ControlType::ColorPicker:
+	{
+		entry["kind"] = "string";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to a color string.";
+		entry["shape"] = ctrl->boundControl()->createJson();
 		break;
 	}
 

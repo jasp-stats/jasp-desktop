@@ -518,6 +518,9 @@ QString ListModel::getVariablePreview(const QString& name) const
 	default:					previewType = varInfoType::PreviewScale;		break;
 	case columnType::ordinal:	previewType	= varInfoType::PreviewOrdinal;		break;
 	case columnType::nominal:	previewType	= varInfoType::PreviewNominal;		break;
+	case columnType::currency:	previewType	= varInfoType::PreviewCurrency;	break;
+	case columnType::date:		previewType	= varInfoType::PreviewDate;		break;
+	case columnType::datetime:	previewType	= varInfoType::PreviewDatetime;	break;
 	}
 	
 	return requestInfo(previewType, name).toString();

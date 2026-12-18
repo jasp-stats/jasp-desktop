@@ -74,7 +74,7 @@ QString AppDirs::userRLibrary()
 QString AppDirs::userModulesDir()
 {
 	QString path = appData();
-	path += "/Modules/";
+	path += "/Modules/" + QString::fromStdString(AppInfo::getMinCompatVersion()) + "/";
 
 	return path;
 }
@@ -408,7 +408,13 @@ QDir AppDirs::programDir()
 	if(QCoreApplication::applicationName() == "JASP" || QCoreApplication::applicationName() == "JASPDesktop")
 		return path;
 	
-	return path.absoluteFilePath("../Desktop/"); //The testapplications arent in Desktop/ and I dont want to pollute the folder, so instead this
+	//The test applications are not in Desktop/ (to not pollute that folder) but next to it in Tests/,
+	//except on Windows, where every executable of the build tree ends up in the build root together with JASP.
+	QDir desktopDir(path.absoluteFilePath("../Desktop/"));
+	if(desktopDir.exists("JASPEngine") || desktopDir.exists("JASPEngine.exe"))
+		return desktopDir;
+
+	return path;
 }
 
 //After getting an error on giving "consent" to renv to do stuff I checked the page https://rstudio.github.io/renv/reference/paths.html
@@ -449,6 +455,11 @@ QString AppDirs::renvCacheLocations()
 	
     return dynamicCache + separator + staticCache;
 	
+}
+
+QString AppDirs::autostatreportDir()
+{
+	return appData() + "/autostatreport/";
 }
 
 #ifdef __APPLE__

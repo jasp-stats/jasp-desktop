@@ -125,6 +125,7 @@ const Settings::Setting Settings::Values[] = {
 	{"dbImportQuery",				""		},
 	{"dbImportInterval",			0		},
 	{"dbShowWarning",				true	},
+	{"askRecoveryFiles",			true	},
 	{"dbRememberMe",				false	},
 	{"dataNALabel",					"."		},
 	{"guiQtTextRender",				true	},
@@ -143,11 +144,7 @@ const Settings::Setting Settings::Values[] = {
 	{"directLibpathFolder",			""		},
 	{"directDevModName",			""		},
 	{"ribbonBarHeightScale",		1.0		},
-#if defined(WIN32) || defined(__APPLE__)
-    {"engineSandbox",				true	},
-#else
-    {"engineSandbox",				false	},
-#endif
+	{"engineSandbox",				true	},
 	{"engineSandboxDir",				""		}, //Empty means the default sandbox-location is used: <home>/JASP_Sandbox
 	{"remoteConfiguration",			false   },
 	
@@ -174,6 +171,7 @@ const Settings::Setting Settings::Values[] = {
 	{"rpcServerEnabled",			false},
 	{"rpcServerIp",					"127.0.0.1"},
 	{"rpcServerPort",				48164},
+	{"rpcServerAllowBrowsers",		false},
 	{"syncDroppedDatafile",			false},
 	{"onboardingCompleted",			false},
 	{"onboardingStep",				0},
@@ -187,29 +185,40 @@ const Settings::Setting Settings::Values[] = {
 	// ask-a-question, website, enterprise support), the File-menu Contact/Community entries, the
 	// help-window external navigation and the translation link. Enterprise
 	// admins deactivate them (externalLinksEnabled) to keep users inside the
-	// managed deployment. The PRO website/contact/question links, the PRO
-	// Contact window and the optional How to Use link are intentionally
-	// exempt; How to Use hides by forcing its own URL setting (below) to ""
-	// instead of following this switch.
+	// managed deployment. The PRO contact/question links, the PRO Contact
+	// window and the optional How to Use link are intentionally exempt; How to
+	// Use hides by forcing its own URL setting (below) to "" instead of
+	// following this switch.
 	// Bound by MainWindow and the QML files above; a change needs a restart.
 	{"externalLinksEnabled",		true},
 	// Support-channel URLs — one binary, per-client configuration: community
-	// defaults live here, enterprise MSIs override them through forced.json
-	// (or group policy). These replaced the compile-time PRO_COMPANY_NAME URL
-	// generation. Read once per launch by MainWindow (CONSTANT properties);
-	// a change needs a restart. An explicit empty string disables the
-	// channel: the front-page link hides, and with all three
-	// contact URLs empty the Contact window is dropped entirely.
+	// defaults live here; PRO builds ship empty (hidden) so enterprise
+	// deployments opt in through forced.json (or group policy). These replaced
+	// the compile-time PRO_COMPANY_NAME URL generation. Read once per launch by
+	// MainWindow (CONSTANT properties); a change needs a restart. An explicit
+	// empty string disables the channel: the front-page link hides, and with
+	// all three contact URLs empty the Contact window is dropped entirely.
+#ifdef PRO
+	{"contactUrlFeatures",		""},
+	{"contactUrlBugs",			""},
+	{"contactUrlCrashReport",	""},
+	{"questionsUrl",				""},
+#else
 	{"contactUrlFeatures",		"https://jasp-stats.org/request-feature"},
 	{"contactUrlBugs",			"https://jasp-stats.org/report-bug"},
 	{"contactUrlCrashReport",	"https://jasp-stats.org/report-bug"},
 	{"questionsUrl",				"https://forum.cogsci.nl/index.php?p=/categories/jasp-bayesfactor"},
+#endif
 	// Welcome-page footer rows: Enterprise Support follows externalLinksEnabled
 	// and additionally hides when its URL is blank; the optional How to Use link
 	// is exempt from the switch and shows only when its URL is set. howToUseUrl
 	// ships empty (hidden) so deployments opt in,
 	// e.g. "https://jasp-stats.org/how-to-use-jasp/".
+#ifdef PRO
+	{"enterpriseSupportUrl",		"https://support.jasp-services.com/"},
+#else
 	{"enterpriseSupportUrl",		"https://www.jasp-services.com"},
+#endif
 	{"howToUseUrl",					""},
 	// Company logo on the welcome page (bottom centre). Empty — the default —
 	// shows nothing. A relative path is resolved beside the executable and in
@@ -238,7 +247,19 @@ const Settings::Setting Settings::Values[] = {
 	// pane out entirely (#ifndef PRO in ResourceButtons), so there the
 	// setting is a no-op. Dropped from every file operation by
 	// ActionButtons::loadButtonData(); a change needs a restart.
-	{"osfEnabled",				true}
+	{"osfEnabled",				true},
+	// The currency used to format monetary values (the "monetary" column
+	// format in results, QColumnUtils::currencyString and the currency the
+	// engine hands to R as .currencyCode/.currencySymbol). While
+	// currencyOverride is false the currency simply follows the locale picked
+	// in the language preferences (LanguageModel derives it from QLocale), and
+	// code/symbol are only used once the user turns the override on. To pin a
+	// currency for a deployment force all three keys, override included.
+	{"currencyOverride",		false	},
+	{"currencyCode",			""		},
+	{"currencySymbol",			""		},
+	// Deterministic R-script reports (Autostat Report button in analysis title bars).
+	{"autostatReportEnabled",	true	}
 };
 
 // Shipped JSON files beside the application: the per-client installer layer
@@ -338,6 +359,7 @@ QVariant Settings::value(Settings::Type key) {
 		{
 				default:                        return defaultValue(key);
 				case Type::STORE_STATE_ETC:     return false; //Dont store state in the data library
+				case Type::ONBOARDING_COMPLETED: return true; //Never show the onboarding tutorial in tests: it is a modal overlay that swallows every synthesized click
 		}
 	
   QString settingStringName = Settings::Values[key].type;

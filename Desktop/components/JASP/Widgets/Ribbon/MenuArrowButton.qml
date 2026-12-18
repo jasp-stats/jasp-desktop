@@ -49,6 +49,20 @@ Rectangle
 	readonly property bool showArrow:	buttonType == MenuArrowButton.ButtonType.LeftArrow || buttonType == MenuArrowButton.ButtonType.RightArrow 
 	readonly property bool isTools:		buttonType == MenuArrowButton.ButtonType.Tools
 
+	Accessible.role:			Accessible.Button
+	Accessible.name:			hamburger	? (showArrow ? qsTr("Scroll ribbon left") : qsTr("Main menu"))
+								: showArrow	? qsTr("Scroll ribbon right")
+								: !isTools	? qsTr("Modules menu")
+								: qsTr("Workspace tools")
+	Accessible.description:		toolTip != "" ? toolTip : Accessible.name
+	Accessible.onPressAction:	clicked()
+
+	activeFocusOnTab:			true
+
+	// Enter/Return/Space activate the button when it has keyboard focus.
+	Keys.onReturnPressed:	(event) => { clicked(); event.accepted = true; }
+	Keys.onEnterPressed:	(event) => { clicked(); event.accepted = true; }
+	Keys.onSpacePressed:	(event) => { clicked(); event.accepted = true; }
 
 	ToolTip.text:				toolTip
 	ToolTip.visible:			toolTip !== "" && mice.containsMouse
@@ -60,7 +74,7 @@ Rectangle
 	{
 		id:					hamburgerArrow
 		anchors.centerIn:	parent
-		width:				hamburgerArrow.barWidth//parent.width	- (2 * jaspTheme.ribbonButtonPadding)
+		width:				hamburgerArrow.barWidth
 		height:				baseHeight - 20
 		scale:				baseScale * (mice.containsMouse && !ribbonButton.pressed ? jaspTheme.ribbonScaleHovered : 1)
 

@@ -16,6 +16,11 @@ class AllHelp : public QObject
 	Q_PROPERTY(QString	PrefsResults	READ PrefsResults	NOTIFY helpChanged)
 	Q_PROPERTY(QString	PrefsUI	READ PrefsUI	NOTIFY helpChanged)
 	Q_PROPERTY(QString	computedcolumns	READ computedcolumns	NOTIFY helpChanged)
+	Q_PROPERTY(QString	datasetconstructor	READ datasetconstructor	NOTIFY helpChanged)
+	Q_PROPERTY(QString	datasetlongtowide	READ datasetlongtowide	NOTIFY helpChanged)
+	Q_PROPERTY(QString	datasetmerge	READ datasetmerge	NOTIFY helpChanged)
+	Q_PROPERTY(QString	datasetrcode	READ datasetrcode	NOTIFY helpChanged)
+	Q_PROPERTY(QString	datasetwidetolong	READ datasetwidetolong	NOTIFY helpChanged)
 	Q_PROPERTY(QString	easyfilterconstructor	READ easyfilterconstructor	NOTIFY helpChanged)
 	Q_PROPERTY(QString	plotediting	READ plotediting	NOTIFY helpChanged)
 	Q_PROPERTY(QString	rfilterconstructor	READ rfilterconstructor	NOTIFY helpChanged)
@@ -33,6 +38,11 @@ public:
 	QString PrefsResults();
 	QString PrefsUI();
 	QString computedcolumns();
+	QString datasetconstructor();
+	QString datasetlongtowide();
+	QString datasetmerge();
+	QString datasetrcode();
+	QString datasetwidetolong();
 	QString easyfilterconstructor();
 	QString plotediting();
 	QString rfilterconstructor();

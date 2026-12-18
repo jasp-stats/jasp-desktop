@@ -6,6 +6,7 @@
 #include <QIODevice>
 #include "modules/dynamicmodules.h"
 #include "log.h"
+#include "schemehandlerutils.h"
 
 using namespace Modules;
 
@@ -40,27 +41,50 @@ void ImgSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
 		return;
 	}
 
-	if(filePath.indexOf(".png") == -1 && filePath.indexOf(".svg") == -1)
+	//So its both correctly identifying a module and refers to an image. Now to load it,
+	//but only if the requested relative path stays inside the module's install folder:
+	//the URL is untrusted input (the results page renders AI output too), and the old
+	//reconstruction neither filtered ".." nor resolved symlinks. NB: there is deliberately
+	//no substring check on the raw URL here (the old `indexOf(".png")` gate) - it rejected
+	//every non-png/svg image before the real whitelist below could even run, and substring
+	//matching is not path validation.
+	const QString moduleName = filePathElements[0];
+	filePathElements.remove(0);
+	const QString moduleRoot	= tq(DynamicModules::dynMods()->dynamicModuleLowerCased(moduleName)->moduleInstFolder());
+	const QString resolved		= SchemeHandlerUtils::containedPathUnderRoot(moduleRoot, filePathElements.join('/'));
+
+	if(resolved.isEmpty())
 	{
-		Log::log() << "Url is invalid because it doesnt end in .svg or .png" << std::endl;
+		Log::log() << "Url is invalid because it escapes the module folder" << std::endl;
 		request->fail(QWebEngineUrlRequestJob::Error::UrlInvalid);
 		return;
 	}
 
-	//So its both correctly identifying a module and refers to a png or svg. Now to load it
-	const QString moduleName = filePathElements[0];
-	filePathElements.remove(0);
-	filePath =  tq(DynamicModules::dynMods()->dynamicModuleLowerCased(moduleName)->moduleInstFolder()) + filePathElements.join(QDir::separator());
+	if(!QFile::exists(resolved))
+	{
+		request->fail(QWebEngineUrlRequestJob::Error::UrlNotFound);
+		return;
+	}
 
-	Log::log() << "Is img from module " << moduleName << " and reconstructed imgpath is: " << filePath << std::endl;
+	if(!SchemeHandlerUtils::endsWithAny(resolved, {".png", ".jpg", ".jpeg", ".gif", ".svg"}))
+	{
+		Log::log() << "Url is invalid because it doesnt end in .svg, .png, .jpg or .gif" << std::endl;
+		request->fail(QWebEngineUrlRequestJob::Error::UrlInvalid);
+		return;
+	}
 
-	QFile * img = new QFile(filePath, request);
-	if(!img->exists())
-		{
-			request->fail(QWebEngineUrlRequestJob::Error::UrlNotFound);
-			return;
-		}
+	Log::log() << "Is img from module " << moduleName << " and resolved imgpath is: " << resolved << std::endl;
+
+	QFile * img = new QFile(resolved, request);
 	img->open(QIODevice::ReadOnly);
 
-	request->reply(filePath.indexOf(".png") != -1 ? "image/png" : "image/svg", img);
+	QString mime = "image/png";
+	if(resolved.endsWith(".svg", Qt::CaseInsensitive))
+		mime = "image/svg+xml";
+	else if(resolved.endsWith(".jpg", Qt::CaseInsensitive) || resolved.endsWith(".jpeg", Qt::CaseInsensitive))
+		mime = "image/jpeg";
+	else if(resolved.endsWith(".gif", Qt::CaseInsensitive))
+		mime = "image/gif";
+
+	request->reply(mime.toUtf8(), img);
 }

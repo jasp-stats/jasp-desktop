@@ -50,8 +50,7 @@ import JASP
     \li \b showVariableTypeIcon (bool) - Display variable type icons. Default: true.
     \li \b source (var) - Source for populating the VariablesList. Per default it will be all variables. Can be set to an id or a name (or a combination) of other controls having variables.
     \li \b rowComponent (Component) - QML component for custom row controls. Can be used to add e.g. a CheckBox for each variable in the VariablesList.
-    \li \b dataSetSelectionOption (string) - Name of the option carrying this list's dataset/filter selection (a filter id). The list then gets its own FilterSelect dropdown and its own variable-info
-        provider: several lists of one form can select different datasets at the same time. Declaring it is what makes the analysis multiDataSetAware (the only declaration there is:
+    \li \b dataSetSelectionOption (string) - Name of the option carrying this list's dataset/filter selection (a filter id). Declare it on the list that GIVES the variables (an AvailableVariablesList, or a TextArea used as a source): it then gets its own FilterSelect dropdown and its own variable-info provider, and the assigned lists inherit the selection of the control their items come from. Declaring it is what makes the analysis multiDataSetAware (the only declaration there is:
         Description.qml has no multiDataSetAware property any more). Default: "" (no selection; the list
         inherits the namespace of the available list its items come from, else the analysis-wide one).
     \endlist
@@ -108,6 +107,10 @@ VariablesListBase
 	allowAnalysisOwnComputedColumns	: true
 	minNumericLevels				: allowedColumns.length === 1 && allowedColumns[0] === 'scale' ? 1 : -1
 	sourceWithoutDefaultInteraction	: ["randomFactors", "covariates"]
+	
+	Accessible.role					: Accessible.List
+	Accessible.name					: label
+	Accessible.description			: info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("List of variables %1").arg(title) : info
 
 	property alias	label							: variablesList.title
 	property alias	itemGridView					: itemGridView
@@ -511,6 +514,12 @@ VariablesListBase
 				property bool	typeChangeable:			variablesList.allowTypeChange && (allowedTypeIcons.count === 0 || allowedTypeIcons.count > 1) && icon.visible
 
 				enabled: !variablesList.draggable || model.selectable
+
+				Accessible.role:				Accessible.ListItem
+				Accessible.name:				model.name
+				Accessible.selectable:			itemRectangle.draggable
+				Accessible.selected:			itemRectangle.selected
+				Accessible.description:			toolTip
 				
 				function formatToolTip(typeChangeAble, colNameTrunc, descriptionV, previewV)
 				{
@@ -597,7 +606,7 @@ VariablesListBase
 					elide:					Text.ElideRight
 					anchors.verticalCenter:	parent.verticalCenter
 					horizontalAlignment:	itemRectangle.isLayer ? Text.AlignHCenter : undefined
-					color:					!enabled ? jaspTheme.textDisabled : itemRectangle.isVirtual ? jaspTheme.grayLighter : (itemRectangle.color === jaspTheme.itemSelectedColor ? jaspTheme.white : jaspTheme.black)
+					color:					!enabled ? jaspTheme.textDisabled : itemRectangle.isVirtual ? jaspTheme.textDisabled : (itemRectangle.color === jaspTheme.itemSelectedColor ? jaspTheme.white : jaspTheme.black)
 					font:					jaspTheme.font
 				}
 				

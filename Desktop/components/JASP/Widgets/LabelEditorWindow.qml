@@ -5,7 +5,7 @@ import QtQuick.Controls as QTC
 
 FocusScope
 {
-	property bool autoSorted:	columnModel.column ? autoSorted : false
+	property bool autoSorted:	columnModel.column ? columnModel.autoSort : false
 
 	Rectangle
 	{

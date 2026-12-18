@@ -1,4 +1,4 @@
-# Guide for buiding, installing and using jaspSyntax
+# Guide for building, installing and using jaspSyntax
 ## <span style="color:red">Be careful, the jaspSyntax is still in development!</span>
 
 jaspSyntax is the R package that allows users to run the JASP analyses directly in R (Studio). It can load data from a R DataFrame, 

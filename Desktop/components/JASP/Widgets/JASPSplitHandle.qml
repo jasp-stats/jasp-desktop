@@ -8,12 +8,33 @@ Rectangle
 {
 	id:				handleRoot
 
+	Accessible.role:	Accessible.Slider
+	Accessible.name:	qsTr("Split handle")
+	Accessible.onIncreaseAction:		nudgePosition( keyboardStep)
+	Accessible.onDecreaseAction:		nudgePosition(-keyboardStep)
+
 	signal arrowClicked
 	signal handleDragging(bool active, var mouseArea)
 	property bool pointingLeft: true
 	property bool showArrow:	true
 	property bool dragEnabled:	true
 	property bool removeLeftBorder: false
+	property real keyboardStep:	30 * preferencesModel.uiScale
+
+	function nudgePosition(step)
+	{
+		//Used by keyboard handling and the accessible increment/decrement actions.
+		//The owners of the handle clamp x themselves (see MainPage.checkPosition).
+		if (handleRoot.dragEnabled)
+			handleRoot.x += step
+	}
+
+	activeFocusOnTab:	dragEnabled
+
+	Keys.onLeftPressed:		(event) =>	{ nudgePosition(-keyboardStep); event.accepted = true }
+	Keys.onRightPressed:	(event) =>	{ nudgePosition( keyboardStep); event.accepted = true }
+	Keys.onUpPressed:		(event) =>	{ nudgePosition(-keyboardStep); event.accepted = true }
+	Keys.onDownPressed:		(event) =>	{ nudgePosition( keyboardStep); event.accepted = true }
 
 	property string toolTipDrag:	""
 	property string toolTipArrow:	""
@@ -88,9 +109,19 @@ Rectangle
 		Rectangle
 		{
 
+			id:				arrowButton
 			color:			arrowMouse.containsMouse ? jaspTheme.grayLighter : jaspTheme.uiBackground
 			visible:		handleRoot.showArrow
 			anchors.fill:	parent
+			activeFocusOnTab:	visible
+
+			Keys.onReturnPressed:	(event)=>	handleRoot.arrowClicked()
+			Keys.onEnterPressed:	handleRoot.arrowClicked()
+			Keys.onSpacePressed:	handleRoot.arrowClicked()
+
+			Accessible.role:			Accessible.Button
+			Accessible.name:			handleRoot.toolTipArrow !== "" ? handleRoot.toolTipArrow : qsTr("Toggle panel")
+			Accessible.onPressAction:	handleRoot.arrowClicked()
 
 			MouseArea
 			{

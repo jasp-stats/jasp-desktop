@@ -70,7 +70,7 @@ void BoundControlFilteredTableView::fillTableTerms(const Json::Value &value, Lis
 		tableTerms.filterName	= firstRow.isMember("filterName") ? tq(firstRow["filterName"].asString()) : "";
 		tableTerms.colName		= tq(firstRow["colName"].asString());
 
-		for (const Json::Value& value : firstRow["dataCols"])
+		for (const Json::Value& value : _asArray(firstRow["dataCols"]))
 			tableTerms.colNames.push_back(tq(value.asString()));
 
 		const Json::Value& extraCol = firstRow["extraCol"];

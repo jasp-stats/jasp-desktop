@@ -578,16 +578,22 @@ JASPWidgets.AnalysisView = JASPWidgets.View.extend({
 
 		$lastResult.removeClass("unselected selected");
 
-		if ($lastResult.hasClass("error-state"))
-			$result.append($lastResult.find(".jasp-analysis").not(".error-state").clone())
-		else
-			$result.append($lastResult.clone());
+		var $previousResults = $lastResult.hasClass("error-state")
+			? $lastResult.find(".jasp-analysis").not(".error-state").clone()
+			: $lastResult.clone();
+
+		//The copy is a transient visual duplicate: strip its ids so the (now
+		//table-unique) header-/cell- ids and the analysis id itself cannot
+		//collide with the live tree.
+		$previousResults.find("[id]").addBack().removeAttr("id");
+
+		$result.append($previousResults);
 
 		$result.find(".status").removeClass("waiting running");
 		$result.find(".error-message-box").remove();
 		$result.addClass('error-state');
 
-		$result.append('<div class="' + status + ' analysis-error-message error-message-box ui-state-error"><span class="ui-icon ui-icon-' + (status === "fatalError" ? 'alert' : 'info') + '" style="float: left; margin-right: .3em;"></span>' + errorMessage + '</div>');
+		$result.append('<div class="' + status + ' analysis-error-message error-message-box ui-state-error" role="alert" tabindex="0"><span class="ui-icon ui-icon-' + (status === "fatalError" ? 'alert' : 'info') + '" style="float: left; margin-right: .3em;"></span>' + errorMessage + '</div>');
 	},
 
 	setHeightErroredAnalysis: function ($result) {
@@ -662,6 +668,26 @@ JASPWidgets.AnalysisView = JASPWidgets.View.extend({
 			return this;
 		}
 
+		// Accessibility: this render swaps out the DOM the analysis lives in.
+		// If a table drill-in or the keyboard focus is inside it, leave the
+		// drill first and remember the focused block (by its order among the
+		// narratable blocks of this analysis) so focus can be restored on the
+		// new tree instead of falling back to <body>.
+		var a11y = JASPWidgets.a11y;
+		var focusWasInside = false;
+		var focusBlockIndex = -1;
+		if (a11y) {
+			if (a11y.drillTable && this.$el[0].contains(a11y.drillTable))
+				a11y.exitDrill();
+
+			var activeEl = document.activeElement;
+			if (activeEl && activeEl !== document.body && this.$el[0].contains(activeEl)) {
+				focusWasInside = true;
+				var blocksBefore = a11y.visibleBlocks().filter(function (block) { return this.$el[0].contains(block); }, this);
+				focusBlockIndex = blocksBefore.indexOf(activeEl);
+			}
+		}
+
 		this.toolbar.$el.detach();
 		this.detachNotes();
 
@@ -669,6 +695,10 @@ JASPWidgets.AnalysisView = JASPWidgets.View.extend({
 		$innerElement.find(".jasp-progressbar-container").remove();
 
 		var $tempClone = $innerElement.clone();
+		//Transient visual copy used for the error fallback: strip the ids so the
+		//cloned table-unique header-/cell- ids can never collide with the tree
+		//that is about to be built (the error path clones this copy again).
+		$tempClone.find("[id]").addBack().removeAttr("id");
 		this.$el.before($tempClone).detach();
 
 		this.destroyViews();
@@ -712,6 +742,28 @@ JASPWidgets.AnalysisView = JASPWidgets.View.extend({
 
 		$tempClone.replaceWith($innerElement);
 		$tempClone.empty();
+
+		// Accessibility: now that the tree is attached, give plots their
+		// narratable role/label (container -> analysis title -> position),
+		// and bind AT activation handlers to the narratable blocks.
+		if (JASPWidgets.a11y) {
+			JASPWidgets.a11y.enrichPlots($innerElement, titleAnalysis);
+			JASPWidgets.a11y.enrichActions($innerElement);
+		}
+
+		// Accessibility: put the keyboard focus back where it was before the
+		// re-render destroyed the old tree. The counterpart block is matched
+		// by its order among this analysis's narratable blocks; anything that
+		// cannot be matched (e.g. focus was on a cell or inside an editor)
+		// falls back to the analysis title.
+		if (a11y && focusWasInside) {
+			var blocksAfter = a11y.visibleBlocks().filter(function (block) { return this.$el[0].contains(block); }, this);
+			var restoreTo = (focusBlockIndex >= 0 && focusBlockIndex < blocksAfter.length) ? blocksAfter[focusBlockIndex] : null;
+			if (!restoreTo)
+				restoreTo = this.$el.find('.in-toolbar').first()[0] || null;
+			if (restoreTo)
+				restoreTo.focus();
+		}
 
 		if (results.error)
 			this.setHeightErroredAnalysis($innerElement);

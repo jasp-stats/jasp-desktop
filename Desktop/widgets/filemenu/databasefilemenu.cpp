@@ -4,6 +4,7 @@
 #include <QtSql/QSqlQuery>
 #include <QtSql/QSqlError>
 #include <QtSql/QSqlRecord>
+#include <QGuiApplication>
 #include "log.h"
 #include "qutils.h"
 #include "utilities/messageforwarder.h"
@@ -21,7 +22,8 @@ const QStringList DatabaseFileMenu::dbTypes()
 				tr("Oracle Call Interface Driver"					),
 				tr("ODBC Driver (includes Microsoft SQL Server)"	),
 				tr("PostgreSQL Driver"								),
-				tr("SQLite version 3 or above"						)
+				tr("SQLite version 3 or above"						),
+				tr("ClickHouse (HTTP interface)"					)
 				
 				/*,
 				tr("SQLite version 2"								),
@@ -76,8 +78,12 @@ void DatabaseFileMenu::loadFromDataSetPackage()
 
 void DatabaseFileMenu::connect()
 {
+	//_info.connect() is synchronous and blocks the GUI thread while it runs; the wait cursor at
+	//least signals this to the user. (An async rework is a larger operation, out of scope here.)
+	QGuiApplication::setOverrideCursor(Qt::WaitCursor);
 	setConnected(_info.connect());
 	setLastError(connected() ? "Connected!" : "Error: " + _info.lastError());
+	QGuiApplication::restoreOverrideCursor();
 }
 
 bool DatabaseFileMenu::readyForImport() const
@@ -114,7 +120,7 @@ void DatabaseFileMenu::resetEphemeralFields()
 
 void DatabaseFileMenu::setDbTypeFromIndex(int dbTypeIdx)
 {
-	if(dbTypeIdx > 0 && dbTypeIdx <= int(DbType::QSQLITE)) //is it really a DbType?
+	if(dbTypeIdx > 0 && dbTypeIdx <= int(DbType::QCLICKHOUSE)) //is it really a DbType?
 		setDbType(static_cast<DbType>(dbTypeIdx));
 }
 

@@ -1,9 +1,14 @@
 #include <QCoreApplication>
 #include <QSet>
+#include <functional>
 #include "workspace.h"
+#include "columnencoder.h"
 #include "qutils.h"
 #include "log.h"
 #include "undostack.h"
+#include "jsonutilities.h"
+#include "datasetrecipes.h"
+#include "recipeparamsmodel.h"
 
 Workspace * Workspace::_singleton = nullptr;
 
@@ -13,6 +18,12 @@ Workspace::Workspace(QObject *parent)
 {
 	assert(!_singleton);
 	_singleton = this;
+
+	//The recipe params models: editor state of the three recipe panes (proper QObjects, so
+	//the pane bindings are reactive by construction instead of relying on var-object writes).
+	_longToWideParams	= new LongToWideParams(this);
+	_wideToLongParams	= new WideToLongParams(this);
+	_mergeParams		= new MergeParams(this);
 
 	//The input-filter list (for the shown computed dataset) depends on the set of datasets, their
 	//filters, and which dataset is shown; forward all of those so QML's `values` binding stays reactive.
@@ -71,7 +82,7 @@ QVariant Workspace::data(const QModelIndex &index, int role) const
 	case int(dataPkgRoles::title):							return cur->title();
 	case int(dataPkgRoles::description):					return cur->descriptionQ();
 	case int(dataPkgRoles::id):								return cur->id();
-	case int(dataPkgRoles::computedColumnType):				return int(cur->codeType());
+	case int(dataPkgRoles::computedColumnType):				return int(cur->dataSetType());
 	case int(dataPkgRoles::columnIsComputed):				return cur->isComputed();
 	}
 	
@@ -120,6 +131,20 @@ void Workspace::dbLoad(std::function<void(float)> progressCallback, Version doUp
 		
 		if(!_shownDataSet)
 			setShownDataSet(_dataSets[id]);
+	}
+	
+	//Storage v2: a database that predates the self-describing cells was just read in
+	//legacy mode - markers ignored, so a legacy string "#123#" stayed the string it always was.
+	//One write-back pass re-encodes every loaded column through the storage-v2 writer (strings
+	//quoted, date/datetime values marked, load-time promotions included), after which the database
+	//is stamped and this happens exactly once per legacy file.
+	if(db().cellsAreLegacy())
+	{
+		for(const auto & idData : _dataSets)
+			for(Column * column : idData.second->columns())
+				column->dbUpdateValues();
+		
+		db().storageCellsUpgraded();
 	}
 	
 	bool prev = _showRSyntax;
@@ -425,6 +450,21 @@ Filter *Workspace::filterById(int id)
 	return nullptr;
 }
 
+Filter *Workspace::filterByIdLive(int id) const
+{
+	//The DISPLAY-side twin of filterById, deliberately WITHOUT the db materialisation: it only
+	//answers with filters that are live objects right now. The constructor's palette, context
+	//resolution and tooltips run on every rebuild/hover - letting them attach a stored filter
+	//of another dataset (loadStoredFilter -> dbLoad) would make a browsing surface mutate real
+	//datasets. Materialisation stays the business of the run-time paths (the engine's request
+	//handling and referencedFilterIdsInCode), which keep using filterById.
+	for(auto & idDataSet : _dataSets)
+		if(idDataSet.second->filter(id))
+			return idDataSet.second->filter(id);
+
+	return nullptr;
+}
+
 Column *Workspace::shownColumn() const
 {
 	return shownDataSet() ? shownDataSet()->shownColumn() : nullptr;
@@ -465,7 +505,7 @@ DataSet * Workspace::createDataSet()
 	_dataSets[newSet->id()] = newSet;
 
 	emit dataSetCreated(newSet->id());
-	emit filtersCountChanged(); //Triggers filterDropDownListChanged in filtermodel
+	emit filtersCountChanged(); //Triggers dataSetTabListChanged in filtermodel
 
 	return newSet;
 }
@@ -478,7 +518,7 @@ Column *Workspace::createComputedColumn(const std::string &name, int dataSetId, 
 	return nullptr;
 }
 
-DataSet *Workspace::createComputedDataSet(const std::string &name, int defaultInputFilterId, computedColumnType desiredType)
+DataSet *Workspace::createComputedDataSet(const std::string &name, int defaultInputFilterId, computedDataSetType desiredType)
 {
 	DataSet * newSet = createDataSet();
 
@@ -486,13 +526,186 @@ DataSet *Workspace::createComputedDataSet(const std::string &name, int defaultIn
 		return nullptr;
 
 	newSet->setTitle(tq(name));
-	newSet->setCodeType(desiredType);
+	newSet->setDataSetType(desiredType);
 	newSet->setDefaultInputFilterId(defaultInputFilterId);
 	newSet->invalidate();
 
 	setShownDataSet(newSet);
 
 	return newSet;
+}
+
+QStringList Workspace::dataSetColumnNamesByFilter(int filterId)
+{
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!dataSet)
+		return {};
+
+	QStringList out;
+	for(Column * column : dataSet->columns())
+		out << tq(column->name());
+	return out;
+}
+
+QVariantList Workspace::dataSetColumnInfoByFilter(int filterId)
+{
+	//The recipe panes' column lists: each column with its real stored type, so the lists can
+	//show the type icon and compute a transform-on-demand override's "differs" state.
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!dataSet)
+		return {};
+
+	QVariantList out;
+	for(Column * column : dataSet->columns())
+		out.append(QVariantMap{ { "name", tq(column->name()) }, { "type", int(column->type()) } });
+	return out;
+}
+
+QVariantMap Workspace::filterInfo(int filterId)
+{
+	QVariantMap out;
+
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!filter || !dataSet)
+		return out;
+
+	out["dataSetId"]	= dataSet->id();
+	out["dataSetTitle"]	= dataSet->title();
+	out["filterName"]	= tq(filter->name());
+	return out;
+}
+
+QStringList Workspace::columnLabelsByFilter(int filterId, const QString & columnName)
+{
+	Filter * filter = filterById(filterId);
+	DataSet * dataSet = filter ? filter->data() : nullptr;
+	if(!dataSet)
+		return {};
+
+	Column * column = dataSet->column(fq(columnName));
+	if(!column)
+		return {};
+
+	QStringList out;
+	for(const Label * label : column->labels())
+		out << tq(label->labelDisplay());
+	return out;
+}
+
+QVariantList Workspace::dataSetTypeOptions() const
+{
+	//The dataset-type dropdown: one entry per computedDataSetType, in enum order. The labels
+	//are user-facing; the value is the enum (as int) the window switches its panes on.
+	static const QMap<computedDataSetType, QString> labels = {
+		{ computedDataSetType::notComputed,			QCoreApplication::translate("Workspace", "Data") },
+		{ computedDataSetType::rCode,				QCoreApplication::translate("Workspace", "R code") },
+		{ computedDataSetType::constructorCode,		QCoreApplication::translate("Workspace", "Constructor") },
+		{ computedDataSetType::longToWide,			QCoreApplication::translate("Workspace", "Long to wide") },
+		{ computedDataSetType::wideToLong,			QCoreApplication::translate("Workspace", "Wide to long") },
+		{ computedDataSetType::merge,				QCoreApplication::translate("Workspace", "Merge datasets") }
+	};
+
+	QVariantList out;
+	for(const computedDataSetType type : computedDataSetTypeToVector())
+		out.append(QVariantMap{ { "label", labels.value(type) }, { "value", int(type) } });
+	return out;
+}
+
+QVariantMap Workspace::generateRecipeRCode(const QString & recipeJson) const
+{
+	QVariantMap out;
+
+	Json::Value root;
+	if(!Json::Reader().parse(fq(recipeJson), root))
+	{
+		out["error"] = "The recipe parameters are not valid JSON.";
+		return out;
+	}
+
+	const std::string recipe = root.get("recipe", "").asString();
+	const Json::Value & params = root.get("params", Json::nullValue);
+
+	try
+	{
+		std::string code;
+		if(recipe == "longToWide")			code = DataSetRecipes::longToWideRCode(params);
+		else if(recipe == "wideToLong")		code = DataSetRecipes::wideToLongRCode(params);
+		else if(recipe == "merge")			code = DataSetRecipes::mergeRCode(params);
+		else
+		{
+			out["error"] = tq("Unknown recipe '" + recipe + "'.");
+			return out;
+		}
+
+		out["code"] = tq(code);
+	}
+	catch(const std::exception & e)
+	{
+		out["error"] = e.what();
+	}
+
+	return out;
+}
+
+void Workspace::syncRecipeParams()
+{
+	//Re-read the shown dataset's constructorJson into the recipe param models: the editor state
+	//is the stored shape, so an apply round-trips exactly. A constructorJson of another type
+	//(the easy constructor's node json, or garbage) resets all three to their defaults.
+	LongToWideParams *		longToWide	= _longToWideParams;
+	WideToLongParams *		wideToLong	= _wideToLongParams;
+	MergeParams *			merge		= _mergeParams;
+
+	longToWide->fromJson(Json::Value(Json::objectValue));	//defaults first
+	wideToLong->fromJson(Json::Value(Json::objectValue));
+	merge->fromJson(Json::Value(Json::objectValue));
+
+	if(!shownDataSet())
+		return;
+
+	Json::Value root;
+	if(Json::Reader().parse(shownDataSet()->constructorJson(), root) && root.isObject())
+	{
+		const std::string recipe = root.get("recipe", "").asString();
+		const Json::Value & params = root.get("params", Json::nullValue);
+
+		if(recipe == "longToWide")			longToWide->fromJson(params);
+		else if(recipe == "wideToLong")		wideToLong->fromJson(params);
+		else if(recipe == "merge")			merge->fromJson(params);
+	}
+
+	//a merge pane never starts empty (prefilled inputs, see MergeParams::ensureDefaultInputs)
+	if(shownDataSet()->dataSetType() == computedDataSetType::merge)
+		merge->ensureDefaultInputs();
+}
+
+QString Workspace::recipeRequestJson(int dataSetType) const
+{
+	const std::string recipe = dataSetType == int(computedDataSetType::longToWide)	? "longToWide"
+							: dataSetType == int(computedDataSetType::wideToLong)	? "wideToLong"
+							: dataSetType == int(computedDataSetType::merge)		? "merge"
+							: "";
+
+	if(recipe.empty())
+		return "";
+
+	Json::Value root(Json::objectValue);
+	root["recipe"] = recipe;
+
+	switch(computedDataSetType(dataSetType))
+	{
+	case computedDataSetType::longToWide:	root["params"] = _longToWideParams->toJson();	break;
+	case computedDataSetType::wideToLong:	root["params"] = _wideToLongParams->toJson();	break;
+	case computedDataSetType::merge:		root["params"] = _mergeParams->toJson();		break;
+	default:								return "";
+	}
+
+	Json::StreamWriterBuilder builder;
+	builder["indentation"] = "";
+	return tq(Json::writeString(builder, root));
 }
 
 QStringList Workspace::dataSetNames() const
@@ -661,380 +874,204 @@ bool Workspace::resolveDataSetSelectionValue(const QString &optionName, const Js
 // (the parse/render surface mirrors the selection surface above: human strings,
 // exact resolution against the live workspace, typed rejections with ready-to-show messages.)
 
-//The accepted type-segment spellings are THE columnType names (case-insensitive, canonical on
-//output), built from the enum's own map so the grammar can never drift from it.
-static bool columnTypeFromSurfaceName(const QString & raw, columnType & out)
+
+
+
+
+
+std::vector<WorkspaceChainReference> Workspace::referenceChainCatalog(int contextFilterId)
 {
-	static const std::map<QString, columnType> spellings = []()
+	//The context: the dataset the selected filter belongs with. Its short-form chains
+	//("DS.Col") resolve through the CONTEXT filter - the filter the editor's dropdown
+	//selected (a computed column's compute filter, a computed dataset's input filter) - not
+	//through the dataset's default filter. Other datasets fall back to their default filter.
+	Filter * contextFilter = contextFilterId >= 0 ? filterById(contextFilterId) : nullptr;
+	DataSet * contextDataSet = contextFilter && contextFilter->data() ? contextFilter->data() : nullptr;
+	//THE catalog of the extended bare-name grammar. Everything is matched by the ColumnEncoder
+	//scan as whole keys (longest first, boundary-checked), so the only ambiguity left is
+	//deliberate and documented: a real column's chain always wins over the pseudo chains
+	//(".logical" mask, "Row" row numbers) with the same text, and the caller's own bare names
+	//overlay the catalog last (the own namespace is the primary one).
+	std::vector<WorkspaceChainReference> out;
+	std::map<std::string, bool> claimed;	//chain -> a column chain already claimed it
+
+	const auto emitRef = [&out, &claimed](WorkspaceChainReference ref)
 	{
-		std::map<QString, columnType> map;
-		for(const auto & idName : columnTypeToStringMap())
-			map.emplace(QString::fromStdString(idName.second).toLower(), columnType(idName.first));
-		return map;
-	}();
+		if(claimed.count(ref.chain))
+			return;	//columns win: a real column's chain suppresses the pseudo chain with the same text
+		claimed[ref.chain] = true;
+		out.push_back(std::move(ref));
+	};
 
-	const auto it = spellings.find(raw.toLower());
+	//Filter-name uniqueness across all loaded datasets (the short "F.Col" form's rule). The
+	//default filters all share the internal DEFAULT_FILTER name, so they never pass this.
+	std::map<std::string, int> filterNameCount;
+	for(const auto & idData : _dataSets)
+		for(const Filter * f : idData.second->filters())
+			filterNameCount[f->name()]++;
 
-	if(it == spellings.end())
-		return false;
-
-	out = it->second;
-	return true;
-}
-
-static QStringList columnTypeSurfaceSpellings()
-{
-	QStringList spellings;
-	for(const auto & idName : columnTypeToStringMap())
-		spellings.push_back(QString::fromStdString(idName.second));
-	return spellings;
-}
-
-QString QualifiedColumnRef::escapeSegment(const QString & raw)
-{
-	QString escaped;
-	escaped.reserve(raw.size());
-
-	for(const QChar & c : raw)
+	for(const auto & idData : _dataSets)
 	{
-		if(c == '"' || c == '\\')
-			escaped += '\\';
-		escaped += c;
+		DataSet * ds = idData.second;
+		if(!ds)
+			continue;
+
+		const QString dsSeg = ds->title();
+
+		for(Filter * f : ds->filters())
+		{
+			const QString fSeg = tq(f->name());
+			ColumnEncoder * view = f->columnEncoder();
+			if(!view)
+				continue;
+
+			//Column chains: "DS.F.Col" (+ the delivered-type variants, exactly the mint's),
+			//plus the default-filter short form "DS.Col" and the unique-filter form "F.Col".
+			const bool isDefault = f == ds->defaultFilter();
+			const bool fUnique = filterNameCount[f->name()] == 1;
+
+			//The short-form chains of the CONTEXT dataset carry the CONTEXT filter's token
+			//and id (the filter the dropdown selected), not the default filter's - the
+			//dropdown is authoritative for its own dataset.
+			const bool dsIsContext = contextDataSet && ds->id() == contextDataSet->id();
+			ColumnEncoder * shortFormView = dsIsContext ? contextFilter->columnEncoder() : view;
+			const int shortFormFilterId = dsIsContext ? contextFilterId : f->id();
+
+			for(const Column * col : ds->columns())
+			{
+				//A just-churned name may not be minted in this view yet (the rename lands in
+				//the mint on the next refresh): no chain for it - the reference it belonged to
+				//stops resolving, which is the invalidation the editors surface.
+				if(!view->shouldEncode(col->name()))
+					continue;
+
+				const QString colSeg = col->nameQ();
+				const std::string token = view->encode(col->name());
+
+				const auto emitColumn = [&](const QString & chainText, columnType requested)
+				{
+					WorkspaceChainReference ref;
+					ref.chain		= fq(chainText);
+					ref.token		= token;
+					ref.dataSetId	= ds->id();
+					ref.filterId	= f->id();
+					ref.columnName	= col->name();
+					ref.type		= requested;
+					ref.kind		= WorkspaceChainReference::Kind::column;
+					emitRef(std::move(ref));
+				};
+
+				emitColumn(dsSeg + "." + fSeg + "." + colSeg, col->type());
+
+				for(columnType variant : ColumnEncoder::_typedVariants)
+					emitColumn(dsSeg + "." + fSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+
+				if(isDefault)
+				{
+					const std::string shortToken = shortFormView->encode(col->name());
+
+					const auto emitShort = [&](const QString & chainText, columnType requested)
+					{
+						WorkspaceChainReference ref;
+						ref.chain		= fq(chainText);
+						ref.token		= shortToken;
+						ref.dataSetId	= ds->id();
+						ref.filterId	= shortFormFilterId;
+						ref.columnName	= col->name();
+						ref.type		= requested;
+						ref.kind		= WorkspaceChainReference::Kind::column;
+						emitRef(std::move(ref));
+					};
+
+					emitShort(dsSeg + "." + colSeg, col->type());
+					for(columnType variant : ColumnEncoder::_typedVariants)
+						emitShort(dsSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+				}
+
+				if(fUnique)
+				{
+					emitColumn(fSeg + "." + colSeg, col->type());
+					for(columnType variant : ColumnEncoder::_typedVariants)
+						emitColumn(fSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+				}
+			}
+
+			//The filter-as-data mask ("logical" like the other type suffixes) and the Row
+			//row-numbers pseudo-column. Columns win: emit() suppresses these when a real
+			//column's chain claimed the same text.
+			const auto emitMask = [&](const QString & chainText)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(chainText);
+				ref.token		= ColumnEncoder::filterVectorToken(ds->id(), f->id());
+				ref.dataSetId	= ds->id();
+				ref.filterId	= f->id();
+				ref.kind		= WorkspaceChainReference::Kind::mask;
+				emitRef(std::move(ref));
+			};
+
+			emitMask(dsSeg + "." + fSeg + ".logical");
+			if(isDefault)
+			{
+				//The context dataset's short-form mask rides the CONTEXT filter - the
+				//circularity guard in prepare still rejects self-references through it.
+				WorkspaceChainReference ref;
+				ref.chain		= fq(dsSeg + ".logical");
+				ref.token		= ColumnEncoder::filterVectorToken(ds->id(), shortFormFilterId);
+				ref.dataSetId	= ds->id();
+				ref.filterId	= shortFormFilterId;
+				ref.kind		= WorkspaceChainReference::Kind::mask;
+				emitRef(std::move(ref));
+			}
+			if(fUnique)
+				emitMask(fSeg + ".logical");
+
+			const auto emitRow = [&](const QString & chainText)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(chainText);
+				ref.token		= ColumnEncoder::rowNumbersToken(ds->id(), f->id());
+				ref.dataSetId	= ds->id();
+				ref.filterId	= f->id();
+				ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+				emitRef(std::move(ref));
+			};
+
+			emitRow(dsSeg + "." + fSeg + ".Row");
+			if(isDefault)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(dsSeg + ".Row");
+				ref.token		= ColumnEncoder::rowNumbersToken(ds->id(), shortFormFilterId);
+				ref.dataSetId	= ds->id();
+				ref.filterId	= shortFormFilterId;
+				ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+				emitRef(std::move(ref));
+			}
+			if(fUnique)
+				emitRow(fSeg + ".Row");
+		}
+
+		//The context slice's bare "Row": the 1-based row numbers of the rows the selected
+		//filter delivers. Only with a context (a foreign dataset has no bare Row).
+		if(contextFilter)
+		{
+			WorkspaceChainReference ref;
+			ref.chain		= "Row";
+			ref.token		= ColumnEncoder::rowNumbersToken(contextDataSet->id(), contextFilterId);
+			ref.dataSetId	= contextDataSet->id();
+			ref.filterId	= contextFilterId;
+			ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+			emitRef(std::move(ref));
+		}
 	}
-
-	return escaped;
-}
-
-QString QualifiedColumnRef::render() const
-{
-	QStringList parts;
-
-	if(!dataSetName.isEmpty())
-		parts.push_back(dataSetName);
-	if(!filterName.isEmpty())
-		parts.push_back(filterName);
-	parts.push_back(columnName); //always present
-
-	QString out;
-
-	for(const QString & part : parts)
-	{
-		if(!out.isEmpty())
-			out += '.';
-		out += '"' + escapeSegment(part) + '"';
-	}
-
-	if(!typeName.isEmpty())
-		out += "(\"" + escapeSegment(typeName) + "\")";
 
 	return out;
 }
 
-bool QualifiedColumnRef::parse(const QString & text, QualifiedColumnRef & out, QString & error)
-{
-	out		= QualifiedColumnRef();
-	error.clear();
 
-	int			pos		= 0;
-	const int	size	= text.size();
 
-	auto skipSpaces = [&pos, &text, size]()
-	{
-		while(pos < size && text[pos].isSpace())
-			++pos;
-	};
 
-	//One quoted segment; `pos` sits on the opening quote. Exactly two escapes exist (" and
-	//\); a backslash before anything else is rejected, which keeps parse(render(x)) == x and
-	//leaves no ambiguity about what a backslash inside a name means.
-	auto parseQuotedSegment = [&](QString & value) -> bool
-	{
-		++pos; //opening quote
-
-		while(pos < size)
-		{
-			const QChar c = text[pos];
-
-			if(c == '\\')
-			{
-				if(pos + 1 >= size)
-				{
-					error = "a trailing backslash at the end of the reference is not a complete escape";
-					return false;
-				}
-
-				const QChar escaped = text[pos + 1];
-
-				if(escaped != '"' && escaped != '\\')
-				{
-					error = "invalid escape '\\" + QString(escaped) + "' in a quoted segment (only \\\" and \\\\ exist)";
-					return false;
-				}
-
-				value += escaped;
-				pos += 2;
-			}
-			else if(c == '"')
-			{
-				++pos; //closing quote
-				return true;
-			}
-			else
-			{
-				value += c;
-				++pos;
-			}
-		}
-
-		error = "unterminated quoted segment (missing closing '\"')";
-		return false;
-	};
-
-	skipSpaces();
-
-	if(pos >= size)
-	{
-		error = "The column reference is empty";
-		return false;
-	}
-
-	if(text[pos] != '"')
-	{
-		//The bare production: the whole (trimmed) text is the unqualified column name. Dots
-		//are never split here - bare handling is the callers' context fallback.
-		out.columnName = text.trimmed();
-		return true;
-	}
-
-	QStringList segments;
-	QString		typeSegment;
-
-	QString segment;
-	if(!parseQuotedSegment(segment))
-		return false;
-	segments.push_back(segment);
-
-	for(;;)
-	{
-		skipSpaces();
-
-		if(pos >= size)
-			break;
-
-		if(text[pos] == '.')
-		{
-			++pos;
-			skipSpaces();
-
-			if(pos >= size || text[pos] != '"')
-			{
-				error = "expected a quoted segment after '.'";
-				return false;
-			}
-
-			if(segments.size() >= 3)
-			{
-				error = "a column reference has at most three segments: \"Dataset\".\"Filter\".\"Column\"";
-				return false;
-			}
-
-			segment.clear();
-			if(!parseQuotedSegment(segment))
-				return false;
-			segments.push_back(segment);
-		}
-		else if(text[pos] == '(')
-		{
-			++pos;
-			skipSpaces();
-
-			if(pos >= size || text[pos] != '"')
-			{
-				error = "the type segment must be a quoted column type name, e.g. (\"scale\")";
-				return false;
-			}
-
-			segment.clear();
-			if(!parseQuotedSegment(segment))
-				return false;
-
-			skipSpaces();
-			if(pos >= size || text[pos] != ')')
-			{
-				error = "expected ')' after the type segment";
-				return false;
-			}
-			++pos;
-
-			skipSpaces();
-			if(pos < size)
-			{
-				error = "unexpected text after the type segment: '" + text.mid(pos) + "'";
-				return false;
-			}
-
-			typeSegment = segment;
-			break;
-		}
-		else
-		{
-			error = "unexpected character '" + QString(text[pos]) + "' after a segment: expected '.', '(\"Type\")' or the end of the reference";
-			return false;
-		}
-	}
-
-	if(!typeSegment.isEmpty())
-	{
-		columnType parsed = columnType::unknown;
-
-		if(!columnTypeFromSurfaceName(typeSegment, parsed))
-		{
-			error = "unknown column type \"" + typeSegment + "\" (known: " + columnTypeSurfaceSpellings().join(", ") + ")";
-			return false;
-		}
-
-		out.typeName = tq(columnTypeToString(parsed)); //canonical spelling
-	}
-
-	if(segments.size() == 1)
-	{
-		//A quoted bare reference: still unqualified (the quotes change nothing about context).
-		out.columnName = segments[0];
-		return true;
-	}
-
-	out.dataSetName	= segments[0];
-	out.columnName	= segments.back();
-
-	if(segments.size() == 3)
-		out.filterName = segments[1];
-
-	return true;
-}
-
-QualifiedRefError Workspace::resolveQualifiedColumnRef(const QualifiedColumnRef & ref, ResolvedQualifiedColumn & out, QString & error) const
-{
-	out		= ResolvedQualifiedColumn();
-	error.clear();
-
-	if(ref.isBare())
-	{
-		error = "The column reference '" + ref.columnName + "' is unqualified: a bare name resolves through its context (the filter's own dataset, the selected input filter or the analysis host), not through the workspace";
-		return QualifiedRefError::unqualifiedReference;
-	}
-
-	DataSet * dataSet	= nullptr;
-	Filter	* filter	= nullptr;
-
-	if(!ref.filterName.isEmpty())
-	{
-		//Full form "Dataset"."Filter"."Column": dataset by title, filter by name inside it
-		//(DataSet::filter matches named filters and the default filter by its internal
-		//DEFAULT_FILTER_NAME spelling).
-		dataSet = dataSetByTitle(ref.dataSetName);
-
-		if(!dataSet)
-		{
-			QStringList titles;
-			for(const auto & idData : _dataSets)
-				titles.push_back(idData.second->title());
-			error = "No loaded dataset is titled '" + ref.dataSetName + "' (loaded: " + titles.join(", ") + ")";
-			return QualifiedRefError::unknownDataSet;
-		}
-
-		filter = dataSet->filter(fq(ref.filterName));
-
-		if(!filter)
-		{
-			QStringList filterNames;
-			for(const Filter * f : dataSet->filters())
-				filterNames.push_back(f->nameQ());
-
-			error = "Dataset '" + ref.dataSetName + "' has no filter named '" + ref.filterName + "' (its filters: " + filterNames.join(", ") + ")";
-			return QualifiedRefError::unknownFilterInDataSet;
-		}
-	}
-	else
-	{
-		//Two-segment form "X"."Column": X is a dataset title first (its default filter), and
-		//only when no dataset is titled X is it a filter name - and then only when UNIQUE
-		//across all loaded datasets. No clever fall-through when the title matches:
-		//dataset-title precedence is exact, like the selection surface above.
-		dataSet = dataSetByTitle(ref.dataSetName);
-
-		if(dataSet)
-		{
-			filter = dataSet->defaultFilter();
-
-			if(!filter)
-			{
-				error = "Dataset '" + ref.dataSetName + "' has no default filter (yet)";
-				return QualifiedRefError::unknownFilterInDataSet;
-			}
-		}
-		else
-		{
-			QList<DataSet *> candidates;
-			for(const auto & idData : _dataSets)
-				if(idData.second->filter(fq(ref.dataSetName)))
-					candidates.push_back(idData.second);
-
-			if(candidates.size() > 1)
-			{
-				QStringList titles;
-				for(const DataSet * candidate : candidates)
-					titles.push_back(candidate->title());
-
-				error = "The filter name '" + ref.dataSetName + "' is used in several datasets (" + titles.join(", ") + "): qualify it with the dataset, e.g. \"" + candidates.first()->title() + "\".\"" + ref.dataSetName + "\".\"" + ref.columnName + "\"";
-				return QualifiedRefError::ambiguousFilterName;
-			}
-
-			if(candidates.empty())
-			{
-				QStringList titles;
-				for(const auto & idData : _dataSets)
-					titles.push_back(idData.second->title());
-				error = "'" + ref.dataSetName + "' matches no loaded dataset title and no filter name (loaded datasets: " + titles.join(", ") + ")";
-				return QualifiedRefError::filterNameMatchesNothing;
-			}
-
-			dataSet	= candidates.first();
-			filter	= dataSet->filter(fq(ref.dataSetName));
-		}
-	}
-
-	Column * column = dataSet->column(fq(ref.columnName));
-
-	if(!column)
-	{
-		QStringList columnNames;
-		for(const Column * c : dataSet->columns())
-			columnNames.push_back(tq(c->name()));
-
-		error = "Dataset '" + ref.dataSetName + "' has no column named '" + ref.columnName + "' (its columns: " + columnNames.join(", ") + ")";
-		return QualifiedRefError::unknownColumn;
-	}
-
-	out.dataSetId	= dataSet->id();
-	out.filterId	= filter->id();
-	out.columnName	= fq(ref.columnName);
-	out.type		= column->type();
-
-	if(!ref.typeName.isEmpty())
-	{
-		columnType stamped = columnType::unknown;
-
-		if(!columnTypeFromSurfaceName(ref.typeName, stamped))
-		{
-			error = "Unknown column type \"" + ref.typeName + "\" in the reference";
-			return QualifiedRefError::unknownTypeName;
-		}
-
-		out.type = stamped; //the type segment wins over the lookup
-	}
-
-	return QualifiedRefError::none;
-}
 
 QString Workspace::renderQualifiedColumnRef(int contextFilterId, int filterId, const std::string & columnName, columnType type)
 {
@@ -1062,257 +1099,74 @@ QString Workspace::renderQualifiedColumnRef(int contextFilterId, int filterId, c
 	if(context && context->id() == target->id())
 		return tq(columnName);
 
-	QualifiedColumnRef ref;
-	ref.columnName	= tq(columnName);
-
-	if(type != columnType::unknown)
-		ref.typeName = tq(columnTypeToString(type));
-
 	DataSet * dataSet = target->data();
 
+	//The extended bare-name chain, minimal form: the plain name inside the caller's own
+	//namespace (handled above), "DS.Col" for a default filter, "F.Col" when the filter name
+	//is unique across all loaded datasets, the full "DS.F.Col" otherwise - every emitted
+	//form resolves through the reference catalog by construction.
+	std::string out = columnName;
+
 	if(dataSet->defaultFilter() && dataSet->defaultFilter()->id() == filterId)
+		out = fq(dataSet->title()) + "." + out;			//"DS.Col"
+	else
 	{
-		ref.dataSetName = dataSet->title(); //"DS"."Col" - a default filter needs no filter segment
-		return ref.render();
+		out = target->name() + "." + out;				//"F.Col"
+
+		int matches = 0;
+		for(const auto & idData : _dataSets)
+			if(idData.second->filter(target->name()))
+				++matches;
+
+		if(matches != 1)
+			out = fq(dataSet->title()) + "." + out;		//"DS.F.Col"
 	}
-
-	//"F"."Col" only when the filter name is unique across all loaded datasets - the minimal
-	//form must roundtrip through resolveQualifiedColumnRef, so an ambiguous name is never
-	//emitted (it would not resolve again).
-	int matches = 0;
-	for(const auto & idData : _dataSets)
-		if(idData.second->filter(target->name()))
-			++matches;
-
-	if(matches == 1)
-	{
-		ref.filterName = target->nameQ();
-		return ref.render();
-	}
-
-	ref.dataSetName	= dataSet->title();
-	ref.filterName	= target->nameQ();
-	return ref.render();
-}
-
-QString Workspace::fullQualifiedColumnRef(const QString & dataSetTitle, const QString & filterName, const std::string & columnName, columnType type) const
-{
-	// the constructors' outward emission composes the FULL surface form from
-	//the resolved pieces (see the header). The type segment is the caller's effective type;
-	//it is omitted when unknown (the type segment is optional, and stamping
-	//"unknown" would poison the type-wins rule at run).
-	QualifiedColumnRef ref;
-
-	ref.columnName	= tq(columnName);
 
 	if(type != columnType::unknown)
-		ref.typeName = tq(columnTypeToString(type));
+		out += "." + columnTypeToString(type);
 
-	//Resolve the slice live: a resolvable reference emits its CURRENT title/name (the
-	//resolved objects are the emission's source of truth - never re-parsed text). An
-	//unresolvable dataset title keeps the stored names verbatim: the emitted form then
-	//no longer resolves, and the run fails LOUDLY with the typed unknownDataSet error
-	//instead of silently degrading to a bare name. An
-	//empty stored filter name still means the default filter (the DEFAULT_FILTER
-	//spelling), so the emitted form stays the full form the node meant.
-	DataSet * dataSet = dataSetByTitle(dataSetTitle);
-
-	if(!dataSet)
-	{
-		ref.dataSetName	= dataSetTitle;
-		ref.filterName	= filterName.isEmpty() ? tq(DEFAULT_FILTER_NAME) : filterName;
-		return ref.render();
-	}
-
-	ref.dataSetName = dataSet->title();
-
-	//"" means the dataset's default filter (the v1 constructor nodes carry the dataset
-	//only); a stored filter name is resolved by NAME - the default filter's own name is
-	//the internal DEFAULT_FILTER spelling, which the qualified-reference grammar accepts in the full
-	//form. An unresolvable stored name keeps verbatim (loud unknownFilterInDataSet at run).
-	Filter * filter = filterName.isEmpty() ? dataSet->defaultFilter() : dataSet->filter(fq(filterName));
-
-	ref.filterName = filter ? tq(filter->name()) : filterName;
-
-	return ref.render();
+	return tq(out);
 }
 
-std::vector<QualifiedRefOccurrence> QualifiedColumnRef::scanText(const std::string & code)
-{
-	// the in-code scanner of the surface forms. The grammar is
-	//ASCII-structural (quotes, '.', '(' ')'), so the scan runs on bytes; segment CONTENT may
-	//be any UTF-8 - each candidate's exact byte range is re-parsed by the strict parse()
-	//before it counts, so the scanner and the parser can never disagree about what a
-	//reference is. The grammar's whitespace tolerance is honored between segments.
-	std::vector<QualifiedRefOccurrence> occurrences;
 
-	const size_t size = code.size();
-	size_t pos = 0;
 
-	auto skipSpaces = [&](size_t & p)
-	{
-		while(p < size && (code[p] == ' ' || code[p] == '\t' || code[p] == '\n' || code[p] == '\r'))
-			++p;
-	};
 
-	//Skip one R string literal (either quote style) starting at `p` (code[p] is the opening
-	//quote); returns the position after the closing quote, or `size` when unterminated. An
-	//escaped anything cannot close the literal.
-	auto skipRStringLiteral = [&](size_t p) -> size_t
-	{
-		const char delim = code[p++];
-		while(p < size)
-		{
-			if(code[p] == '\\')		{ p += 2; continue; }
-			if(code[p] == delim)	return p + 1;
-			++p;
-		}
-		return size;
-	};
-
-	while(pos < size)
-	{
-		const char c = code[pos];
-
-		if(c == '#')	//an R comment: nothing inside it is a reference
-		{
-			while(pos < size && code[pos] != '\n')
-				++pos;
-			continue;
-		}
-
-		if(c != '"' && c != '\'')	{ ++pos; continue; }	//everything else: a candidate can only start at a double quote
-
-		if(c == '\'')
-		{
-			//A single-quoted R string literal: skipped wholesale, exactly like a double-quoted
-			//one - a surface form inside it is user text, not a reference.
-			pos = skipRStringLiteral(pos);
-			continue;
-		}
-
-		//Candidate: quoted segment, then ('.' quoted segment){1,2} and the optional
-		//('("Type")') tail, whitespace tolerated between the pieces.
-		size_t										p			= pos;
-		std::vector<std::pair<size_t, size_t>>		segRanges;	//[begin, end) incl. the quotes
-		bool										valid		= true;
-
-		auto trySegment = [&]() -> bool
-		{
-			if(p >= size || code[p] != '"')
-				return false;
-
-			const size_t segStart = p++;
-
-			while(p < size)
-			{
-				if(code[p] == '\\')			{ if(p + 1 >= size) return false; p += 2; continue; }
-				if(code[p] == '"')			{ segRanges.push_back({segStart, ++p}); return true; }
-				++p;
-			}
-
-			return false; //unterminated
-		};
-
-		if(trySegment())
-			for(;;)
-			{
-				size_t q = p;
-				skipSpaces(q);
-
-				if(q < size && code[q] == '.')
-				{
-					if(segRanges.size() >= 3)	{ valid = false; p = q; break; }	//4 segments: not our grammar, and the rest must not rescan as a shifted ref
-
-					++q;
-					skipSpaces(q);
-					p = q;
-
-					if(!trySegment())			{ valid = false; break; }
-					continue;
-				}
-
-				if(q < size && code[q] == '(')	//the optional type tail - only when it is ("...")
-				{
-					++q;
-					skipSpaces(q);
-
-					if(q < size && code[q] == '"')
-					{
-						p = q;
-						if(!trySegment())		{ valid = false; break; }
-						skipSpaces(p);
-						if(p < size && code[p] == ')')	++p;
-						else							{ valid = false; break; }
-					}
-					//an '(' with no quote behind it belongs to the R code (mean("B"."x")): the
-					//candidate simply ends before it
-				}
-
-				break; //no more continuation
-			}
-		else
-			valid = false;
-
-		if(valid && segRanges.size() >= 2)
-		{
-			QualifiedColumnRef ref;
-			QString error;
-			//The strict parser validates the candidate (escape discipline, type spelling,
-			//segment count); only a parse-accepted >=2-segment shape is a reference.
-			if(QualifiedColumnRef::parse(QString::fromUtf8(code.data() + pos, int(p - pos)), ref, error) && !ref.isBare())
-			{
-				occurrences.push_back({ pos, p, ref });
-				pos = p;
-				continue;
-			}
-		}
-
-		//Not a reference: skip the whole consumed candidate span. For a plain string literal
-		//that is the same as skipping the literal (the bare production IS one); for failed
-		//shapes it matters that the REMAINDER must not rescan as a shifted reference (a
-		//4-segment shape would otherwise degrade into a 3-segment one). On VALID R code this
-		//cannot swallow a real reference: an unescaped '."' after a string's closing quote is
-		//a syntax error in R, so any candidate spanning a string boundary only arises in
-		//already-invalid code - the run fails loudly there either way.
-		pos = p > pos ? p : pos + 1;
-	}
-
-	return occurrences;
-}
-
-std::set<int> Workspace::referencedFilterIdsInCode(const std::string & code, QString * firstError, QualifiedRefError * firstErrorKind) const
+std::set<int> Workspace::referencedFilterIdsInCode(const std::string & code, int contextFilterId)
 {
 	std::set<int> filterIds;
 
-	if(firstError)		firstError->clear();
-	if(firstErrorKind)	*firstErrorKind = QualifiedRefError::none;
-
-	for(const QualifiedRefOccurrence & occurrence : QualifiedColumnRef::scanText(code))
+	//The extended bare-name chains first: every chain that resolves contributes its filter id.
+	//Unresolvable chains are indistinguishable from ordinary R symbols here (the highlighting
+	//is their validation) - the run fails on them loudly at prepare time.
 	{
-		ResolvedQualifiedColumn resolved;
-		QString error;
-		const QualifiedRefError kind = resolveQualifiedColumnRef(occurrence.ref, resolved, error);
+		const std::vector<WorkspaceChainReference> catalog = referenceChainCatalog(contextFilterId);
+		std::map<std::string, int> chainFilterIds;
+		ColumnEncoder::colMap tokens;
+		ColumnEncoder::colVec names;
 
-		if(kind != QualifiedRefError::none)
+		for(const WorkspaceChainReference & ref : catalog)
 		{
-			//Unresolvable here: it contributes no slice, and the omission is logged - never
-			//silent. The engine re-scans the very same code at run time and fails the run
-			//LOUDLY with this kind + message when it still cannot resolve (the error
-			//surface; the loud-failure doctrine forbids a silent fallback to nothing).
-			Log::log() << "Workspace::referencedFilterIdsInCode: the reference '" << occurrence.ref.render().toStdString()
-					   << "' does not resolve: " << error.toStdString() << " (contributes no slice; the engine will fail the run loudly if it cannot resolve it at run time either)" << std::endl;
-
-			if(firstErrorKind && *firstErrorKind == QualifiedRefError::none)
-				*firstErrorKind = kind;
-			if(firstError && firstError->isEmpty())	//the FIRST error only (scan order)
-				*firstError = error;
-
-			continue;
+			chainFilterIds[ref.chain] = ref.filterId;
+			tokens[ref.chain] = ref.token;
 		}
 
-		filterIds.insert(resolved.filterId);
+		for(const auto & nameToken : tokens)
+			names.push_back(nameToken.first);
+
+		ColumnEncoder::sortVectorBigToSmall(names);
+
+		std::set<std::string> found;
+		ColumnEncoder::fallbackEncoder()->encodeRScript(code, tokens, names, &found);
+
+		for(const std::string & key : found)
+		{
+			const auto chainIt = chainFilterIds.find(key);
+			if(chainIt != chainFilterIds.end())
+				filterIds.insert(chainIt->second);
+		}
 	}
+
+
 
 	return filterIds;
 }
@@ -1384,15 +1238,51 @@ QVariantList Workspace::qualifiedColumnCandidates(int contextFilterId)
 	return out;
 }
 
-QString Workspace::qualifiedRefErrorInCode(const QString & code) const
+std::vector<WorkspacePaletteDataSet> Workspace::paletteCatalog() const
 {
-	//Exactly the scanner's typed first error; empty string = all references resolve.
-	//Bare names are never errors here (the editors' context fallback is not this helper's
-	//business - it is codified at each editor's insertion context).
-	QString error;
-	referencedFilterIdsInCode(code.toStdString(), &error);
-	return error;
+	//Const on purpose: the accordion's catalog is a strictly read-only surface over the LIVE
+	//objects (defaultFilter()/filters()/columns()) - no materialisation, ever (the display-side
+	//doctrine of filterByIdLive).
+	std::vector<WorkspacePaletteDataSet> out;
+
+	//THE TAB ORDER, exactly: Workspace::dataSets() is _dataSets' ascending-id iteration, the
+	//same order FilterModel::filterDropDownList (the dataset tabs above the data) uses. No
+	//context-first pull-out: the accordion is a browsing surface and must never reshuffle
+	//when the edited filter's dataset differs or when a new dataset joins mid-session.
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * dataSet = idData.second;
+		if(!dataSet)
+			continue;
+
+		WorkspacePaletteDataSet entry;
+		entry.id	= dataSet->id();
+		entry.title	= dataSet->title();
+
+		//ALL filters of the dataset, the default one included and flagged: each is
+		//referenceable as data through the filter-as-data form. Default first, then the
+		//named ones in registration order - again the tabs' order (filterDropDownList).
+		Filter * defaultFilter = dataSet->defaultFilter();
+		if(defaultFilter)
+			entry.filters.push_back({ defaultFilter->id(), tq(defaultFilter->name()), defaultFilter->title(), true });
+		for(Filter * filter : dataSet->filters())
+			if(filter != defaultFilter)
+				entry.filters.push_back({ filter->id(), tq(filter->name()), filter->title(), false });
+
+		//ALL columns ONCE, in DATA order (the dataset's column index order - the order the
+		//spreadsheet shows them in): the accordion groups by dataset, so unlike
+		//qualifiedColumnCandidates there is no per-(filter, column) namespace product here.
+		//getColumnTypesMap() would alphabetise (std::map), which reads wrong next to the
+		//tab-ordered datasets above.
+		for(const Column * col : dataSet->columns())
+			entry.columns.push_back({ tq(col->name()), static_cast<int>(col->type()) });
+
+		out.push_back(std::move(entry));
+	}
+
+	return out;
 }
+
 
 int Workspace::filterIdByName(int dataSetId, const QString & filterName)
 {
@@ -1408,95 +1298,290 @@ int Workspace::filterIdByName(int dataSetId, const QString & filterName)
 	return filter ? filter->id() : -1;
 }
 
-bool Workspace::wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target) const
+std::vector<DataSet *> Workspace::computedDataSetInputDataSets(DataSet * ds)
 {
-	std::set<int> visited;
-	DataSet * cur = target;
-	while (cur)
-	{
-		if (cur == me)
-			return true;
+	std::vector<DataSet *> out;
 
-		if (!visited.insert(cur->id()).second)
-			return false; //Reached a node we have seen; not a loop involving me.
+	if(!ds)
+		return out;
 
-		if (!cur->isComputed() || !cur->defaultInputDataSet())
-			return false;
+	std::set<int> dataSetIds;
+	for(const int filterId : ds->allInputFilterIds())
+		if(Filter * filter = filterById(filterId))
+			if(filter->data() && dataSetIds.insert(filter->data()->id()).second)
+				out.push_back(filter->data());
 
-		cur = cur->defaultInputDataSet();
-	}
-
-	return false;
+	return out;
 }
 
-bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage) const
-{
-	std::set<int> globalVisited;
+static const std::string kComputedDataSetLoopMessage = "A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle.";
 
-	for (const auto & idData : _dataSets)
+void Workspace::refreshComputedDataSetLoopWarnings()
+{
+	std::string loopError;
+	const bool loop = computedDataSetsHaveLoop(loopError);
+
+	for(const auto & idData : _dataSets)
 	{
 		DataSet * ds = idData.second;
-		if (!ds->isComputed() || globalVisited.count(ds->id()))
+		if(!ds->isComputed())
 			continue;
 
-		std::set<int> chain;
-		DataSet * cur = ds;
-
-		while (cur && cur->isComputed())
+		if(loop)
 		{
-			if (!chain.insert(cur->id()).second)
-			{
-				errorMessage = "A loop was found between your computed datasets and their input datasets. Change one of the input selections to break the circle.";
-				return true;
-			}
-
-			if (!cur->defaultInputDataSet())
-				break;
-
-			cur = cur->defaultInputDataSet();
+			if(ds->invalidated())
+				ds->setError(loopError);
 		}
+		else if(ds->error() == kComputedDataSetLoopMessage)
+			ds->setError("");	//the circle was broken: only the loop message clears, real compute errors survive
+	}
+}
 
-		globalVisited.insert(chain.begin(), chain.end());
+bool Workspace::wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target)
+{
+	//Is `me` reachable from `target` by following each computed dataset's inputs (the persisted
+	//default input plus the qualified references in its code)? If so, making me depend on target
+	//closes a cycle.
+	std::set<int> visited;
+
+	//Note: this walks through const-ness on purpose (see computedDataSetInputDataSets).
+	std::vector<DataSet *> open{ target };
+
+	while(!open.empty())
+	{
+		DataSet * cur = open.back();
+		open.pop_back();
+
+		if(!cur)
+			continue;
+
+		if(cur == me)
+			return true;
+
+		if(!visited.insert(cur->id()).second || !cur->isComputed())
+			continue;
+
+		for(DataSet * input : const_cast<Workspace *>(this)->computedDataSetInputDataSets(cur))
+			open.push_back(input);
 	}
 
 	return false;
 }
 
-void Workspace::setDataSetComputed(const QString & name, bool computed)
+bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage)
+{
+	//Depth-first over the computed datasets' inputs: a dataset that re-enters the current path
+	//closes a cycle. The detector over-approximates on purpose (the shared scanner also sees
+	//column names inside string literals), which is fine: loops are a warning, never a refusal
+	//(same philosophy as computed columns).
+	std::set<int> done,
+					onPath;
+
+	std::function<bool(DataSet *)> visit = [&](DataSet * ds) -> bool
+	{
+		if(!ds || !ds->isComputed() || done.count(ds->id()))
+			return false;
+
+		if(!onPath.insert(ds->id()).second)
+		{
+			errorMessage = kComputedDataSetLoopMessage;
+			return true;
+		}
+
+		for(DataSet * input : computedDataSetInputDataSets(ds))
+			if(visit(input))
+				return true;
+
+		onPath.erase(ds->id());
+		done.insert(ds->id());
+		return false;
+	};
+
+	for(const auto & idData : _dataSets)
+		if(visit(idData.second))
+			return true;
+
+	return false;
+}
+
+void Workspace::patchConstructorJsonsForColumnChurn(DataSet * churned, const strstrmap & renamed, const stringvec & removed)
+{
+	if(!churned || (renamed.empty() && removed.empty()))
+		return;
+
+	const stringset removedSet(removed.begin(), removed.end());
+	const std::string churnedTitle = fq(churned->title());
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		//computed datasets: their constructor's BARE nodes are the input dataset's columns.
+		if(ds->isComputed())
+		{
+			const bool bare = ds->defaultInputDataSet() == churned;
+			const std::string patched		= JsonUtilities::replaceColumnNamesInScriptJSONStr(ds->constructorJson(), renamed, churnedTitle, bare);
+			const std::string afterRemove	= removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, bare);
+			//recipe params ({recipe, params}) carry the same bare/stamped split as Column nodes:
+			const std::string afterRecipe	= JsonUtilities::replaceColumnNamesInRecipeJSONStr(afterRemove, renamed, removedSet, churnedTitle, bare);
+			if(afterRecipe != ds->constructorJson())
+				ds->setConstructorJson(afterRecipe);
+		}
+
+		//filters: a filter constructor's BARE nodes are its own dataset's columns.
+		for(Filter * filter : ds->filters())
+			if(filter)
+			{
+				const std::string patched = JsonUtilities::replaceColumnNamesInScriptJSONStr(filter->constructorJson(), renamed, churnedTitle, ds == churned);
+				const std::string afterRemove = removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, ds == churned);
+				if(afterRemove != filter->constructorJson())
+					filter->setConstructorJson(afterRemove);
+			}
+
+		//computed columns: their constructor's BARE nodes are the column's own dataset's columns.
+		for(Column * col : ds->columns())
+			if(col && col->isComputed())
+			{
+				const Json::Value & before = col->constructorJson();
+				Json::Value patched = before;
+				if(!renamed.empty())
+					JsonUtilities::replaceColumnNamesInScriptJSONRef(patched, renamed, churnedTitle, ds == churned);
+				if(!removedSet.empty())
+					JsonUtilities::removeColumnsFromScriptJSONRef(patched, removedSet, churnedTitle, ds == churned);
+				if(!(patched == before))
+					col->setConstructorJson(patched);
+			}
+	}
+}
+
+void Workspace::patchConstructorJsonsForDataSetRetitle(DataSet * retitled, const std::string & oldTitle)
+{
+	if(!retitled || oldTitle.empty() || oldTitle == fq(retitled->title()))
+		return;
+
+	const std::string newTitle = fq(retitled->title());
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(ds->isComputed())
+		{
+			const std::string patched = JsonUtilities::replaceDataSetNameInScriptJSONStr(ds->constructorJson(), oldTitle, newTitle);
+			//recipe params carry stamped dataSetTitles too:
+			const std::string afterRecipe = JsonUtilities::replaceDataSetNameInRecipeJSONStr(patched, oldTitle, newTitle);
+			if(afterRecipe != ds->constructorJson())
+				ds->setConstructorJson(afterRecipe);
+		}
+
+		for(Filter * filter : ds->filters())
+			if(filter)
+			{
+				const std::string patched = JsonUtilities::replaceDataSetNameInScriptJSONStr(filter->constructorJson(), oldTitle, newTitle);
+				if(patched != filter->constructorJson())
+					filter->setConstructorJson(patched);
+			}
+
+		for(Column * col : ds->columns())
+			if(col && col->isComputed())
+			{
+				const Json::Value & before = col->constructorJson();
+				Json::Value patched = before;
+				JsonUtilities::replaceDataSetNameInScriptJSONRef(patched, oldTitle, newTitle);
+				if(!(patched == before))
+					col->setConstructorJson(patched);
+			}
+	}
+}
+
+void Workspace::patchConstructorJsonsForFilterRename(Filter * renamedFilter, const std::string & oldFilterName)
+{
+	//Only NAMED filters are referenced by name in stamped nodes; the default filter's name is a
+	//constant (and nodes referencing it carry an empty filterName instead).
+	if(!renamedFilter || !renamedFilter->data() || oldFilterName.empty() || oldFilterName == renamedFilter->name() || renamedFilter->name() == DEFAULT_FILTER_NAME)
+		return;
+
+	const std::string ownerTitle = fq(renamedFilter->data()->title());
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(ds->isComputed())
+		{
+			const std::string patched = JsonUtilities::replaceFilterNameInScriptJSONStr(ds->constructorJson(), ownerTitle, oldFilterName, renamedFilter->name());
+			//recipe params carry stamped filterNames too:
+			const std::string afterRecipe = JsonUtilities::replaceFilterNameInRecipeJSONStr(patched, ownerTitle, oldFilterName, renamedFilter->name());
+			if(afterRecipe != ds->constructorJson())
+				ds->setConstructorJson(afterRecipe);
+		}
+
+		for(Filter * filter : ds->filters())
+			if(filter)
+			{
+				const std::string patched = JsonUtilities::replaceFilterNameInScriptJSONStr(filter->constructorJson(), ownerTitle, oldFilterName, renamedFilter->name());
+				if(patched != filter->constructorJson())
+					filter->setConstructorJson(patched);
+			}
+
+		for(Column * col : ds->columns())
+			if(col && col->isComputed())
+			{
+				const Json::Value & before = col->constructorJson();
+				Json::Value patched = before;
+				JsonUtilities::replaceFilterNameInScriptJSONRef(patched, ownerTitle, oldFilterName, renamedFilter->name());
+				if(!(patched == before))
+					col->setConstructorJson(patched);
+			}
+	}
+}
+
+void Workspace::setDataSetComputed(const QString & name, int dataSetType)
+{
+	setDataSetComputed(name, static_cast<computedDataSetType>(dataSetType));
+}
+
+void Workspace::setDataSetComputed(const QString & name, computedDataSetType dataSetType)
 {
 	DataSet * ds = dataSetByName(fq(name));
-	if(!ds || computed == ds->isComputed())
+	if(!ds || dataSetType == ds->dataSetType())
 		return;
 
 	if(ds != shownDataSet())
 		setShownDataSet(ds);
 
-	if(computed)
+	if(dataSetType != computedDataSetType::notComputed)
 	{
-		ds->setCodeType(computedColumnType::rCode);
+		ds->setDataSetType(dataSetType);
 
 		if(!ds->defaultInputDataSet())
 		{
-			//Pick the first other dataset whose default filter does not close a loop (e.g. another
-			//computed dataset that (in)directly depends on this one must not be chosen, or we would
-			//create A <- B <- A).
-			DataSet * candidate = nullptr;
+			//Prefer an input that does not close a loop (e.g. another computed dataset that
+			//(in)directly depends on this one would create A <- B <- A), but never refuse: when
+			//every candidate would close one, take the first anyway - loops are a warning (same
+			//philosophy as computed columns), surfaced by refreshComputedDataSetLoopWarnings.
+			DataSet	*	loopFree	= nullptr,
+					*	first		= nullptr;
 			for(const auto & idData : _dataSets)
-				if(idData.second != ds && !wouldCreateComputedDataSetLoop(ds, idData.second))
+			{
+				if(idData.second == ds)
+					continue;
+				if(!first)
+					first = idData.second;
+				if(!wouldCreateComputedDataSetLoop(ds, idData.second))
 				{
-					candidate = idData.second;
+					loopFree = idData.second;
 					break;
 				}
+			}
 
+			DataSet * candidate = loopFree ? loopFree : first;
 			if(candidate && candidate->defaultFilter())
 				ds->setDefaultInputFilterId(candidate->defaultFilter()->id());
 		}
-
-		if(ds->defaultInputDataSet() && wouldCreateComputedDataSetLoop(ds, ds->defaultInputDataSet()))
-			ds->setError("The filter chosen as input for this computed dataset would create a loop between the computed datasets.");
 	}
 	else
-		ds->setCodeType(computedColumnType::notComputed);
+		ds->setDataSetType(computedDataSetType::notComputed);
 
 	DataSets sets = dataSets();
 
@@ -1597,6 +1682,16 @@ void Workspace::updateComputedColumnDependenciesForAnalysis(int analysisId, cons
 				col->setDependsOn(usedVariables);
 }
 
+void Workspace::currencyPreferenceChanged()
+{
+	//Only columns without their own code display through the preference; ones with a code (and
+	//every other type) render independently of it and are left alone.
+	for(DataSet * dataSet : dataSets())
+		for(Column * col : dataSet->columns())
+			if(col->type() == columnType::currency && col->currencyCode().empty())
+				col->refreshForCurrencyPreferenceChange();
+}
+
 void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QString warning, bool dataChanged)
 {
 	DataSet * dataSet = dataSetById(dataSetId);
@@ -1623,7 +1718,14 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 		return;
 
 	column->validate();
-	column->checkForDependentColumnsToBeSent();
+
+	//A rewrite that changed nothing must not be treated as a fresh computation: propagating it
+	//re-invalidates the very analysis (and its filters) that just finished, which re-runs the
+	//analysis, which rewrites the same values, ad infinitum. jaspBase reports the per-row truth
+	//(jaspColumn::dataEntry "dataChanged", or the computeColumn reply), so an unchanged rewrite
+	//only picks the values up above and settles here.
+
+	column->checkForDependentColumnsToBeSent(!dataChanged);
 
 	//Any filter that uses this computed column needs to be recomputed as well, otherwise it will
 	//silently keep the (now outdated) result for the whole dataset it belongs to.

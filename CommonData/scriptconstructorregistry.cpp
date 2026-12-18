@@ -211,6 +211,11 @@ ScriptConstructorRegistry::ScriptConstructorRegistry()
 	addRowFunc({ .name = "rowMedian",	.toolTip = QT_TRANSLATE_NOOP("ScriptConstructorRegistry", "Rowwise median")	});
 	addRowFunc({ .name = "rowMin",		.toolTip = QT_TRANSLATE_NOOP("ScriptConstructorRegistry", "Rowwise minimum")	});
 	addRowFunc({ .name = "rowMax",		.toolTip = QT_TRANSLATE_NOOP("ScriptConstructorRegistry", "Rowwise maximum")	});
+
+	// data.frame is the dataset constructor's builder: variadic like the row* functions (every
+	// dropped column expression extends the argument list), but offered only in the
+	// ComputedDataSet palette, and its R emission is the plain base-R name (no NaRm helper).
+	addRowFunc({ .name = "data.frame",	.toolTip = QT_TRANSLATE_NOOP("ScriptConstructorRegistry", "Builds a dataset: every argument becomes a column. Switch to R code to name or reshape the columns."),	.datasetOnly = true,	.naRmSuffixInR = false	});
 }
 
 const ScriptConstructorRegistry & ScriptConstructorRegistry::instance()
@@ -248,6 +253,17 @@ std::vector<ScriptFunctionDef> ScriptConstructorRegistry::functionsForMode(Scrip
 	return out;
 }
 
+std::vector<ScriptFunctionDef> ScriptConstructorRegistry::rowFunctionsForMode(ScriptConstructorMode mode) const
+{
+	std::vector<ScriptFunctionDef> out;
+
+	for(const ScriptFunctionDef & def : _rowFunctions)
+		if(!def.datasetOnly || mode == ScriptConstructorMode::ComputedDataSet)
+			out.push_back(def);
+
+	return out;
+}
+
 std::vector<ScriptOperatorDef> ScriptConstructorRegistry::operatorsForMode(ScriptConstructorMode) const
 {
 	return _operators;
@@ -259,6 +275,9 @@ stringvec ScriptConstructorRegistry::dropKeysForColumnType(int colType)
 	{
 	case columnType::scale:		return {"number"};
 	case columnType::ordinal:	return {"string", "ordered"};
+	case columnType::currency:	return {"number"};					//amounts are numbers
+	case columnType::date:		return {"number", "ordered"};		//numeric-like and comparable
+	case columnType::datetime:	return {"number", "ordered"};		//numeric-like and comparable
 	default:					return {"string"}; // nominal (and anything else)
 	}
 }

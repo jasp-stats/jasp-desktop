@@ -680,6 +680,9 @@ static bool isEmptyDataSetSelection(const Json::Value & value)
 //forRun false: the options the form gives, e.g. its defaults (jaspSyntax::parseQmlOptions), and no run follows. A dataset
 //selection option that names no dataset then stays empty instead of failing, as no dataset needs to be loaded to know
 //them, and no multi-dataset run is prepared (no slices are queued). A selection that is given must still resolve.
+//The constraints of the controls (min, max...) do not fail the parse either: they may depend on data that is not
+//loaded (`max: dataSetInfo.rowCount` is 0 without data, so a field with min 1 rejects its own default), and the run
+//checks them anyway, with its data. What they say is given back as status["constraintErrors"].
 static const char* loadQmlAndParseOptionsStatus(const char* statusName, const char* moduleName, const char* analysisName, const char* qmlFile, const char* options, const char* version, bool preloadData, bool forRun)
 {
 	if (!init())
@@ -701,7 +704,7 @@ static const char* loadQmlAndParseOptionsStatus(const char* statusName, const ch
 				analysisNameStr	= analysisName,
 				moduleNameStr	= moduleName;
 
-	AnalysisForm* form = getQmlForm(tq(qmlFileStr));
+	AnalysisForm* form = getQmlForm(tq(qmlFileStr), true); // fresh: the options not given get the defaults of the form, not the values of a previous request
 	if (!form)
 		return statusError(statusBase(statusName), "Cannot create QML Form " + qmlFileStr);
 
@@ -785,8 +788,17 @@ static const char* loadQmlAndParseOptionsStatus(const char* statusName, const ch
 	if (form->analysisObj())
 		form->analysisObj()->setModuleAnalysis(moduleNameStr, analysisNameStr, formModule ? formModule->version() : AppInfo::version);
 
+	//Without form errors, the parse failed only on the constraints of controls, after it generated the options:
+	//without a run, these options are kept (see above).
+	std::string constraintErrors;
+
 	if (!form->parseOptions(optionsToParse.c_str(), parsedOptions, errorMsg, versionStr, module, analysisNameStr, &upgradeMsgs))
-		return statusError(statusBase(statusName), "Error when parsing options: " + errorMsg);
+	{
+		if (forRun || !form->errors().isEmpty())
+			return statusError(statusBase(statusName), "Error when parsing options: " + errorMsg);
+
+		constraintErrors = errorMsg;
+	}
 
 	//An empty selection stays empty, as the R wrapper's default (""): the form would otherwise give the filter id of
 	//whatever dataset it bound to, which depends on what happens to be loaded.
@@ -842,6 +854,9 @@ static const char* loadQmlAndParseOptionsStatus(const char* statusName, const ch
 		for (const std::string & msg : optionMsgs)
 			if (!msg.empty())
 				status["upgradeMsgs"][optionName].append(msg);
+
+	if (!constraintErrors.empty())
+		status["constraintErrors"] = constraintErrors;
 
 	status["ok"] = true;
 	status["options"] = parsedOptions;
@@ -1253,7 +1268,10 @@ void sendRScriptHandler(AnalysisForm* form, QString script, QString controlName,
 	form->runScriptRequestDone(tq(result), controlName, hasError);
 }
 
-AnalysisForm* getQmlForm(const QString& qmlFileStr)
+//The form is cached per qml file, and it keeps the values bound to it. With fresh, a new form is created, as the desktop
+//does for a new analysis or a reset: the options it is given then get their values on top of the defaults of the form,
+//not on top of whatever a previous request bound to it (a wrapper passes only the arguments of its call).
+AnalysisForm* getQmlForm(const QString& qmlFileStr, bool fresh)
 {
 	AnalysisForm* qmlForm = nullptr;
 
@@ -1262,6 +1280,12 @@ AnalysisForm* getQmlForm(const QString& qmlFileStr)
 	{
 		Log::log() << "File not found: " << fq(qmlFileStr) << std::endl;
 		return nullptr;
+	}
+
+	if (fresh && gl_qmlFormMap.contains(qmlFileStr))
+	{
+		deleteQuickItem(gl_qmlFormMap.take(qmlFileStr).second);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // There is no event loop to run the deleteLater
 	}
 
 	if (gl_qmlFormMap.contains(qmlFileStr) && gl_qmlFormMap[qmlFileStr].first == qmlFileInfo.lastModified())
@@ -1347,7 +1371,7 @@ bool generateWrapper(const QString& modulePath, const QString& analysisName, con
 
 	QString qmlFilePath = modulePath + "/inst/qml/" + qmlFileName;
 
-	AnalysisForm* form = getQmlForm(qmlFilePath);
+	AnalysisForm* form = getQmlForm(qmlFilePath, true); // fresh: the defaults of the wrapper are those of the form, not values bound by a previous request
 	if (!form)
 	{
 		Log::log() << "Cannot create the QML form " << qmlFilePath << std::endl;

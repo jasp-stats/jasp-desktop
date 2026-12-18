@@ -310,8 +310,7 @@ protected:
 
 
 private:
-	size_t						_id,
-								_counter						= 0;
+	size_t						_id;
 	std::string					_name,
 								_qml,
 								_titleDefault,

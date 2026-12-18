@@ -35,7 +35,12 @@ Item
 	property alias	text		: innerText.text
 	property int	listIndex   : -1
 	property string	source		: ""
-	property bool	enabled		: true
+	//Ribbon-specific enabled state: `enabled` on Item is reserved for the real (a11y/input) state,
+	//which follows this one so grayed buttons stop reacting and screen readers see them disabled.
+	//Except for modules: a disabled Item gets no mouse input at all, and a grayed module (no data
+	//loaded yet) must still be draggable to another spot. Those stay enabled and every interaction
+	//other than the drag checks ribbonEnabled instead.
+	property bool	ribbonEnabled	: true
 	property bool	separator	: false
 	property bool	isModule	: false //Only actual modules can be dragged to another spot in the ribbon
 	property bool	ready		: false
@@ -45,7 +50,13 @@ Item
 	property bool	myMenuOpen	: false
 	property bool	showPressed	: ribbonButton.activeFocus || myMenuOpen
 
-	onMyMenuOpenChanged: if(!myMenuOpen) myMenuOpen = false; //Break the binding
+	enabled			: ribbonEnabled || isModule
+
+	Accessible.role:			Accessible.Button
+	Accessible.name:			text
+	Accessible.description:		toolTip
+	Accessible.onPressAction:	if (ribbonButton.ribbonEnabled && ribbonButton.ready) startOrShowMenu()
+
 
 	property real _imgIndWidth: backgroundImage.width + (menuIndicator.visible ? (menuIndicator.width + menuIndicator.anchors.leftMargin) * 2 : 0)
 
@@ -63,7 +74,7 @@ Item
 		}
 		else if (event.key === Qt.Key_Return || event.key === Qt.Key_Space)
 		{
-			if (ribbonButton.enabled && ribbonButton.ready)
+			if (ribbonButton.ribbonEnabled && ribbonButton.ready)
 			{
 				ribbonButton.startOrShowMenu();
 				event.accepted = true;
@@ -71,7 +82,7 @@ Item
 		}
 		else if (event.key === Qt.Key_Down)
 		{
-			if (ribbonButton.ready && ribbonButton.enabled)
+			if (ribbonButton.ready && ribbonButton.ribbonEnabled)
 				ribbonButton.showMyMenu();
 			event.accepted = true;
 		}
@@ -88,6 +99,27 @@ Item
 
 	function startOrShowMenu()
 	{
+		//The "New Data" insert button shares the data panel's "new dataset" menu (import /
+		//empty dataset / the computed dataset types) instead of creating a dataset directly -
+		//through mouse, keyboard, and accessibility alike. The other New Data button
+		//("Data-New", showNewData) and every other button are untouched. The myMenuOpen
+		//binding is the same tracking showMyMenu does, so a second click closes the menu again.
+		if (ribbonButton.moduleName === "Data-New-Insert")
+		{
+			//Toggle parity with the mouse path: a second activation (Accessible press, or
+			//Return if the menu never took focus) closes the menu instead of re-opening it.
+			if (customMenu.visible && customMenu.sourceItem == ribbonButton)
+			{
+				customMenu.hideMenus();
+				myMenuOpen = false;
+				return;
+			}
+			customMenu.hideMenus()
+			mainWindowRoot.showNewDataSetMenu(ribbonButton)
+			myMenuOpen = Qt.binding(function() { return customMenu.visible && customMenu.sourceItem == ribbonButton; });
+			return;
+		}
+
 		if (ribbonButton.menu.rowCount() === 0) //Probably special?
 		{
 			customMenu.hideMenus()
@@ -119,7 +151,7 @@ Item
 			let subMenuModel = menuModel.getSubMenu(index)
 			if (subMenuModel)
 				showMySubMenu(subMenuModel, index)
-			else
+			else if (!menuModel.isGroupTitle(index)) //a group title without a submenu is a header, not an analysis: do nothing
 			{
 				ribbonModel.analysisClicked(menuModel.getAnalysisFunction(index), menuModel.getAnalysisQML(index), menuModel.getAnalysisTitle(index), ribbonButton.moduleName)
 				customMenu.hideMenus();
@@ -177,7 +209,8 @@ Item
 			"hasIcons"				: ribbonButton.menu.hasIcons(),
 			"hasSubMenus"			: ribbonButton.menu.hasSubMenus(),
 			"navigateFunc"			: navigateFunc,
-			"parentNavigateFunc"	: parentNavigateFunc
+			"parentNavigateFunc"	: parentNavigateFunc,
+			"menuTitle"				: ribbonButton.text + " menu"
 		};
 
 		customMenu.toggle(ribbonButton, props);
@@ -321,7 +354,7 @@ Item
 		id					: buttonContent
 		width				: ribbonButton.implicitWidth //Not parent.implicitWidth: while being dragged the parent is the ribbon
 		height				: jaspTheme.ribbonButtonHeight
-		scale				: preferencesModel.ribbonBarHeightScale * (mice.containsMouse && !ribbonButton.showPressed ? jaspTheme.ribbonScaleHovered : 1)
+		scale				: preferencesModel.ribbonBarHeightScale * (mice.containsMouse && ribbonButton.ribbonEnabled && !ribbonButton.showPressed ? jaspTheme.ribbonScaleHovered : 1)
 		visible				: !separator
 		color			: separator || !(showPressed || buttonContent.Drag.active) ? "transparent" : jaspTheme.grayLighter
 
@@ -395,7 +428,7 @@ Item
 			z:			1
 			width:		(37 / 28) * height
 			height:		jaspTheme.ribbonButtonHeight - ( (2 * jaspTheme.ribbonButtonPadding) + innerText.anchors.topMargin + innerText.height ) //28
-			opacity:	ribbonButton.enabled ? 1 : 0.5
+			opacity:	ribbonButton.ribbonEnabled ? 1 : 0.5
 			smooth:		true
 			mipmap:		true
 			fillMode:	Image.PreserveAspectFit
@@ -430,6 +463,17 @@ Item
 			radius:				width / 2
 			color:				"transparent"
 			visible:			moduleLibrary.updatableModuleNames.indexOf(ribbonButton.moduleName) >= 0
+			activeFocusOnTab:	visible
+
+			Keys.onReturnPressed:	(event)=>	modulesMenu.opened = true
+			Keys.onEnterPressed:	modulesMenu.opened = true
+			Keys.onSpacePressed:	modulesMenu.opened = true
+
+			Accessible.role:			Accessible.Button
+			Accessible.name:			qsTr("Update available")
+			Accessible.description:		qsTr("Opens the modules menu to update %1").arg(ribbonButton.moduleName)
+			Accessible.onPressAction:	modulesMenu.opened = true
+
 			anchors
 			{
 				top:			backgroundImage.top
@@ -468,7 +512,7 @@ Item
 			width:				visible ? height : 0
 			anchors.top:		backgroundImage.top
 			source:				jaspTheme.iconPath + "/toolbutton-menu-indicator.svg"
-			opacity:			ribbonButton.enabled ? 1 : 0.5
+			opacity:			ribbonButton.ribbonEnabled ? 1 : 0.5
 			visible:			ribbonButton.menu && ribbonButton.menu.rowCount() > 1
 		}
 
@@ -479,7 +523,7 @@ Item
 			anchors.horizontalCenter	: backgroundImage.horizontalCenter
 			anchors.top					: backgroundImage.bottom
 			anchors.topMargin			: 5 * preferencesModel.uiScale
-			color						: ribbonButton.enabled ? jaspTheme.black : jaspTheme.gray
+			color						: ribbonButton.ribbonEnabled ? jaspTheme.black : jaspTheme.gray
 			font						: jaspTheme.fontRibbon
 			renderType					: Text.QtRendering //Because this might be transformed and ugly if done natively
 		}
@@ -490,8 +534,8 @@ Item
 			anchors.fill	: parent
 			hoverEnabled	: true
 			acceptedButtons	: Qt.LeftButton
-			cursorShape		: buttonContent.Drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-			enabled			: ribbonButton.enabled
+			cursorShape		: buttonContent.Drag.active ? Qt.ClosedHandCursor : ribbonButton.ribbonEnabled ? Qt.PointingHandCursor : Qt.OpenHandCursor
+			enabled			: ribbonButton.enabled //Also for a grayed module, which can only be dragged
 
 			//A click is only delivered when the press did not turn into a drag, so the same mouse area can open
 			//the menu and pick the button up. Deliberately unbounded: minimumX and maximumX are measured in the
@@ -508,7 +552,7 @@ Item
 
 			onClicked: (mouse)=>
 			{
-				if(!ribbonButton.ready) return; //Be patient!
+				if(!ribbonButton.ready || !ribbonButton.ribbonEnabled) return; //Be patient! Or grayed: only a drag then
 
 				if (myMenuOpen)
 				{

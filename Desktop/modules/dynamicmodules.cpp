@@ -48,10 +48,12 @@ DynamicModules::DynamicModules(QObject *parent) : QObject(parent)
 	if(_singleton) throw std::runtime_error("Can only instantiate DynamicModules once!");
 	_singleton = this;
 
-	_modulesInstallDirectory = AppDirs::userModulesDir().toStdWString() + L"/module_libs/";
+	//The module_libs folder must exist even when nothing is installed yet (the R bundle
+	//manager and the UI both expect it); the member was written but never read.
+	const std::filesystem::path modulesInstallDirectory = std::filesystem::path(AppDirs::userModulesDir().toStdWString()) / L"module_libs";
 
-	if(!std::filesystem::exists(_modulesInstallDirectory))
-		std::filesystem::create_directories(_modulesInstallDirectory);
+	if(!std::filesystem::exists(modulesInstallDirectory))
+		std::filesystem::create_directories(modulesInstallDirectory);
 
 	registerRpcHandlers();
 }
@@ -116,6 +118,7 @@ bool DynamicModules::initializeModule(Modules::DynamicModule * module)
 			connect(module, &Modules::DynamicModule::readyForUseChanged,			this,	&DynamicModules::loadedModulesChanged			);
 			connect(module, &Modules::DynamicModule::titleChanged,					this,	&DynamicModules::loadedModulesChanged			);
 			connect(module, &Modules::DynamicModule::descriptionReloaded,			this,	&DynamicModules::descriptionReloaded			);
+			connect(module, &Modules::DynamicModule::dataLibraryChanged,			this,	&DynamicModules::dataLibraryChanged				);
 			connect(module, &Modules::DynamicModule::statusChanged,					module,	[this, module, moduleName]()
 			{
 				if(module->status() == moduleStatus::error)
@@ -142,7 +145,9 @@ bool DynamicModules::initializeModule(Modules::DynamicModule * module)
 			emit dynamicModuleChanged(module);
 			emit loadModuleTranslationFile(module);
 			emit reloadAnalysesJson();
-		}		
+		}
+		else //A developer module that already replaced the installed module of the same name (see installJASPDeveloperModule): it has its own translations
+			emit loadModuleTranslationFile(module);
 
 		emit reloadQmlImportPaths();
 
@@ -280,18 +285,6 @@ void DynamicModules::uninstallModule(const std::string & moduleName)
 	if(!replacedWithBundled)	emit dynamicModuleUninstalled(QString::fromStdString(moduleName));
 
 }
-
-Modules::DynamicModule* DynamicModules::requestModuleForSomethingAndRemoveIt(std::set<std::string> & theSet)
-{
-	if(theSet.size() == 0)
-		return nullptr;
-
-	std::string installMe = *theSet.begin();
-	theSet.erase(installMe);
-
-	return _modules[installMe];
-}
-
 
 stringset DynamicModules::moduleBundlesNeedingInstall() const
 {

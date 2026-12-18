@@ -141,16 +141,16 @@ The files can be viewed by pressing "Show logs".
 JASP uses R in the background to run all the analyses. Here you can change how many JASP is allowed to start at the most. When deciding how many maximum engines you might want it is helpful to keep in mind that right now each module is ran by only a single engine at the moment. So having 10 analyses from the ANOVA module will not go any faster by allowing maximally 10 engines. While running 10 analyses from 10 modules will go *way* faster.
 
 ### Sandbox
-On Windows you will also see the "Sandbox engine" checkbox. When enabled this will isolate the engine process in such a way that none of the code we run in R is able to do anything with the rest of your system. No networking nor access to files on the system.
-This is good, because we rely on a lot of opensource third party R packages from CRAN and Github. And while we have not heard of any supplychain attacks via the R package ecosystem we think it is better to avoid such problems as much as possible.
+When enabled (the default on Windows, Linux, and macOS), the "Sandbox engines" option isolates the engine processes running R code from the network and from the rest of your filesystem:
+- **Windows:** Zero-capability AppContainer (with MSIX package-family SID support, narrowed read-only/read-write NTFS ACLs, and Job Object process cleanup).
+- **Linux:** Landlock LSM filesystem allowlist (with signal and abstract-socket scoping on kernel 6.12+) combined with a seccomp-BPF filter blocking non-`AF_UNIX` networking, `ptrace`, and `io_uring`. Works natively without root and inside Flatpak.
+- **macOS:** Strict default-deny Seatbelt profile blocking network access, arbitrary filesystem reads/writes, and OS IPC exfiltration services (`open`, Pasteboard, AppleEvents, Keychain).
 
-When developing R modules (and thus enabling "Developer mode") this will be disabled by default because otherwise the engine won't be able to load your development module.
+This limits the impact of compromised or malicious third-party R packages (from CRAN or GitHub) or untrusted R code inside `.jasp` files. Each sandboxed engine receives a scrubbed environment (secrets such as `GITHUB_PAT`, cloud credentials, proxies, and display/bus sockets are stripped) and a private temporary/home directory. Installed R modules are mounted read-only.
 
-On macOS the same checkbox is available and will use Apple's Seatbelt-sandbox to block the engines from the network: any R-code trying to phone home or fetch commands from the internet will simply fail. Local functionality, such as unix sockets and connections to localhost, keeps working so things like socket-based parallel-processing in R are unaffected. Filesystem access is not restricted on macOS: the operating system already implements a sandbox for applications and will ask for permission before JASP accesses files outside its "JASP.app".
-Installing modules still works with the sandbox enabled, because the module installation runs in a separate engine that is exempt from it.
+Analyses that directly read or write files via file pickers use the configured **Sandbox folder** (default: `JASP_Sandbox` in your home folder, chosen over `Documents` to avoid cloud-sync conflicts such as OneDrive). Installing or updating modules still works with the sandbox enabled, because module installation runs in a separate privileged engine exempt from confinement.
 
-The same goes for the flatpak distribution of JASP on Linux, which in essence is a sandbox, which mediates access through file dialogs and the like. Here however we ask for home-directory read-access so that we can get normal user readable paths to recent files.
-This is entirely disableable by changing JASP's configuration per `flatpak override org.jaspstats.JASP --nofilesystem=~`.
+The live **Sandbox status** line below the checkbox shows whether confinement is currently Active, Degraded (for instance on older Linux kernels without Landlock or inside nested CI sandboxes), or Disabled.
 
 
 ### Show engines

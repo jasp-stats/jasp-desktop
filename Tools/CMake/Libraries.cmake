@@ -95,6 +95,8 @@ if(NOT FLATPAK_USED)
       # constructor leaf items) and QQuickCheckBox:
       QuickPrivate
       QuickTemplates2Private
+      # The type chooser's shadow underneath (scriptnodeitem.cpp builds a C++ RectangularShadow):
+      QuickEffectsPrivate
   )
   if(NOT USE_QT_STATIC_LIBS)
     find_package(
@@ -140,7 +142,8 @@ else()
                QmlWorkerScript
                QuickWidgets
                QuickPrivate
-               QuickTemplates2Private)
+               QuickTemplates2Private
+               QuickEffectsPrivate)
 
   find_package(
     Qt6WebEngineQuick
@@ -199,7 +202,7 @@ if(LINUX)
       message(CHECK_FAIL "not found")
       message(
         FATAL_ERROR
-          "ReadStat is required for building on Windows, please follow the build instruction before you continue."
+          "ReadStat is required for building on Linux, please follow the build instruction before you continue."
       )
     endif()
 
@@ -225,8 +228,19 @@ if(LINUX)
 
     # ---- FreeXL ----
     message(CHECK_START "Looking for `libfreexl`")
+    #FREEXL_ROOT (cache) pins a specific freexl installation ahead of the distro's:
+    #the xlsx importer needs the jasp-stats fork's inlineStr and builtin-numFmt support.
+    #A distro freexl 2.0.0 silently returns nothing for inlineStr cells (column names and
+    #text columns vanish) and misses builtin date/time formats (14/22/19) - and nothing
+    #else warns about it: the CurrencyDateTime golden in Tests/TestLibrary/excel is the
+    #canary (Ubuntu CI builds the fork into /usr/local, which is already preferred here).
+    set(FREEXL_ROOT "" CACHE PATH "Root of a specific freexl installation to prefer over the distro's")
     set(LIBFREEXL_INCLUDE_DIRS /usr/include /app/lib64/)
     set(LIBFREEXL_LIBRARY_DIRS /usr/local/lib /usr/lib /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /app/include/)
+    if(FREEXL_ROOT)
+      set(LIBFREEXL_INCLUDE_DIRS ${FREEXL_ROOT}/include ${LIBFREEXL_INCLUDE_DIRS})
+      set(LIBFREEXL_LIBRARY_DIRS ${FREEXL_ROOT}/lib ${FREEXL_ROOT}/lib64 ${LIBFREEXL_LIBRARY_DIRS})
+    endif()
 
     message(CHECK_START "Looking for libfreexl.so")
     find_library(LIBFREEXL_LIBRARIES libfreexl.so
@@ -235,6 +249,26 @@ if(LINUX)
     if(EXISTS ${LIBFREEXL_LIBRARIES})
       message(CHECK_PASS "found")
       message(STATUS "  ${LIBFREEXL_LIBRARIES}")
+      #A freexl older than the fork (2.1.0-devel, i.e. 2.0.99.cci.20261210) breaks the xlsx
+      #import silently: warn at configure time instead of failing the golden test later.
+      find_package(PkgConfig QUIET)
+      if(PkgConfig_FOUND)
+        #The .pc of the freexl we actually link must win: FREEXL_ROOT's pkgconfig first.
+        if(FREEXL_ROOT)
+          set(ENV{PKG_CONFIG_PATH} "${FREEXL_ROOT}/lib/pkgconfig:${FREEXL_ROOT}/lib64/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+        endif()
+        pkg_check_modules(FREEXL_PC QUIET freexl)
+        if(FREEXL_PC_VERSION)
+          string(REGEX MATCH "^[0-9]+\\.[0-9]+" _freexl_numeric_version "${FREEXL_PC_VERSION}")
+          if(_freexl_numeric_version VERSION_LESS "2.1.0")
+            message(WARNING
+              "libfreexl ${FREEXL_PC_VERSION} at ${LIBFREEXL_LIBRARIES} predates the pinned fork "
+              "(2.1.0-devel): the xlsx import silently drops inlineStr cells (column names!) and "
+              "builtin date/time formats. Build https://github.com/jasp-stats/freexl and point "
+              "FREEXL_ROOT at it (Ubuntu CI does exactly that into /usr/local).")
+          endif()
+        endif()
+      endif()
     else()
       message(CHECK_FAIL "not found")
       message(
@@ -288,10 +322,8 @@ if(WIN32 AND NOT JASP_SYNTAX_INTERFACE_ONLY)
   find_package(freexl 2.0.99 REQUIRED)
   find_package(libsodium 1.0.20 REQUIRED)
 
-  set(LIBREADSTAT_INCLUDE_DIRS "${CMAKE_BINARY_DIR}/rtools/include/readstat")
-  set(LIBRDATA_INCLUDE_DIRS "${CMAKE_BINARY_DIR}/rtools/include/rdata")
-  copy_rtools_header(RTOOLS_LIBREADSTAT_H	readstat.h		${LIBREADSTAT_INCLUDE_DIRS}/readstat.h)
-  copy_rtools_header(RTOOLS_LIBRDATA_H		rdata.h			${LIBRDATA_INCLUDE_DIRS}/rdata.h)
+  copy_rtools_header(RTOOLS_LIBREADSTAT_H	readstat.h		${CMAKE_SOURCE_DIR}/Desktop/data/importers/readstat/readstat.h)
+  copy_rtools_header(RTOOLS_LIBRDATA_H		rdata.h			${CMAKE_SOURCE_DIR}/Desktop/data/importers/rdata/rdata.h)
 
   find_rtools_dll_path(RTOOLS_ZLIB_DLL            "zlib1.dll")
   find_rtools_dll_path(RTOOLS_MSYS_DLL            "msys-2.0.dll")

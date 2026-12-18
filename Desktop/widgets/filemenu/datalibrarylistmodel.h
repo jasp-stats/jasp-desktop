@@ -14,7 +14,6 @@ class DataLibraryListModel : public FileMenuBasicListModel
 
 public:
 	explicit DataLibraryListModel(FileMenuObject *parent, DataLibraryBreadCrumbsListModel* crumbs);
-	void setBreadCrumbsListModel (DataLibraryBreadCrumbsListModel *dataLibraryBreadCrumbsModel);
 	void refresh();
 
 public slots:
@@ -22,7 +21,13 @@ public slots:
 	void changePathCrumbIndex(const int& index)					override;
 	void openFile(const QString& path)							override;
 
+private slots:
+	void onEntriesReset();
+	void onEntriesReplaced(int first, int removedCount, int insertedCount);
+
 private:
+	void syncCrumbs();
+
 	DataLibraryFileSystem			*	_fsbmDataLibrary					= nullptr;
 	DataLibraryBreadCrumbsListModel *	_dataLibraryBreadCrumbsListModel	= nullptr;
 

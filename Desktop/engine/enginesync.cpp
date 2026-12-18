@@ -34,8 +34,7 @@
 #include "analysis/analyses.h"
 #include "gui/preferencesmodel.h"
 #include "utilities/processhelper.h"
-#include "utilities/wincontainermanager.h"
-#include "utilities/macsandboxmanager.h"
+#include "utilities/enginesandbox.h"
 
 using namespace boost::interprocess;
 
@@ -54,8 +53,8 @@ static std::set<int> referencedFilterIdsOf(const Filter * filter)
 
 	if(Workspace::singleton() && filter)
 	{
-		ids = Workspace::singleton()->referencedFilterIdsInCode(filter->rFilter());
-		for(const int id : Workspace::singleton()->referencedFilterIdsInCode(filter->generatedFilter()))
+		ids = Workspace::singleton()->referencedFilterIdsInCode(filter->rFilter(), filter->id());
+		for(const int id : Workspace::singleton()->referencedFilterIdsInCode(filter->generatedFilter(), filter->id()))
 			ids.insert(id);
 	}
 
@@ -109,6 +108,7 @@ EngineSync::EngineSync(QObject *parent)
 		connect(PreferencesModel::prefs(),	&PreferencesModel::fixedDecimalsChanged,			this,						&EngineSync::settingsChanged					);
 		connect(PreferencesModel::prefs(),	&PreferencesModel::exactPValuesChanged,				this,						&EngineSync::settingsChanged					);
 		connect(PreferencesModel::prefs(),	&PreferencesModel::normalizedNotationChanged,		this,						&EngineSync::settingsChanged					);
+		connect(PreferencesModel::prefs(),	&PreferencesModel::currencyChanged,					this,						&EngineSync::settingsChanged					);
 		connect(PreferencesModel::prefs(),	&PreferencesModel::maxEnginesChanged,					this,					&EngineSync::maxEngineCountChanged,				Qt::DirectConnection	);
 	}
 	
@@ -341,6 +341,9 @@ EngineRepresentation * EngineSync::createNewEngine(bool addToEngines, int overri
 void EngineSync::start()
 {
 	JASPTIMER_SCOPE(EngineSync::start);
+
+	// Probe the OS engine sandbox once at startup and publish live status to PreferencesModel.
+	EngineSandbox::probeOnce();
 
 	//We create the channels for all engines (and update this whenever maxEngineCountChange() gets called)
 	//This avoids any timing problems and boost-shared-memory file allocation mishaps.
@@ -595,8 +598,12 @@ int EngineSync::sendFilter(int dataSetId, const QString & generatedFilter, const
 	std::set<int> & referencedIds = _waitingFilters.back()->referencedFilterIds;
 	if(Workspace::singleton())
 	{
-		referencedIds = Workspace::singleton()->referencedFilterIdsInCode(filter.toStdString());
-		for(const int filterId : Workspace::singleton()->referencedFilterIdsInCode(generatedFilter.toStdString()))
+		//The context is the dataset's shown filter: the filter run's bare names resolve in its
+		//namespace, and its chains ("DS.Col" of this dataset) read through it.
+		const int contextFilterId = Workspace::singleton()->dataSetById(dataSetId) && Workspace::singleton()->dataSetById(dataSetId)->shownFilter()
+									? Workspace::singleton()->dataSetById(dataSetId)->shownFilter()->id() : -1;
+		referencedIds = Workspace::singleton()->referencedFilterIdsInCode(filter.toStdString(), contextFilterId);
+		for(const int filterId : Workspace::singleton()->referencedFilterIdsInCode(generatedFilter.toStdString(), contextFilterId))
 			referencedIds.insert(filterId);
 	}
 
@@ -702,7 +709,15 @@ void EngineSync::computeColumn(int dataSetId, const QString & columnName, const 
 	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
 	//resolve them either.
 	if(Workspace::singleton())
-		_waitingCompCols.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString());
+	{
+		//The context is the column's COMPUTE FILTER (the dropdown selection): its chains
+		//("DS.Col" of the compute filter's dataset) read through it, like the bare names do.
+		DataSet * compDataSet = Workspace::singleton()->dataSetById(dataSetId);
+		Column * compColumn = compDataSet ? compDataSet->column(fq(columnName)) : nullptr;
+		const int contextFilterId = compDataSet && compColumn
+									? Workspace::singleton()->filterIdByName(dataSetId, tq(compColumn->computeFilter())) : -1;
+		_waitingCompCols.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), contextFilterId);
+	}
 }
 
 void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int defaultInputFilterId)
@@ -729,7 +744,7 @@ void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int 
 	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
 	//resolve them either.
 	if(Workspace::singleton())
-		_waitingCompDataSets.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString());
+		_waitingCompDataSets.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), defaultInputFilterId);
 }
 
 void EngineSync::processFilterScript()
@@ -1215,9 +1230,6 @@ QProcess * EngineSync::startSlaveProcess(int channel, bool privileged)
 	
 	QDir programDir			= AppDirs::programDir();
 	QString engineExe		= programDir.absoluteFilePath("JASPEngine");
-	QProcessEnvironment env = ProcessHelper::getProcessEnvironmentForJaspEngine();
-
-	env.insert("GITHUB_PAT", PreferencesModel::prefs()->githubPatResolved());
 
 	QStringList args;
 	args << QString::number(channel) << QString::number(ProcessInfo::currentPID()) << tq(Log::logFileNameBase) << tq(Log::whereStr());
@@ -1227,20 +1239,18 @@ QProcess * EngineSync::startSlaveProcess(int channel, bool privileged)
 
 	QProcess *slave = new QProcess(this);
 	slave->setProcessChannelMode(QProcess::ForwardedChannels);
-	slave->setProcessEnvironment(env);
-	slave->setWorkingDirectory(programDir.absolutePath());
-	
+
 	EngineSync::channel(channel)->touchHeartbeat();
 
-#ifdef _WIN32
-    if(privileged || !WinContainerManager::launchSandboxedEngine(slave, engineExe, args))
+	if (privileged || !EngineSandbox::launchSandboxedEngine(slave, channel, engineExe, args, privileged))
+	{
+		QProcessEnvironment env = ProcessHelper::getProcessEnvironmentForJaspEngine(privileged);
+		if (privileged)
+			env.insert("GITHUB_PAT", PreferencesModel::prefs()->githubPatResolved());
+		slave->setProcessEnvironment(env);
+		slave->setWorkingDirectory(programDir.absolutePath());
 		slave->start(engineExe, args);
-#elif defined(__APPLE__)
-	if(privileged || !MacSandboxManager::launchSandboxedEngine(slave, engineExe, args))
-		slave->start(engineExe, args);
-#else
-	slave->start(engineExe, args);
-#endif
+	}
 
 	return slave;
 }

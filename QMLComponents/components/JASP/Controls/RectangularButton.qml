@@ -62,6 +62,11 @@ import QtQuick.Controls
 Rectangle
 {
 	id:				filterButtonRoot
+	//NB: do NOT set activeFocusOnTab here: RoundedButton is the innerControl of JASPControl
+	//wrappers (Button, AssignButton, ...), whose ROOT scope is the intended tab stop and
+	//carries the KeyNavigation.tab chain (jaspcontrol.cpp). Making this inner control
+	//independently tabbable hijacks the form tab order. Standalone (unwrapped) uses set
+	//activeFocusOnTab themselves (data-panel tab strip, find bar, dialogs).
 
 	property alias  textFormat:			buttonText.textFormat
 	property string	text:				""
@@ -90,6 +95,17 @@ Rectangle
 																																								: jaspTheme.buttonColor
 	property color defaultBorderColor:	enabled && (filterButtonRoot.hovered || selected)	? jaspTheme.buttonBorderColorHovered
 																							: jaspTheme.buttonBorderColor
+	
+	
+	//When this button is the innerControl of a JASPControl wrapper (Button, AssignButton, ...),
+	//the wrapper already exposes the accessible node (name, role, press action). Exposing this
+	//inner node as well would show an unnamed duplicate button to screen readers.
+	Accessible.ignored:		parent !== null && parent.innerControl !== undefined && parent.innerControl === this
+
+	Accessible.role:			Accessible.Button
+	Accessible.name:			text !== "" ? text : toolTip
+	Accessible.description:		qsTr("A button")
+	Accessible.onPressAction:	clicked()
 
 	//on_ScaledDimChanged: console.log("Button " + text + ": " + _scaledDim + ", text height: " + buttonText.height + ", content height: " + buttonText.contentHeight + ", padding: " + buttonPadding)
 

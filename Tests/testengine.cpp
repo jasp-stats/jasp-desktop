@@ -13,11 +13,14 @@
 #include "engine/enginerepresentation.h"
 #include "columnencoder.h"
 #include "utilities/settings.h"
+#include "utilities/desktopcommunicator.h"
 #include "filter.h"
+#include "databaseinterface.h"
 #include "variableinfo.h"
 #include "scriptconstructormodel.h"
 #include "scriptnode.h"
 #include "scriptconstructorregistry.h"
+#include "datasetrecipes.h"
 
 #include <json/json.h>
 #include <random>
@@ -26,6 +29,42 @@
 #include <algorithm>
 #include "appinfo.h"
 #include "qquick/rcommander.h"
+#include "enginedefinitions.h"
+#include <QStandardPaths>
+
+namespace
+{
+	///A library with jaspBase and its dependencies: the batch R code serializes with jsonlite, which an engine only
+	///has once a module (and so jaspBase) is loaded in it, as JASP does before anything runs in the R console.
+	QString batchModuleLib()
+	{
+		QString lib = qgetenv("JASP_TEST_MODULE_LIB");
+
+		if(lib.isEmpty()) //The library of the installed jaspDescriptives module, as AppDirs::userModulesLibDir() gives it in JASP itself
+			lib = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/JASP/JASP/Modules/" + QString::fromStdString(AppInfo::getMinCompatVersion()) + "/module_libs/jaspDescriptives";
+
+		return QDir(lib + "/jaspBase").exists() && QDir(lib + "/jsonlite").exists() ? lib : QString();
+	}
+
+	///Puts the module library on the engine's library path and loads jaspBase, the way a module load request from JASP does
+	bool loadJaspBase(EngineRepresentation * engine, const QString & moduleLib)
+	{
+		Json::Value request			= Json::objectValue;
+		request["moduleRequest"]	= moduleStatusToString(moduleStatus::loading);
+		request["moduleName"]		= "jaspDescriptives";
+		request["moduleLibPaths"]	= "c('" + fq(moduleLib) + "', .libPaths())";
+		request["moduleCode"]		= "library('jaspBase');\nreturn('succes!')";
+
+		engine->runModuleLoadRequestOnProcess(request);
+
+		QElapsedTimer timer;
+		timer.start();
+		while(engine->moduleLoading() && timer.elapsed() < 120000)
+			QTest::qWait(50);
+
+		return engine->moduleLoaded() && engine->idle();
+	}
+}
 
 void TestEngine::initTestCase()
 {
@@ -353,6 +392,238 @@ void TestEngine::testComputedDataSet()
 	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
 }
 
+void TestEngine::testComputedDataSetRecipes()
+{
+	//The recipe generators' R, run through the REAL engine chain: long-to-wide, a merge whose
+	//foreign input rides the qualified-reference sidecar machinery, and wide-to-long back.
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+	connect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet, Qt::QueuedConnection);
+
+	QSignalSpy spy(_engineRep, SIGNAL(computeDataSetSucceeded(int, const QString &, bool)));
+	QVERIFY2(spy.isValid(), "Spy is broken!");
+
+	auto waitComputed = [&](DataSet * dataSet) -> bool
+	{
+		bool gotIt = false;
+		while(!gotIt && spy.wait(120000))
+		{
+			while(spy.count() > 0)
+			{
+				QVariantList response = spy.takeFirst();
+				if(response[0].toInt() == dataSet->id())
+					gotIt = true;
+			}
+		}
+		if(!gotIt)
+			return false;
+
+		dataSet->checkForUpdates();
+
+		QElapsedTimer waitTimer;
+		waitTimer.start();
+		while(dataSet->invalidated() && waitTimer.elapsed() < 5000)
+			QCoreApplication::processEvents();
+
+		return !dataSet->invalidated();
+	};
+
+	auto columnRefJson = [](const std::string & name, const std::string & dataSetTitle = "", const std::string & filterName = "", int columnType = -1)
+	{
+		Json::Value ref;
+		ref["columnName"] = name;
+		if(!dataSetTitle.empty())	ref["dataSetTitle"]	= dataSetTitle;
+		if(!filterName.empty())		ref["filterName"]	= filterName;
+		if(columnType > 0)			ref["columnType"]	= columnType;
+		return ref;
+	};
+
+	// --- long to wide: V1 identifies the rows, facGender's levels (f/m) become columns ---
+	DataSet * wide = Workspace::singleton()->createComputedDataSet("recipeWide", _data->defaultFilter()->id());
+	QVERIFY2(wide, "Could not create the wide dataset!");
+
+	Json::Value longParams;
+	longParams["idColumns"] = Json::Value(Json::arrayValue);
+	longParams["idColumns"].append(columnRefJson("V1"));
+	longParams["conditionColumns"] = Json::Value(Json::arrayValue);
+	longParams["conditionColumns"].append(columnRefJson("facGender"));
+	longParams["measureColumns"] = Json::Value(Json::arrayValue);
+	longParams["measureColumns"].append(columnRefJson("contNormal"));
+
+	wide->setRCode(DataSetRecipes::longToWideRCode(longParams));
+	QVERIFY2(waitComputed(wide), "The long-to-wide recipe never computed");
+	QVERIFY2(wide->column("V1"),				"The wide dataset lost the id column");
+	QVERIFY2(wide->column("contNormal.f"),		"The wide dataset should have contNormal.f");
+	QVERIFY2(wide->column("contNormal.m"),		"The wide dataset should have contNormal.m");
+
+	// --- merge: the wide dataset (primary, bare) with the raw data (foreign, qualified refs) ---
+	DataSet * merged = Workspace::singleton()->createComputedDataSet("recipeMerged", wide->defaultFilter()->id());
+	QVERIFY2(merged, "Could not create the merged dataset!");
+
+	Json::Value mergeParams;
+	mergeParams["inputs"] = Json::Value(Json::arrayValue);
+	Json::Value input1;
+	input1["keyColumns"] = Json::Value(Json::arrayValue);
+	input1["keyColumns"].append(columnRefJson("V1"));
+	input1["columns"] = Json::Value(Json::arrayValue);
+	input1["columns"].append(columnRefJson("contNormal.f"));
+	mergeParams["inputs"].append(input1);
+	Json::Value input2;
+	input2["keyColumns"] = Json::Value(Json::arrayValue);
+	input2["keyColumns"].append(columnRefJson("V1", fq(_data->title())));
+	input2["columns"] = Json::Value(Json::arrayValue);
+	input2["columns"].append(columnRefJson("contExpon", fq(_data->title())));
+	mergeParams["inputs"].append(input2);
+	mergeParams["joins"] = Json::Value(Json::arrayValue);
+	Json::Value join;
+	join["type"] = "inner";
+	mergeParams["joins"].append(join);
+
+	merged->setRCode(DataSetRecipes::mergeRCode(mergeParams));
+	QVERIFY2(waitComputed(merged), "The merge recipe never computed");
+	QVERIFY2(merged->column("V1"),				"The merged dataset lost the key column");
+	QVERIFY2(merged->column("contNormal.f"),	"The merged dataset should carry the first input's column");
+	QVERIFY2(merged->column("contExpon"),		"The merged dataset should carry the foreign input's column");
+	QVERIFY2(merged->rowCount() == _data->rowCount(), "An inner merge on the unique key keeps every row");
+
+	// --- wide to long: back from the wide shape, both gender levels stacked ---
+	DataSet * longAgain = Workspace::singleton()->createComputedDataSet("recipeLong", wide->defaultFilter()->id());
+	QVERIFY2(longAgain, "Could not create the long dataset!");
+
+	Json::Value wideParams;
+	wideParams["idColumns"] = Json::Value(Json::arrayValue);
+	wideParams["idColumns"].append(columnRefJson("V1"));
+	wideParams["measureGroups"] = Json::Value(Json::arrayValue);
+	Json::Value group;
+	group["valueColumnName"] = "contNormal";
+	group["measureColumns"] = Json::Value(Json::arrayValue);
+	group["measureColumns"].append(columnRefJson("contNormal.f"));
+	group["measureColumns"].append(columnRefJson("contNormal.m"));
+	wideParams["measureGroups"].append(group);
+	wideParams["levels"] = Json::Value(Json::arrayValue);
+	wideParams["levels"].append("f");
+	wideParams["levels"].append("m");
+	wideParams["keyColumnName"] = "gender";
+
+	longAgain->setRCode(DataSetRecipes::wideToLongRCode(wideParams));
+	QVERIFY2(waitComputed(longAgain), "The wide-to-long recipe never computed");
+	QVERIFY2(longAgain->column("V1"),			"The long dataset lost the id column");
+	QVERIFY2(longAgain->column("gender"),		"The long dataset should have the levels column");
+	QVERIFY2(longAgain->column("contNormal"),	"The long dataset should have the value column");
+	QVERIFY2(longAgain->rowCount() == 2 * wide->rowCount(), "Stacking two levels doubles the rows");
+
+	//The reshape must map each group to its value column (a FLAT `varying` is read column-major
+	//by reshape and silently shuffles the groups into each other's columns), and the levels
+	//column must be a labeled nominal: a character timevar used to be stored as scale - values
+	//without labels, which shows up as an empty column in the gui.
+	Column * genderCol	= longAgain->column("gender");
+	Column * valueCol	= longAgain->column("contNormal");
+	Column * fCol		= wide->column("contNormal.f");
+	Column * mCol		= wide->column("contNormal.m");
+	QVERIFY2(genderCol && valueCol && fCol && mCol, "The long dataset is missing reshaped columns");
+
+	QVERIFY2(genderCol->type() != columnType::scale, "The levels column was stored as scale: values without labels (empty cells in the gui)");
+
+	const stringvec genderValues	= genderCol->valuesAsStrings();
+	const stringvec valueValues		= valueCol->valuesAsStrings();
+	const stringvec fValues			= fCol->valuesAsStrings();
+	const stringvec mValues			= mCol->valuesAsStrings();
+	QVERIFY2(genderValues.size() == 2 * fValues.size(), "The levels column does not have one row per level per subject");
+
+	//reshape's long output is TIME-major: all subjects of the first level, then the second.
+	const size_t subjects = fValues.size();
+	for(size_t r = 0; r < subjects; r++)
+	{
+		//valuesAsStrings on a labeled column returns the label texts: an unlabeled column
+		//(the old empty-cells bug) would read as empty strings here
+		QVERIFY2(genderValues[r] == "f", "The first block of rows is not the f level");
+		QVERIFY2(genderValues[subjects + r] == "m", "The second block of rows is not the m level");
+
+		//a subject of the other level is NA in this level's wide column: only compare rows
+		//where the level actually has a value
+		if(!fValues[r].empty())
+			QVERIFY2(std::abs(std::stod(valueValues[r]) - std::stod(fValues[r])) < 1e-9, "The f level does not carry the f group's values");
+		if(!mValues[r].empty())
+			QVERIFY2(std::abs(std::stod(valueValues[subjects + r]) - std::stod(mValues[r])) < 1e-9, "The m level does not carry the m group's values");
+	}
+
+	// --- a three-input merge: two chained joins, mixed primary/foreign inputs ---
+	DataSet * merged3 = Workspace::singleton()->createComputedDataSet("recipeMerged3", wide->defaultFilter()->id());
+	QVERIFY2(merged3, "Could not create the 3-input merged dataset!");
+
+	Json::Value merge3Params;
+	merge3Params["inputs"] = Json::Value(Json::arrayValue);
+	Json::Value m3in1;	//input 1: the merged dataset (primary, bare refs)
+	m3in1["keyColumns"] = Json::Value(Json::arrayValue);
+	m3in1["keyColumns"].append(columnRefJson("V1"));
+	m3in1["columns"] = Json::Value(Json::arrayValue);
+	m3in1["columns"].append(columnRefJson("contNormal.f"));
+	merge3Params["inputs"].append(m3in1);
+	Json::Value m3in2;	//input 2: the raw data (foreign)
+	m3in2["keyColumns"] = Json::Value(Json::arrayValue);
+	m3in2["keyColumns"].append(columnRefJson("V1", fq(_data->title())));
+	m3in2["columns"] = Json::Value(Json::arrayValue);
+	m3in2["columns"].append(columnRefJson("contExpon", fq(_data->title())));
+	merge3Params["inputs"].append(m3in2);
+	Json::Value m3in3;	//input 3: the reshaped-long dataset (foreign)
+	m3in3["keyColumns"] = Json::Value(Json::arrayValue);
+	m3in3["keyColumns"].append(columnRefJson("V1", fq(longAgain->title())));
+	m3in3["columns"] = Json::Value(Json::arrayValue);
+	m3in3["columns"].append(columnRefJson("gender", fq(longAgain->title())));
+	merge3Params["inputs"].append(m3in3);
+	merge3Params["joins"] = Json::Value(Json::arrayValue);
+	Json::Value m3join1;	m3join1["type"] = "inner";
+	Json::Value m3join2;	m3join2["type"] = "inner";
+	merge3Params["joins"].append(m3join1);
+	merge3Params["joins"].append(m3join2);
+
+	merged3->setRCode(DataSetRecipes::mergeRCode(merge3Params));
+	QVERIFY2(waitComputed(merged3), "The 3-input merge never computed");
+	QVERIFY2(merged3->column("V1"),				"The 3-input merge lost the key column");
+	QVERIFY2(merged3->column("contNormal.f"),	"The 3-input merge should carry input 1's column");
+	QVERIFY2(merged3->column("contExpon"),		"The 3-input merge should carry input 2's column");
+	QVERIFY2(merged3->column("gender"),			"The 3-input merge should carry input 3's column");
+	//longAgain (the reshape-long output) has one row per key PER LEVEL, so the inner join on
+	//its V1 legitimately duplicates every primary row once per level.
+	QVERIFY2(merged3->rowCount() == 2 * _data->rowCount(), "The inner join with the long dataset duplicates every row per level");
+
+	// --- wide to long with a transform-on-demand type override on the id column ---
+	//The pane stamps the requested type into the params; the bare reference must come out
+	//in the constructor's transform-on-demand form (`Name.Type` + wrap) and the run must
+	//transform the incoming data to it - the source column's own stored type is untouched.
+	DataSet * longTyped = Workspace::singleton()->createComputedDataSet("recipeLongTyped", wide->defaultFilter()->id());
+	QVERIFY2(longTyped, "Could not create the typed long dataset!");
+
+	Json::Value typedParams;
+	typedParams["idColumns"] = Json::Value(Json::arrayValue);
+	typedParams["idColumns"].append(columnRefJson("V1", "", "", int(columnType::nominal)));
+	typedParams["measureGroups"] = Json::Value(Json::arrayValue);
+	Json::Value typedGroup;
+	typedGroup["valueColumnName"] = "contNormal";
+	typedGroup["measureColumns"] = Json::Value(Json::arrayValue);
+	typedGroup["measureColumns"].append(columnRefJson("contNormal.f"));
+	typedGroup["measureColumns"].append(columnRefJson("contNormal.m"));
+	typedParams["measureGroups"].append(typedGroup);
+	typedParams["levels"] = Json::Value(Json::arrayValue);
+	typedParams["levels"].append("f");
+	typedParams["levels"].append("m");
+	typedParams["keyColumnName"] = "gender";
+
+	const std::string typedCode = DataSetRecipes::wideToLongRCode(typedParams);
+	QVERIFY2(typedCode.find("as.character(V1.nominal)") != std::string::npos,
+			("The type override did not reach the generated code:\n" + typedCode).c_str());
+
+	longTyped->setRCode(typedCode);
+	QVERIFY2(waitComputed(longTyped), "The typed wide-to-long recipe never computed");
+	QVERIFY2(longTyped->column("V1"),			"The typed long dataset lost the id column");
+	QVERIFY2(longTyped->rowCount() == 2 * wide->rowCount(), "The typed reshape stacks the same two levels");
+
+	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
+}
+
 void TestEngine::testBatchAnalysis()
 {
 	QVERIFY2(_data,			"No dataset!");
@@ -365,6 +636,11 @@ void TestEngine::testBatchAnalysis()
 	//resume message until it has been resumed (Engine::receiveMessages), so wait for the
 	//resume/settings handshake to finish before sending anything.
 	QTRY_VERIFY_WITH_TIMEOUT(rcmd->idle(), 60000);
+
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+	QVERIFY2(loadJaspBase(rcmd, moduleLib), "Could not load jaspBase in the commander engine");
 
 	QSignalSpy spy(rcmd, SIGNAL(rCodeReturnedLog(const QString &, bool)));
 	QVERIFY2(spy.isValid(), "Spy is broken!");
@@ -500,6 +776,14 @@ void TestEngine::testBatchCreationGate()
 	_engines->startStoppedEngine(rcmd);
 	QTRY_VERIFY_WITH_TIMEOUT(rcmd->idle(), 60000);
 
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+	{
+		AppInfo::setProMode(wasPro);
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+	}
+	QVERIFY2(loadJaspBase(rcmd, moduleLib), "Could not load jaspBase in the commander engine");
+
 	RCommander commander;
 
 	const QString batchCode =
@@ -515,6 +799,52 @@ void TestEngine::testBatchCreationGate()
 	QVERIFY2(!commander.output().contains("Added "),					"Analyses were created in a community build");
 
 	AppInfo::setProMode(wasPro);
+}
+
+void TestEngine::testReloadNeverReportsEmptyColumnNames()
+{
+	//Columns are inserted before they are named (DataSet::insertColumns inserts nameless rows,
+	//the importer names them as it parses): a nameless column row is transient state. A reload
+	//that observes one must never report it as changed or removed - a removal of "" makes
+	//Filter::datasetChanged rewrite the filter code around an empty name. This is the
+	//filter-mangling bug: the engine's copy loads mid-import, sees nameless columns, and its
+	//reload after the import reports "" as removed.
+	QVERIFY2(_data, "No dataset!");
+
+	//The importer names empty CSV headers: debug.csv's first column is "V1", and no column is
+	//ever named "".
+	QVERIFY2(_data->getColumnIndex("V1") >= 0,	"The importer did not name the empty header V1");
+	QVERIFY2(_data->getColumnIndex("")  < 0,	"A column is named ''");
+
+	//Recreate the transient state: a column that exists but is not named yet in memory, while
+	//the DB already has its name (as if the importer's naming write raced ahead of the copy).
+	_data->insertColumn(0);
+	Column * unnamed = _data->column(0);
+	QVERIFY2(unnamed->name().empty(), "The inserted column should be nameless");
+	DatabaseInterface::singleton()->columnSetName(unnamed->id(), "renamedTransient");
+
+	QSignalSpy dsChangedSpy(_data, &DataSet::datasetChanged);
+	QVERIFY2(dsChangedSpy.isValid(), "Spy is broken!");
+
+	//A revision bump behind the DataSet's back: what the engine's copy sees after any edit
+	DatabaseInterface::singleton()->dataSetIncRevision(_data->id());
+	_data->checkForUpdates();
+
+	//Without this the loop below would silently pass when no datasetChanged is emitted at all.
+	QVERIFY2(dsChangedSpy.count() >= 1, "The reload emitted no datasetChanged: nothing was checked");
+
+	for(int i = 0; i < dsChangedSpy.count(); i++)
+	{
+		const QVariantList	args	= dsChangedSpy.at(i);
+		const QStringList	changed	= args[1].toStringList(),
+							missing	= args[2].toStringList();
+
+		QVERIFY2(!changed.contains(""), "A reload reported '' as a changed column");
+		QVERIFY2(!missing.contains(""), "A reload reported '' as a removed column");
+	}
+
+	QVERIFY2(_data->getColumnIndex("renamedTransient") >= 0,	"The renamed column did not survive the reload");
+	QVERIFY2(_data->getColumnIndex("") < 0,						"A column is named '' after the reload");
 }
 
 void TestEngine::testFilters()
@@ -547,6 +877,55 @@ void TestEngine::testFilters()
 	QVERIFY2(!_data->defaultFilter()->filtered()[0],								"Expected first filtered to be FALSE");
 	QVERIFY2(_data->defaultFilter()->filtered()[1],									"Expected second filtered to be TRUE");
 
+}
+
+void TestEngine::testFilterThroughUIChain()
+{
+	//The production chain when the user types a filter in the filter window: SetRFilterCommand ->
+	//Filter::setRFilter -> setInvalidated -> auto-queued sendFilterByName -> (the MainWindow's
+	//package connections relay it to the engines, replicated here) -> the engine runs it ->
+	//filterByNameDone -> DataSet::filterByNameDone pulls the mask and refreshes. No explicit
+	//checkForUpdates: the production chain must deliver the mask by itself.
+	connect(_pkg, &DataSetPackage::sendFilter,		_engines, &EngineSync::sendFilter,			Qt::QueuedConnection);
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_engines->startStoppedEngine(_engineRep);
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	//contBinom is 0/1: keep only the "0" rows. debug.csv contBinom is 1,0,0,1,... so row 0 must
+	//drop and row 1 must stay.
+	_data->defaultFilter()->setRFilter("contBinom == \"0\"");
+
+	bool replied = false;
+	QString filterError;
+	while(!replied && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			filterError = response.size() > 2 ? response[2].toString() : QString();
+			replied = true;
+		}
+	QVERIFY2(replied, "The filter never answered");
+
+	//Mangled filter code (an empty-needle rewrite) fails to parse in R; a clean run has no error.
+	QVERIFY2(filterError.isEmpty(), "The filter run reported an error: the code did not run in R");
+
+	const boolvec & filtered = _data->defaultFilter()->filtered();
+	QVERIFY2(filtered.size() > 1,												"No filter result arrived");
+	QVERIFY2(!filtered[0],														"Row 0 (contBinom=1) should be filtered out");
+	QVERIFY2(filtered[1],														"Row 1 (contBinom=0) should pass");
+	QVERIFY2(_data->defaultFilter()->filteredRowCount() < _data->rowCount(),	"The filter did not filter anything");
+
+	//The engine loads the filter code by name from the DB and writes its (possibly rewritten)
+	//copy back: the stored code must come out of the chain exactly as it went in.
+	std::string dbRFilter, dbGen, dbJson, dbCR, dbName, dbSort;
+	int		dbRev	= -1;
+	bool	dbInv	= false,
+			dbDesc	= false;
+	DatabaseInterface::singleton()->filterLoad(_data->defaultFilter()->id(), dbRFilter, dbGen, dbJson, dbCR, dbRev, dbName, dbInv, dbSort, dbDesc);
+	QVERIFY2(dbRFilter == "contBinom == \"0\"", "The filter code in the DB was rewritten by the chain");
 }
 
 void TestEngine::testVariableInfoPerFilter()
@@ -953,7 +1332,7 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 	Column * target = _data->column("contGamma");
 	QVERIFY2(target, "ds1 should have contGamma");
 	target->setCodeType(computedColumnType::rCode);
-	target->setRCode("contGamma * 0 + mean(\"Beta\".\"KeepPos\".\"contNormal\")");
+	target->setRCode("contGamma * 0 + mean(Beta.KeepPos.contNormal)");
 
 	QSignalSpy computeSpy(_engineRep, SIGNAL(computeColumnSucceeded(int, const QString &, const QString &, bool)));
 	QVERIFY2(computeSpy.isValid(), "Spy is broken!");
@@ -991,7 +1370,7 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 	QSignalSpy filterSpy(_engineRep, SIGNAL(filterDone(int)));
 	QVERIFY2(filterSpy.isValid(), "Spy is broken!");
 
-	const std::string outwardFilter = "contNormal > mean(\"Beta\".\"KeepPos\".\"contNormal\")";
+	const std::string outwardFilter = "contNormal > mean(Beta.KeepPos.contNormal)";
 	_data->defaultFilter()->setRFilter(outwardFilter);
 	_engines->sendFilter(_data->id(), "", tq(outwardFilter));
 
@@ -1026,8 +1405,10 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 		QCOMPARE(response[1].toString(), QString("contcor2"));
 		QVERIFY2(!response[3].toBool(), "An unresolvable reference must not report a data change");
 		const QString warning = response[2].toString();
-		QVERIFY2(warning.contains("does not resolve"), qPrintable("Expected the loud typed error, got: " + warning));
-		QVERIFY2(warning.contains("Nope"), qPrintable("The typed error should name the reference, got: " + warning));
+		//The chain grammar's documented trade: the unresolvable chain fails at R level.
+		QVERIFY2(!warning.isEmpty(), "An unresolvable reference must fail the compute loudly");
+		QVERIFY2(warning.contains("Nope") || warning.contains("not found"),
+				qPrintable("Expected the loud failure to name the broken reference, got: " + warning));
 	}
 
 	badTarget->checkForUpdates();
@@ -1103,7 +1484,7 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 	QVERIFY2(expectedSliceRows > 0, "KeepPos's filter would keep no rows - fixture is wrong");
 
 	//The constructor-generated code, built through the real ScriptConstructorModel -> toR
-	//emission: contNormal > mean("Beta"."KeepPos"."contNormal"("scale"), na.rm=TRUE).
+	//emission: contNormal > mean(Beta.KeepPos.contNormal.scale, na.rm=TRUE).
 	ScriptConstructorModel model;
 	model.setMode(ScriptConstructorMode::Filter);
 
@@ -1145,7 +1526,7 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 	model.fromJson(tree);
 
 	const QString generated = tq(model.toR());
-	QVERIFY2(generated.contains("\"Beta\".\"KeepPos\".\"contNormal\""), qPrintable("Unexpected constructor emission: " + generated));
+	QVERIFY2(generated.contains("Beta.KeepPos.contNormal"), qPrintable("Unexpected constructor emission: " + generated));
 
 	//A by-name filter whose constructor half carries the outward reference: applying it
 	//(setConstructorR, the FilterWindow easy-constructor path) auto-queues the run.
@@ -1202,13 +1583,392 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 		}
 
 	QVERIFY2(invalidatedReply, "The invalidated filter never answered");
-	QVERIFY2(invalidationError.contains("does not resolve"), qPrintable("Expected the loud typed error, got: " + invalidationError));
-	QVERIFY2(invalidationError.contains("KeepPos"), qPrintable("The typed error should name the missing filter, got: " + invalidationError));
+	//The chain grammar's documented trade (see testFilterVectorReferencesEndToEnd): the rename
+	//surfaces as R's own loud failure instead of the deprecated grammar's typed message.
+	QVERIFY2(!invalidationError.isEmpty(), "The invalidated reference must fail the run");
+	QVERIFY2(invalidationError.contains("KeepPos") || invalidationError.contains("not found"),
+			qPrintable("Expected the loud failure to name the broken reference, got: " + invalidationError));
 
 	_data->checkForUpdates();
-	QTRY_VERIFY2(tq(ctorRef->errorMsg()).contains("KeepPos"), qPrintable("The filter error surface should carry the typed invalidation error, got: " + QString::fromStdString(ctorRef->errorMsg())));
+	QTRY_VERIFY2(tq(ctorRef->errorMsg()).contains("KeepPos") || tq(ctorRef->errorMsg()).contains("not found"),
+			qPrintable("The filter error surface should carry the loud invalidation, got: " + QString::fromStdString(ctorRef->errorMsg())));
 
 	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
+
+///A filter referenced AS DATA (Alpha.KeepGamma.logical) must run end-to-end through
+///the by-name request path: the engine materializes the referenced filter's logical mask as a
+///reserved-token column of the run's own frame (aligned by raw row index), so the
+///constructor's generated code combines the two filters' verdicts row-wise. The referenced
+///filter must live on the SAME dataset as the run's own filter - a mask indexes its dataset's
+///raw rows, so cross-dataset filter-as-data cannot align and fails loudly at the read (the
+///prepare-level unit side is pinned in TestAll::testPrepareSliceRunScriptFilterVectors).
+///Value-pinned against the same db values the engine reads; renaming the referenced filter
+///invalidates the reference LOUDLY like any other reference kind.
+void TestEngine::testFilterVectorReferencesEndToEnd()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_data->setTitle("Alpha");
+
+	Filter * keepGamma = _data->createFilter("KeepGamma", true);
+	QVERIFY2(keepGamma, "Could not create KeepGamma!");
+	keepGamma->setRFilter("contGamma > 0");
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	//KeepGamma must have RUN once: the value-pin below needs its REAL verdicts (contGamma > 0)
+	//in the db (written on every Filter::setFilterVector -> filterWrite; the prepare pass
+	//syncs them via the sidecar-driven checkForUpdates). NB: a never-run filter would
+	//materialize its stored DEFAULT-1 verdicts (keep everything) without failing - that
+	//behavior is pinned in testFilterVectorReadSideBehavior.
+	bool keepGammaRan = false;
+	while(!keepGammaRan && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "KeepGamma")
+				keepGammaRan = response[2].toString().isEmpty();	//only a run without an error counts
+		}
+
+	QVERIFY2(keepGammaRan, "KeepGamma never ran engine-side");
+
+	//The constructor-generated code, built through the real ScriptConstructorModel -> toR
+	//emission: Alpha.KeepGamma.logical & (contNormal.scale > 0).
+	ScriptConstructorModel model;
+	model.setMode(ScriptConstructorMode::Filter);
+
+	Json::Value filterRef;
+	filterRef["nodeType"]		= "Column";
+	filterRef["filterRef"]		= true;
+	filterRef["columnName"]		= "";
+	filterRef["columnTypeUser"]	= -1;
+	filterRef["columnTypeDrop"]	= -1;
+	filterRef["dataSetName"]	= _data->title().toStdString();
+	filterRef["dataSetId"]		= _data->id();
+	filterRef["filterName"]		= "KeepGamma";
+	filterRef["filterId"]		= keepGamma->id();
+
+	Json::Value own;
+	own["nodeType"]			= "Column";
+	own["columnName"]		= "contNormal";
+	own["columnTypeUser"]	= -1;
+	own["columnTypeDrop"]	= -1;
+
+	Json::Value num;
+	num["nodeType"]	= "Number";
+	num["value"]	= 0;
+
+	Json::Value greater;
+	greater["nodeType"]			= "Operator";
+	greater["operator"]			= ">";
+	greater["leftArgument"]		= own;
+	greater["rightArgument"]	= num;
+
+	Json::Value conjunction;
+	conjunction["nodeType"]			= "Operator";
+	conjunction["operator"]			= "&";
+	conjunction["leftArgument"]		= filterRef;
+	conjunction["rightArgument"]	= greater;
+
+	Json::Value tree;
+	tree["formulas"] = Json::arrayValue;
+	tree["formulas"].append(conjunction);
+
+	model.fromJson(tree);
+
+	const QString generated = tq(model.toR());
+	QVERIFY2(generated.contains("Alpha.KeepGamma.logical"), qPrintable("Unexpected constructor emission: " + generated));
+
+	//A by-name filter whose constructor half carries the filter-as-data reference: applying
+	//it (setConstructorR, the FilterWindow easy-constructor path) auto-queues the run.
+	Filter * ctorRef2 = _data->createFilter("CtorRef2", true);
+	QVERIFY2(ctorRef2, "Could not create CtorRef2!");
+	ctorRef2->setConstructorR(fq(generated));
+
+	bool ctorRefRan		= false;
+	QString ctorRefError;
+	while(!ctorRefRan && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CtorRef2")
+			{
+				ctorRefError	= response[2].toString();
+				ctorRefRan		= ctorRefError.isEmpty();
+			}
+		}
+
+	QVERIFY2(ctorRefRan, qPrintable("The filter-as-data filter never ran cleanly: " + ctorRefError));
+
+	//Value-pinned: the run keeps exactly the rows where BOTH verdicts hold, computed from
+	//the same db values the engine reads (independent oracle, as in the outward test above).
+	_data->checkForUpdates();
+
+	{
+		const Json::Value gammaData		= _data->column("contGamma")->jsonForCompare()["data"];
+		const Json::Value normalData	= _data->column("contNormal")->jsonForCompare()["data"];
+		QVERIFY2(gammaData.isArray() && gammaData.size() > 0 && gammaData.size() == normalData.size(), "fixture columns have the wrong shape");
+
+		const boolvec & filtered = ctorRef2->filtered();
+		QCOMPARE(int(filtered.size()), int(gammaData.size()));
+
+		for(int i = 0; i < int(gammaData.size()); ++i)
+			QCOMPARE(filtered[i], std::stod(gammaData[i].asString()) > 0 && std::stod(normalData[i].asString()) > 0);
+	}
+
+	//(b) The invalidation leg: renaming the REFERENCED filter invalidates the filter-as-data
+	//reference too - the re-run fails LOUDLY with the typed message, nothing tombstoned.
+	keepGamma->setName("KeepGammaRenamed");
+	_engines->sendFilterByName(_data->id(), "CtorRef2", "*");
+
+	bool invalidatedReply = false;
+	QString invalidationError;
+	while(!invalidatedReply && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CtorRef2")
+			{
+				invalidationError	= response[2].toString();
+				invalidatedReply	= true;
+			}
+		}
+
+	QVERIFY2(invalidatedReply, "The invalidated filter never answered");
+	//The chain grammar's documented trade: an unresolvable chain is indistinguishable from an
+	//ordinary R symbol at scan time, so the rename surfaces as R's own loud failure (object
+	//not found) instead of the deprecated grammar's typed message. The run still fails
+	//loudly, nothing tombstoned; the constructor's id stamps are the hook for a future
+	//typed invalidation in the editor.
+	QVERIFY2(!invalidationError.isEmpty(), "The invalidated filter-as-data reference must fail the run");
+	QVERIFY2(invalidationError.contains("KeepGamma") || invalidationError.contains("not found"),
+			qPrintable("Expected the loud failure to name the broken reference, got: " + invalidationError));
+
+	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
+
+///The read-side behavior of filter-as-data, end-to-end: a cross-dataset reference fails the
+///run LOUDLY and TYPED (its mask indexes the other dataset's rows, which share no row space
+///with this frame) EVEN when the referenced filter never ran - the dataset check runs before
+///the mask lookup, so the error names the real problem instead of sending the user chasing a
+///mask that was never the issue. And a filter that never ran still has well-defined stored
+///verdicts: its FilterValues column is created as DEFAULT 1 (keep everything), exactly what
+///its default rFilter would produce on a first run - referencing it as data materializes
+///those verdicts and the run succeeds, value-pinned against the db. Nothing tombstoned,
+///nothing silently degraded. The prepare-level unit side of these mechanics is pinned in
+///TestAll::testPrepareSliceRunScriptFilterVectors.
+void TestEngine::testFilterVectorReadSideBehavior()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_data->setTitle("Alpha");
+
+	//(a) Cross-dataset: Alpha's filter references Beta's filter as data. Beta's filter is
+	//created but NEVER run (no mask anywhere - live or db), so if the mask lookup ran first
+	//the error would be the misleading "run the filter first"; the dataset-mismatch check
+	//must fire first and name the actual problem.
+	DataSet * beta = _pkg->createDataSet();
+	QVERIFY2(beta, "Could not create Beta!");
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+	beta->setTitle("Beta");
+	Filter * betaF = beta->createFilter("BetaF", true);
+	QVERIFY2(betaF, "Could not create BetaF!");	//no setRFilter: it never runs, no mask is ever written
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	Filter * crossRef = _data->createFilter("CrossRef", true);
+	QVERIFY2(crossRef, "Could not create CrossRef!");
+	crossRef->setConstructorR(fq("Beta.BetaF.logical & contNormal > 0"));
+
+	bool crossAnswered = false;
+	QString crossError;
+	while(!crossAnswered && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CrossRef")
+			{
+				crossError		= response[2].toString();
+				crossAnswered	= true;
+			}
+		}
+
+	QVERIFY2(crossAnswered, "The cross-dataset filter never answered");
+	QVERIFY2(!crossError.isEmpty(), "A cross-dataset filter-as-data reference must fail the run");
+	QVERIFY2(crossError.contains("belongs to another dataset"), qPrintable("Expected the dataset-mismatch error, got: " + crossError));
+
+	//(b) Same dataset, never-run filter: its stored verdicts still exist - the FilterValues
+	//column is created as DEFAULT 1 (keep everything), which is exactly what the filter's
+	//default rFilter would produce on a first run - so the mask materializes and the run
+	//SUCCEEDS. Value-pinned: the combined verdicts are the never-run filter's all-TRUE
+	//conjugated with contNormal > 0, i.e. exactly the rows with contNormal > 0.
+	Filter * neverRan = _data->createFilter("NeverRan", true);
+	QVERIFY2(neverRan, "Could not create NeverRan!");	//no setRFilter/constructorR: never queued, never run
+
+	Filter * maskRef = _data->createFilter("MaskRef", true);
+	QVERIFY2(maskRef, "Could not create MaskRef!");
+	maskRef->setConstructorR(fq("Alpha.NeverRan.logical & contNormal > 0"));
+
+	bool maskAnswered = false;
+	QString maskError;
+	while(!maskAnswered && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "MaskRef")
+			{
+				maskError		= response[2].toString();
+				maskAnswered	= true;
+			}
+		}
+
+	QVERIFY2(maskAnswered, "The mask-ref filter never answered");
+	QVERIFY2(maskError.isEmpty(), qPrintable("A never-run filter's stored (DEFAULT 1) verdicts should materialize, got: " + maskError));
+
+	//Value-pinned against the same db values the engine reads (independent oracle, as in the
+	//happy-path test above): the run keeps exactly the rows where contNormal > 0.
+	_data->checkForUpdates();
+	{
+		const Json::Value normalData = _data->column("contNormal")->jsonForCompare()["data"];
+		QVERIFY2(normalData.isArray() && normalData.size() > 0, "fixture column has the wrong shape");
+
+		const boolvec & filtered = maskRef->filtered();
+		QCOMPARE(int(filtered.size()), int(normalData.size()));
+
+		for(int i = 0; i < int(normalData.size()); ++i)
+			QCOMPARE(filtered[i], std::stod(normalData[i].asString()) > 0);
+	}
+
+	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
+///The R bridge delivers date/datetime columns as native R vectors: a date column
+///requested as itself arrives as `Date`, a datetime column as `POSIXct` with the column's
+///timezone as `tzone`, and a currency column as a plain numeric whose code comes from
+///`jaspGetColumnFormat`. Requests that would need a real conversion (date asked as scale/nominal)
+///keep the old behaviour, and the header read delivers empty vectors with the same classes.
+void TestEngine::testDateDatetimeNativeDelivery()
+{
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	//Import the typed fixture so the dataset really has a date, a datetime and a currency column for
+	//the engine to read: the import detects them from the file's own content.
+	DataSet * typed = _pkg->createDataSet();
+	QVERIFY2(typed, "Could not create the typed dataset!");
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(';');
+	DesktopCommunicator::singleton()->setKnownImportLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+
+	CSVImporter importer(false);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv")), typed, [](int){});
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
+	DesktopCommunicator::singleton()->setKnownImportLocale(std::nullopt);
+
+	QVERIFY2(typed->columnCount() == 5, "the import should give the five columns of CurrencyDateTime.csv");
+	QCOMPARE(typed->column("When")->type(),		columnType::date);
+	QCOMPARE(typed->column("Stamp")->type(),	columnType::datetime);
+	QCOMPARE(typed->column("Amount")->type(),	columnType::currency);
+
+	//The csv importer leaves the datetime column zone-less ("" -> delivered as UTC); give it a
+	//real timezone so the POSIXct tzone delivery is observable.
+	typed->column("Stamp")->setTimezone("Europe/Amsterdam");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	try
+	{
+		int requestId = 0;
+		auto evalR = [&](const std::string & code, bool allowError = false) -> QString
+		{
+			QSignalSpy spy(_engineRep, &EngineRepresentation::rCodeReturned);
+			if(!spy.isValid())
+				throw std::runtime_error("rCodeReturned spy is broken!");
+
+			const int target = requestId++;
+			_engines->sendRCode(typed->id(), tq(code), target, false, "");
+
+			bool	gotIt		= false;
+			bool	hasError	= false;
+			QString result;
+
+			while(!gotIt && spy.wait(120000))
+				while(spy.count() > 0)
+				{
+					const QVariantList response = spy.takeFirst();
+					if(response[1].toInt() == target)
+					{
+						gotIt		= true;
+						result		= response[0].toString();
+						hasError	= response[2].toBool();
+					}
+				}
+
+			if(!gotIt)
+				throw std::runtime_error("No R reply for request " + std::to_string(target) + ": " + code);
+			if(hasError && !allowError)
+				throw std::runtime_error("R error for '" + code + "': " + fq(result));
+			return result;
+		};
+
+		//In a real analysis the module imports jaspBase; the raw rCode evals here need it attached
+		//explicitly (the engine only loads jaspBase's namespace lazily for jaspBase::: calls).
+		const QString attached = evalR("suppressPackageStartupMessages(library(jaspBase)); 'attached'", true);
+		if(!attached.contains("attached"))
+			QSKIP(qPrintable("jaspBase is not available to the engine (library(jaspBase) returned '" + attached
+							+ "'). Install Engine/jaspBase into the engine's R library path (build/Modules/Tools/R_cpp_includes_library) to run this test."));
+
+		//A date column requested as itself arrives as a real Date vector, and its values are the
+		//days since 1970-01-01 they are stored as - no conversion, no origin fiddling. Like any
+		//all.columns read, the frame's columns carry the encoded names, so index via encodeColNames.
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(class(df[[encodeColNames('When')]]), collapse=',')"),	QString("Date"));
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); as.character(df[[encodeColNames('When')]][1])"),				QString("2024-01-15"));
+
+		//A datetime column arrives as POSIXct with the column's timezone, and its values are the
+		//epoch-seconds-UTC they are stored as.
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(class(df[[encodeColNames('Stamp')]]), collapse=',')"),	QString("POSIXct,POSIXt"));
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); attr(df[[encodeColNames('Stamp')]], 'tzone')"),				QString("Europe/Amsterdam"));
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(as.numeric(df[[encodeColNames('Stamp')]][1]))"),		QString("1705314600"));
+
+		//The header read delivers empty vectors with the same classes (and tzone).
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); paste(class(df[[encodeColNames('When')]]), collapse=',')"),	QString("Date"));
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); paste(class(df[[encodeColNames('Stamp')]]), collapse=',')"),	QString("POSIXct,POSIXt"));
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); attr(df[[encodeColNames('Stamp')]], 'tzone')"),				QString("Europe/Amsterdam"));
+
+		//A currency column is a plain numeric (no attributes) - its identity comes from the format.
+		QCOMPARE(evalR("df <- .readDataSetToEnd(all.columns=TRUE); paste(class(df[[encodeColNames('Amount')]]), collapse=',')"),	QString("numeric"));
+		QCOMPARE(evalR("df <- .readDataSetHeader(all.columns=TRUE); paste(class(df[[encodeColNames('Amount')]]), collapse=',')"),	QString("numeric"));
+		QCOMPARE(evalR("jaspGetColumnFormat('Amount')$currencyCode"),								QString("EUR"));
+		QCOMPARE(evalR("jaspGetColumnFormat('Amount')$timezone"),									QString(""));
+
+		//jaspGetColumnFormat reports the timezone of the datetime column and nothing elsewhere.
+		QCOMPARE(evalR("jaspGetColumnFormat('Stamp')$timezone"),									QString("Europe/Amsterdam"));
+		QCOMPARE(evalR("jaspGetColumnFormat('When')$currencyCode"),									QString(""));
+
+		//Requests that keep the old behaviour: a date asked as scale stays raw numbers, asked as
+		//nominal stays a factor, and unknown columns format to empty strings. Requested columns
+		//carry their encoded names like any other read, so index via encodeColNames.
+		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.numeric='When')[[encodeColNames('When')]]), collapse=',')"),	QString("numeric"));
+		QCOMPARE(evalR("paste(as.numeric(.readDataSetToEnd(columns.as.numeric='When')[[encodeColNames('When')]][1]))"),			QString("19737"));
+		QCOMPARE(evalR("paste(class(.readDataSetToEnd(columns.as.factor='When')[[encodeColNames('When')]]), collapse=',')"),	QString("factor"));
+		QCOMPARE(evalR("jaspGetColumnFormat('NoSuchColumn')$currencyCode"),									QString(""));
+	}
+	catch(const std::exception & e) { QFAIL(e.what()); }
 }
 
 

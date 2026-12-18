@@ -124,5 +124,5 @@ void EncryptionSettingsModel::setPrivatekey(const QString &newPrivatekey)
     if (newPrivatekey == privatekey())
         return;
     JaspEncryptionData::getInstance()->setPrivatekey(fq(newPrivatekey));
-    emit publickeyChanged();
+    emit privatekeyChanged();
 }

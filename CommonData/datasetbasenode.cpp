@@ -84,7 +84,7 @@ void DataSetBaseNode::incRevision()
 	checkForChanges();
 }
 
-int DataSetBaseNode::nestedRevision()
+int DataSetBaseNode::nestedRevision() const
 {
 	int rev = _revision;
 	

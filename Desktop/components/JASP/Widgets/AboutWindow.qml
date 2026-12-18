@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import JASP.Widgets
 import JASP.Controls
 import QtQuick.Controls as QC
@@ -28,8 +29,8 @@ WavyWindow
 	}
 
 	title:					qsTr("About JASP")
-	width:					600 * jaspTheme.uiScale
-	height:					600 * jaspTheme.uiScale
+	width:					Math.min(600 * preferencesModel.uiScale, Screen.desktopAvailableWidth)
+	height:					Math.min(600 * preferencesModel.uiScale, Screen.desktopAvailableHeight) //If bigger than screenheight weird jumping behaviour observed by Rens
 	property string _info:	"Only look this up when visible!"
 
 
@@ -82,7 +83,16 @@ WavyWindow
 				{
 					text:		"<u>" + qsTr("Access the sources here") + "</u>"
 					color:		jaspTheme.blue
-		
+					activeFocusOnTab:	visible
+
+					Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(aboutModel.commitUrl)
+					Keys.onEnterPressed:		Qt.openUrlExternally(aboutModel.commitUrl)
+					Keys.onSpacePressed:		Qt.openUrlExternally(aboutModel.commitUrl)
+
+					Accessible.role:			Accessible.Link
+					Accessible.name:			qsTr("Access the sources here")
+					Accessible.onPressAction:	Qt.openUrlExternally(aboutModel.commitUrl)
+
 					MouseArea
 					{
 						id:				mouseAreaSources
@@ -95,13 +105,22 @@ WavyWindow
 		
 			Row
 			{
-				visible:				mainWindow.externalLinksEnabled
+				visible:				!PRO && mainWindow.externalLinksEnabled
 				Label { text: "<b>" + qsTr("Download:") + "</b>";	color:	labelcolor; width: aboutWindow.labelwidth; id:	downloadLabel	}
 				Text
 				{
 					text:			"<u>" + aboutModel.downloadUrl + "</u>"
 					color:			jaspTheme.blue
-		
+					activeFocusOnTab:	visible
+
+					Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(aboutModel.downloadUrl)
+					Keys.onEnterPressed:		Qt.openUrlExternally(aboutModel.downloadUrl)
+					Keys.onSpacePressed:		Qt.openUrlExternally(aboutModel.downloadUrl)
+
+					Accessible.role:			Accessible.Link
+					Accessible.name:			aboutModel.downloadUrl
+					Accessible.onPressAction:	Qt.openUrlExternally(aboutModel.downloadUrl)
+
 					MouseArea
 					{
 						id:				mouseAreaDownload
@@ -160,10 +179,19 @@ WavyWindow
 		
 					Text
 					{
-						visible:			mainWindow.externalLinksEnabled
+						visible:			!PRO && mainWindow.externalLinksEnabled
 						text:			"<u>" + qsTr("BibTeX") + "</u>"
 						color:			jaspTheme.blue
-		
+						activeFocusOnTab:	visible
+
+						Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(aboutModel.citationUrl)
+						Keys.onEnterPressed:		Qt.openUrlExternally(aboutModel.citationUrl)
+						Keys.onSpacePressed:		Qt.openUrlExternally(aboutModel.citationUrl)
+
+						Accessible.role:			Accessible.Link
+						Accessible.name:			qsTr("BibTeX")
+						Accessible.onPressAction:	Qt.openUrlExternally(aboutModel.citationUrl)
+
 						MouseArea
 						{
 							id:				mouseAreaBibTex
@@ -188,6 +216,23 @@ WavyWindow
 					radius:				5 * preferencesModel.uiScale
 					height:				25 * preferencesModel.uiScale
 					width:				parent.width
+					activeFocusOnTab:	true
+
+					function copyDebugInfo()
+					{
+						resultsJsInterface.pushToClipboard("text/plain", _info, "")
+						debugInfoButton.color = jaspTheme.grayDarker
+						copyInfoText.clicked = true
+						changeButtonColorTimer.start()
+					}
+
+					Keys.onReturnPressed:	(event)=>	debugInfoButton.copyDebugInfo()
+					Keys.onEnterPressed:	debugInfoButton.copyDebugInfo()
+					Keys.onSpacePressed:	debugInfoButton.copyDebugInfo()
+
+					Accessible.role:			Accessible.Button
+					Accessible.name:			copyInfoText.text
+					Accessible.onPressAction:	debugInfoButton.copyDebugInfo()
 
 					Text
 					{
@@ -207,13 +252,7 @@ WavyWindow
 						cursorShape:			Qt.PointingHandCursor
 						focus:					true
 
-						onClicked:	(event) => 
-						{
-										resultsJsInterface.pushToClipboard("text/plain", _info, "")
-										debugInfoButton.color = jaspTheme.grayDarker
-										copyInfoText.clicked = true
-										changeButtonColorTimer.start()
-						}
+						onClicked:	(event) => debugInfoButton.copyDebugInfo()
 
 						Timer
 						{
@@ -251,6 +290,15 @@ WavyWindow
 			wrapMode:				Text.WrapAtWordBoundaryOrAnywhere
 			width:					parent.width
 			horizontalAlignment:	Text.AlignHCenter
+			activeFocusOnTab:		visible
+
+			Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(aboutModel.openSourceUrl)
+			Keys.onEnterPressed:		Qt.openUrlExternally(aboutModel.openSourceUrl)
+			Keys.onSpacePressed:		Qt.openUrlExternally(aboutModel.openSourceUrl)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			qsTr("Open Source Components")
+			Accessible.onPressAction:	Qt.openUrlExternally(aboutModel.openSourceUrl)
 
 			MouseArea
 			{

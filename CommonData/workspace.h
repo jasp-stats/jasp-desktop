@@ -3,100 +3,73 @@
 
 #include <set>
 #include "dataset.h"
+#include "recipeparamsmodel.h"
 #include "datasetbasenode.h"
 #include "databaseinterface.h"
 
 // --- user-qualified column references -------------------------------
-// The surface grammar of an outward column reference in filter/compute/analysis code:
+// The reference grammar for code that references columns/filters across datasets is the
+// extended bare-name grammar implemented by referenceChainCatalog():
 //
-//   "Dataset"."Filter"."Column"("Type")   full form, always valid
-//   "Dataset"."Column"                    that dataset's DEFAULT filter
-//   "Filter"."Column"("Type")             only when the filter name is UNIQUE across all loaded
-//                                         datasets (ambiguity => rejection listing candidates)
-//   "Column"                              bare - NOT handled by these helpers (boundary below)
+//   (DataSet name.)(Filter name.)Column name(.Type)   columns, .Type = delivery type
+//   (DataSet name.)(Filter name.)logical              a filter's mask as data
+//   (DataSet name.)(Filter name.)Row                  a slice's row numbers as data
 //
-// Every segment is a double-quoted string and '.' separates segments only OUTSIDE quotes, so
-// names containing dots need no escaping at all. Inside a segment exactly two escapes exist,
-// R-style: \" for a quote and \\ for a backslash; a backslash before anything else is a parse
-// error. That keeps the rule honest and roundtrip-safe: parse(render(x)) == x for every name,
-// and a quote inside a name can never be confused with a segment boundary. The optional type
-// segment is a quoted columnType spelling (scale/ordinal/nominal/nominalText, case-insensitive,
-// canonical spelling on render) and WINS over the column's current type when present.
-//
-// BOUNDARY: these helpers parse/render/resolve QUALIFIED references only. A bare
-// column name is never resolved here - which namespace it falls back to is per-context (the
-// filter's own dataset, the selected input filter, the analysis host, the legacy current
-// encoder) and is the CALLER's concern. parse() still recognizes the bare production (so
-// callers can tell it apart from qualified input), resolve() refuses it with
-// QualifiedRefError::unqualifiedReference, and the context-aware render returns the plain
-// unquoted name when the reference lies inside the caller's default namespace.
+// resolved live by referenceChainCatalog() and rewritten to tokens by the ColumnEncoder
+// scan; the pieces are matched longest-first as whole keys, so the only precedence rules
+// are the documented ones (columns win conflicts, own names win).
 
-enum class QualifiedRefError
+/// One resolvable reference of the extended bare-name grammar, built by
+/// Workspace::referenceChainCatalog. The `chain` is what the user types and what the
+/// constructor emits ("(DataSet.)(Filter.)Column(.Type)", the ".logical" filter-as-data
+/// suffix, the "Row" row-numbers pseudo-column); the `token` is what the ColumnEncoder
+/// scan rewrites it into. Everything is resolved live against the workspace per build -
+/// the no-caching landmine - so renames are followed until a stored chain no longer
+/// resolves, which fails the run loudly (names are the contract; the ids below are
+/// provenance for the run's slice bookkeeping).
+struct WorkspaceChainReference
 {
-    none = 0,
-    unqualifiedReference,	///< bare name: no context in these helpers (the callers' fallback)
-    unknownDataSet,			///< the dataset segment names no loaded dataset
-    unknownFilterInDataSet,	///< the filter segment names no filter of the named dataset
-    ambiguousFilterName,	///< 2-segment form: the filter name exists in several datasets (error lists them)
-    filterNameMatchesNothing,///< 2-segment form: first segment is neither a dataset title nor a filter name
-    unknownColumn,			///< the column segment names no column of the resolved dataset
-    unknownTypeName			///< a hand-built ref whose type segment is no columnType spelling
-};
+    enum class Kind { column, mask, rowNumbers };
 
-/// The concrete resolution of a parsed reference against the live Workspace. Ids only on
-/// purpose: consumers resolve the live objects per use (Workspace::filterById/dataSetById)
-/// and never cache Filter*/Column* pointers (the lazy-attach landmine).
-struct ResolvedQualifiedColumn
-{
+    std::string	chain;                  ///< the surface text, segments joined by '.'
+    std::string	token;                  ///< the R token it rewrites into
     int			dataSetId	= -1;
-    int			filterId	= -1;
-    std::string	columnName;				///< bare original name, never an encoded token
-    columnType	type		= columnType::unknown;	///< the type segment when present (it wins), else the column's current type
+    int			filterId	= -1;      ///< the filter whose slice/frame carries the reference
+    std::string	columnName;            ///< the column ("" for mask and rowNumbers references)
+    columnType	type		= columnType::unknown;  ///< requested delivery type (unknown = the column's own)
+    Kind		kind		= Kind::column;
 };
 
-struct QualifiedRefOccurrence;	///< defined below; one scanText() hit (byte range + parsed segments)
-
-struct QualifiedColumnRef
+/// The constructor accordion's palette catalog (Workspace::paletteCatalog). WHY these exist
+/// next to qualifiedColumnCandidates: the column pickers enumerate the (filter, column)
+/// namespace product - each filter is its own namespace there, so the same column appears
+/// once per filter. The accordion groups by DATASET instead: one entry per dataset with ALL
+/// its filters (each referenceable as data via the filter-as-data form) and ALL its columns
+/// ONCE, in THE TAB ORDER (ascending dataset id like the tabs above the data; the default
+/// filter first, then the named ones). The QML pickers keep using
+/// qualifiedColumnCandidates unchanged. The filters carry both handles: `name` is the
+/// referenceable surface handle (Filter::name, never the translatable "Default filter"
+/// title), `title` is display-only.
+struct WorkspacePaletteFilter
 {
-    QString dataSetName;	///< dataset TITLE (the user-facing handle, like the selection surface); "" when absent
-    QString filterName;		///< filter NAME (Filter::name - never the translatable "Default filter" title); "" when absent
-    QString columnName;		///< always present
-    QString typeName;		///< canonical columnType spelling when a type segment was parsed/built; "" when absent
-
-    bool	isBare() const { return dataSetName.isEmpty() && filterName.isEmpty(); }
-    bool	isFullyQualified() const { return !dataSetName.isEmpty() && !filterName.isEmpty(); }
-
-    /// The surface form of exactly the segments set: quoted+escaped segments joined by '.',
-    /// the type appended as ("Type") when typeName is non-empty. A bare ref renders as the
-    /// quoted column alone; the UNQUOTED plain-name form (today's own-dataset code) is only
-    /// ever produced by Workspace::renderQualifiedColumnRef's default-namespace passthrough.
-    QString		render() const;
-    /// `"` and `\` escaped R-style (\" / \\), everything else verbatim - dots need no escaping
-    /// because the separator only acts outside quotes.
-    static QString	escapeSegment(const QString & raw);
-    /// Whole-string parse of one reference (whitespace around separators allowed). False +
-    /// ready-to-show `error` on any violation; a bare input parses with only columnName set.
-    static bool		parse(const QString & text, QualifiedColumnRef & out, QString & error);
-
-    /// Scan R code text for quoted qualified references: every occurrence of
-    /// the surface form with at least TWO segments ("DS"."Col", "F"."Col", the full
-    /// form, each with its optional ("Type") tail). R comments and single- or double-quoted R
-    /// string literals are skipped wholesale - a surface form inside them is user text, not a
-    /// reference - and the bare production (one quoted segment) IS an R string literal, so a
-    /// bare name is never a reference (the bare-name boundary above). The candidate shapes are
-    /// validated by the strict parse() before they count, so the scanner cannot produce an
-    /// occurrence parse() would reject. Positions are byte offsets into `code` (the grammar
-    /// is ASCII-structural, so they are stable); feed them to callers that rewrite the text.
-    static std::vector<QualifiedRefOccurrence>	scanText(const std::string & code);
+    int		id			= -1;
+    QString	name;					///< Filter::name - what the surface grammar's filter segment carries
+    QString	title;					///< display title ("Default filter" for the default filter)
+    bool	isDefault	= false;
 };
 
-/// One qualified reference found in code text by QualifiedColumnRef::scanText:
-/// the byte range [begin, end) it occupies and the parsed segments. Never hand-built.
-struct QualifiedRefOccurrence
+struct WorkspacePaletteColumn
 {
-    size_t				begin	= 0;
-    size_t				end		= 0;
-    QualifiedColumnRef	ref;
+    QString	name;
+    int		type = 0;				///< static_cast<int>(columnType)
+};
+
+struct WorkspacePaletteDataSet
+{
+    int										id		= -1;
+    QString									title;
+    std::vector<WorkspacePaletteFilter>		filters;
+    std::vector<WorkspacePaletteColumn>		columns;
 };
 
 class Workspace : public DataSetBaseNode
@@ -106,6 +79,9 @@ class Workspace : public DataSetBaseNode
 	Q_PROPERTY(bool				dataMode			READ dataMode			WRITE setDataMode			NOTIFY dataModeChanged		)
 	Q_PROPERTY(bool				showRSyntax			READ showRSyntax		WRITE setShowRSyntax		NOTIFY showRSyntaxChanged	)
 	Q_PROPERTY(DataSet		*	shownDataSet		READ shownDataSet									NOTIFY shownDataSetChanged	)
+	Q_PROPERTY(LongToWideParams *	longToWideParams	READ longToWideParams	CONSTANT) ///< editor state of the long-to-wide recipe pane
+	Q_PROPERTY(WideToLongParams *	wideToLongParams	READ wideToLongParams	CONSTANT) ///< editor state of the wide-to-long recipe pane
+	Q_PROPERTY(MergeParams	*	mergeParams			READ mergeParams		CONSTANT) ///< editor state of the merge recipe pane
 	Q_PROPERTY(Column		*	shownColumn			READ shownColumn		WRITE setShownColumn		NOTIFY shownColumnChanged	)
 	Q_PROPERTY(Filter		*	shownFilter			READ shownFilter		WRITE setShownFilter		NOTIFY shownFilterChanged	)
 	Q_PROPERTY(VariableInfo *	varInfo				READ varInfo										CONSTANT					)
@@ -144,6 +120,9 @@ public:
 			
 				
 			DataSet				*	shownDataSet()	const;
+			LongToWideParams	*	longToWideParams()	const { return _longToWideParams; }
+			WideToLongParams	*	wideToLongParams()	const { return _wideToLongParams; }
+			MergeParams			*	mergeParams()		const { return _mergeParams; }
 			DataSets				dataSets()		const;
 			DataSet				*	dataSetById(int id) const;
 			DataSet				*	dataSetByName(const std::string & name) const;
@@ -153,6 +132,10 @@ public:
 	///< Resolves live objects first, then lazily materialises named filters from the storage db
 	///< (a reopened .jasp only loads default filters; the row id stays the invariant).
 	Filter				*	filterById(int id);
+	///< Non-materialising display-side lookup (live objects only): the constructor's palette,
+	///  context resolution and tooltips must never attach another dataset's stored filter -
+	///  that mutation is reserved for the run-time paths, which keep using filterById.
+	Filter				*	filterByIdLive(int id) const;
 			///Returns title if no other dataset already has that title, otherwise appends " (n)" with an incrementing n until it is unique. exclude lets a dataset check against the others without matching against its own current title.
 			QString					makeDataSetTitleUnique(const QString & title, DataSet * exclude = nullptr) const;
 			
@@ -162,11 +145,31 @@ public:
 			void					setShownFilter(Filter * newShownFilter);
 			void					initializeComputedColumns();
 	///True if making 'me' depend on 'target' (as defaultInputFilterId) would create a cycle among
-	///the computed datasets. Used by DataSet::setDefaultInputFilterId to refuse loops.
-	bool							wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target) const;
-	///True if any cycle exists among computed datasets; fills errorMessage. Used as an anti-livelock
-	///sweep before running the recompute cascade.
-	bool							computedDataSetsHaveLoop(std::string & errorMessage) const;
+	///the computed datasets. Used to PREFER loop-free candidates when picking an input (loops are
+	///never refused anymore - same philosophy as computed columns).
+	bool							wouldCreateComputedDataSetLoop(DataSet * me, DataSet * target);
+	///True if any cycle exists among computed datasets; fills errorMessage. Used by
+	///refreshComputedDataSetLoopWarnings.
+	bool							computedDataSetsHaveLoop(std::string & errorMessage);
+	///< All datasets whose data feeds `ds` (when computed): the persisted default input
+	///< (defaultInputFilterId) plus every dataset referenced through qualified references in its
+	///< rCode (the live list - the code is the only place those inputs are stored). Non-const on
+	///< purpose (see qualifiedColumnCandidates): filterById may materialize named filters.
+	std::vector<DataSet *>			computedDataSetInputDataSets(DataSet * ds);
+	///< Keep the diagnostic loop message in sync with reality: set it on the invalidated
+	///< participants while a cycle exists among the computed datasets, clear it again (and only
+	///  it) once the circle is broken. Loops are a warning, never a refusal (same philosophy as
+	///  computed columns).
+	void							refreshComputedDataSetLoopWarnings();
+	///< Keep every constructor tree in sync with a column churn in `churned`: computed
+	///< datasets' constructorJson (bare nodes only when `churned` is their input - bare names
+	///< are the input dataset's columns), plus every filter's and computed column's
+	///  constructorJson (bare = own dataset's columns); stamped nodes when they point at `churned`.
+	void							patchConstructorJsonsForColumnChurn(DataSet * churned, const strstrmap & renamed, const stringvec & removed);
+	///< Stamped constructor nodes carry the dataset's TITLE: rewrite them everywhere after a retitle.
+	void							patchConstructorJsonsForDataSetRetitle(DataSet * retitled, const std::string & oldTitle);
+	///< Stamped constructor nodes reference named filters BY NAME: rewrite them everywhere after a rename.
+	void							patchConstructorJsonsForFilterRename(Filter * renamedFilter, const std::string & oldFilterName);
 	static	Workspace			*	singleton() { return _singleton; }
 	
 	
@@ -174,10 +177,38 @@ public slots:
 			void					refresh();
 			DataSet				*	createDataSet();
 			Column				*	createComputedColumn(const std::string & name, int dataSetId, int analysisId = -1, columnType type = columnType::unknown, computedColumnType desiredType = computedColumnType::analysis);
-			DataSet				*	createComputedDataSet(const std::string & name, int defaultInputFilterId, computedColumnType desiredType = computedColumnType::rCode);
+			DataSet				*	createComputedDataSet(const std::string & name, int defaultInputFilterId, computedDataSetType desiredType = computedDataSetType::rCode);
 			Q_INVOKABLE int						shownDataSetId() const	{ return shownDataSet() ? shownDataSet()->id() : -1; }
 			Q_INVOKABLE int						dataSetIdByName(const QString & name) const		{ DataSet * ds = dataSetByName(fq(name)); return ds ? ds->id() : -1; }
 			Q_INVOKABLE QString					dataSetNameById(int id) const				{ DataSet * ds = dataSetById(id); return ds ? ds->name() : QString(); }
+			///< The live DataSet object by name - how the dataset tab buttons bind their
+			///< computed/computing state (spinner) to their own dataset, not just the shown one.
+			Q_INVOKABLE DataSet	*				dataSetByNameQ(const QString & name) const	{ return dataSetByName(fq(name)); }
+			///< The dataset-type dropdown's entries: {label, value} per computedDataSetType, in
+			///  enum order - the recipes join this list without per-entry QML.
+			Q_INVOKABLE QVariantList				dataSetTypeOptions() const;
+			///< Column names of the dataset a filter belongs to (the recipe panes' column lists).
+			Q_INVOKABLE QStringList					dataSetColumnNamesByFilter(int filterId);
+			///< The same columns with their real stored types: [{name, type}] per column - the
+			///  recipe panes' column lists show the type icon and compute override state from it.
+			Q_INVOKABLE QVariantList				dataSetColumnInfoByFilter(int filterId);
+			///< Re-read the shown dataset's constructorJson into the recipe param models (the
+			///  panes call this on shownDataSetChanged and on type changes, where the old QML
+			///  syncRecipeState ran).
+			Q_INVOKABLE void						syncRecipeParams();
+			///< The {"recipe": ..., "params": {...}} request composed from the recipe param
+			///  models for the given computedDataSetType - the exact json apply stores in
+			///  constructorJson and feeds generateRecipeRCode. Empty for non-recipe types.
+			Q_INVOKABLE QString						recipeRequestJson(int dataSetType) const;
+			///< Provenance of a filter: {dataSetId, dataSetTitle, filterName} - how the merge pane
+			///  stamps foreign columns into its params without parsing dropdown labels.
+			Q_INVOKABLE QVariantMap					filterInfo(int filterId);
+			///< The labels (levels) of a column, in label order - the recipe panes' preview of
+			///  the reshaped column names. Empty for columns without labels (e.g. scale).
+			Q_INVOKABLE QStringList					columnLabelsByFilter(int filterId, const QString & columnName);
+			///< Generate the R code of a dataset recipe from its {"recipe": ..., "params": {...}}
+			///  json. Returns {code: ...} or {error: ...} (no throwing into QML).
+			Q_INVOKABLE QVariantMap					generateRecipeRCode(const QString & recipeJson) const;
 			Q_INVOKABLE QStringList				dataSetNames() const;
 			QVariantList						inputFilterDropDownList() const;
 			QVariantList						dataSetFilterDropDownList() const;
@@ -208,20 +239,6 @@ public slots:
 			///  bridge hands it to R users untouched by the UI language).
 			bool								resolveDataSetSelectionValue(const QString &optionName, const Json::Value &value, int &filterId, QString &error) const;
 
-			// --- user-qualified column references -------------------
-			// Parse/render are pure (QualifiedColumnRef); resolution runs against the live
-			// workspace: the dataset segment is matched by TITLE (exact, like the selection
-			// surface), the filter segment by NAME. The 2-segment form "X"."Column" resolves X
-			// as a dataset title first (its default filter); only when no dataset is titled X
-			// is X treated as a filter name, and then only when UNIQUE across all loaded
-			// datasets - ambiguity is a rejection listing the candidate datasets. Every failure
-			// kind is a distinct QualifiedRefError plus a ready-to-show message (syntax-facing
-			// English, like resolveDataSetSelectionValue). Bare names are NOT resolved here (the
-			// context fallback is the callers' concern - see the grammar block at the top).
-			///< Parse a surface-form reference and resolve it to the concrete (dataSetId,
-			///< filterId, column, type); `ref` must come from QualifiedColumnRef::parse or be
-			///  built to the same rules. Returns the rejection kind (none on success).
-			QualifiedRefError					resolveQualifiedColumnRef(const QualifiedColumnRef & ref, ResolvedQualifiedColumn & out, QString & error) const;
 			///< Context-aware minimal render (qualify only what lies outside the
 			///< context's default namespace): the plain unqualified column name when `filterId`
 			///< IS the caller's context filter `contextFilterId` (a filter editor's own
@@ -236,66 +253,50 @@ public slots:
 			///< filterById it may materialize a named filter of a reopened file.
 			QString								renderQualifiedColumnRef(int contextFilterId, int filterId, const std::string & columnName, columnType type);
 
-			///< the visual constructors' outward emission (ScriptNodeColumn::toR):
-			///< the FULL qualified surface form ("Dataset"."Filter"."Column"("Type")) composed
-			///< from the RESOLVED pieces - the slice is resolved live from `dataSetTitle` (+
-			///< `filterName`, "" meaning the dataset's default filter), so a resolvable
-			///< reference emits its current title/name and the default filter emits its
-			///< internal DEFAULT_FILTER spelling (the full form always names the filter; the
-			///< qualified-reference grammar resolves that spelling). This is the compose-from-resolved-ids
-			///< helper: the emission is built from the resolved segments, never by parsing
-			///< rendered text back. An unresolvable dataset title emits the STORED names
-			///< verbatim - the run then fails loudly with the typed unknownDataSet error
-			///< instead of degrading quietly. `type` unknown means no type segment
-			/// (nothing meaningful to stamp; the type segment is optional).
-			QString								fullQualifiedColumnRef(const QString & dataSetTitle, const QString & filterName, const std::string & columnName, columnType type) const;
-
-			///< scan R code text (a filter expression, computed-column code,
-			///< computed-dataset code) for qualified references, resolve each against this
-			///< workspace and collect the referenced FILTER ids - the transient
-			///< `referencedFilterIds` request sidecar the filter/compute request builders stamp.
-			///< Bare names are NOT references here (the context filter's
-			///< own namespace is the callers' host-bound fallback). A reference that does
-			///< not resolve is skipped (it contributes no slice) and reported through
-			///< `firstError`/`firstErrorKind` when given: the engine re-scans the very same code
-			///< at run time and fails the run LOUDLY with the same kind + message, so the
-			///< request side stays passive by design (no crash, no silent fallback - the run
-			///  error surface is the engine's, which is what the rename invalidation triggers on).
-			std::set<int>						referencedFilterIdsInCode(const std::string & code, QString * firstError = nullptr, QualifiedRefError * firstErrorKind = nullptr) const;
-
-			// --- the editor-side surface of the same grammar ----------------
-			// The three R editors (FilterWindow's filterEdit, ComputeColumnWindow's
-			// computeColumnEdit, ComputeDataSetPanel's codeEdit) share two needs beyond the
-			// request-side scan: a CATALOG to pick outward references from, and a cheap
-			// VALIDATION of the code as typed. Both are read-only views over the same helpers:
-			// insertion is always the verbatim output of renderQualifiedColumnRef (the minimal
-			// surface form - the context's own columns come out bare, everything
-			// else qualified), and validation is the scanner's typed first error. Neither
-			// writes anything: bare names are never validated here (their fallback is the
-			// editor's context, codified in the editors) and unresolvable references are a
-			// non-blocking warning, the run itself still fails loudly at the engine.
-			///< The slice catalog for the editors' pickers/autocomplete: every
-			///< column of every filter of every loaded dataset, rendered through
-			///< renderQualifiedColumnRef against `contextFilterId` (the edited filter / selected
-			///< input filter; -1 = no context, everything renders qualified). Each entry is
-			///< {code, label, dataSetTitle, filterName, filterTitle, columnName, filterId,
-			///< isBare}; `code` is what gets inserted, `label` is display only. Entries whose
-			///< slice does not resolve are skipped (never offer an unresolvable reference).
-			///< The context's own dataset comes first, then the rest by id. Non-const on
-			///< purpose: like renderQualifiedColumnRef it may materialize named filters of a
-			///  reopened file.
 			Q_INVOKABLE QVariantList			qualifiedColumnCandidates(int contextFilterId);
+			///< The extended bare-name grammar's catalog: every resolvable chain of
+			///  "(DataSet.)(Filter.)Column(.Type)", the ".logical" filter-as-data suffix and the
+			///  "Row" row-numbers pseudo-column, resolved LIVE against this workspace (the
+			///  no-caching landmine) and mapped to the tokens the ColumnEncoder scan rewrites
+			///  them into. `contextFilterId` (>= 0) adds the bare "Row" of that context and is
+			///  the namespace the caller's own bare names overlay last (columns win conflicts:
+			///  a real column's chain suppresses the pseudo chain with the same text). This is
+			///  the ONE resolution surface for references in filter/computed/analysis code -
+			///  the run's slice bookkeeping, the sidecar collection and the desktop-side
+			///  rewrites all read their provenance from here.
+			///< The sidecar collector: every chain in `code` that resolves through the catalog
+			///  contributes its filter id. Unresolvable chains are indistinguishable from
+			///  ordinary R symbols (the highlighting is their validation).
+			std::set<int>						referencedFilterIdsInCode(const std::string & code, int contextFilterId = -1);
+			///< `contextFilterId` (>= 0): the filter whose namespace bare names resolve in - the
+			///  run's selected input filter. Chains of the form "DS.Col" where DS is THAT
+			///  dataset resolve through the context filter (the selected input filter), not the
+			///  dataset's default filter - the dropdown is authoritative for its own dataset;
+			///  other datasets fall back to their default filter. Also emits the bare "Row"
+			///  pseudo-column of the context slice.
+			std::vector<WorkspaceChainReference>	referenceChainCatalog(int contextFilterId = -1);
+			///< The constructor accordion's catalog: every loaded dataset ONCE, in THE TAB
+			///< ORDER (ascending dataset id, exactly the order the tabs above the data use -
+			///< deliberately NO context-first pull-out: a browsing surface must never
+			///< reshuffle), each with ALL its filters (the default one included, flagged)
+			///< and ALL its columns ONCE, in data order - NOT the per-(filter, column)
+			///< namespace product the column pickers enumerate. The QML pickers keep using
+			///  qualifiedColumnCandidates unchanged. Const on purpose: a strictly read-only
+			///  surface over the live objects - no materialisation, ever.
+			std::vector<WorkspacePaletteDataSet>	paletteCatalog() const;
 			///< The scanner as editor-side live validation: "" when every qualified
 			///< reference in `code` resolves against this workspace, otherwise the first typed
 			///< error message (ready to show; same message the engine fails the run with).
-			Q_INVOKABLE QString					qualifiedRefErrorInCode(const QString & code) const;
 			///< Filter-id lookup by NAME within one dataset (filter names are unique per
 			///< dataset): how the compute editors resolve the selected compute/input filter's
 			///< id for the render context. "DEFAULT_FILTER" resolves to the dataset's default
 			///< filter (Column::computeFilter's empty-name spelling). -1 when unknown.
 			Q_INVOKABLE int						filterIdByName(int dataSetId, const QString & filterName);
 
-			Q_INVOKABLE void					setDataSetComputed(const QString & name, bool computed);
+			///< QML entry: `dataSetType` is a computedDataSetType value (as int - the
+			///  enum's context properties). Generalizes the old bool checkbox.
+			Q_INVOKABLE void					setDataSetComputed(const QString & name, int dataSetType);
+			void								setDataSetComputed(const QString & name, computedDataSetType dataSetType);
 			void					setShownDataSet(QString	  name);
 			void					setShownDataSet(DataSet * dataSet);
 			void					setShownDataSet(int		  dataSetId);
@@ -305,6 +306,7 @@ public slots:
 			void					refreshAllCompCols(Filter * f);
 			void					updateComputedColumnDependenciesForAnalysis(int analysisId, const stringset & usedVariables);
 			void					computedColumnSucceeded(int dataSetId, QString columnName, QString warning, bool dataChanged);
+			void					currencyPreferenceChanged(); ///< The default-currency preference changed: re-render the currency columns that have no code of their own (they display through the preference), see Column::refreshForCurrencyPreferenceChange
 			void					computedDataSetSucceeded(int dataSetId, QString warning, bool dataChanged);
 			void					initializeComputedDatasets();
 			
@@ -364,6 +366,9 @@ private:
 	std::map<int,DataSet*>			_dataSets;
 	DataSet						*	_shownDataSet			= nullptr;
 	VariableInfo				*	_varInfo				= nullptr;
+	LongToWideParams			*	_longToWideParams		= nullptr;
+	WideToLongParams			*	_wideToLongParams		= nullptr;
+	MergeParams					*	_mergeParams			= nullptr;
 	///Shared builder for inputFilterDropDownList()/dataSetFilterDropDownList(); the filter of the dataset
 	///with excludeDataSetId (-1 for none) is left out.
 	QVariantList					_filterDropDownList(int excludeDataSetId) const;

@@ -14,6 +14,7 @@
 class DataSet;
 class VariableInfo;
 class FilteredData;
+class SortedData;
 class VarInfoModelProxy;
 class DatabaseInterface;
 class LabelFilterGenerator;
@@ -46,6 +47,8 @@ class Filter : public DataSetBaseNode, public VariableInfoProvider
 	Q_PROPERTY( QString			defaultRFilter		READ defaultRFilter									NOTIFY defaultRFilterChanged	)
 	Q_PROPERTY( int				filteredRowCount	READ filteredRowCount								NOTIFY filteredRowCountChanged	)
 	Q_PROPERTY( bool			invalidated			READ invalidated									NOTIFY invalidatedChanged		)
+	Q_PROPERTY( QString			sortColumnName		READ sortColumnNameQ								NOTIFY sortChanged				) ///< The column the rows of this filter are sorted on ("" = no sort), "a filter is a dataset view"
+	Q_PROPERTY( bool			sortAscending		READ sortAscending									NOTIFY sortChanged				)
 	Q_PROPERTY( VariableInfo *	varInfo				READ varInfo										CONSTANT						)
 
 public:
@@ -65,7 +68,15 @@ public:
 	bool						invalidated()		const { return _invalidated;			}
 	const std::string		&	errorMsg()			const { return _errorMsg;				}
 	const std::vector<bool>	&	filtered()			const { return _filtered;				}
+
+	///< The extended-mask row acceptance every consumer of the mask shares: a row beyond the end
+	///< of the mask counts as accepted (the mask lags the dataset until its own engine reply or
+	///< sync lands, e.g. rows added while a named filter is shown). Kept in ONE place on purpose:
+	///< deliveryRows(), rbridge's accepted-rank and FilteredData::filterAcceptsRow must agree.
+	bool						acceptsRow(size_t rawRow)	const { return _filtered.size() <= rawRow || _filtered[rawRow]; }
 	int							filteredRowCount()	const { return _filteredRowCount;		}
+	const std::string		&	sortColumn()		const { return _sortColumn;				}
+	bool						sortAscending()		const { return _sortAscending;			}
 
 	QString						nameQ()					const;
 	QString						title()					const { return _name == DEFAULT_FILTER_NAME ? QObject::tr("Default filter") : nameQ(); };
@@ -75,6 +86,7 @@ public:
 	QString						filterErrorMsgQ()		const;
 	QString						generatedFilterQ()		const;
 	QString						constructorJsonQ()		const;
+	QString						sortColumnNameQ()		const;
 
 	void						dbCreate();
 	void						dbUpdate(bool writeFiltered = false);
@@ -102,6 +114,8 @@ public:
 	void						setGeneratedFilter(	const std::string	& generatedFilter);
 	void						setConstructorJson(	const std::string	& constructorJson);
 	void						setConstructorR(	const std::string	& constructorR);
+	void						setSort(			const std::string	& sortColumn, bool sortAscending);	///< Stores the row sort (empty name = no sort), writes it to the db and invalidates the filter: the delivered row order changed
+	void						setSortQ(			const QString		& sortColumn, bool sortAscending);
 	void						setInvalidated(		bool			 	  invalidated);
 	void						setErrorMsg(		const std::string	& errorMsg);
 	void						setName(			const std::string	& name);
@@ -122,9 +136,11 @@ public:
 	const DatabaseInterface	&	db() const;
 	
 	VariableInfo			*	varInfo();
+	SortedData				*	sortedData();							///< This filter's sorted row view (DataSet -> SortedData), created on first use: the order the rows are shown AND delivered in
 	FilteredData			*	rowFilteredData();
 	VarInfoModelProxy		*	rowFilteredVarInfo();
 	VarInfoModelProxy		*	rowFilteredVarInfo()	const;
+	SortedData				*	sortedData()			const;			///< Non-creating read: nullptr until sortedData() was called
 	FilteredData			*	rowFilteredData()		const;
 	VariableInfo			*	varInfo()				const;
 	QAbstractItemModel		*	providerModel() override;
@@ -152,6 +168,7 @@ signals:
 	void						generatedFilterChanged();
 	void						constructorJsonChanged();
 	void						filteredRowCountChanged();
+	void						sortChanged();
 	
 protected:
 	void						calculateFilteredRowCount();
@@ -184,13 +201,16 @@ private:
 								_constructorJson	= "",
 								_constructorR		= "",
 								_errorMsg			= "",
-								_name				= "";
+								_name				= "",
+								_sortColumn			= "";
 	bool						_invalidated		= false;
+	bool						_sortAscending		= true;
 	boolvec						_filtered;
 	stringset					_columnsInConstructorJson,
 								_columnsUsedInRFilter;
 	QString						_statusBarText;
 	LabelFilterGenerator	*	_labelGen			= nullptr;
+	SortedData				*	_sortedData			= nullptr;
 	FilteredData			*	_rowFilteredData	= nullptr;
 	VarInfoModelProxy		*	_rowFilteredVarInfo	= nullptr;
 	VariableInfo			*	_varInfo			= nullptr;

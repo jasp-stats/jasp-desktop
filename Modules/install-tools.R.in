@@ -2,6 +2,7 @@
 #
 
 JASP_MODULE_BUNDLE_MANAGER_LIBRARY 	<- "@JASP_MODULE_BUNDLE_MANAGER_LIBRARY@"
+JASP_AUTOSTATREPORT_LIBRARY        	<- "@JASP_AUTOSTATREPORT_LIBRARY@"
 RENV_LIBRARY                		    <- "@RENV_LIBRARY@"
 R_CPP_INCLUDES_LIBRARY              <- "@R_CPP_INCLUDES_LIBRARY@"
 
@@ -13,10 +14,10 @@ mkdir <- function(paths) {
     if (!dir.exists(path))
       dir.create(path, recursive = TRUE)
 }
-mkdir(c(R_CPP_INCLUDES_LIBRARY, JASP_MODULE_BUNDLE_MANAGER_LIBRARY))
+mkdir(c(R_CPP_INCLUDES_LIBRARY, JASP_MODULE_BUNDLE_MANAGER_LIBRARY, JASP_AUTOSTATREPORT_LIBRARY))
 
 .libPaths(RENV_LIBRARY)
-options(repos = c(CRAN = "https://packagemanager.posit.co/cran/latest"))
+options(repos = c(CRAN = "https://cloud.r-project.org"))
 options(INSTALL_opts = "--no-test-load")
 Sys.setenv(CPPFLAGS = "-DENABLE_LEGACY_NONAPI")
 
@@ -41,6 +42,24 @@ cat("installing jaspModuleBundleManager\n")
 install.packages(
     file.path("@PROJECT_SOURCE_DIR@", "Engine", "jaspModuleBundleManager"),
     lib   = JASP_MODULE_BUNDLE_MANAGER_LIBRARY,
+    repos = NULL,
+    type  = "source"
+)
+
+cat("restoring jaspAutostatReport deps\n")
+
+renv::restore(
+    lockfile = file.path("@PROJECT_SOURCE_DIR@", "Engine", "jaspAutostatReport", "renv.lock"),
+    library  = JASP_AUTOSTATREPORT_LIBRARY,
+    clean    = TRUE,
+    prompt   = FALSE
+)
+
+cat("installing jaspAutostatReport\n")
+
+install.packages(
+    file.path("@PROJECT_SOURCE_DIR@", "Engine", "jaspAutostatReport"),
+    lib   = JASP_AUTOSTATREPORT_LIBRARY,
     repos = NULL,
     type  = "source"
 )

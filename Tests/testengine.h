@@ -19,17 +19,23 @@ private slots:
     void    init();
 	void	cleanup();
     void    testFilters();
+    void    testFilterThroughUIChain();
+    void    testReloadNeverReportsEmptyColumnNames();
     void    initTestCase();
     void    testComputedColumns();
 	void    testComputedColumnCascade();
 	void    testComputedDataSet();
+    void    testComputedDataSetRecipes();
     void    testVariableInfoPerFilter();
 	void    testEngineRegistryPropagatesColumnMutations();
 	void	testScriptConstructorFuzz();
 	void	testQualifiedSliceReferencesEndToEnd();
 	void	testQualifiedConstructorReferencesEndToEnd();
+	void	testFilterVectorReferencesEndToEnd();
+	void	testFilterVectorReadSideBehavior();
 	void    testBatchAnalysis();
 	void    testBatchCreationGate();
+	void	testDateDatetimeNativeDelivery();
 
 private:
 	EngineSync				*	_engines	= nullptr;

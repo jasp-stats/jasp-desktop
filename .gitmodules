@@ -12,3 +12,9 @@
 [submodule "Tests/gatetest/jasp-mcp"]
 	path = Tests/gatetest/jasp-mcp
 	url = https://github.com/jasp-stats/jasp-mcp
+[submodule "Tests/verificationtest/jasp-verification-project"]
+	path = Tests/verificationtest/jasp-verification-project
+	url = https://github.com/jasp-stats/jasp-verification-project
+[submodule "Engine/jaspAutostatReport"]
+	path = Engine/jaspAutostatReport
+	url = https://github.com/jasp-stats/jaspAutostatReport.git

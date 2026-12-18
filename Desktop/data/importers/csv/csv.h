@@ -89,6 +89,8 @@ private:
 	char			_rawBuffer[32768],
 					_utf8Buffer[65536];
 
+	int				_utf8ContinuationsExpected	= 0;	///< readUtf8's validation sweep: how many continuation bytes of a multi-byte sequence (whose lead was validated in the previous fill) to trust at the start of the current fill, so a sequence split across the 32KB raw-page boundary is not "repaired" into dots
+
 	static inline bool utf16to8(char *out, char *in, int outSize, int inSize, int &written, int &read, bool bigEndian = false);
 	static inline bool utf16to32(uint32_t &out, char *in, int inSize, int &bytesRead, bool bigEndian = false);
 	static inline bool utf32to8(char *out, uint32_t in, int outSize, int &bytesWritten);

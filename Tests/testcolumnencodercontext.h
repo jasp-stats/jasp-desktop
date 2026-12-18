@@ -43,6 +43,7 @@ private slots:
 	// canonical mint + per-filter views + the one global decode table
 	void canonicalAnswersNoFullStringEncodeDecode();
 	void filterViewsMintDistinctTokensThatBothDecode();
+	void newTypesMintVariantsAndLegacyDecoderKeepsReleasedTriple();
 	void remintRewritesEveryViewBlockAndStaleTokensGoRaw();
 	void typeOnlyChangeKeepsTokensAndMovesBareDefaults();
 	void destroyingViewOrCanonicalErasesBlocks();
@@ -56,6 +57,7 @@ private slots:
 	void pathologicalNamesRawStringsAndBackticksAreHandled();
 	void colsPlusTypesForResolvesColumnsAndTypes();
 	void suggestColumnNamesRanksCloseMatchesFirst();
+	void emptyColumnNameIsNeverRemovedFromRScript();
 	void flattenTypesInOptionsSplitsLikeNonPreloadedEncoding();
 	void flattenTypesInOptionsKeepsColumnNamesPlain();
 };

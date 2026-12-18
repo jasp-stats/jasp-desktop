@@ -53,6 +53,7 @@ struct ModuleException : public std::runtime_error
 
 class Description;
 class Upgrades;
+class DataLibraryDescription;
 
 ///
 /// Contains all relevant information for a single (dynamic) module
@@ -98,6 +99,7 @@ public:
 	static std::wstring defaultDevelopmentModuleNameW() { return L"DevelopmentModule";		}
 	static std::string	getQmlDescriptionFilename()		{ return "Description.qml";			}
 	static std::string	getQmlUpgradesFilename()		{ return "Upgrades.qml";			}
+	static QString		getQmlDataLibraryFilename()		{ return "DataLibrary.qml";			}
 	static QFileInfo	developmentModuleFolder();
 	static bool			isDescriptionFile(const std::string & filename);
 	static bool			isDescriptionFile(const QString		& filename);
@@ -144,10 +146,14 @@ public:
 	std::string			iconFolder()										const;
 	std::string			rModuleCall(	const std::string & function)		const;
 	QString				helpFolderPath()									const;
+	QString				instFilePath(const QString & name, bool searchInRootFolder = false) const;
+
+	bool						hasDataLibrary()								const { return !dataLibraryFolder().isEmpty(); }
+	const QString			&	dataLibraryFolder()								const; ///< Canonical folder of the DataLibrary.qml of the module, empty if it has none
+	DataLibraryDescription	*	dataLibrary(QQmlContext * context);
 
 	std::string			generateModuleLoadingR(bool shouldReturnSucces = true);
 	std::string			generateModuleUnloadingR();
-	std::string			generateModuleUninstallingR();
 
 	Json::Value			requestJsonForPackageLoadingRequest();
 	Json::Value			requestJsonForPackageUninstallingRequest();
@@ -235,6 +241,7 @@ signals:
 	void		bundledChanged(		bool isBundled);
 	void		registerForInstalling(const std::string & moduleName);
 	void		descriptionReloaded(Modules::DynamicModule * dynMod);
+	void		dataLibraryChanged();
 	void		importsRChanged();
 	void		errorChanged(bool error);
 	void		readyChanged(bool ready);	
@@ -263,6 +270,10 @@ private:
 	stringset			_importsR;
 	Description		*	_description		= nullptr;
 	Upgrades		*	_upgrades			= nullptr;
+	DataLibraryDescription	*	_dataLibrary			= nullptr;
+	bool						_dataLibraryLoadTried	= false;
+	mutable QString				_dataLibraryFolder;
+	mutable bool				_dataLibraryFolderSet	= false;
 
 	static std::string			_developmentModuleName;
 
@@ -270,6 +281,7 @@ private:
 	static const std::string	_moduleDirPostfix;
 
 	QString patchLibPathHelperFunc(QString libpath);
+	void	resetDataLibrary();
 };
 
 

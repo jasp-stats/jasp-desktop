@@ -606,6 +606,8 @@ Item
 				verify(generated.indexOf('mget(setdiff(names(formals(sys.function())), "..."), envir') >= 0, "the ellipsis is not fetched as an option")
 				verify(generated.indexOf("options <- c(options, list(...))") >= 0, "the extra options join the options")
 				verify(generated.indexOf("#' @param ...") >= 0, "the ellipsis is documented")
+				// roxygen2 puts the wrapper in a generated NAMESPACE: @export is the last line of the roxygen block, right above the function
+				verify(generated.indexOf("#' @export\nmultiDataSetFunc <- function(\n") >= 0, "the wrapper is exported under its own name")
 			}
 			verify(plain.indexOf("jaspBase::storeDataSet(data)") >= 0, "non-aware wrapper keeps the store block")
 			verify(plain.indexOf("options <- options[names(options) %in% names(match.call())[-1L]]") >= 0,

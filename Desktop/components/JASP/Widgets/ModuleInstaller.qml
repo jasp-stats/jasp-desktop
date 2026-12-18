@@ -23,8 +23,8 @@ import QtQuick.Dialogs
 
 FileDialog {
 	id: fileDialog
-	title: "Please choose a JASP Module to install"
-	acceptLabel: "Install"
+	title: qsTr("Please choose a JASP Module to install")
+	acceptLabel: qsTr("Install")
 	nameFilters: ['*.JASPModule']
 	currentFolder: StandardPaths.standardLocations(StandardPaths.DownloadLocation)[0]
 

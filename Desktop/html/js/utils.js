@@ -1,6 +1,8 @@
 var currentLocale	= new Intl.Locale("en");
 var currentLocaleId = "en"
 var useThousandsSeparators = true
+var currencyCode	= "EUR"		//The currency chosen in the preferences, set by setCurrency below
+var currencySymbol	= "€"
 
 function setCurrentLocaleID(id, useThousandsSeps)
 {
@@ -14,6 +16,25 @@ function setCurrentLocaleID(id, useThousandsSeps)
 	useThousandsSeparators	= useThousandsSeps
 }
 
+function setCurrency(code, symbol)
+{
+	//A locale without a currency hands us two empty strings (LanguageModel::currencyCode() and
+	//currencySymbol() return '' then), and silently keeping whatever the page had would disagree
+	//with what the engines run with (they receive the empty string as-is): reset to the page's
+	//defined default instead.
+	if (typeof code === "string" && code !== "")
+	{
+		currencyCode = code
+		if (typeof symbol === "string" && symbol !== "")
+			currencySymbol = symbol
+	}
+	else
+	{
+		currencyCode	= "EUR"
+		currencySymbol	= "€"
+	}
+}
+
 /*
 function formatFixed(value, fixIt) 
 {
@@ -21,15 +42,62 @@ function formatFixed(value, fixIt)
 }*/
 
 
-function formatMoney(_currency='EUR', amount, thousands=true) {
-	const formatter = new Intl.NumberFormat(currentLocaleId, {
-		style: 'currency',
-		currency: _currency,
-		trailingZeroDisplay: 'stripIfInteger',
-		useGrouping: useThousandsSeparators || thousands
-	});
+//Formats amount as currency with an arbitrary symbol, at the placement the locale prescribes.
+//
+//A placeholder currency is formatted with formatToParts and its "currency" part is swapped for the symbol, so the
+//locale decides where the symbol goes (before/after the number, pattern spaces, minus sign, grouping).
+//Whether ICU also inserts a space between currency and digits (CLDR currencySpacing) depends only on the ONE character
+//of the currency that touches the digits: a letter gets a space ("CHF 1,234"), a symbol character does not ("€1,234").
+//So the placeholder must be of the same class as that character of the real symbol:
+//	- symbol character: EUR as narrow symbol, which is "€" in every locale
+//	- anything else:    XXX as code, which is always the letters "XXX"
+//(Plain 'XXX' renders as "¤" or as "XXX" depending on the ICU version, which made the spacing ICU-dependent.)
+//
+//Testing the whole symbol is not enough, because a symbol can mix letters and symbol characters, and which of its
+//characters touches the digits depends on the locale:
+//	- "R$" before the number: "$" touches the digits -> no space: "R$1,234.56" (as ICU itself formats BRL in en)
+//	   "contains a letter" would wrongly give "R$ 1,234.56"
+//	- "$U" before the number: "U" touches the digits -> space: "$U 1,234.56"
+//	   "contains a symbol character" would wrongly give "$U1,234.56"
+//So first find out on which side of the number the currency goes, then test the symbol's character on that side.
+//
+//Note: the placeholder also decides the number of decimals (2), even for currencies that have none, like JPY.
+function placeCurrencySymbol(symbol, amount, options) {
+	const asSymbol	= new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: 'EUR', currencyDisplay: 'narrowSymbol', ...options }).formatToParts(amount)
+	const curIdx	= asSymbol.findIndex(part => part.type === "currency")
+	const intIdx	= asSymbol.findIndex(part => part.type === "integer" || part.type === "nan" || part.type === "infinity")
+	const adjacent	= curIdx < intIdx ? symbol.slice(-1) : symbol.charAt(0)
+	const parts		= /\p{S}/u.test(adjacent)
+		? asSymbol
+		: new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: 'XXX', currencyDisplay: 'code', ...options }).formatToParts(amount)
+
+	return parts.map(part => part.type === "currency" ? symbol : part.value).join("")
+}
+
+function formatMoney(_currency, amount, thousands=true, _symbol="") {
+	if (typeof _currency !== "string" || _currency === "")
+		_currency = currencyCode
 	
-	return amount == "." ? amount : formatter.format(amount)
+	if (amount == ".")
+		return amount
+	
+	const options = { trailingZeroDisplay: 'stripIfInteger', useGrouping: useThousandsSeparators || thousands }
+	
+	//The preferred currency always shows the symbol the user chose, at the placement the locale prescribes
+	if (_symbol === "" && _currency === currencyCode)
+		_symbol = currencySymbol
+	
+	if (_symbol !== "")
+		return placeCurrencySymbol(_symbol, amount, options)
+	
+	try {
+		const formatter = new Intl.NumberFormat(currentLocaleId, { style: 'currency', currency: _currency, ...options })
+		return formatter.format(amount)
+	}
+	catch (e) {
+		//Not a currency Intl knows (a historic code perhaps): fall back to the code as its own symbol
+		return placeCurrencySymbol(_currency, amount, options)
+	}
 }
 
 function handleNoZeroLead(number, result, noZeroLead)
@@ -191,17 +259,18 @@ function formatColumn(column, type, format, alignNumbers, combine, modelFootnote
 		if(f.startsWith("thousands"))
 			thousands = true
 		
-		if(f.startsWith(moneyFmt))
+		if(f.startsWith(moneyFmt) || f.startsWith("currency")) //currency is accepted as an alias of monetary, which is what the documentation used to call it
 		{
-			if(f.length > moneyFmt.length) 
+			const moneyToken = f.startsWith(moneyFmt) ? moneyFmt : "currency"
+			if(f.length > moneyToken.length) 
 			{
-				currency = f.substr(moneyFmt.length)
+				currency = f.substr(moneyToken.length)
 				if(currency.startsWith(":"))
 					currency = currency.substring(1)
 			}
 			
 			if(currency == "")
-				currency = "EUR"
+				currency = currencyCode
 		}
 
 		if (f.indexOf("dp:") != -1 && !fixDecimals)
@@ -283,6 +352,9 @@ function formatColumn(column, type, format, alignNumbers, combine, modelFootnote
 	
 	format = currency != "" ? "monetary" : pc ? "percentage" : isFinite(sf) ? "significance" : isFinite(dp) ? "decimalPoints" : "other"
 	
+	//The preferred currency is shown with the symbol the user chose, an explicitly pinned one with the symbol its code brings
+	const moneySymbol = currency === currencyCode ? currencySymbol : ""
+	
 	//Now that thats been determined we can format our cells
 	for (var rowNo = 0; rowNo < column.length; rowNo++) 
 	{
@@ -315,7 +387,7 @@ function formatColumn(column, type, format, alignNumbers, combine, modelFootnote
 				}
 				case "monetary":
 				{
-					formatted["content"] = formatMoney(_currency=currency, content, thousands)
+					formatted["content"] = formatMoney(currency, content, thousands, moneySymbol)
 					formatted["class"]	 = "monetary"
 					break;
 				}

@@ -33,6 +33,7 @@
 		"jaspProphet",
 		"jaspQualityControl",
 		"jaspReliability",
+		"jaspRobust",
 		"jaspRobustTTests",
 		"jaspSem",
 		"jaspSurvival",

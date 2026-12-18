@@ -132,11 +132,11 @@ signals:
 	void moduleEnabledChanged(QString moduleName, bool enabled);
 	void dataLoadedChanged(bool dataLoaded);
 	void loadedModulesChanged();
+	void dataLibraryChanged();
 	void reloadAnalysesJson();
 	void storeAnalysesJson();
 
 private:
-	Modules::DynamicModule	*	requestModuleForSomethingAndRemoveIt(std::set<std::string> & theSet);
 	void						registerForInstallingSubFunc(const std::string & moduleName);
 	void						registerRpcHandlers();
 
@@ -147,7 +147,6 @@ private:
 	Modules::ModulesMap										_modules;
 	std::set<std::string>									_moduleBundlesNeedingInstall;
 	std::set<std::string>									_modulesNeedingRemoval;
-	std::filesystem::path									_modulesInstallDirectory;
 	QString													_currentInstallMsg			= "",
 															_currentInstallName			= "";
 	bool													_currentInstallDone			= false,

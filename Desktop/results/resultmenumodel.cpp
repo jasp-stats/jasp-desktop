@@ -112,7 +112,11 @@ void ResultMenuModel::setOptions(QString options, QStringList selected)
 		if (!selected.contains(key))
 			continue;
 
-		ResultMenuEntry entry = _allResultEntries.find(key)->second;
+		auto entryIt = _allResultEntries.find(key);
+		if (entryIt == _allResultEntries.end())
+			continue; //unknown key: skip it instead of dereferencing end()
+
+		ResultMenuEntry entry = entryIt->second;
 
 		if (key == "hasNotes")
 		{

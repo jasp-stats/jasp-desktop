@@ -17,60 +17,132 @@ UndoStack::UndoStack(QObject* parent) : QUndoStack(parent)
 
 void UndoStack::pushCommand(UndoModelCommand *command)
 {
+	//Structural commands shift every raw row/column index above them, so a redo that replays an
+	//older data command afterwards would write into the wrong cells. A direct push truncates the
+	//redo stack by itself (Qt semantics); a command that only becomes a macro child would not,
+	//hence the explicit invalidation here.
+	if (_parentCommand && _isStructuralCommand(command))
+		clearRedoStack();
+
 	if (!_parentCommand) // Push to the stack only when no macro is started: in this case the command is autmatically added to the _parentCommand
 		push(command);
 }
 
 void UndoStack::startMacro(const QString &text)
 {
-	if (_parentCommand)
+	if (_macroDepth > 0)
 	{
-		Log::log() << "Macro started though last one is not finished!" << std::endl; //I think this should be an assert...
-		delete _parentCommand; //Which it never was, so instead of leaking the unfinished macro we drop it here.
+		//Already inside a macro: reuse it instead of destroying it. The old behavior deleted the
+		//open macro here, dropping everything recorded so far and splitting the action into
+		//several undo steps; nested start/end pairs now simply fold into the outer macro, so an
+		//action like "cut all data" (which opens a macro and then removes rows/columns, each of
+		//which opens its own macro) stays ONE undo step.
+		_macroDepth++;
+		return;
 	}
-	
+
 	_parentCommand = new UndoModelCommand();
-	
+
 	if (!text.isEmpty())
 		_parentCommand->setText(text);
+
+	_macroDepth = 1;
 }
 
 void UndoStack::endMacro(UndoModelCommand *command)
 {
-	if(!_parentCommand)
+	if (_macroDepth > 1) //nested end: the outer macro stays open until its own endMacro
 	{
-		push(command);
+		_macroDepth--;
 		return;
 	}
-	
+
+	if (_macroDepth == 0)
+	{
+		//No macro open: the given command is its own undo step. (A null command is a no-op:
+		//pushing nullptr would crash.)
+		if (command)
+			push(command);
+		return;
+	}
+
 	if (command && _parentCommand->text().isEmpty())
 		_parentCommand->setText(command->text());
-	
-	
-	if (_parentCommand)
-		push(_parentCommand);
 
-	_parentCommand = nullptr;
+
+	push(_parentCommand);
+
+	_parentCommand	= nullptr;
+	_macroDepth		= 0;
+}
+
+void UndoStack::clearRedoStack()
+{
+	if (!canRedo())
+		return;
+
+	//QUndoStack has no API to drop just the redo stack: pushing an obsolete no-op command makes
+	//push() delete every command above the current index while applying and recording nothing
+	//(obsolete commands are neither redone nor added to the stack).
+	QUndoCommand * noop = new QUndoCommand();
+			noop		->setObsolete(true);
+	push(noop);
+
+	//push() deletes the redoable commands without emitting anything for them
+	emit canRedoChanged(false);
+	emit redoTextChanged(QString());
+}
+
+bool UndoStack::_isStructuralCommand(UndoModelCommand *command) const
+{
+	//The commands that move rows/columns around (the resize dialog materializes as the insert/
+	//remove commands): after any of these, raw indices above the change point are stale.
+	return	dynamic_cast<InsertColumnCommand*>(	command) != nullptr ||
+			dynamic_cast<InsertColumnsCommand*>(command) != nullptr ||
+			dynamic_cast<InsertRowsCommand*>(	command) != nullptr ||
+			dynamic_cast<RemoveColumnsCommand*>(command) != nullptr ||
+			dynamic_cast<RemoveRowsCommand*>(	command) != nullptr;
 }
 
 SetDataCommand::SetDataCommand(DataSet * data, int row, int col, const QVariant &value, int role)
 	: UndoModelCommand(data), _newData{value}, _row{row}, _col{col}, _role{role}
 {
+	_colName = columnName(_col); //anchor the target column by name: its raw index can go stale before undo/redo runs
 	setText(QObject::tr("Set value to '%1' at row %2 column '%3'").arg(_newData.toString()).arg(rowName(_row)).arg(columnName(_col)));
 	
 	_oldValue = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::value));
 	_oldLabel = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::label));	
 }
 
+int SetDataCommand::_resolveCol() const
+{
+	//The raw index was valid when the command was made; re-resolving by name keeps undo/redo on
+	//the right column even when columns were inserted/removed/reordered in between.
+	return dataSet()->getColumnIndex(fq(_colName));
+}
+
 void SetDataCommand::undo()
 {
-	dataSet()->setData(dataSet()->index(_row, _col), QVariantList({_oldValue, _oldLabel}), int(dataPkgRoles::valueLabelPair));	
+	int col = _resolveCol();
+	if(col < 0)
+	{
+		Log::log() << "SetDataCommand::undo: column '" << _colName << "' no longer exists, skipping\n";
+		return;
+	}
+
+	dataSet()->setData(dataSet()->index(_row, col), QVariantList({_oldValue, _oldLabel}), int(dataPkgRoles::valueLabelPair));	
 }
 
 void SetDataCommand::redo()
 {
+	int col = _resolveCol();
+	if(col < 0)
+	{
+		Log::log() << "SetDataCommand::redo: column '" << _colName << "' no longer exists, skipping\n";
+		return;
+	}
 
-	dataSet()->setData(dataSet()->index(_row, _col), _newData, _role);
+	dataSet()->setData(dataSet()->index(_row, col), _newData, _role);
 
 }
 
@@ -200,6 +272,11 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 	JASPTIMER_SCOPE(PasteSpreadsheetCommand::PasteSpreadsheetCommand);
 	
 	setText(QObject::tr("Paste values at row '%1' column '%2'").arg(rowName(_row)).arg(columnName(_col)));
+
+	//Sizes before the paste: undo must also take away rows/columns that the paste added (Excel
+	//semantics: undoing a paste that extended the table restores the smaller table).
+	_oldRowCount	= int(dataSet()->rowCount());
+	_oldColCount	= int(dataSet()->columnCount());
 	
 	auto isSelected = [&](int R, int C)
 	{
@@ -223,6 +300,14 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 void PasteSpreadsheetCommand::undo()
 {
 	dataSet()->pasteSpreadsheet(_row, _col, _oldValues, _oldLabels, {}, _oldColNames, _selected);
+
+	//A paste that grew the table shrinks back on undo: the old values are restored into the original
+	//rectangle first (above), so nothing of the old content can be lost with the extra rows/columns.
+	if(int(dataSet()->rowCount()) > _oldRowCount)
+		dataSet()->removeRows(_oldRowCount, dataSet()->rowCount() - _oldRowCount);
+
+	if(int(dataSet()->columnCount()) > _oldColCount)
+		dataSet()->removeColumns(_oldColCount, dataSet()->columnCount() - _oldColCount);
 }
 
 void PasteSpreadsheetCommand::redo()
@@ -342,6 +427,16 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 		_oldValue = dropLevelsTypeToQString(column->dropLevels()); //Store the name, not the int: undo restores via dropLevelsTypeFromQString.
 		setText(QObject::tr("Change column drop levels of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
 		break;
+		
+	case ColumnProperty::CurrencyCode:
+		_oldValue = tq(column->currencyCode());
+		setText(QObject::tr("Change currency of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
+		break;
+		
+	case ColumnProperty::Timezone:
+		_oldValue = tq(column->timezone());
+		setText(QObject::tr("Change timezone of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
+		break;
 	}
 }
 
@@ -380,6 +475,14 @@ void SetColumnPropertyCommand::undo()
 		
 	case ColumnProperty::HasLabels:
 		column()->setHasLabels(_oldValue.toBool());
+		break;
+		
+	case ColumnProperty::CurrencyCode:
+		column()->setCurrencyCode(fq(_oldValue.toString()));
+		break;
+		
+	case ColumnProperty::Timezone:
+		column()->setTimezone(fq(_oldValue.toString()));
 		break;
 	}
 }
@@ -423,6 +526,14 @@ void SetColumnPropertyCommand::redo()
 		
 	case ColumnProperty::HasLabels:
 		column()->setHasLabels(_newValue.toBool());
+		break;
+		
+	case ColumnProperty::CurrencyCode:
+		column()->setCurrencyCode(fq(_newValue.toString()));
+		break;
+		
+	case ColumnProperty::Timezone:
+		column()->setTimezone(fq(_newValue.toString()));
 		break;
 	}
 }
@@ -668,6 +779,29 @@ void SetRFilterCommand::redo()
 
 	_oldRFilter = _filter->rFilterQ();
 	_filter->setRFilterQ(_newRFilter);
+}
+
+SetFilterSortCommand::SetFilterSortCommand(Filter * filter, const QString & newSortColumn, bool newAscending)
+	: UndoModelCommand(), _filter{filter}, _newSortColumn{newSortColumn}, _newAscending{newAscending}
+{
+	setText(newSortColumn.isEmpty() ? QObject::tr("Remove row sort") : QObject::tr("Sort rows on column '%1'").arg(newSortColumn));
+}
+
+void SetFilterSortCommand::undo()
+{
+	if(_filter)
+		_filter->setSortQ(_oldSortColumn, _oldAscending);
+}
+
+void SetFilterSortCommand::redo()
+{
+	if(!_filter)
+		return;
+
+	_oldSortColumn	= _filter->sortColumnNameQ();
+	_oldAscending	= _filter->sortAscending();
+
+	_filter->setSortQ(_newSortColumn, _newAscending);
 }
 
 CreateComputedColumnCommand::CreateComputedColumnCommand(DataSet * data, const QString &name, columnType colType, computedColumnType codeType)

@@ -283,14 +283,20 @@ void Reporter::writeReportLog()
 
 
 ///Called from ResultsJSInterface and before that WebEngine and makes sure "report.complete" is written/updated to signal to the service some new data is available
-void Reporter::onPdfPrintingFinishedHandler(QString pdfPath)
+void Reporter::onPdfPrintingFinishedHandler(QString pdfPath, bool ok)
 {
 	if(_pdfPath != pdfPath) 
 	{
 		std::cerr << "Got unexpected Reporter::onPdfPrintingFinishedHandler! Expected path: \"" << _pdfPath << "\" but got: \"" << pdfPath << "\"...\nIgnoring it!" << std::endl;
 		return;
 	}
-	
+
+	if(!ok)
+	{
+		std::cerr << "PDF printing to \"" << _pdfPath.toStdString() << "\" failed, not writing report.complete." << std::endl;
+		return;
+	}
+
 	QFile reportComplete(_reportingDir.absoluteFilePath("report.complete"));
 	
 	if(reportComplete.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))

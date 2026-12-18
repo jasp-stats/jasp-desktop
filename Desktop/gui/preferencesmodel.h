@@ -63,6 +63,7 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			windowsNoBomNative		READ windowsNoBomNative			WRITE setWindowsNoBomNative			NOTIFY windowsNoBomNativeChanged		)
 	Q_PROPERTY(int			windowsChosenCodePage	READ windowsChosenCodePage		WRITE setWindowsChosenCodePage		NOTIFY windowsChosenCodePageChanged		)
 	Q_PROPERTY(bool			dbShowWarning			READ dbShowWarning				WRITE setDbShowWarning				NOTIFY dbShowWarningChanged				)
+	Q_PROPERTY(bool			askRecoveryFiles		READ askRecoveryFiles			WRITE setAskRecoveryFiles			NOTIFY askRecoveryFilesChanged			)
 	Q_PROPERTY(QString		dataLabelNA				READ dataLabelNA				WRITE setDataLabelNA				NOTIFY dataLabelNAChanged				)
 	Q_PROPERTY(bool			guiQtTextRender			READ guiQtTextRender			WRITE setGuiQtTextRender			NOTIFY guiQtTextRenderChanged			)
 	Q_PROPERTY(bool			showAllROptions			READ showAllROptions			WRITE setShowAllROptions			NOTIFY showAllROptionsChanged			)
@@ -78,6 +79,10 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			pdfLandscape			READ pdfLandscape				WRITE setPdfLandscape				NOTIFY pdfLandscapeChanged				)
 	Q_PROPERTY(bool			engineSandbox			READ engineSandbox				WRITE setEngineSandbox				NOTIFY engineSandboxChanged				)
 	Q_PROPERTY(QString		engineSandboxDir		READ engineSandboxDir			WRITE setEngineSandboxDir		NOTIFY engineSandboxDirChanged		)
+	Q_PROPERTY(QString		sandboxState			READ sandboxState													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxBackend			READ sandboxBackend													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxReason			READ sandboxReason													NOTIFY sandboxStatusChanged				)
+	Q_PROPERTY(QString		sandboxStatusSummary	READ sandboxStatusSummary											NOTIFY sandboxStatusChanged				)
 	Q_PROPERTY(QString 		localConfigurationPATH 	READ localConfigurationPATH		WRITE setLocalConfigurationPATH		NOTIFY localConfigurationPATHChanged	)
 	Q_PROPERTY(bool 		remoteConfiguration 	READ remoteConfiguration		WRITE setRemoteConfiguration		NOTIFY remoteConfigurationChanged		)
 	Q_PROPERTY(QString		remoteConfigurationURL	READ remoteConfigurationURL		WRITE setRemoteConfigurationURL		NOTIFY remoteConfigurationURLChanged	)
@@ -100,7 +105,13 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			rpcServerEnabled		READ rpcServerEnabled			WRITE setRpcServerEnabled			NOTIFY rpcServerEnabledChanged			)
 	Q_PROPERTY(QString		rpcServerIp				READ rpcServerIp				WRITE setRpcServerIp				NOTIFY rpcServerIpChanged				)
 	Q_PROPERTY(int			rpcServerPort			READ rpcServerPort				WRITE setRpcServerPort				NOTIFY rpcServerPortChanged				)
+	Q_PROPERTY(bool			rpcServerAllowBrowsers	READ rpcServerAllowBrowsers		WRITE setRpcServerAllowBrowsers		NOTIFY rpcServerAllowBrowsersChanged	)
+	Q_PROPERTY(bool			autostatReportEnabled	READ autostatReportEnabled		WRITE setAutostatReportEnabled		NOTIFY autostatReportEnabledChanged		)
+
 	Q_PROPERTY(bool			syncDroppedDatafile		READ syncDroppedDatafile		WRITE setSyncDroppedDatafile		NOTIFY syncDroppedDatafileChanged		)
+	Q_PROPERTY(QString		currencyCode			READ currencyCode													NOTIFY currencyChanged					)
+	Q_PROPERTY(QString		currencySymbol			READ currencySymbol													NOTIFY currencyChanged					)
+	Q_PROPERTY(bool			currencyOverride		READ currencyOverride												NOTIFY currencyOverrideChanged			)
 
 
 
@@ -152,6 +163,10 @@ public:
 	QString			languageCode()							const;
 	bool			useThousandSeparators()					const;
 	const QLocale & localeQt()								const;
+	///The currency chosen in the preferences (the override when that is on, else the one the locale brings), for analysis forms to default to
+	QString			currencyCode()							const;
+	QString			currencySymbol()						const;
+	bool			currencyOverride()						const;
 	bool			disableAnimations()						const;
 	bool			animationsOn()							const override { return !disableAnimations() && !safeGraphics(); }
 	bool			generateMarkdown()						const;
@@ -165,6 +180,7 @@ public:
 	bool			windowsNoBomNative()					const;
 	int				windowsChosenCodePage()					const;
 	bool			dbShowWarning()							const;
+	bool			askRecoveryFiles()						const;
 	QString			dataLabelNA()							const;
 	bool			guiQtTextRender()						const;
 	bool			reportingMode()							const override;
@@ -246,12 +262,21 @@ public:
 	void	setRpcServerIp(QString v);
 	int		rpcServerPort() const;
 	void	setRpcServerPort(int v);
+	bool	rpcServerAllowBrowsers() const;
+	void	setRpcServerAllowBrowsers(bool v);
+	bool	autostatReportEnabled() const;
+	void	setAutostatReportEnabled(bool v);
 
 	bool	syncDroppedDatafile() const;
 		
 	public slots:
 	bool	engineSandbox()								const;
 	QString	engineSandboxDir()						const;
+	QString	sandboxState()							const { return _sandboxState; }
+	QString	sandboxBackend()						const { return _sandboxBackend; }
+	QString	sandboxReason()							const { return _sandboxReason; }
+	QString	sandboxStatusSummary()					const;
+	void	setSandboxStatus(const QString & state, const QString & backend, const QString & reason);
 	bool useNativeFileDialog()						const;
 	void setUiScale(					double		uiScale);
 	void setCustomPPI(					int			customPPI);
@@ -301,6 +326,7 @@ public:
 	void setWindowsNoBomNative(			bool		windowsNoBomNative);
 	void setWindowsChosenCodePage(		int			windowsChosenCodePage);
 	void setDbShowWarning(				bool		dbShowWarning);
+	void setAskRecoveryFiles(			bool		askRecoveryFiles);
 	void setDataLabelNA(				QString		dataLabelNA);
 	void setGuiQtTextRender(			bool		newGuiQtTextRender);
 	void onGuiQtTextRenderChanged(		bool		newGuiQtTextRenderSetting);
@@ -364,6 +390,7 @@ signals:
 	void windowsNoBomNativeChanged(		bool		windowsNoBomNative);
 	void windowsChosenCodePageChanged(	int			windowsChosenCodePage);
 	void dbShowWarningChanged(			bool		dbShowWarning);
+	void askRecoveryFilesChanged(		bool		askRecoveryFiles);
 	void maxEnginesAdminChanged();
 	void dataLabelNAChanged(			QString		dataLabelNA);
 	void guiQtTextRenderChanged(		bool		guiQtTextRender);
@@ -380,6 +407,7 @@ signals:
 	void directDevModNameChanged(		QString		name);
 	void engineSandboxChanged(			bool		engineSandbox);
 	void engineSandboxDirChanged(		QString		dir);
+	void sandboxStatusChanged();
 	void localConfigurationPATHChanged(	QString		path);
 	void remoteConfigurationChanged(	bool		enabled);
 	void remoteConfigurationURLChanged(	QString		remoteConfigurationURL);
@@ -399,9 +427,14 @@ signals:
 	void rpcServerEnabledChanged(		bool		rpcServerEnabled);
 	void rpcServerIpChanged(			QString		rpcServerIp);
 	void rpcServerPortChanged(			int			rpcServerPort);
+	void rpcServerAllowBrowsersChanged(bool		rpcServerAllowBrowsers);
+	void autostatReportEnabledChanged(	bool		autostatReportEnabled);
 
 	void syncDroppedDatafileChanged(	bool		syncDroppedDatafile);
-  
+
+	void currencyChanged();
+	void currencyOverrideChanged();
+
 	void onboardingCompletedChanged(	bool	onboardingCompleted);
 	void onboardingStepChanged(			int		onboardingStep);
 
@@ -422,6 +455,9 @@ private:
 					_autoSaveAtAll,
 					_keepMissingColsWhenSyncing = false;
 	AIPersonaModel*	_aiPersonaModel = nullptr;
+	QString			_sandboxState	= QStringLiteral("disabled"),
+					_sandboxBackend	= QStringLiteral("none"),
+					_sandboxReason;
 	void			_loadDatabaseFont();
 	QString			_checkFontList(QString fonts)					const;
 	QStringList		_splitValues(const QString& values)				const;

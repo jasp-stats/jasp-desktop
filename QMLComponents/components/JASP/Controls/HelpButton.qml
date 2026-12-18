@@ -53,7 +53,7 @@ MenuButton
 	implicitHeight:     visible ? 22 * preferencesModel.uiScale : 0
 	implicitWidth:      implicitHeight
 	Layout.alignment: 	Qt.AlignRight
-	activeFocusOnTab:	true
+activeFocusOnTab:	true
 	visible:			helpMD || helpPage
 	toolTip:			qsTr("Open Documentation")
 	radius:				height
@@ -66,4 +66,8 @@ MenuButton
 							helpModel.showOrToggleMarkdown(helpMD)
 
 	onHelpMDChanged: if (helpModel.visible) helpModel.markdown = helpMD
+
+	Accessible.role:			Accessible.Button
+	Accessible.name:			text !== "" ? text : toolTip
+	Accessible.description:		toolTip
 }

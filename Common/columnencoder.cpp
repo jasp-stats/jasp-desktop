@@ -375,19 +375,22 @@ void ColumnEncoder::setCurrentNames(const std::vector<std::string> & names, bool
 	setCurrentNames(map);
 }
 
+const std::vector<columnType> ColumnEncoder::_typedVariants = { columnType::scale, columnType::ordinal, columnType::nominal, columnType::currency, columnType::date, columnType::datetime };
+const std::vector<columnType> ColumnEncoder::LEGACY_TYPED_VARIANTS = { columnType::scale, columnType::ordinal, columnType::nominal };
+
 void ColumnEncoder::setCurrentColumnTypePerName(const colTypeMap &theMap)
 {
 	setCurrentNames(theMap);
 }
 
-std::vector<std::pair<std::string, columnType>> ColumnEncoder::mintReverseOf(const colTypeMap & namesWithTypes)
+std::vector<std::pair<std::string, columnType>> ColumnEncoder::mintReverseOf(const colTypeMap & namesWithTypes, const std::vector<columnType> & variants)
 {
-	// THE deterministic mint: alphabetical map order, `.scale`/`.ordinal`/`.nominal`
-	// triple per typed column (the data type also claims the bare name), unknown types take a
-	// single slot. buildMint(), ScopedDecodeBlock and tokenForNameInNames() all derive from this
+	// THE deterministic mint: alphabetical map order, one token per (name, variant) pair
+	// (the data type also claims the bare name), unknown types take a single slot.
+	// buildMint(), ScopedDecodeBlock and tokenForNameInNames() all derive from this
 	// one function, which is what makes desktop/engine/syntax-bridge blocks identical.
 	std::vector<std::pair<std::string, columnType>> reverse;
-	reverse.reserve(namesWithTypes.size() * 3);
+	reverse.reserve(namesWithTypes.size() * variants.size());
 
 	for(const auto & nameType : namesWithTypes)
 	{
@@ -396,14 +399,14 @@ std::vector<std::pair<std::string, columnType>> ColumnEncoder::mintReverseOf(con
 		if(nameType.second == columnType::unknown)
 			reverse.push_back({nameType.first, columnType::unknown});
 		else
-			for(columnType colType : { columnType::scale, columnType::ordinal, columnType::nominal })
+			for(columnType colType : variants)
 				reverse.push_back({nameType.first, colType});
 	}
 
 	return reverse;
 }
 
-std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const std::string & in, const std::string & prefix, const std::string & postfix)
+std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const std::string & in, const std::string & prefix, const std::string & postfix, const std::vector<columnType> & variants)
 {
 	size_t runningCounter = 0;
 
@@ -417,7 +420,7 @@ std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const s
 		}
 		else
 		{
-			for(columnType colType : { columnType::scale, columnType::ordinal, columnType::nominal })
+			for(columnType colType : variants)
 			{
 				if(nameType.first + "." + columnTypeToString(colType) == in || (colType == nameType.second && nameType.first == in))
 					return prefix + std::to_string(runningCounter) + postfix;
@@ -427,6 +430,70 @@ std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const s
 	}
 
 	return "";
+}
+
+///The reserved filter-as-data namespace - see the header for the contract. The middle slot is
+///spelled "filterVector" where every minted token carries its numeric mint index, so composing
+///it here can never collide with a real column token of the same view (and it deliberately
+///touches neither the mint nor the decode table: the mask is materialized straight into the
+///own frame by the read path and the token never flows back out of R).
+std::string ColumnEncoder::filterVectorToken(int dataSetId, int filterId)
+{
+	return "JASPColumn_D" + std::to_string(dataSetId) + "_F" + std::to_string(filterId) + "_filterVector_Encoded";
+}
+
+///The reserved row-numbers namespace - the twin of filterVectorToken: "Row" as data, the
+///1-based raw row indices of the slice's delivered rows (the very numbers R already gets as
+///the frame's row names, computed by every read). Same reserved-middle-slot contract as the
+///filter vector: composed, never minted, never flowing back out of R.
+std::string ColumnEncoder::rowNumbersToken(int dataSetId, int filterId)
+{
+	return "JASPColumn_D" + std::to_string(dataSetId) + "_F" + std::to_string(filterId) + "_rowNumbers_Encoded";
+}
+
+///Shared shape check for the two reserved namespaces: the middle slot is a fixed non-numeric
+///word where minted tokens carry their numeric mint index, so a strict shape check can never
+///mistake one for the other.
+static bool isReservedTokenWithWord(const std::string & token, const std::string & word)
+{
+	static const std::string	prefix		= "JASPColumn_D";
+	const std::string			postfix		= "_" + word + "_Encoded";
+	//+ 4: at least one digit for each of the two id segments
+	if(token.rfind(prefix, 0) != 0 || token.size() < prefix.size() + postfix.size() + 4)
+		return false;
+
+	const size_t postfixStart	= token.size() - postfix.size();
+	const size_t bodyEnd		= postfixStart;				//the ids live before the postfix
+
+	if(token.compare(postfixStart, postfix.size(), postfix) != 0)
+		return false;
+
+	const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+
+	size_t i = prefix.size();
+	if(!isDigit(token[i]))								//dataSetId: at least one digit
+		return false;
+	while(i < bodyEnd && isDigit(token[i]))	i++;
+
+	if(i + 2 >= bodyEnd || token[i] != '_' || token[i + 1] != 'F')
+		return false;
+	i += 2;
+
+	if(!isDigit(token[i]))								//filterId: at least one digit
+		return false;
+	while(i < bodyEnd && isDigit(token[i]))	i++;
+
+	return i == bodyEnd;
+}
+
+bool ColumnEncoder::isFilterVectorToken(const std::string & token)
+{
+	return isReservedTokenWithWord(token, "filterVector");
+}
+
+bool ColumnEncoder::isRowNumbersToken(const std::string & token)
+{
+	return isReservedTokenWithWord(token, "rowNumbers");
 }
 
 // the best-effort legacy-prefix result decoder - see the header for the contract
@@ -439,7 +506,11 @@ void ColumnEncoder::decodeJsonLegacyTokens(Json::Value & json, const colTypeMap 
 	if(!(json.isObject() || json.isArray()) || namesWithTypes.empty())
 		return;
 
-	const std::vector<std::pair<std::string, columnType>> reverse = mintReverseOf(namesWithTypes);
+	//Pin the released mint (LEGACY_TYPED_VARIANTS: scale/ordinal/nominal per typed column):
+	//older JASP minted exactly that, so the persisted `JaspColumn_<i>_Encoded` indices only line
+	//up with this variant set - NOT with the current _typedVariants, which mints more tokens per
+	//column and would mis-decode every pre-7.x result token after the first column.
+	const std::vector<std::pair<std::string, columnType>> reverse = mintReverseOf(namesWithTypes, LEGACY_TYPED_VARIANTS);
 
 	colMap map;
 	colVec names;
@@ -472,7 +543,7 @@ void ColumnEncoder::buildMint(const colTypeMap & namesWithTypes)
 			++runningCounter;
 		}
 		else //It is a column from (the) data
-			for(columnType colType : { columnType::scale, columnType::ordinal, columnType::nominal })
+			for(columnType colType : _typedVariants)
 			{
 				std::string qualifiedName	= nameType.first + "." + columnTypeToString(colType);
 				_mintForward[qualifiedName]	= runningCounter;
@@ -690,6 +761,13 @@ std::string	ColumnEncoder::replaceAll(std::string text, const std::map<std::stri
 		//First we find the first occurence of a replaceable text.
 		for(const std::string & replaceMe : names) //We follow names instead of keyvals from map because they ought to be sorted from largest to smallest string (_originalNames) to not make sub-replacements
 		{
+			//An empty needle matches everywhere (std::string::find("") returns the search start),
+			//so an empty name would be "found" at every position and rewrite the entire script.
+			//A nameless column is a transient state (columns are inserted before they are named),
+			//never a replacement target.
+			if(replaceMe.empty())
+				continue;
+
 			size_t pos = text.find(replaceMe, foundPos);
 			if(pos < firstFoundPos)
 			{
@@ -715,6 +793,37 @@ std::string	ColumnEncoder::replaceAll(std::string text, const std::map<std::stri
 std::string ColumnEncoder::encodeRScript(std::string text, std::set<std::string> * columnNamesFound)
 {
 	return encodeRScript(text, ownEncodingMap(), ownOriginalNames(), columnNamesFound);
+}
+
+std::string ColumnEncoder::encodeRScriptWithChains(const std::string & text, const std::map<std::string, std::string> & chainTokens, std::set<std::string> * columnNamesFound, std::set<std::string> * shadowedChainKeys)
+{
+	if(shadowedChainKeys)
+		shadowedChainKeys->clear();
+
+	//The chains go in first, the own namespace overlays last: on a key collision the own bare
+	//name wins (it is the primary namespace), the chain's token is overwritten - and the
+	//shadowed chain key is reported so the caller does not read the match as a chain.
+	colMap combined = chainTokens;
+
+	for(const auto & nameToken : ownEncodingMap())
+	{
+		if(chainTokens.count(nameToken.first) && shadowedChainKeys)
+			shadowedChainKeys->insert(nameToken.first);
+
+		combined[nameToken.first] = nameToken.second;
+	}
+
+	colVec names;
+
+	for(const auto & nameToken : combined)
+		names.push_back(nameToken.first);
+
+	sortVectorBigToSmall(names);	//longest first: shorter keys must never bite chunks off longer ones
+
+	Log::log() << "ENCODE-CHAINS: keys=" << names.size() << " in=" << text.size() << std::endl;
+	const std::string out = encodeRScript(text, combined, names, columnNamesFound);
+	Log::log() << "ENCODE-CHAINS: out=" << out.size() << std::endl;
+	return out;
 }
 
 
@@ -795,6 +904,20 @@ std::string ColumnEncoder::encodeRScript(std::string text, const std::map<std::s
 	//for now we simply replace any found columnname by its encoded variant if found
 	for(const std::string & oldCol : names)
 	{
+		//An empty name matches at every position of every code token (see
+		//getPositionsColumnNameMatches) and must never be rewritten or collected: a nameless
+		//column is a transient state (columns are inserted before they are named).
+		if(oldCol.empty())
+			continue;
+
+		//A column named exactly like a reserved filter-vector token must never be rewritten
+		//by the bare pass: rbridge_prepareSliceRunScript inserts these tokens into the code
+		//BEFORE this pass runs, and rewriting one would silently swap the referenced filter's
+		//logical mask for the hostile column's data (no error, wrong verdicts). The shape
+		//stays unusable as a bare name - the qualified form still reaches such a column.
+		if(isFilterVectorToken(oldCol))
+			continue;
+
 		std::string	newCol	= map.at(oldCol);
 
 		std::vector<size_t> foundColPositions = getPositionsColumnNameMatches(text, oldCol);
@@ -955,7 +1078,7 @@ void ColumnEncoder::collectColumnNamesFromStringLiterals(const std::string & tex
 		{
 			const auto foundColumn = map.find(text.substr(token.start, token.end - token.start));
 
-			if(foundColumn != map.end())
+			if(foundColumn != map.end() && !foundColumn->first.empty()) //an empty name is a transient mint entry, never a reference
 				found.insert(foundColumn->first);
 		}
 }
@@ -1059,7 +1182,8 @@ std::string ColumnEncoder::removeColumnNamesFromRScript(const std::string & rCod
 	std::map<std::string, std::string> replaceBy;
 
 	for(const std::string & col : colsToRemove)
-		replaceBy[col] = "stop('column " + col + " was removed from this RScript')";
+		if(!col.empty()) //A nameless column is a transient state (columns are inserted before they are named), never a real removal: an empty needle would rewrite the entire script
+			replaceBy[col] = "stop('column " + col + " was removed from this RScript')";
 
 	return replaceColumnNamesInRScript(rCode, replaceBy);
 }

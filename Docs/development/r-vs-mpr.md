@@ -1,5 +1,7 @@
 # Vovk-Sellke MPR (Maximum p-Ratio)
 
+> **Status: historical.** The MPR machinery is implemented and available everywhere: the functions live in `Engine/jaspBase/R/commonMPR.R` (`VovkSellkeMPR()`, `VovkSellkeMPROneSided()`), and analyses add the VS-MPR column with the current `jaspResults` API (`$addColumnInfo(..., format = "sf:4")` guarded by an `options$VovkSellkeMPR` checkbox, as shown in the [R analyses guide](r-analyses-guide.md)). The step-by-step below describes the pre-`jaspResults` API and the old `Engine/JASP/R` layout, kept for reference only.
+
 This document describes the implementation of the Vovk-Sellke MPR into each statistical procedure in JASP. Follow the steps to complete a procedure. The necessary global functions are in the file commonMPR.R in the existing Engine/JASP/R directory. At the bottom of this document is a to-do list for where this still needs to be implemented.
 
 ##### Outline

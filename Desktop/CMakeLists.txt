@@ -198,12 +198,18 @@ target_link_libraries(
 )
 
 target_link_libraries(JASPDesktopLib PRIVATE Qt::QmlPrivate) #Only qmlgcrescan.cpp uses Qt's private QML API
+target_link_libraries(JASPDesktopLib PRIVATE Qt6::QuickEffectsPrivate) #Only scriptnodeitem's type chooser uses the effects shadow (RectangularShadow)
 
 target_link_libraries(
     JASP
 	PUBLIC
     JASPDesktopLib
   )
+
+if(WINDOWS)
+  # AppContainer profile/SID/ACL/JobObject APIs in Desktop/utilities/wincontainermanager.cpp
+  target_link_libraries(JASPDesktopLib PRIVATE userenv advapi32)
+endif()
 
 if(APPLE)
   # Keychain backend in Desktop/auth/secretvault.cpp (SecItemAdd et al.)

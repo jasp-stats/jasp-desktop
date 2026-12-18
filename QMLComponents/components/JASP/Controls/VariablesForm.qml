@@ -39,10 +39,11 @@ import JASP.Controls
     \li \b removeInvisibles (bool) - Remove invisible controls from the layout. Default: false.
     \endlist
 
-    \note Dataset/filter selection is a property of the LISTS, not of the form:
-    a VariablesList or AvailableVariablesList that declares \c dataSetSelectionOption gets its own
-    FilterSelect dropdown and its own variable-info provider, so several lists of one form can
-    select different datasets at the same time.
+    \note Dataset/filter selection is declared on the list that GIVES the variables:
+    an AvailableVariablesList (or a TextArea) that declares \c dataSetSelectionOption gets its own
+    FilterSelect dropdown and its own variable-info provider. The assigned lists inherit the
+    selection of the control their items come from, so one dropdown drives the whole form - and
+    two forms can select different datasets at the same time.
 
     \section1 Example
 
@@ -85,7 +86,7 @@ VariablesFormBase
 			property double	_lastListWidth		: 0
 			property double _comboBoxHeight		: 0
 	readonly property var	_activeAssignedListNames	: allAssignedVariablesList.filter((list) => list.visible && list.enabled).map((list) => list.name)
-	readonly property var	_layoutControls				: allJASPControls.filter((control) => !removeInvisibles || control.visible)
+	readonly property var	_layoutControls				: allJASPControls.filter((control) => _shownByDebug(control) && (!removeInvisibles || control.visible))
 	readonly property real	_changeableHeight			: _computeChangeableHeight(_layoutControls)
 	readonly property var	_tabItems					: _computeTabItems()
 
@@ -277,6 +278,13 @@ VariablesFormBase
 	function _isList(control)
 	{
 		return (control.controlType === JASPControl.VariablesListView) || (control.controlType === JASPControl.FactorLevelList) || (control.controlType === JASPControl.InputListView)
+	}
+
+	// A debug control is visible only in the forms of the module loaded in developer mode (see AnalysisForm::showDebugControls):
+	// it has no place in the layout while it is invisible, even without removeInvisibles
+	function _shownByDebug(control)
+	{
+		return (!control.debug && !control.parentDebug) || control.visible
 	}
 
 	function _hasChangeableHeight(control)

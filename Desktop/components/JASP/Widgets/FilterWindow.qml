@@ -9,6 +9,9 @@ FocusScope
 {
 	id:							filterContainer
 
+	Accessible.role:			Accessible.Pane
+	Accessible.name:			qsTr("Filter Window")
+
 	function close()
 	{
 		filterModel.filterVisible = false
@@ -51,102 +54,6 @@ FocusScope
 		z:				-100
 	}
 	
-	Rectangle
-	{
-		id:				backgroundFiltersTabs
-		color:			jaspTheme.uiBackground
-		border.width:	1
-		border.color:	jaspTheme.buttonBorderColor
-		z:				1
-		height:			filtersTabs.height + jaspTheme.generalAnchorMargin + 1 //+1 for line on the bottom
-		anchors
-		{
-			top:		parent.top
-			left:		parent.left
-			right:		parent.right
-		}
-		clip:			true
-		
-		Flickable
-		{
-			id:				filtersScroller
-			anchors
-			{
-				top:			backgroundFiltersTabs.top
-				left:			backgroundFiltersTabs.left
-				right:			backgroundFiltersTabs.right
-				margins:		jaspTheme.generalAnchorMargin
-			}
-			
-			implicitHeight:		filtersTabs.height
-			height:				filtersTabs.height
-			
-			contentHeight:		filtersTabs.height
-			contentWidth:		filtersTabs.width
-		
-			RowLayout
-			{
-				id:		filtersTabs
-				z:		2
-				width:	Math.max(implicitWidth, filtersScroller.width)
-				
-				Repeater
-				{
-					model:	filterModel.filterDropDownList
-					
-					FilterWindowTabButton
-					{
-						property string labelText:	modelData["label"]
-						property string valueText:	modelData["value"]
-						
-						text:			doSeparator ? "" : labelText
-						
-						onClicked:		
-						{
-							if(!doSeparator)
-							{
-								filterContainer.askIfChanged(function() { filterModel.currentFilterId = valueText } )
-							}
-							else
-							{
-								filterContainer.askIfChanged(function() {  filterModel.addFilter(labelText) } )
-							}
-						}
-						
-						buttonActive:	!hideButtoness && filterModel.currentFilterId  == valueText
-						showTextField:	buttonActive && filterModel.currentFilter != "DEFAULT_FILTER"
-						doSeparator:	valueText == "---"
-						hideButtoness:	valueText == "-" || valueText == "*"
-						hideButtonCol:	valueText == "*" ? jaspTheme.textEnabled : jaspTheme.textDisabled
-						
-						theButton.color:		doSeparator ||  hideButtoness ? jaspTheme.uiBackground		: !buttonActive ? theButton.defaultColor : jaspTheme.white
-						theButton.border.width:	doSeparator ||  hideButtoness ? 0							: 1
-						theButton.border.color:	doSeparator ||  hideButtoness ? jaspTheme.buttonBorderColor	: theButton.defaultBorderColor
-						
-						//Component.onCompleted: {
-						//	messages.log("FilterWindowTabButton")
-						//	messages.log( JSON.stringify(modelData ))	
-						//}
-						
-					}
-				}
-				
-				//FilterWindowTabButton
-				//{
-				//	id:					addFilterButtonEasy
-				//	iconSource:			jaspTheme.iconPath + "/round_addition.png"
-				//	onClicked:			
-				//	theButton.width:	theButton.height
-				//}
-				
-				Item
-				{
-					Layout.fillWidth: true	
-				}
-			}
-		}
-	}
-	
 	Item
 	{
 		id:				minWidthCollector
@@ -155,7 +62,7 @@ FocusScope
 
 		anchors
 		{
-			top:			backgroundFiltersTabs.bottom
+			top:			parent.top
 			left:			parent.left
 			right:			parent.right
 			bottom:			parent.bottom
@@ -179,10 +86,12 @@ FocusScope
 				clip:				true
 
 				// the column palette gains outward column sourcing - the picker
-				//catalog (every column of every other loaded slice) joins the own dataset's
-				//columns; dropping one stamps the node with its source slice and the generated
-				//R carries the full qualified surface form. The context is the EDITED filter
-				//(the same bare-name fallback namespace the R editor's picker uses).
+				//catalog joins the own dataset's columns with the OTHER FILTERS of the
+				//same dataset (the constructor is scoped to the edited filter's dataset;
+				//other datasets stay out); dropping one stamps the node with its source
+				//slice and the generated R carries the full qualified surface form. The
+				//context is the EDITED filter (the same bare-name fallback namespace the
+				//R editor's picker uses).
 				contextFilterId:	filterModel.currentFilterId
 
 				anchors
@@ -328,7 +237,7 @@ FocusScope
 				anchors
 				{
 					top:		parent.top
-					bottom:		filterRefWarning.top
+					bottom:		filterErrorScroll.top
 					left:		parent.left
 					right:		parent.right
 				}
@@ -439,6 +348,18 @@ FocusScope
 							color:					jaspTheme.textEnabled
 							text:					filterModel.filter.rFilter
 
+							//Follow external changes to the filter (an undo, a reset, another window
+							//applying it): the initial binding on text died with the user's first
+							//keystroke, and the stale text would otherwise be offered for saving over
+							//the newer filter when the window closes. While the user is editing, their
+							//text wins.
+							Connections
+							{
+								target:					filterModel.filter
+								enabled:				!filterEdit.activeFocus
+								function onRFilterChanged() { filterEdit.text = filterModel.filter.rFilter }
+							}
+
 							property bool changedSinceLastApply: text !== filterModel.filter.rFilter
 
 							Keys.onReturnPressed:	(keyEvent) => {
@@ -496,33 +417,10 @@ FocusScope
 			// DEFINITION - there is deliberately no fallback/dataset-selection UI here.
 			// What the R editor gains is the outward surface: insertion of qualified references
 			// from the other loaded slices (the picker; insertion = the verbatim
-			// renderQualifiedColumnRef output with context = the edited filter's id) and live
-			// validation of what the user typed (non-blocking warning; the run still fails
-			// loudly at the engine). The easy constructor below stays v1: its
+			// renderQualifiedColumnRef output with context = the edited filter's id).
+			// The easy constructor below stays v1: its
 			// palette offers only the own dataset's columns (the v1 scope cut), so its JSON
 			// column references stay as today for own-dataset picks.
-			Text
-			{
-				id:					filterRefWarning
-				visible:			filterRefValidator.error !== ""
-				height:				visible ? contentHeight + 4 * jaspTheme.uiScale : 0
-
-				anchors
-				{
-					left:			parent.left
-					right:			parent.right
-					bottom:			filterErrorScroll.top
-					leftMargin:		2 * jaspTheme.uiScale
-					rightMargin:	2 * jaspTheme.uiScale
-					bottomMargin:	visible ? 2 * jaspTheme.uiScale : 0
-				}
-
-				wrapMode:	Text.Wrap
-				font.family:	jaspTheme.fontCode.family
-				font.pixelSize:	baseFontSize * preferencesModel.uiScale
-				color:		jaspTheme.controlWarningTextColor
-				text:		qsTr("Note: ") + filterRefValidator.error
-			}
 
 			ScrollView
 			{
@@ -645,9 +543,10 @@ FocusScope
 				{
 					id: applyFilter
 
-					property bool filterIsDefault: filterEdit.text === filterModel.filter.defaultRFilter
+					property bool showApplyNotApplied: filterEdit.changedSinceLastApply
 
-					text:			qsTr("Apply pass-through filter")
+					text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : qsTr("Filter applied")
+					enabled:		showApplyNotApplied
 					anchors.left:	insertColumnRefButton.right
 					anchors.right:	helpButton.left
 					anchors.bottom:	parent.bottom
@@ -655,7 +554,7 @@ FocusScope
 
 					onClicked:		{ forceActiveFocus(); filterWindow.applyAndSendFilter(filterEdit.text) }
 
-					toolTip:		qsTr("Click to apply filter")
+					toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : qsTr("Filter is already applied")
 				}
 
 				JaspControls.HelpButton
@@ -686,17 +585,6 @@ FocusScope
 			}
 
 			// outward-reference support for the R filter editor. The insertion
-			// context is the EDITED filter's id (filterModel.currentFilterId): its own dataset's
-			// columns come out of the picker as the bare names (the host-bound fallback), everything
-			// else as the minimal qualified surface form. The validator is debounced and
-			// read-only: it warns, it never triggers a run (the re-trigger belongs to the
-			// apply paths, which always re-scan fresh code at queue time).
-			JaspControls.QualifiedColumnValidator
-			{
-				id:			filterRefValidator
-				workspace:	dataSetPackage.workspace
-				target:		filterEdit
-			}
 
 			JaspControls.QualifiedColumnPicker
 			{

@@ -75,11 +75,11 @@ void BoundControlTableView::fillTableTerms(const Json::Value &value, ListModelTa
 		tableTerms.colNames.push_back(tq(row["name"].asString()));
 		if (index == 0)
 		{
-			for (const Json::Value& level : row["levels"])
+			for (const Json::Value& level : _asArray(row["levels"]))
 				tableTerms.rowNames.push_back(tq(level.asString()));
 		}
 		tableTerms.values.push_back({});
-		for (const Json::Value& value : row["values"])
+		for (const Json::Value& value : _asArray(row["values"]))
 		{
 			//bool/null/objects are not representable in a table cell, but they must keep their place as an
 			//empty cell: skipping them would move every following value of this column up a row.
@@ -95,6 +95,17 @@ void BoundControlTableView::fillTableTerms(const Json::Value &value, ListModelTa
 		index++;
 	}
 
+}
+
+Json::Value BoundControlTableView::_asArray(const Json::Value &value)
+{
+	if (value.isArray() || value.isNull())
+		return value;
+
+	Json::Value array(Json::arrayValue);
+	array.append(value);
+
+	return array;
 }
 
 void BoundControlTableView::bindTo(const Json::Value &value)

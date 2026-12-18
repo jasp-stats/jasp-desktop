@@ -101,6 +101,9 @@ QString ColumnsModel::getColumnTransformedToolTip(const QString &name, columnTyp
 	default:					previewType = varInfoType::PreviewScale;		break;
 	case columnType::ordinal:	previewType	= varInfoType::PreviewOrdinal;		break;
 	case columnType::nominal:	previewType	= varInfoType::PreviewNominal;		break;
+	case columnType::currency:	previewType	= varInfoType::PreviewCurrency;	break;
+	case columnType::date:		previewType	= varInfoType::PreviewDate;		break;
+	case columnType::datetime:	previewType	= varInfoType::PreviewDatetime;	break;
 	}
 	
 	return provideInfo(previewType, name).toString();
@@ -123,7 +126,7 @@ QVariant ColumnsModel::data(const QModelIndex &index, int role) const
 	case IconSourceRole:			return JaspTheme::currentIconPath() + "/"+ getIconFilename(colType, varIconType::DefaultIconType);
 	case ToolTipRole:
 	{
-		QString		usedIn	= colType == columnType::scale		? tr("which can be used in numerical comparisons and mathematical operations.")
+		QString		usedIn	= columnTypeIsNumeric(colType)		? tr("which can be used in numerical comparisons and mathematical operations.")
 							: colType == columnType::ordinal	? tr("which can only be used in (in)equivalence, greater and lesser than comparisons. Not in mathematical operations as subtraction etc, to do so: try converting to scalar first.")
 																: tr("which can only be used in (in)equivalence comparisons. Not in greater/lesser-than comparisons or mathematical operations, to do so: try converting to ordinal or scalar first.");
 
@@ -205,6 +208,9 @@ QVariant ColumnsModel::provideInfoAt(varInfoType info, int colIndex, int row) co
 		case varInfoType::PreviewScale:				return	_tableModel->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewScale));
 		case varInfoType::PreviewOrdinal:			return	_tableModel->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewOrdinal));
 		case varInfoType::PreviewNominal:			return	_tableModel->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewNominal));
+		case varInfoType::PreviewCurrency:			return	_tableModel->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewCurrency));
+		case varInfoType::PreviewDate:				return	_tableModel->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewDate));
+		case varInfoType::PreviewDatetime:			return	_tableModel->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewDatetime));
 		case varInfoType::ColumnDescription:		return	_tableModel->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::description));
 		case varInfoType::DataSetPointer:			return	QVariant::fromValue<void*>(DataSetPackage::pkg()->dataSet());
 		}

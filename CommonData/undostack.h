@@ -64,7 +64,7 @@ protected:
 class SetColumnPropertyCommand: public UndoModelCommandSingleColumn
 {
 public:
-	enum class ColumnProperty { Name, Title, Description, ComputedColumnType, ComputeFilter, DropLevels, HasLabels };
+	enum class ColumnProperty { Name, Title, Description, ComputedColumnType, ComputeFilter, DropLevels, HasLabels, CurrencyCode, Timezone };
 
 	SetColumnPropertyCommand(Column * column, QVariant newValue, ColumnProperty prop);
 
@@ -147,6 +147,22 @@ private:
 							_newRFilter;
 };
 
+class SetFilterSortCommand: public UndoModelCommand
+{
+public:
+	SetFilterSortCommand(Filter * filter, const QString & newSortColumn, bool newAscending);
+
+	void undo()					override;
+	void redo()					override;
+
+private:
+	QPointer<Filter>			_filter;
+	QString						_oldSortColumn,
+								_newSortColumn;
+	bool						_oldAscending	= true,
+								_newAscending	= true;
+};
+
 class CreateComputedColumnCommand: public UndoModelCommand
 {
 public:
@@ -185,12 +201,15 @@ public:
 	void redo()					override;
 
 private:
+	int						_resolveCol()	const;
+
 	QVariant				_oldValue,
 							_oldLabel,
 							_newData;
 	int						_row		= -1,
 							_col		= -1,
 							_role		= -1;
+	QString					_colName; ///< the column is re-resolved by name in undo/redo: a raw index goes stale when columns are reordered/inserted/removed
 };
 
 
@@ -256,7 +275,6 @@ public:
 private:
 
     std::vector<qsizetype>  _getIndexes();
-    void					_moveLabels(bool up);
 
     QStringList				_labels;
 	QStringList				_originalValues; //unique-ish handles to re-locate labels after reordering
@@ -281,7 +299,9 @@ private:
 	QStringList								_newColNames,
 											_oldColNames;
 	int										_row = -1,
-											_col = -1;
+											_col = -1,
+											_oldRowCount	= -1,
+											_oldColCount	= -1;
 };
 
 class SetColumnTypeCommand : public UndoModelCommandMultipleColumns
@@ -470,10 +490,17 @@ public:
 	void				startMacro(const QString& text = QString());
 	void				endMacro(UndoModelCommand* command = nullptr);
 	QUndoCommand*		parentCommand()		{ return _parentCommand; }
-	
+
+	///Drops everything redoable: called when a structural command is recorded, because a redo
+	///replaying an older data command into the shifted table would write into the wrong cells.
+	void				clearRedoStack();
+
 private:
 
+	bool				_isStructuralCommand(UndoModelCommand* command) const;
+
 	UndoModelCommand*			_parentCommand			= nullptr;
+	int							_macroDepth				= 0; ///< nesting depth: nested start/endMacro pairs fold into the outermost macro instead of destroying it
 
 	static UndoStack*			_currentUndoStack;
 

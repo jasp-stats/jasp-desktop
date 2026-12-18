@@ -1,4 +1,5 @@
 #include "installedmodules.h"
+#include "appinfo.h"
 #include "utilities/appdirs.h"
 #include <QString>
 #include <QDir>
@@ -13,33 +14,55 @@
 
 const std::string InstalledModules::settingsPath = "modules-settings.json";
 
+std::string InstalledModules::_versionAsString(const Json::Value& version) {
+	//Accepts every shape the bundle manager ever wrote: "0.99.0",
+	//{"Version": "0.99.0"}, [[0, 99, 0]] (rjson's rendering of a package_version)
+	//and [0, 99, 0].
+	if(version.isString())
+		return version.asString();
+
+	if(version.isObject()) //isMember throws on non-objects (jsoncpp find() asserts), so guard the type before asking
+		return version.isMember("Version") ? version["Version"].asString() : "";
+
+	if(!version.isArray())
+		return "";
+
+	const Json::Value& parts = version.size() > 0 && version[Json::UInt(0)].isArray() ? version[Json::UInt(0)] : version;
+
+	std::string strVersion;
+	for(Json::ArrayIndex i = 0; i < parts.size(); i++)
+		strVersion += parts[i].asString() + (i + 1 < parts.size() ? "." : "");
+	return strVersion;
+}
+
 void InstalledModules::parseModuleInfo(const std::string& path, InstalledModules::ModuleInfo& info) {
 	InstalledModules::ModuleInfo module;
 
 	std::ifstream in(path);
 	Json::Value root;
-	Json::Reader().parse(in, root);
+	Json::Reader reader;
+	bool parseOk = reader.parse(in, root);
+	
+	if(!parseOk)
+		throw std::runtime_error("Failed to parse manifest JSON: " + reader.getFormattedErrorMessages());
 
 	std::string strVersion = "";
-	if(root.isMember("version")) {
-		if(root["version"].isString()) {
-			strVersion = root["version"].asString();
-		}
-		else if(root["version"].isMember("Version")) {
-			strVersion = root["version"]["Version"].asString();
-		}
-		else {
-			Json::Value version = root["version"][0];
-			for(int i = 0; i < version.size(); i++) {
-				auto x = version[i];
-				strVersion =  strVersion + version[i].asString() + ".";
-			}
-			strVersion.pop_back();
-		}
-	}
+	if(root.isMember("version"))
+		strVersion = _versionAsString(root["version"]);
 
 	info.name = root["name"].asString();
 	info.version = BundleVersion(strVersion);
+
+	if(root.isMember("minJaspVersion")) {
+		std::string strMinJasp = _versionAsString(root["minJaspVersion"]);
+		if(!strMinJasp.empty() && strMinJasp[0] == 'v')
+			strMinJasp.erase(0, 1);
+		auto suffixPos = strMinJasp.find_first_of("-+");
+		if(suffixPos != std::string::npos)
+			strMinJasp = strMinJasp.substr(0, suffixPos);
+		if(!strMinJasp.empty())
+			info.minJaspVersion = Version(strMinJasp);
+	}
 }
 
 std::vector<InstalledModules::ModuleInfo> InstalledModules::getAllAvailableModules() {
@@ -60,6 +83,12 @@ std::vector<InstalledModules::ModuleInfo> InstalledModules::getAllAvailableModul
 			catch(std::exception & e) { 
 				Log::log() << "Could not parse module manifest, error: " << e.what() << std::endl;
 				continue; 
+			}
+			if(!bundled && !info.minJaspVersion.isEmpty() && AppInfo::version < info.minJaspVersion) {
+				Log::log() << "Skipping module " << info.name << " (requires JASP >= "
+						   << info.minJaspVersion.asString(3) << ", running "
+						   << AppInfo::version.asString(3) << ")" << std::endl;
+				continue;
 			}
 			info.libpath = QDir(path.c_str()).filePath(info.name.c_str()).toStdString();
 			info.bundled = bundled;

@@ -38,6 +38,8 @@ Item
 	property double	stepSize:				1
 	property alias	text:					label.text
 	property string toolTip:				""
+	property string info:					""
+	property string title:					""
 	property alias	implicitWidthLabel:		label.implicitWidth
 	property alias	widthLabel:				label.width
 
@@ -50,6 +52,15 @@ Item
 					Keys.onReturnPressed: 	(event)=> {	valueField.focus = !valueField.focus;	}
 
 					activeFocusOnTab:		true
+					
+					Accessible.role:				Accessible.SpinBox
+					Accessible.name:				text
+					Accessible.description:			info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("Spinbox %1").arg(title) : info
+					Accessible.onIncreaseAction:	plus.clicked()
+					Accessible.onDecreaseAction:	minus.clicked()
+					
+				
+					
 
 	signal editingFinished()
 	
@@ -115,7 +126,10 @@ Item
 		Keys.onEscapePressed: 		text = root.lastValidValue
 		z:							10
 
-		onTextChanged:				if(acceptableInput) root.lastValidValue = text
+		property bool	inputError:		false	///< Set when the user committed an invalid value; paints the border red and shows what was restored until a valid value is entered again
+		property string	errorMessage:	""
+
+		onTextChanged:				if(acceptableInput) { root.lastValidValue = text; inputError = false }
 		selectByMouse:				true
 		selectedTextColor:			jaspTheme.white
 		selectionColor:				jaspTheme.itemSelectedColor
@@ -125,12 +139,29 @@ Item
 
 		function processInput()
 		{
-			if (!acceptableInput)	text				= root.lastValidValue;
-			else					root.lastValidValue = Number(text)
+			if (!acceptableInput)
+			{
+				text = root.lastValidValue
+
+				var	minText	= isFinite(root.min) ? root.min : null,
+					maxText	= isFinite(root.max) ? root.max : null
+
+				if (minText !== null && maxText !== null)	errorMessage = qsTr("The value must be between %1 and %2").arg(minText).arg(maxText)
+				else if (minText !== null)					errorMessage = qsTr("The value must be at least %1").arg(minText)
+				else if (maxText !== null)					errorMessage = qsTr("The value must be at most %1").arg(maxText)
+				else										errorMessage = qsTr("The value must be a number")
+
+				inputError = true
+			}
+			else
+			{
+				inputError = false
+				root.lastValidValue = Number(text)
+			}
 		}
 
-		ToolTip.text:				root.toolTip
-		ToolTip.visible:			root.toolTip !== "" && ( hoverMe.containsMouse || minus.hovered || plus.hovered )
+		ToolTip.text:				inputError ? errorMessage + "\n" + qsTr("Restoring last correct value: %1").arg(root.lastValidValue) : root.toolTip
+		ToolTip.visible:			inputError ? (hoverMe.containsMouse || valueField.activeFocus || minus.hovered || plus.hovered) : (root.toolTip !== "" && ( hoverMe.containsMouse || minus.hovered || plus.hovered ))
 		ToolTip.toolTip.background:		Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 
 		background: Rectangle
@@ -138,7 +169,7 @@ Item
 			id:				controlBackground
 			color:			jaspTheme.controlBackgroundColor
 			border.width:	1
-			border.color:	!valueField.activeFocus ? jaspTheme.borderColor : jaspTheme.focusBorderColor
+			border.color:	valueField.inputError ? jaspTheme.redDarker : (!valueField.activeFocus ? jaspTheme.borderColor : jaspTheme.focusBorderColor)
 		}
 	}
 

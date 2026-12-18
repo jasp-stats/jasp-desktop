@@ -43,6 +43,13 @@ ListView
 			height: rectButton.height
 			width:	rectArrow.width + rectButton.width
 
+			// The delegate root receives keyboard focus when the ListView moves
+			// between crumbs, so it must announce itself.
+			Accessible.role:			Accessible.Button
+			Accessible.name:			name
+			Accessible.description:		index < count - 1 ? qsTr("Back to %1").arg(name) : qsTr("You are here")
+			Accessible.onPressAction:	listView.crumbButtonClicked(index)
+
 			Item
 			{
 				id :	rectArrow

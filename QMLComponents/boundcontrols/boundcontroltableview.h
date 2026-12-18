@@ -48,6 +48,9 @@ protected:
 	virtual void			fillTableTerms(const Json::Value& value, ListModelTableViewBase::TableTerms& tableTerms);
 	virtual void			fillBoundValue(Json::Value& value, const ListModelTableViewBase::TableTerms& tableTerms)	const;
 	Json::Value				_defaultValue(int colIndex = -1, int rowIndex = -1) const;
+	///< The levels and values of a table with one row (or the data columns of a table with one column) may come
+	/// as a single value instead of an array of one: R's jsonlite (auto_unbox) writes `levels = "Row 1"` as "Row 1".
+	static Json::Value		_asArray(const Json::Value& value);
 
 	TableViewBase			* _tableView	= nullptr;
 };

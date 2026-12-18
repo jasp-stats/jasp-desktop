@@ -228,7 +228,10 @@ void PlotEditorModel::applyPendingChanges()
 
 void PlotEditorModel::addToUndoStack()
 {
-	if(_loading || !_visible) return;
+	//_blockChanges is set while undo/redo/reset apply their options programmatically: the axis
+	//setters then emit addToUndoStack themselves, and recording those intermediate states would
+	//push the state we are restoring back onto the undo stack and wipe the redo stack.
+	if(_loading || !_visible || _blockChanges) return;
 
 	Json::Value options = generateImgOptions();
 

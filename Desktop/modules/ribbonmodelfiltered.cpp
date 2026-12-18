@@ -31,7 +31,7 @@ bool RibbonModelFiltered::filterAcceptsRow(int source_row, const QModelIndex &) 
 
 int RibbonModelFiltered::filteredRowToOriginal(int filteredRow) const
 {
-	if(_ribbonModel == nullptr || (filteredRow < 0 && filteredRow > rowCount()))
+	if(_ribbonModel == nullptr || filteredRow < 0 || filteredRow > rowCount())
 		return -1;
 
 	return mapToSource(index(filteredRow, 0)).row();
@@ -39,7 +39,7 @@ int RibbonModelFiltered::filteredRowToOriginal(int filteredRow) const
 
 int RibbonModelFiltered::originalRowToFiltered(int originalRow) const
 {
-	if(_ribbonModel == nullptr || (originalRow < 0 && originalRow > _ribbonModel->rowCount()))
+	if(_ribbonModel == nullptr || originalRow < 0 || originalRow > _ribbonModel->rowCount())
 		return -1;
 
 	return mapFromSource(_ribbonModel->index(originalRow, 0)).row();

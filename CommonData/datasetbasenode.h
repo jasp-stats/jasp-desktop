@@ -43,8 +43,8 @@ public:
 	virtual	void					incRevision();	///< Any overrides MUST call checkForChanges()
 			QHash<int, QByteArray>	roleNames() const override;
 	
-			int						revision() { return _revision; }
-			int						nestedRevision();
+			int						revision() const { return _revision; }
+			int						nestedRevision() const;
 
 protected:
 			void					checkForChanges();

@@ -106,46 +106,39 @@ void BoundControlTextArea::checkSyntax()
 	setBoundValue(fq(text));
 }
 
-// (see the header block): the grammar helpers do the parsing and
-//resolution; the rewrite composes each occurrence's replacement from the referenced filter's
-//LIVE view (Workspace::filterById -> columnEncoder()->encode), exactly the primitive the
-//slice-run script rewriter uses - the desktop and the engine cannot disagree about what a
-//reference becomes. Nothing is cached.
+// (see the header block): the reference catalog does the matching and the rewrite is the
+//encoder's own primitive - the desktop and the engine cannot disagree about what a
+//reference becomes. Nothing is cached. Scope matches the original exactly: only the
+//cross-dataset chains are rewritten here, bare own-dataset names stay the engine's business.
 QString BoundControlTextArea::encodeQualifiedColumnRefs(const QString & code, QStringList * tokensFormed)
 {
-	const std::vector<QualifiedRefOccurrence> occurrences = QualifiedColumnRef::scanText(fq(code));
-	if (occurrences.empty())
-		return code;
-
 	Workspace * workspace = Workspace::singleton();
 	if (!workspace)
-		throw filterException("Cannot resolve the qualified column reference: no dataset is loaded.");
+		throw filterException("Cannot resolve a column reference: no dataset is loaded.");
 
-	QString rewritten;
-	size_t copied = 0;
+	const std::vector<WorkspaceChainReference> catalog = workspace->referenceChainCatalog();
 
-	for (const QualifiedRefOccurrence & occurrence : occurrences)
+	ColumnEncoder::colMap tokens;
+	ColumnEncoder::colVec names;
+
+	for(const WorkspaceChainReference & ref : catalog)
 	{
-		ResolvedQualifiedColumn resolved;
-		QString error;
-		if (workspace->resolveQualifiedColumnRef(occurrence.ref, resolved, error) != QualifiedRefError::none)
-			throw filterException(fq(error));	//typed, ready-to-show - same message the engine fails a run with
-
-		Filter * referenced = workspace->filterById(resolved.filterId);
-		ColumnEncoder * view = referenced ? referenced->columnEncoder() : nullptr;
-		if (!referenced || !view)
-			throw filterException("The referenced slice for '" + fq(occurrence.ref.render()) + "' is not available anymore.");
-
-		const std::string token = view->encode(resolved.columnName);
-
-		rewritten += code.mid(int(copied), int(occurrence.begin - copied));
-		rewritten += tq(token);
-		copied = occurrence.end;
-
-		if (tokensFormed)
-			tokensFormed->append(tq(token));
+		tokens[ref.chain] = ref.token;
+		names.push_back(ref.chain);
 	}
 
-	rewritten += code.mid(int(copied));
-	return rewritten;
+	ColumnEncoder::sortVectorBigToSmall(names);	//longest first: shorter keys must never bite chunks off longer ones
+
+	std::set<std::string> found;
+	const std::string rewritten = ColumnEncoder::fallbackEncoder()->encodeRScript(fq(code), tokens, names, &found);
+
+	if (tokensFormed)
+		for(const std::string & key : found)
+		{
+			const auto it = tokens.find(key);
+			if(it != tokens.end())
+				tokensFormed->append(tq(it->second));
+		}
+
+	return tq(rewritten);
 }
