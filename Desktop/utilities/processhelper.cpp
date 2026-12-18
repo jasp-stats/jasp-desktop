@@ -142,6 +142,9 @@ QProcessEnvironment ProcessHelper::buildCleanEngineEnvironment(const QProcessEnv
 	env.insert(QStringLiteral("R_HOME"),              rHome.absolutePath());
 	env.insert(QStringLiteral("TZDIR"),               tzDir);
 
+	// Sandboxed analysis engines must save the jaspResults RDS as well: Autostat Report reads its results from it.
+	env.insert(QString::fromLatin1(kResultsRdsEnvVar), QStringLiteral("1"));
+
 	// 5. Clean PATH and platform-specific R / JAGS settings (NEVER inherit host JAGS_HOME!)
 	const QString bundledJags = detectBundledJagsHome(programDir, rHome);
 	if (!bundledJags.isEmpty())
@@ -263,6 +266,10 @@ QProcessEnvironment ProcessHelper::getProcessEnvironmentForJaspEngine(bool privi
 	//Which also means we have the following process -> subprocess structure while installing a dynamic module:
 	// jasp -> JASPEngine with R-embedded -> Separate R -> separate instances of JASPEngine...
 	env.insert("JASPENGINE_LOCATION",				engineExe);
+
+	// Ask jaspBase to save the jaspResults RDS for finished analyses —
+	// Autostat Report reads its results back from that file.
+	env.insert(kResultsRdsEnvVar, "1");
 
 	QString TZDIR		= AppDirs::rHome() + "/share/zoneinfo";
 	QString rHomePath	= AppDirs::rHome();

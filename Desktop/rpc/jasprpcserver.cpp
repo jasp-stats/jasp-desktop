@@ -36,77 +36,98 @@ JaspRpcServer::~JaspRpcServer()
 
 bool JaspRpcServer::start()
 {
-	// ---- POST /rpc — main JSON-RPC endpoint ----
-	_httpServer.route(_endpointPath,
-					  QHttpServerRequest::Method::Post,
-					  [this](const QHttpServerRequest& request)
+	return startListening(QHostAddress(_host), _port);
+}
+
+bool JaspRpcServer::startLocalOnly()
+{
+	return startListening(QHostAddress::LocalHost, 0);
+}
+
+bool JaspRpcServer::startListening(const QHostAddress& address, quint16 port)
+{
+	if (!_routesRegistered)
 	{
-		const QString rejected = rejectionReason(request);
-		if (!rejected.isEmpty())
+		// ---- POST /rpc — main JSON-RPC endpoint ----
+		_httpServer.route(_endpointPath,
+						  QHttpServerRequest::Method::Post,
+						  [this](const QHttpServerRequest& request)
 		{
-			Log::log() << "[JaspRpcServer] Refused a request: " << rejected.toStdString() << std::endl;
-			const QJsonObject error {{"code", -32600}, {"message", "JASP refused the request: " + rejected}};
-			return QHttpServerResponse(QJsonObject{{"jsonrpc", "2.0"}, {"id", QJsonValue::Null}, {"error", error}},
-									   QHttpServerResponse::StatusCode::Forbidden);
-		}
+			const QString rejected = rejectionReason(request);
+			if (!rejected.isEmpty())
+			{
+				Log::log() << "[JaspRpcServer] Refused a request: " << rejected.toStdString() << std::endl;
+				const QJsonObject error {{"code", -32600}, {"message", "JASP refused the request: " + rejected}};
+				return QHttpServerResponse(QJsonObject{{"jsonrpc", "2.0"}, {"id", QJsonValue::Null}, {"error", error}},
+										   QHttpServerResponse::StatusCode::Forbidden);
+			}
 
-		const QByteArray body    = request.body();
-		const std::string input(body.constData(), body.size());
+			const QByteArray body    = request.body();
+			const std::string input(body.constData(), body.size());
 
-		const std::string output = _dispatcher.dispatch(input);
+			const std::string output = _dispatcher.dispatch(input);
 
-		QHttpServerResponse response(
-			QByteArray::fromStdString(output),
-			QHttpServerResponse::StatusCode::Ok);
+			QHttpServerResponse response(
+				QByteArray::fromStdString(output),
+				QHttpServerResponse::StatusCode::Ok);
 
-		if (_allowBrowsers) // otherwise rejectionReason() already refused every request with an Origin
+			if (_allowBrowsers) // otherwise rejectionReason() already refused every request with an Origin
+			{
+				QHttpHeaders headers = response.headers();
+				headers.append("Access-Control-Allow-Origin", "*");
+				response.setHeaders(std::move(headers));
+			}
+
+			return response;
+		});
+
+		// ---- OPTIONS /rpc — CORS pre-flight, answered only when browsers are allowed ----
+		_httpServer.route(_endpointPath,
+						  QHttpServerRequest::Method::Options,
+						  [this](const QHttpServerRequest&)
 		{
-			QHttpHeaders headers = response.headers();
-			headers.append("Access-Control-Allow-Origin", "*");
-			response.setHeaders(std::move(headers));
-		}
+			if (!_allowBrowsers)
+				return QHttpServerResponse(QHttpServerResponse::StatusCode::Forbidden);
 
-		return response;
-	});
+			QHttpHeaders corsHeaders;
+			corsHeaders.append("Access-Control-Allow-Origin",  "*");
+			corsHeaders.append("Access-Control-Allow-Methods", "POST, OPTIONS");
+			corsHeaders.append("Access-Control-Allow-Headers", "Content-Type");
 
-	// ---- OPTIONS /rpc — CORS pre-flight, answered only when browsers are allowed ----
-	_httpServer.route(_endpointPath,
-					  QHttpServerRequest::Method::Options,
-					  [this](const QHttpServerRequest&)
-	{
-		if (!_allowBrowsers)
-			return QHttpServerResponse(QHttpServerResponse::StatusCode::Forbidden);
+			QHttpServerResponse response(QHttpServerResponse::StatusCode::NoContent);
+			response.setHeaders(std::move(corsHeaders));
+			return response;
+		});
 
-		QHttpHeaders corsHeaders;
-		corsHeaders.append("Access-Control-Allow-Origin",  "*");
-		corsHeaders.append("Access-Control-Allow-Methods", "POST, OPTIONS");
-		corsHeaders.append("Access-Control-Allow-Headers", "Content-Type");
-
-		QHttpServerResponse response(QHttpServerResponse::StatusCode::NoContent);
-		response.setHeaders(std::move(corsHeaders));
-		return response;
-	});
+		_routesRegistered = true;
+	}
 
 	// ---- TCP listener ----
-	_tcpServer = new QTcpServer(this);
+	if (!_tcpServer)
+		_tcpServer = new QTcpServer(this);
 
-	if (!_tcpServer->listen(QHostAddress(_host), _port))
+	if (!_tcpServer->isListening() && !_tcpServer->listen(address, port))
 	{
 		Log::log() << "[JaspRpcServer] Failed to listen on "
-				  << _host.toStdString() << ":" << _port
+				  << address.toString().toStdString() << ":" << port
 				  << " — " << _tcpServer->errorString().toStdString() << std::endl;
 		return false;
 	}
 
-	if (!_httpServer.bind(_tcpServer))
+	if (!_bound)
 	{
-		Log::log() << "[JaspRpcServer] Failed to bind QHttpServer to TCP socket"
-				  << std::endl;
-		return false;
+		if (!_httpServer.bind(_tcpServer))
+		{
+			Log::log() << "[JaspRpcServer] Failed to bind QHttpServer to TCP socket"
+					  << std::endl;
+			_tcpServer->close();
+			return false;
+		}
+		_bound = true;
 	}
 
 	Log::log() << "[JaspRpcServer] Listening on http://"
-			  << _host.toStdString() << ":" << _tcpServer->serverPort()
+			  << activeHost().toStdString() << ":" << _tcpServer->serverPort()
 			  << _endpointPath.toStdString() << std::endl;
 
 	return true;
@@ -126,6 +147,13 @@ void JaspRpcServer::stop()
 quint16 JaspRpcServer::serverPort() const
 {
 	return _tcpServer ? _tcpServer->serverPort() : 0;
+}
+
+QString JaspRpcServer::activeHost() const
+{
+	if (_tcpServer && _tcpServer->isListening())
+		return _tcpServer->serverAddress().toString();
+	return _host;
 }
 
 void JaspRpcServer::setAllowBrowsers(bool allow)

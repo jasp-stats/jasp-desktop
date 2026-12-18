@@ -105,6 +105,7 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(QString		rpcServerIp				READ rpcServerIp				WRITE setRpcServerIp				NOTIFY rpcServerIpChanged				)
 	Q_PROPERTY(int			rpcServerPort			READ rpcServerPort				WRITE setRpcServerPort				NOTIFY rpcServerPortChanged				)
 	Q_PROPERTY(bool			rpcServerAllowBrowsers	READ rpcServerAllowBrowsers		WRITE setRpcServerAllowBrowsers		NOTIFY rpcServerAllowBrowsersChanged	)
+	Q_PROPERTY(bool			autostatReportEnabled	READ autostatReportEnabled		WRITE setAutostatReportEnabled		NOTIFY autostatReportEnabledChanged		)
 
 	Q_PROPERTY(bool			syncDroppedDatafile		READ syncDroppedDatafile		WRITE setSyncDroppedDatafile		NOTIFY syncDroppedDatafileChanged		)
 	Q_PROPERTY(QString		currencyCode			READ currencyCode													NOTIFY currencyChanged					)
@@ -261,6 +262,8 @@ public:
 	void	setRpcServerPort(int v);
 	bool	rpcServerAllowBrowsers() const;
 	void	setRpcServerAllowBrowsers(bool v);
+	bool	autostatReportEnabled() const;
+	void	setAutostatReportEnabled(bool v);
 
 	bool	syncDroppedDatafile() const;
 		
@@ -421,6 +424,7 @@ signals:
 	void rpcServerIpChanged(			QString		rpcServerIp);
 	void rpcServerPortChanged(			int			rpcServerPort);
 	void rpcServerAllowBrowsersChanged(bool		rpcServerAllowBrowsers);
+	void autostatReportEnabledChanged(	bool		autostatReportEnabled);
 
 	void syncDroppedDatafileChanged(	bool		syncDroppedDatafile);
 

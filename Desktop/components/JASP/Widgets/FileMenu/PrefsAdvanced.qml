@@ -656,6 +656,22 @@ PrefsScrollView
 			checked:			preferencesModel.rpcServerAllowBrowsers
 			onCheckedChanged:	preferencesModel.rpcServerAllowBrowsers = checked
 			toolTip:			qsTr("Only for browser-based clients you trust: while this is on, any web page open in your browser can control JASP and run R code on this computer.")
+			KeyNavigation.tab:	autostatReportEnabled
+		}
+	}
+
+	PrefsGroupRect
+	{
+		title: qsTr("Autostat Report")
+
+		CheckBox
+		{
+			id:					autostatReportEnabled
+			enabled:			!preferencesModel.settingIsForced("autostatReportEnabled")
+			label:				qsTr("Enable Autostat Report")
+			checked:			preferencesModel.autostatReportEnabled
+			onCheckedChanged:	preferencesModel.autostatReportEnabled = checked
+			toolTip:			qsTr("Show the Autostat Report button on supported analyses to generate deterministic statistical reports.")
 		}
 	}
 }

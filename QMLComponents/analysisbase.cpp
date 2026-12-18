@@ -170,12 +170,14 @@ void AnalysisBase::setQmlError(const QString &newQmlError)
 
 void AnalysisBase::setIsAnnotated(bool isAnnotated)
 {
-	if (!_analysisForm || _isAnnotated == isAnnotated)
+	if (_isAnnotated == isAnnotated)
 		return;
 
 	_isAnnotated = isAnnotated;
 
-	_analysisForm->setIsAnnotated(isAnnotated);
+	// Without a form the flag is still kept: Analysis::createForm applies it once the form exists
+	if (_analysisForm)
+		_analysisForm->setIsAnnotated(isAnnotated);
 }
 
 

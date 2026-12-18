@@ -133,7 +133,8 @@ public:
 		OSF_ENABLED,
 		CURRENCY_OVERRIDE,
 		CURRENCY_CODE,
-		CURRENCY_SYMBOL
+		CURRENCY_SYMBOL,
+		AUTOSTAT_REPORT_ENABLED
 	};
 
 	/// Resolution order for value(): highest first —

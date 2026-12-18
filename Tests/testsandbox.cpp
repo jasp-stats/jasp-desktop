@@ -187,6 +187,9 @@ void TestSandbox::testEnvironmentScrubbing()
 	QVERIFY(clean.value(QStringLiteral("R_ENVIRON_USER")).isEmpty());
 	QVERIFY(clean.contains(QStringLiteral("R_HISTFILE")));
 	QVERIFY(clean.value(QStringLiteral("R_HISTFILE")).isEmpty());
+
+	// Autostat Report reads the jaspResults RDS that a (sandboxed) analysis engine saves on request
+	QCOMPARE(clean.value(QString::fromLatin1(ProcessHelper::kResultsRdsEnvVar)), QStringLiteral("1"));
 }
 
 void TestSandbox::testScratchLifecycle()

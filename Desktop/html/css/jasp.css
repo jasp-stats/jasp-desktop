@@ -531,6 +531,18 @@ td.squash-left
   margin-bottom:    0.6em ;
 }
 
+.jasp-md-text {
+  max-width:        min(70em, calc(100vw - 8em));
+  overflow-wrap:    break-word;
+  line-height:      1.5;
+}
+
+.jasp-md-text pre {
+  display:          block;
+  white-space:      pre-wrap;
+  overflow-x:       auto;
+}
+
 
 .jasp-firstNote-note {
 	margin-bottom: 0.5em;

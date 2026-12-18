@@ -80,6 +80,7 @@
 #include "rpc/jasprpcdispatcher.h"
 #include "rpc/jasprpcserver.h"
 #include "ai/agentstatetracker.h"
+#include "autostatreport/autostatreportmanager.h"
 
 #include "communitydefs.h"
 
@@ -232,6 +233,9 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 	// but this covers the case where the AI feature is not yet active).
 	AgentStateTracker::init();
 
+	// Initialize the Autostat Report manager (deterministic R-script reports).
+	AutostatReportManager::init(this);
+
 	registerRpcHandlers();
 
 	// Read the preference back instead of trusting the signal's value: forced.json can refuse the change.
@@ -283,8 +287,11 @@ MainWindow::~MainWindow()
 	Log::log() << "MainWindow::~MainWindow()" << std::endl;
 
 	delete _aiBridge;
+	_aiBridge = nullptr;
 	delete _rpcServer;
+	_rpcServer = nullptr;
 	delete _rpcDispatcher;
+	_rpcDispatcher = nullptr;
 
 	_engineSync->killProcessTimer();
 
@@ -919,6 +926,7 @@ void MainWindow::loadQML()
 	_qml->rootContext()->setContextProperty("computedDataSetTypeMerge",					int(computedDataSetType::merge)					);
 	_qml->rootContext()->setContextProperty("moduleLibrary",							_moduleLibrary									);
 	_qml->rootContext()->setContextProperty("csvPreviewModel",							_csvPreviewModel								);
+	_qml->rootContext()->setContextProperty("autostatreportManager",					AutostatReportManager::manager()						);
 
 	_qml->setOutputWarningsToStandardError(true);
 
@@ -1497,6 +1505,8 @@ void MainWindow::_startWaitingEventIfAnalysesStillFinished()
 			a->setErrorInResults(fq(tr("Validation error: %1").arg(a->form()->getError(true))));
 		if (_batchRunning)
 		{
+			if (a->isReport())
+				_batchResult.addWarning(tr("%1: frozen report was not re-run with the new batch data.").arg(tq(a->title())));
 			const auto errorCount = _batchResult.errors.size();
 			_batchResult.collect(a->results(), tq(a->title()));
 			if (a->status() != Analysis::Complete && !a->isReport() && _batchResult.errors.size() == errorCount)

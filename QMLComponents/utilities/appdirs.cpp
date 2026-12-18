@@ -457,6 +457,11 @@ QString AppDirs::renvCacheLocations()
 	
 }
 
+QString AppDirs::autostatreportDir()
+{
+	return appData() + "/autostatreport/";
+}
+
 #ifdef __APPLE__
 QString AppDirs::devModulePatchDir()
 {

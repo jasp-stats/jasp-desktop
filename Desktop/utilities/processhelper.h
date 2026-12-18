@@ -37,6 +37,12 @@ public:
 	static QProcessEnvironment	buildCleanEngineEnvironment(const QProcessEnvironment & hostEnv,
 															const QString & runnerTmp,
 															const QString & runnerHome);
+
+    /// When set ("1"), jaspBase saves the jaspResults RDS alongside the
+    /// JSON results for every finished analysis. Required by consumers such
+    /// as Autostat Report that read results back from the RDS.
+    static constexpr const char* kResultsRdsEnvVar	= "JASP_RESULTS_RDS";
+
 #ifdef _WIN32 
 	static void					fixPATHForWindows(QProcessEnvironment & env, bool inheritHostPath = true);
 #endif
