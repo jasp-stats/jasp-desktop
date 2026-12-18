@@ -1999,6 +1999,13 @@ void ScriptNodeItem::openTypeMenu(const QPointF & pos)
 		row->setPosition(QPointF(margin, y));
 		row->setHeight(rowH);
 
+		//C++-built rows have no QQmlContext, and the image loader resolves through it (see
+		//ScriptImage's ctor comment - without a context the pixmap completes EMPTY, which is
+		//why the icons were black). Hand down the view's context like every other C++-built
+		//item in the constructor does.
+		if(QQmlContext * context = qmlContext(viewItem))
+			QQmlEngine::setContextForObject(row, context);
+
 		ScriptImage * icon = new ScriptImage(row);
 		icon->setParentItem(row);
 		icon->setSource(QUrl(themeIconPath() + "/" + getIconFilename(static_cast<columnType>(t), isAllowed ? varIconType::DefaultIconType : varIconType::DisabledIconType)));
