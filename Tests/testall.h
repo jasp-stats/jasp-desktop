@@ -671,6 +671,13 @@ private slots:
 	// clears it (and only it).
 	void	testChainedFilterLoopWarning();
 
+	// The loop detector's edges must be exactly the references that can stall the dispatch:
+	// a filter's chain reference to its OWN namespace is legal (column/Row self-chains ride
+	// the own slice; a mask self-chain fails loudly at run time), and a chain mentioned only
+	// in a comment is no reference at all (the engine strips comments before running). Both
+	// must not be reported as a loop.
+	void	testFilterLoopDetectorSelfReferences();
+
 	// Cross-dataset churn: a computed column / filter in another dataset referencing a column
 	// through a qualified chain must re-run when that column's data changes, and must NOT when
 	// an unrelated column changes.

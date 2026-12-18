@@ -12198,6 +12198,55 @@ void TestAll::testChainedFilterLoopWarning()
 	QVERIFY(b->errorMsg().empty());
 }
 
+void TestAll::testFilterLoopDetectorSelfReferences()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	//Clean title: the chains below must be written exactly as the catalog emits them.
+	ds->setTitle("LoopDS");
+
+	Filter * a = ds->createFilter("selfRefA", true);
+	QVERIFY(a);
+
+	//A chain reference to the filter's OWN namespace is legal, not a cycle edge: a column or
+	//"Row" self-chain rides the filter's own slice at run time, and a mask self-chain fails
+	//loudly there - neither can stall the dispatch (the gate skips them, too).
+	a->setRFilter(fq(ds->title() + ".selfRefA.contNormal > 0"));
+	a->setInvalidated(false);
+	QVERIFY2(a->errorMsg().empty(), "a self-referencing column chain must not be reported as a loop");
+
+	//The context short form of the own dataset resolves through the filter itself: same class.
+	a->setRFilter(fq(ds->title() + ".contGamma < 9"));
+	a->setInvalidated(false);
+	QVERIFY2(a->errorMsg().empty(), "the own-dataset short form resolves through the filter itself and is not a loop");
+
+	//Comments are stripped before the run: a chain mentioned only in a comment is no
+	//reference at all and must not become a phantom edge (the dispatch sidecar scans the
+	//same text, so the scan and the run must agree).
+	Filter * b = ds->createFilter("commentB", true);
+	QVERIFY(b);
+	b->setRFilter("contNormal > 0 # see selfRefA.logical here");
+	QVERIFY2(ws->referencedFilterIdsForFilter(b).empty(), "the scan must not see references inside comments");
+
+	//Now the situation in which the detector actually runs: a chained consumer is FRESH
+	//(so the walk marks it deferred and sees the stuckness) behind A. Even then A's
+	//self-references must not be reported as a loop.
+	Filter * c = ds->createFilter("selfRefC", true);
+	QVERIFY(c);
+	c->setRFilter("selfRefA.logical & contNormal > 0");
+	QVERIFY2(ws->referencedFilterIdsForFilter(c).count(a->id()) == 1, "a real mask chain must still resolve");
+
+	c->setInvalidated(false);
+	a->setInvalidated(true);
+	QVERIFY(c->invalidated());
+	QVERIFY2(a->errorMsg().empty(), "a self-reference in the input filter must not be reported as a loop");
+	QVERIFY2(c->errorMsg().empty(), "a consumer of a self-referencing filter must not be reported as a loop");
+}
+
 void TestAll::testCrossDataSetColumnChurnPropagates()
 {
 	QVERIFY(_newPkgWithDataSet());

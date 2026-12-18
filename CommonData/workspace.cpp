@@ -4,6 +4,7 @@
 #include "workspace.h"
 #include "columnencoder.h"
 #include "qutils.h"
+#include "stringutils.h"
 #include "log.h"
 #include "undostack.h"
 #include "jsonutilities.h"
@@ -1457,11 +1458,17 @@ std::set<int> Workspace::referencedFilterIdsForFilter(const Filter * filter)
 	//walk moved here - the dispatch side and the dependency walks must never disagree about
 	//what a filter reads). The context is the filter's own id: its bare names resolve in its
 	//own namespace, and its dataset's short chains ("DS.Col") read through it.
+	//
+	//The rFilter half is scanned COMMENT-STRIPPED, exactly like the engine runs it
+	//(runFilterByName strips before applying): a chain mentioned only in a comment is no
+	//reference, and a phantom one would stall the gate and poison the loop detector. The
+	//generated half is machine-generated and scanned raw, exactly like the engine's slice
+	//preparation scans it.
 	std::set<int> ids;
 
 	if(filter)
 	{
-		ids = referencedFilterIdsInCode(filter->rFilter(), filter->id());
+		ids = referencedFilterIdsInCode(stringUtils::stripRComments(filter->rFilter()), filter->id());
 		for(const int id : referencedFilterIdsInCode(filter->generatedFilter(), filter->id()))
 			ids.insert(id);
 	}
@@ -1735,6 +1742,10 @@ void Workspace::onFilterRemoved(Filter * removed)
 	for(DataSet * ds : computedDataSetsReferencingFilter(removedId))
 		if(ds->invalidated() && ds->iShouldBeSentAgain(removedId))
 			ds->tryAndRunComputedDataset();
+
+	//The removal changed the reference graph: a cycle may have broken, so the loop message
+	//its members still carry must be re-evaluated (and cleared when the circle is gone).
+	refreshFilterLoopWarnings();
 }
 
 bool Workspace::filterReferencesHaveLoop(std::string & errorMessage, std::set<int> & stuckMembers)
@@ -1763,7 +1774,14 @@ bool Workspace::filterReferencesHaveLoop(std::string & errorMessage, std::set<in
 
 		onPath.insert(f->id());
 
-		for(const int id : referencedFilterIdsForFilter(f))
+		//Self-references are not edges: a chain to the filter's OWN namespace is legal
+		//(column and "Row" self-chains ride the filter's own slice at run time) or fails
+		//loudly there (a mask self-chain), and the dispatch gate skips them too - neither
+		//can stall anything, so they must not be reported as a loop.
+		std::set<int> refs = referencedFilterIdsForFilter(f);
+		refs.erase(f->id());
+
+		for(const int id : refs)
 			if(Filter * next = filterByIdLive(id))
 				if(visit(next))
 					return true;
