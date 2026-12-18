@@ -84,5 +84,5 @@ Known limits (accepted):
 ## Where this is tested
 
 - `Tests/TestLibrary/excel/CurrencyDateTime.*` — the import golden for currency/date/datetime (also the canary for a mislinked freexl: a distro freexl silently drops `inlineStr` cells and the builtin date/time numFmts).
-- `Tests/testall.cpp` — storage round trips (value markers survive save/load), the conversion matrix between types, typed imports and the encoder contract. The filter-interaction walks have their own slots: `testChainedFilterInvalidationAndGate`, `testFilterConsumersInvalidatedAndGated`, `testChainedFilterLoopWarning`, `testCrossDataSetColumnChurnPropagates`.
+- `Tests/testall.cpp` — storage round trips (value markers survive save/load), the conversion matrix between types, typed imports and the encoder contract. The filter-interaction walks have their own slots: `testChainedFilterInvalidationAndGate`, `testFilterConsumersInvalidatedAndGated`, `testChainedFilterLoopWarning`, `testFilterLoopDetectorSelfReferences`, `testCrossDataSetColumnChurnPropagates` (value churn, rename, removal and the `computedColumnSucceeded` path) and `testDataSetRemovalUnsticksConsumers`.
 - `Tests/testediting.cpp` — the data-editing regression suite (edits through the UI survive undo/redo).

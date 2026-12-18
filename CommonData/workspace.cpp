@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <cassert>
 #include <QPointer>
 #include <QSet>
 #include <QThread>
@@ -1767,16 +1768,12 @@ void Workspace::onFilterRemoved(Filter * removed, bool clearingInputDatasets)
 	if(!removed || !removed->data())
 		return;
 
-	if(QThread::currentThread() != thread())
-	{
-		QPointer<Filter> safeFilter = removed;
-		QMetaObject::invokeMethod(this, [this, safeFilter]()
-		{
-			if(safeFilter)
-				onFilterRemoved(safeFilter);
-		}, Qt::QueuedConnection);
-		return;
-	}
+	//This entry point's contract is to run BEFORE the filter (or its whole dataset) leaves
+	//the workspace - queuing it from another thread would run it after the teardown, where
+	//the QPointer is null and the unstick is silently skipped: the exact stall it exists to
+	//prevent. All callers are on the workspace's thread; anything else is a bug, not
+	//something to paper over with a queued hop.
+	assert(QThread::currentThread() == thread());
 
 	const int removedId = removed->id();
 
@@ -1859,12 +1856,24 @@ bool Workspace::filterReferencesHaveLoop(std::string & errorMessage, std::set<in
 		return false;
 	};
 
+	//Do NOT stop at the first cycle: two independent cycles can coexist (A<->B and C<->D),
+	//and freezing only the first would let the second ping-pong (each member's fresh mask
+	//re-marks the other). Accumulate every cycle's members; the done set makes continuing
+	//free for fully-explored subtrees. The early returns leave the current path on the
+	//stack (the recursion skips its erases on the way out), so unwind it before the next
+	//root - only the not-yet-done cycle path gets re-walked.
+	bool found = false;
+
 	for(const auto & idData : _dataSets)
 		for(Filter * f : idData.second->filters())
 			if(visit(f))
-				return true;
+			{
+				found = true;
+				onPath.clear();
+				pathStack.clear();
+			}
 
-	return false;
+	return found;
 }
 
 void Workspace::applyFilterLoopWarnings(const std::string & loopError, const std::set<int> & stuckMembers)
@@ -1920,7 +1929,9 @@ void Workspace::propagateColumnChurnToOtherDataSets(DataSet * churned, const str
 	//over-approximates across datasets that have a same-named column, but the failure
 	//directions are unequal: a spurious invalidation merely re-runs a consumer (converges),
 	//a missed one keeps it silently stale. Only dotted forms count: a chain's column segment
-	//always has a dataset/filter segment before it.
+	//always has a dataset/filter segment before it, and the segment must END at the hit
+	//(".oldName" followed by a dot, a non-identifier character or the end of the code - an
+	//underscore continues the identifier, so ".contNormal_x" is a different column, not a hit).
 	const auto mentionsChurnedColumn = [&churnedColumns](const std::string & code)
 	{
 		for(const std::string & churned : churnedColumns)
@@ -1929,7 +1940,11 @@ void Workspace::propagateColumnChurnToOtherDataSets(DataSet * churned, const str
 			for(size_t pos = code.find(needle); pos != std::string::npos; pos = code.find(needle, pos + 1))
 			{
 				const size_t after = pos + needle.size();
-				if(after >= code.size() || !isalnum(static_cast<unsigned char>(code[after])))
+				if(after >= code.size())
+					return true;
+
+				const char next = code[after];
+				if(next == '.' || (next != '_' && !isalnum(static_cast<unsigned char>(next))))
 					return true;
 			}
 		}

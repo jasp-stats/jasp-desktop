@@ -12196,6 +12196,22 @@ void TestAll::testChainedFilterLoopWarning()
 	b->setRFilter("contGamma > 0");
 	QVERIFY(a->errorMsg().empty());
 	QVERIFY(b->errorMsg().empty());
+
+	//Two INDEPENDENT cycles: the detector accumulates every cycle's members instead of
+	//stopping at the first - both pairs must be reported (and frozen).
+	Filter * c2 = ds->createFilter("loopC", true);
+	Filter * d2 = ds->createFilter("loopD", true);
+	QVERIFY(c2 && d2);
+	c2->setRFilter("contBinom > 0");
+	d2->setRFilter("contExpon > 0");
+	c2->setInvalidated(false);
+	d2->setInvalidated(false);
+
+	c2->setRFilter("loopD.logical & contBinom > 0");
+	d2->setRFilter("loopC.logical & contExpon > 0");
+
+	QVERIFY(!c2->errorMsg().empty());
+	QVERIFY2(c2->errorMsg() == d2->errorMsg(), "both independent cycles must be detected");
 }
 
 void TestAll::testFilterLoopDetectorSelfReferences()
