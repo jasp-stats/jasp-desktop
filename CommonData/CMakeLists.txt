@@ -24,12 +24,101 @@ make_includable(R/jaspEncodedFrame.R									jaspEncodedFrame.h)
 make_includable(R/batchAnalysis.R										batchAnalysis.h)
 
 
-file(GLOB_RECURSE HEADER_FILES	"${CMAKE_CURRENT_LIST_DIR}/*.h")
-file(GLOB_RECURSE SOURCE_FILES	"${CMAKE_CURRENT_LIST_DIR}/*.cpp")
-file(GLOB_RECURSE SQL_FILES		"${CMAKE_CURRENT_LIST_DIR}/*.sql")
+# enumerated explicitly; add new files by hand (no more globbing)
+set(HEADER_FILES
+	"archivereader.h"
+	"base64.h"
+	"batchAnalysis.h"
+	"column.h"
+	"columnutils.h"
+	"createIndexes.h"
+	"databaseconnectioninfo.h"
+	"databaseinterface.h"
+	"databridge.h"
+	"dataenums.h"
+	"dataset.h"
+	"datasetbasenode.h"
+	"datasetrecipes.h"
+	"datasetsyncer.h"
+	"datasettablemodel.h"
+	"emptyvalues.h"
+	"filter.h"
+	"filtereddata.h"
+	"internalDbDefinition.h"
+	"ipcchannel.h"
+	"jaspBase_columnFormula.h"
+	"jaspBase_distributionSamplers.h"
+	"jaspBase_friendlyConstructorFunctions.h"
+	"jaspBase_transformBoxCox.h"
+	"jaspBase_transformFunctions.h"
+	"jaspBase_transformJohnson.h"
+	"jaspBase_transformPower.h"
+	"jaspBase_transformYeoJohnson.h"
+	"jaspEncodedFrame.h"
+	"jsonutilities.h"
+	"label.h"
+	"labelfiltergenerator.h"
+	"qutils.h"
+	"rbridge.h"
+	"recipeparamsmodel.h"
+	"rowsorter.h"
+	"scriptconstructormodel.h"
+	"scriptconstructorregistry.h"
+	"scriptnode.h"
+	"simplecrypt.h"
+	"sorteddata.h"
+	"undostack.h"
+	"variableinfo.h"
+	"varinfomodelproxy.h"
+	"workspace.h"
+)
 
-file(GLOB JASPRESULTS_HEADER_FILES "${CMAKE_CURRENT_LIST_DIR}/jaspBase/src/*.h")
-file(GLOB JASPRESULTS_SOURCE_FILES "${CMAKE_CURRENT_LIST_DIR}/jaspBase/src/*.cpp")
+# enumerated explicitly; add new files by hand (no more globbing)
+set(SOURCE_FILES
+	"archivereader.cpp"
+	"column.cpp"
+	"columnutils.cpp"
+	"databaseconnectioninfo.cpp"
+	"databaseinterface.cpp"
+	"databridge.cpp"
+	"dataenums.cpp"
+	"dataset.cpp"
+	"datasetbasenode.cpp"
+	"datasetrecipes.cpp"
+	"datasetsyncer.cpp"
+	"datasettablemodel.cpp"
+	"emptyvalues.cpp"
+	"filter.cpp"
+	"filtereddata.cpp"
+	"ipcchannel.cpp"
+	"jsonutilities.cpp"
+	"label.cpp"
+	"labelfiltergenerator.cpp"
+	"qutils.cpp"
+	"rbridge.cpp"
+	"recipeparamsmodel.cpp"
+	"rowsorter.cpp"
+	"scriptconstructormodel.cpp"
+	"scriptconstructorregistry.cpp"
+	"scriptnode.cpp"
+	"scriptnodeenums.cpp"
+	"simplecrypt.cpp"
+	"sorteddata.cpp"
+	"undostack.cpp"
+	"variableinfo.cpp"
+	"varinfomodelproxy.cpp"
+	"workspace.cpp"
+)
+
+# enumerated explicitly; add new files by hand (no more globbing)
+set(SQL_FILES
+	"createIndexes.sql"
+	"internalDbDefinition.sql"
+)
+
+# these globs never matched anything: CommonData/jaspBase does not exist, jaspBase lives in Engine/jaspBase
+set(JASPRESULTS_HEADER_FILES)
+set(JASPRESULTS_SOURCE_FILES)
 
 # this target is not compiled and only exists so that the sources and headers of jaspResults show up in the project and can be opened with Ctrl+k
 add_custom_target(jaspResults ALL SOURCES ${JASPRESULTS_SOURCE_FILES} ${JASPRESULTS_HEADER_FILES})

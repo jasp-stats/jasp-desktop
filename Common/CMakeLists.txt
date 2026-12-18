@@ -13,12 +13,55 @@ configure_file(${CMAKE_CURRENT_LIST_DIR}/appinfo.cpp.in
                ${APPINFO_CPP})
 message(STATUS "appinfo.cpp is successfully generated...")
 
-file(GLOB HEADER_FILES    "${CMAKE_CURRENT_LIST_DIR}/*.h")
-file(GLOB SOURCE_FILES    "${CMAKE_CURRENT_LIST_DIR}/*.cpp")
-file(GLOB JSON_SOURCES    "${CMAKE_CURRENT_LIST_DIR}/json/*.cpp")
+# enumerated explicitly; add new files by hand (no more globbing)
+set(HEADER_FILES
+	"appinfo.h"
+	"columnencoder.h"
+	"columnencodercontext.h"
+	"columntype.h"
+	"common.h"
+	"dirs.h"
+	"enginedefinitions.h"
+	"enumutilities.h"
+	"log.h"
+	"otoolstuff.h"
+	"processinfo.h"
+	"r_functionwhitelist.h"
+	"stringutils.h"
+	"tempfiles.h"
+	"timers.h"
+	"utilenums.h"
+	"utils.h"
+	"version.h"
+)
 
-# Remove stale appinfo.cpp from source tree (moved to binary dir)
-list(FILTER SOURCE_FILES EXCLUDE REGEX ".*appinfo\\.cpp$")
+# enumerated explicitly; add new files by hand (no more globbing)
+set(SOURCE_FILES
+	"columnencoder.cpp"
+	"columnencodercontext.cpp"
+	"columntype.cpp"
+	"dirs.cpp"
+	"enginedefinitions.cpp"
+	"log.cpp"
+	"otoolstuff.cpp"
+	"processinfo.cpp"
+	"r_functionwhitelist.cpp"
+	"tempfiles.cpp"
+	"timers.cpp"
+	"utilenums.cpp"
+	"utils.cpp"
+	"version.cpp"
+)
+
+# enumerated explicitly; add new files by hand (no more globbing)
+set(JSON_SOURCES
+	"json/json_reader.cpp"
+	"json/json_value.cpp"
+	"json/json_writer.cpp"
+)
+
+# no list(FILTER) for appinfo.cpp needed anymore: the explicit list cannot pick it up,
+# appinfo.cpp is generated into the binary dir (APPINFO_CPP above), never in the source tree
 
 list(APPEND SOURCE_FILES ${JSON_SOURCES} ${APPINFO_CPP})
 
