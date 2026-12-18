@@ -211,11 +211,13 @@ protected:
 			QQmlComponent *					_rowComponent			= nullptr;
 			Terms::RelatedValuesPerTerm		_rowControlsValues;
 			QList<BoundControl *>			_rowControlsConnected;
+			QHash<JASPControl *, QString>	_sourceRowControlValues;	///< last value of each row control whose value is a term of this list (a "list.control" source)
 			QList<int>						_selectedItems;
 			QStringList						_columnsUsedForLabels;
 
 private:
 			void	_connectSourceControls(SourceItem* sourceItem);
+			void	_sourceRowControlValueChanged(JASPControl * control);
 
 			JASPListControl*				_listView = nullptr;
 			Terms							_terms;

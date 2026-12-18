@@ -267,7 +267,15 @@ void ListModel::_connectSourceControls(SourceItem* sourceItem)
 				BoundControl * boundControl = control->boundControl();
 				if (boundControl && !_rowControlsConnected.contains(boundControl))
 				{
-					connect(control, &JASPControl::boundValueChanged, this, &ListModel::sourceTermsReset);
+					if (controlName == sourceItem->rowControlName())
+					{
+						// The value of this row control IS a term of this list ("list.control" source): see _sourceRowControlValueChanged
+						_sourceRowControlValues[control] = control->property("value").toString();
+						connect(control, &JASPControl::boundValueChanged,	this, [this, control]() { _sourceRowControlValueChanged(control); });
+						connect(control, &QObject::destroyed,				this, [this, control]() { _sourceRowControlValues.remove(control); });
+					}
+					else
+						connect(control, &JASPControl::boundValueChanged, this, &ListModel::sourceTermsReset);
 					_rowControlsConnected.push_back(boundControl);
 					
 				}
@@ -275,6 +283,30 @@ void ListModel::_connectSourceControls(SourceItem* sourceItem)
 			else
 				Log::log() << "Cannot find control " << controlName << " in model " << name() << std::endl;
 		}
+}
+
+void ListModel::_sourceRowControlValueChanged(JASPControl * control)
+{
+	// A row control whose value is a term of this list changed its value: the term of that row got another name (e.g. a term
+	// label computed from the row). When the user did it, report it as a rename first, as for a renamed column: the lists that
+	// use the term (also inside an interaction) then keep it under its new name, instead of dropping it with the reset below.
+	// Not while the form binds options (a file, R syntax, RPC): the lists get their own values from the same options.
+	// Not when another row still gives the old value: its term stays.
+	const QString	oldValue	= _sourceRowControlValues.value(control),
+					newValue	= control->property("value").toString();
+	_sourceRowControlValues[control] = newValue;
+
+	AnalysisForm * form			= listView() ? listView()->form() : nullptr;
+	bool			isRename	= !oldValue.isEmpty() && !newValue.isEmpty() && oldValue != newValue && !(form && form->valueChangeSignalBlocked());
+
+	for (auto it = _sourceRowControlValues.cbegin(); isRename && it != _sourceRowControlValues.cend(); ++it)
+		if (it.key() != control && it.value() == oldValue)
+			isRename = false;
+
+	if (isRename)
+		sourceVariableNamesChanged({ { oldValue, newValue } });
+
+	sourceTermsReset();
 }
 
 Terms ListModel::getSourceTerms()
