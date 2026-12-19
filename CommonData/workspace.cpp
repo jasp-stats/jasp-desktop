@@ -17,6 +17,41 @@
 
 Workspace * Workspace::_singleton = nullptr;
 
+// --- user-facing message translation hook (see workspace.h) -------------------
+
+std::function<std::string(const char *)> & workspaceUserStringTranslator()
+{
+	static std::function<std::string(const char *)> translator;
+	return translator;
+}
+
+void Workspace::setUserStringTranslator(std::function<std::string(const char *)> translator)
+{
+	workspaceUserStringTranslator() = std::move(translator);
+}
+
+std::string Workspace::userFacingString(const char * english)
+{
+	const auto & translator = workspaceUserStringTranslator();
+	return translator ? translator(english) : english;
+}
+
+const std::string & Workspace::computedDataSetLoopMessage()
+{
+	//Function-local static: minted on FIRST use, after the Desktop has installed
+	//the translator hook - a file-static would initialize before that (static-init
+	//order) and bake in the untranslated English.
+	static const std::string message = userFacingString("A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle.");
+	return message;
+}
+
+const std::string & Workspace::filterLoopMessage()
+{
+	static const std::string message = userFacingString("A loop was found between your filters and the filters they use in their definitions. Change one of the definitions to break the circle.");
+	return message;
+}
+
+
 Workspace::Workspace(QObject *parent)
 	: DataSetBaseNode{dataSetBaseNodeType::workspace, parent},
 	  _varInfo(new VariableInfo(nullptr, this))
@@ -1363,8 +1398,6 @@ std::vector<DataSet *> Workspace::computedDataSetInputDataSets(DataSet * ds)
 	return out;
 }
 
-static const std::string kComputedDataSetLoopMessage = "A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle.";
-
 void Workspace::refreshComputedDataSetLoopWarnings()
 {
 	std::string loopError;
@@ -1381,7 +1414,7 @@ void Workspace::refreshComputedDataSetLoopWarnings()
 			if(ds->invalidated())
 				ds->setError(loopError);
 		}
-		else if(ds->error() == kComputedDataSetLoopMessage)
+		else if(ds->error() == computedDataSetLoopMessage())
 			ds->setError("");	//the circle was broken: only the loop message clears, real compute errors survive
 	}
 }
@@ -1433,7 +1466,7 @@ bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage)
 
 		if(!onPath.insert(ds->id()).second)
 		{
-			errorMessage = kComputedDataSetLoopMessage;
+			errorMessage = computedDataSetLoopMessage();
 			return true;
 		}
 
@@ -1468,8 +1501,6 @@ bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage)
 
 namespace
 {
-
-const std::string kFilterLoopMessage = "A loop was found between your filters and the filters they use in their definitions. Change one of the definitions to break the circle.";
 
 ///Re-entrancy guard for the two filter walks (see propagateFilterInvalidation).
 struct FilterWalkGuard
@@ -1703,7 +1734,7 @@ void Workspace::propagateFilterInvalidation(Filter * filter)
 	bool messageAround = false;
 	for(const auto & idData : _dataSets)
 		for(Filter * f : idData.second->filters())
-			if(f && f->errorMsg() == kFilterLoopMessage)
+			if(f && f->errorMsg() == filterLoopMessage())
 			{
 				messageAround = true;
 				break;
@@ -1865,7 +1896,7 @@ bool Workspace::filterReferencesHaveLoop(std::string & errorMessage, std::set<in
 
 		if(onPath.count(f->id()))
 		{
-			errorMessage = kFilterLoopMessage;
+			errorMessage = filterLoopMessage();
 			//Only the ACTUAL cycle members are the stuck ones: the path leading into the
 			//cycle feeds it but is not frozen behind it (its own inputs are fine - it is a
 			//victim of the cycle, not part of it).
@@ -1931,7 +1962,7 @@ void Workspace::applyFilterLoopWarnings(const std::string & loopError, const std
 				if(f->invalidated() && stuckMembers.count(f->id()) && f->errorMsg().empty())
 					f->setErrorMsg(loopError);
 			}
-			else if(f->errorMsg() == kFilterLoopMessage)
+			else if(f->errorMsg() == filterLoopMessage())
 				f->setErrorMsg("");	//the circle was broken: only the loop message clears, real compute errors survive
 		}
 }

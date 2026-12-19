@@ -1,7 +1,9 @@
 #ifndef WORKSPACE_H
 #define WORKSPACE_H
 
+#include <functional>
 #include <set>
+#include <string>
 #include "dataset.h"
 #include "recipeparamsmodel.h"
 #include "datasetbasenode.h"
@@ -238,8 +240,25 @@ public:
 	///< Stamped constructor nodes reference named filters BY NAME: rewrite them everywhere after a rename.
 	void							patchConstructorJsonsForFilterRename(Filter * renamedFilter, const std::string & oldFilterName);
 	static	Workspace			*	singleton() { return _singleton; }
-	
-	
+
+	///< Translation hook for the user-facing loop messages below: CommonData is
+	///  deliberately Qt-free, so tr() is unavailable and the English source text
+	///  would ship untranslated (invisible to Weblate). The Desktop process
+	///  installs a QCoreApplication::translate-based translator at startup; the
+	///  Engine process never displays these strings and needs no hook (the
+	///  default, with no translator installed, is the identity).
+	static	void					setUserStringTranslator(std::function<std::string(const char *)> translator);
+	///< Runs `english` through the installed translator (or returns it unchanged).
+	static	std::string				userFacingString(const char * english);
+	///< The two user-facing loop messages, minted lazily on first use (so the
+	///  translator hook is already installed by then - static-init order would
+	///  otherwise translate them before the Desktop sets the hook up). The
+	///  identity comparisons against them compare the translator's output, which
+	///  is deterministic within one run/locale.
+	static	const std::string	&	computedDataSetLoopMessage();
+	static	const std::string	&	filterLoopMessage();
+
+
 public slots:
 			void					refresh();
 			DataSet				*	createDataSet();
