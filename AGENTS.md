@@ -36,7 +36,7 @@ xvfb-run build/Tests/JASPTest testSyncerStartStopFileSyncing  # single test by n
 ctest -R testDataImport --output-on-failure             # or via ctest
 ```
 
-Test names (use `-functions` on binary to list all). There are THIRTEEN test executables (the `qt_add_executable` targets in `Tests/CMakeLists.txt`) — verify against ALL of them:
+Test names (use `-functions` on binary to list all). There are FOURTEEN test executables (the `qt_add_executable` targets in `Tests/CMakeLists.txt`) — verify against ALL of them:
 - `JASPTest` — data import + syncer tests (slots in `Tests/testall.{h,cpp}`); also hosts the CLI sync-chain tests (`testCliSyncExportChain*`, `testCliSyncExportWaitsForAnalysesToSettle`), which construct a real `MainWindow` in backendless mode, without QML UI or R engines (set `JASP_TEST_BACKENDLESS=1` / see `_newMainWindowWithExitSpy` in Tests/testall.cpp)
 - `JASPTestEditing` — the data-editing regression suite (slots in `Tests/testediting.{h,cpp}`): drives a real `MainWindow` backendless (like `JASPTest`'s CLI tests) WITH the QML data view, and pins that every editing action becomes visible and survives undo/redo
 - `JASPTestParsedArgs` — command-line argument parsing (depends on `JASPDesktopLib`); PRO-only flags are exercised in both modes via `AppInfo::setProMode`, no PRO build required
@@ -46,6 +46,7 @@ Test names (use `-functions` on binary to list all). There are THIRTEEN test exe
 - `JASPTestEngineImages` — resizes a plot on an engine that never ran an analysis (as after loading a .jasp file) and checks the decoded axis title; needs jaspBase and jaspGraphs from the installed jaspDescriptives module (or `JASP_TEST_MODULE_LIB`) and skips without them
 - `JASPTestBatchResult`, `JASPTestBatchInputsModel` — batch-mode result handling and the File > Batch inputs model (GUI-less)
 - `JASPTestJsonDiff` — the JSON comparison helpers in `jsonutilities.h`; despite "GUI-less", it still needs `QT_QPA_PLATFORM=offscreen xvfb-run -a` on this box (QApplication aborts fatally in `createEventDispatcher` without a display, empty log)
+- `JASPTestSandbox` — sandbox-isolation invariants (20 slots, incl. live Linux escape tests); `QTEST_MAIN` → needs `xvfb-run` like the rest. It is in ctest (`testSandbox`) but NOT in the CI run lists yet
 
 Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails on its hardcoded golden-JSON comparison because trailing spaces are no longer trimmed; it fails on a clean checkout too. (Branch history: before the upstream rebase that brought in the trimming change, the two `testDataImport` CSV/TSV hardcoded-json failures long reported as pre-existing on this branch did not reproduce in a recent full run — 109 passed / 0 failed.)
 
@@ -54,7 +55,7 @@ Known-stale failure to NOT chase: `testDataImport` (CSV+TSV data-driven) fails o
 To build and run everything in one go (Linux; on macOS drop `xvfb-run`, `QT_QPA_PLATFORM=offscreen` suffices):
 
 ```bash
-cmake --build build --target JASPEngine JASPTest JASPTestEditing JASPTestParsedArgs JASPTestEngine JASPTestEngineImages JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext JASPTestBatchResult JASPTestBatchInputsModel JASPTestJsonDiff
+cmake --build build --target JASPEngine JASPTest JASPTestEditing JASPTestParsedArgs JASPTestEngine JASPTestEngineImages JASPTestDebugData JASPTestCsvPrev JASPTestDbMigration JASPQuickTest JASPTestColumnEncoderContext JASPTestBatchResult JASPTestBatchInputsModel JASPTestJsonDiff JASPTestSandbox
 xvfb-run build/Tests/JASPTest
 xvfb-run build/Tests/JASPTestEditing
 xvfb-run build/Tests/JASPTestParsedArgs
@@ -68,6 +69,7 @@ xvfb-run build/Tests/JASPTestColumnEncoderContext
 build/Tests/JASPTestBatchResult
 build/Tests/JASPTestBatchInputsModel
 xvfb-run build/Tests/JASPTestJsonDiff
+xvfb-run build/Tests/JASPTestSandbox
 ```
 
 Building the plain `all` target with `BUILD_TESTS=ON` also builds every test executable.
