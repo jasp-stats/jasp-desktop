@@ -655,6 +655,62 @@ private slots:
 	// Guards against under-invalidation in DataSet::runFilters(editedColumn)/Filter::columnUsed.
 	void	testRunFiltersColumnAware();
 
+	// Chained filters: a filter whose code reads another filter's mask ("F.logical") is a
+	// CONSUMER of that filter. Editing the input invalidates the consumer, the consumer's run
+	// is deferred until the input's reply lands (never computed against a pending mask), and
+	// the reply dispatches it.
+	void	testChainedFilterInvalidationAndGate();
+
+	// The same walk for the other consumer kinds: a computed column reading a filter's mask
+	// (targeted: an unrelated computed column must not be touched) and a computed dataset with
+	// the filter as its input.
+	void	testFilterConsumersInvalidatedAndGated();
+
+	// A reference cycle between filters must not storm: every member waits for every other
+	// (dispatch gate), the loop message explains why nothing runs, and breaking the circle
+	// clears it (and only it).
+	void	testChainedFilterLoopWarning();
+
+	// The loop detector's edges must be exactly the references that can stall the dispatch:
+	// a filter's chain reference to its OWN namespace is legal (column/Row self-chains ride
+	// the own slice; a mask self-chain fails loudly at run time), and a chain mentioned only
+	// in a comment is no reference at all (the engine strips comments before running). Both
+	// must not be reported as a loop.
+	void	testFilterLoopDetectorSelfReferences();
+
+	// Cross-dataset churn: a computed column / filter in another dataset referencing a column
+	// through a qualified chain must re-run when that column's data changes, and must NOT when
+	// an unrelated column changes.
+	void	testCrossDataSetColumnChurnPropagates();
+
+	// Closing a dataset unsticks the consumers that were deferred on its filters: their gate
+	// opens (the reference now dangles -> the run fails loudly) and whatever the gate held
+	// back dispatches, instead of stalling invalidated forever.
+	void	testDataSetRemovalUnsticksConsumers();
+
+	// The sticky results-changed flag must ignore the FIRST materialization (at file open the
+	// in-memory mask is empty, so everything "differs" from it): a reopen may not re-mark the
+	// consumer chains for a mask that is bit-identical to the stored one.
+	void	testStickyResultsChangedNotPoisonedByFirstLoad();
+
+	// A computed column's COMPUTE FILTER masks the slice its code evaluates over: the column
+	// is a consumer of that filter even for bare-name code (no chain the scan could see), is
+	// marked when the filter is invalidated, gated while it is pending, and dispatched by its
+	// reply.
+	void	testComputeFilterDependencyInvalidated();
+
+	// Renaming a referenced filter kills every consumer's chain; the rename walk invalidates
+	// them so the re-run surfaces the breakage loudly instead of leaving stale results.
+	void	testFilterRenameInvalidatesConsumers();
+
+	// The CSV importer's duplicate-name dedup: the old single-pass check left "A, A_2, A"
+	// as "A, A_2, A_2", and ragged-row growth collided with literal V<n> headers.
+	void	testCsvDuplicateColumnNamesAreDeduped();
+
+	// TempFiles::createSpecific's id-overload carries the same containment check as the
+	// (dir, filename) overload: a traversal name must be refused, a plain name must work.
+	void	testTempFilesSpecificContainment();
+
 	// Sync + export integration tests
 	void	testSyncerExportModifyReimport();
 	void	testSyncerExportModifyReimportChangesDetected();

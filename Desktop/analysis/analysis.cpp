@@ -30,6 +30,7 @@
 #include "tempfiles.h"
 #include "analysisform.h"
 #include "columnencoder.h"
+#include "workspace.h"
 #include "utilities/settings.h"
 #include "utilities/reporter.h"
 #include "gui/preferencesmodel.h"
@@ -1221,11 +1222,47 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 	//analysis re-ran on the other dataset's reply. This mirrors the request side in
 	//Analyses::sendFilterHandler, which sends the analysis' own filter's dataset id.
 	Filter * f = filter();
-	if(!f || !f->data() || f->data()->id() != dataSetId)
+	const bool ownFilterReply = f && f->data() && f->data()->id() == dataSetId && name == f->name();
+
+	Workspace * ws = Workspace::singleton();
+
+	//Besides the analyses BOUND to the filter, every analysis that merely READS it (qualified
+	//references in its options - stamped filterIds, any dataset) must re-run: the slice
+	//content the references deliver just changed. Only the named filter's own reply triggers
+	//this; a different filter's reply of the same dataset does not.
+	Filter * named = nullptr;
+	if(!ownFilterReply && ws)
+		if(DataSet * ds = ws->dataSetById(dataSetId))
+			named = ds->filter(fq(name));
+
+	if(!ownFilterReply && !named)
 		return;
 
-	if(name == f->name())
+	if(ownFilterReply)
+	{
 		run();
+		return;
+	}
+
+	//A referencing analysis only re-runs once every filter it reads has settled (the same
+	//guard checkForDependentAnalyses applies to columns): running on an intermediate reply
+	//would use partially fresh input, and the last referenced filter's reply re-runs it
+	//anyway. References exist only once the form attached - pending JSON is never read for
+	//behaviour.
+	std::set<int> referencedIds;
+	if(_analysisForm && _analysisForm->initialized())
+		_analysisForm->collectFilterIds(referencedIds);
+
+	if(!referencedIds.count(named->id()))
+		return;
+
+	if(ws)
+		for(const int filterId : referencedIds)
+			if(Filter * referenced = ws->filterByIdLive(filterId))
+				if(referenced->invalidated())
+					return;
+
+	run();
 }
 
 bool Analysis::shouldRun()

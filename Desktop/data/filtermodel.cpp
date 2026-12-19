@@ -57,39 +57,6 @@ void FilterModel::resetRFilter()
 }
 
 
-void FilterModel::processFilterResult(QString name)
-{
-	if(!filter()) 
-		return; //Cause there probably is no data anyway then
-	
-	if(filter()->nameQ() ==  name)
-	{
-		filter()->checkFilterResults();
-		return;
-	}
-	
-	Filter * f = DataSetPackage::pkg()->dataSet() ? DataSetPackage::pkg()->dataSet()->filter(fq(name)) : nullptr;
-	
-	if(f)
-		f->checkFilterResults();
-	
-}
-
-void FilterModel::onFilterChanged()
-{
-	if(filter())
-		setCurrentFilterId(filter()->id());
-}
-
-void FilterModel::computeColumnSucceeded(QString columnName, QString, bool dataChanged)
-{
-	if(!filter())
-		return;
-
-	if(dataChanged && filter()->columnUsed(columnName))
-		filter()->setInvalidated(true);
-}
-
 QVariantList FilterModel::dataSetTabList() const
 {
 	typedef QMap<QString, QVariant> localMap;

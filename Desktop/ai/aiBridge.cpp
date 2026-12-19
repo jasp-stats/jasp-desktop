@@ -16,6 +16,7 @@
 #include <QJsonArray>
 #include <QNetworkRequest>
 #include <QUrl>
+#include <QDesktopServices>
 #include <QDateTime>
 #include <QFile>
 #include <QTextStream>
@@ -97,6 +98,16 @@ AiBridge::~AiBridge()
 // =============================================================================
 // Configuration — reads PreferencesModel directly.
 // =============================================================================
+
+void AiBridge::openUrl(const QString &url)
+{
+	const QUrl parsed(url);
+
+	if(parsed.scheme() == "http" || parsed.scheme() == "https")
+		QDesktopServices::openUrl(parsed);
+	else
+		Log::log() << "AiBridge::openUrl: refusing to open non-web URL '" << url.toStdString() << "'" << std::endl;
+}
 
 QString AiBridge::endpoint() const
 {

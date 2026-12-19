@@ -360,6 +360,25 @@ FocusScope
 								function onRFilterChanged() { filterEdit.text = filterModel.filter.rFilter }
 							}
 
+							//Follow a SHOWN FILTER switch too: the Connections above retargets with
+							//filterModel.filter and the new filter's rFilterChanged does not fire on a
+							//swap, so after the first keystroke the editor kept showing the PREVIOUS
+							//filter's code - and applying it would have written it into the newly shown
+							//filter. Unlike an rFilter change of the same filter (the user's text wins
+							//while they type), a SWITCH is never the user editing: the resync runs even
+							//when the editor holds focus (programmatic switches via shortcut/RPC/undo
+							//do not move focus first). (The generated-filter box above keeps its live
+							//binding: it is read-only, so the binding never dies.)
+							Connections
+							{
+								target:					filterModel
+								function onFilterChanged()
+								{
+									if(filterModel.filter)
+										filterEdit.text = filterModel.filter.rFilter
+								}
+							}
+
 							property bool changedSinceLastApply: text !== filterModel.filter.rFilter
 
 							Keys.onReturnPressed:	(keyEvent) => {

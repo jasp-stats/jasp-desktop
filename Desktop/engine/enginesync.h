@@ -93,8 +93,6 @@ public slots:
 
 signals:
 	void		engineTerminated();
-	void		filterUpdated(int requestID);
-	void		filterErrorTextChanged(			const QString & error);
 
 	void		moduleInstallationSucceeded(	const QString & moduleName);
 	void		moduleInstallationFailed(		const QString & moduleName, const QString & errorMessage);

@@ -36,6 +36,8 @@ public:
 	enum class Compatibility { NotCompatible, Limited, Compatible };
 
 	static const Version minJaspVersion;
+	///< The upper bound of the intermediate-version window (see the too-old message): kept next to minJaspVersion so the two bounds move together.
+	static const Version lastIntermediateJaspVersion;
 
 	static void loadDataSet(const std::string &path, std::function<void(int)> progressCallback);
 	static Compatibility isCompatible(const std::string &path);
@@ -46,7 +48,6 @@ private:
 
 	static Compatibility isCompatible();
 
-	static const Version maxSupportedJaspArchiveVersion;
 };
 
 #endif // JASPIMPORTER_H

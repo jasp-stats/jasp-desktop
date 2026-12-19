@@ -229,9 +229,7 @@ public slots:
 
 signals:
 	void		installLogChanged();
-	void		loadLogChanged();
 	void		statusChanged();
-	void		requiredPackagesChanged();
 	void		readyForUseChanged();
 	void		loadedChanged(		bool loaded);
 	void		installedChanged(	bool installed);

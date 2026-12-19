@@ -140,10 +140,8 @@ public slots:
 	void					toggleRSyntax();
 
 signals:
-	void					formChanged(				AnalysisBase	*	analysis);
 	void					formCompletedSignal();
 	void					refreshTableViewModels();
-	void					errorMessagesItemChanged();
 	void					languageChanged();
 	void					needsRefreshChanged();
 	void					hasVolatileNotesChanged();
@@ -365,7 +363,9 @@ private:
 	QStringList										_formErrors,
 													_formWarnings;
 	QQmlComponent*									_controlErrorMessageComponent	= nullptr;
-	QList<QQuickItem*>								_controlErrorMessageCache;
+	///< QPointer: the items are QML-created (JS ownership by default) and can be destroyed
+	///  with their parent item at any time; raw pointers here would dangle on use.
+	QList<QPointer<QQuickItem>>						_controlErrorMessageCache;
 	bool											_runOnChange					= true,
 													_formCompleted					= false,
 													_hasVolatileNotes				= false,

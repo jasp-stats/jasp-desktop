@@ -301,14 +301,9 @@ private:
 signals:
 	void saveJaspFile();
 	void editImageCancelled(		int			id, QString name);
-	void updateAnalysesUserData(	QString		userData);
-	void runButtonTextChanged(		QString		runButtonText);
-	void runButtonEnabledChanged(	bool		runButtonEnabled);
 	void progressBarVisibleChanged(	bool		progressBarVisible);
 	void progressBarProgressChanged(int			progressBarProgress);
 	void progressBarStatusChanged(	QString		progressBarStatus);
-	void dataPanelVisibleChanged(	bool		dataPanelVisible);
-	void analysesVisibleChanged(	bool		analysesVisible);
 	void windowTitleChanged();
 	void screenPPIChanged(			int			screenPPI);
 	void dataAvailableChanged(		bool		dataAvailable);
@@ -452,6 +447,7 @@ private:
 	{
 		std::string	status;	// "running", "complete", "error"
 		std::string	error;
+		time_t		started	= 0;	//when the load was dispatched: a job whose FileEvent never completes would otherwise wedge "running" forever and block every later data_load
 	};
 	std::unordered_map<int, RpcLoadJob>	_rpcJobs;
 	int									_nextRpcJobId = 1;

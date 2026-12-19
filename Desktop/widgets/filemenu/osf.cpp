@@ -25,8 +25,50 @@
 #include "utilities/settings.h"
 #include "qutils.h"
 #include "utilities/messageforwarder.h"
+#include "auth/secretvault.h"
 #include "osf/onlineusernodeosf.h"
 #include "filemenu.h"
+
+namespace {
+
+/// The vault slot of the remembered OSF password: one stable key, overwritten
+/// when the password changes and cleared whenever the password is forgotten.
+QString osfPasswordVaultKey()
+{
+	return SecretVault::key({ QStringLiteral("OSF") }, QStringLiteral("password"));
+}
+
+/// The remembered OSF password, with a one-time lazy migration out of the
+/// legacy store: vault first, else decrypt the legacy value (obfuscated
+/// QSettings, SimpleCrypt with a key shipped in the repo) and copy it into the
+/// vault. The legacy value is deliberately *not* removed after a successful
+/// copy: OnlineDataManager still reads and re-seeds it for the reconnect path
+/// (OSFFileSystem::attemptToConnect goes through OnlineDataManager::getPassword),
+/// so removing it here would only break auto-reconnect for one session and be
+/// undone by the next login. Its removal belongs to the OnlineDataManager
+/// migration, which must precede any cleanup of the OSF_PASSWORD setting.
+QString loadRememberedOsfPassword(const QString &legacyEncrypted, bool rememberMe)
+{
+	const QString vaultKey = osfPasswordVaultKey();
+
+	const QByteArray stored = SecretVault::read(vaultKey);
+	if (!stored.isEmpty())
+		return QString::fromUtf8(stored);
+
+	const QString legacyPlain = decrypt(legacyEncrypted);
+
+	//Migrate into the vault only when the user actually asked to be remembered. Without
+	//this gate the chain "remember-me OFF + manual login (ODM::savePassword re-seeds the
+	//legacy key unconditionally) + one unclean exit (legacy survives) + next start
+	//migrates -> every clean exit wipes legacy but never the vault" would persist the
+	//password in the keychain indefinitely against the user's explicit choice.
+	if (!legacyPlain.isEmpty() && rememberMe)
+		SecretVault::write(vaultKey, legacyPlain.toUtf8(), SecretVault::Degrade::ToEncryptedSettings);
+
+	return legacyPlain;
+}
+
+} // namespace
 
 OSF::OSF(FileMenu *parent): FileMenuObject(parent)
 {
@@ -52,7 +94,7 @@ OSF::OSF(FileMenu *parent): FileMenuObject(parent)
 
 	_mRememberMe	= Settings::value(Settings::OSF_REMEMBER_ME).toBool();
 	_mUserName		= Settings::value(Settings::OSF_USERNAME).toString();
-	_mPassword		= decrypt(Settings::value(Settings::OSF_PASSWORD).toString());
+	_mPassword		= loadRememberedOsfPassword(Settings::value(Settings::OSF_PASSWORD).toString(), _mRememberMe);
 
 	setShowfiledialog(false);
 	setProcessing(false);
@@ -122,13 +164,21 @@ void OSF::setRememberme(const bool rememberme)
 	{
 		Settings::remove(Settings::OSF_USERNAME);
 		Settings::remove(Settings::OSF_PASSWORD);
+		SecretVault::remove(osfPasswordVaultKey());
 	}
 	else
 	{
 		Settings::setValue(Settings::OSF_USERNAME, _mUserName);
-		//Save password encrypted in settings
-		Settings::setValue(Settings::OSF_PASSWORD, encrypt(_mPassword));
-		Settings::setValue(Settings::OSF_ENCRYPTION, SimpleCryptEncryption);
+		SecretVault::write(osfPasswordVaultKey(), _mPassword.toUtf8(), SecretVault::Degrade::ToEncryptedSettings);
+		//OnlineDataManager::getPassword (OSFFileSystem::attemptToConnect) still reads the
+		//LEGACY key for auto-reconnect and refuses to connect when it is empty: keep
+		//seeding it until onlinedatamanager.cpp is migrated to the vault. Writing only
+		//the vault here would silently break reconnect after an off->on toggle.
+		if(!_mPassword.isEmpty())
+		{
+			Settings::setValue(Settings::OSF_PASSWORD, encrypt(_mPassword));
+			Settings::setValue(Settings::OSF_ENCRYPTION, SimpleCryptEncryption);
+		}
 	}
 
 	Settings::sync();
@@ -161,12 +211,14 @@ void OSF::setPassword(const QString &password)
 
 	if (_mRememberMe)
 	{
-		//Save password encrypted in settings
-		Settings::setValue(Settings::OSF_PASSWORD, encrypt(password));
-		Settings::setValue(Settings::OSF_ENCRYPTION, SimpleCryptEncryption);
+		//The remembered password goes to the platform credential store.
+		SecretVault::write(osfPasswordVaultKey(), password.toUtf8(), SecretVault::Degrade::ToEncryptedSettings);
 	}
 	else
+	{
 		Settings::remove(Settings::OSF_PASSWORD);
+		SecretVault::remove(osfPasswordVaultKey());
+	}
 
 	Settings::sync();
 
@@ -404,7 +456,8 @@ void OSF::closeFileDialog()
 
 void OSF::newLoginRequired()
 {
-	_osfFileSystem->clearAuthentication();
+	_osfFileSystem->clearAuthentication();		//drops the remembered password from the legacy store (OnlineDataManager::removePassword)
+	SecretVault::remove(osfPasswordVaultKey());	//the stored password just expired: forget it, exactly like the legacy store does
 	_osfFileSystem->refresh();
 	_osfBreadCrumbsListModel->indexChanged(0);
 	setLoggedin(false);
@@ -418,6 +471,7 @@ void OSF::handleAuthenticationResult(bool success)
 	if(!success)
 	{
 		_odm->removePassword(OnlineDataManager::OSF);
+		SecretVault::remove(osfPasswordVaultKey());	//the remembered password just failed to authenticate: forget it (removePassword only clears the legacy store)
 		Settings::sync();
 	}
 
@@ -433,7 +487,8 @@ void OSF::resetOSFListModel()
 // public slots
 void OSF::logoutClicked()
 {
-	_osfFileSystem->clearAuthentication();
+	_osfFileSystem->clearAuthentication();		//drops the remembered password from the legacy store (OnlineDataManager::removePassword)
+	SecretVault::remove(osfPasswordVaultKey());	//logging out forgets the password, so the vault keeps no copy either
 	_osfFileSystem->refresh();
 	_osfBreadCrumbsListModel->indexChanged(0);
 

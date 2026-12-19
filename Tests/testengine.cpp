@@ -1,6 +1,7 @@
 #include "dirs.h"
 #include "qutils.h"
 #include "testengine.h"
+#include <QThread>
 #include <QSignalSpy>
 #include <QElapsedTimer>
 #include "testinfo.h"
@@ -293,6 +294,10 @@ void TestEngine::testComputedDataSet()
 
 	//The dispatch goes through this connection (normally set up by MainWindow), replicate it here.
 	connect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet, Qt::QueuedConnection);
+	//...and the filter dispatch too: a compute invalidates the computed dataset's own default
+	//filter (its rows changed, runFilters), and the dispatch gate holds downstream computes
+	//until that filter's fresh mask has landed - exactly like production.
+	connect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName, Qt::QueuedConnection);
 
 	QSignalSpy spy(_engineRep, SIGNAL(computeDataSetSucceeded(int, const QString &, bool)));
 
@@ -335,6 +340,21 @@ void TestEngine::testComputedDataSet()
 	QVERIFY2(computed->column("x"),		"Computed dataset should have the produced column x");
 	QVERIFY2(computed->column("y"),		"Computed dataset should have the produced column y");
 	QVERIFY2(computed->rowCount() == _data->rowCount(),	"Computed dataset should have the same number of rows as its input");
+
+	//The compute changed the dataset's rows, so its default filter re-runs (runFilters); the
+	//dispatch gate holds the downstream compute until that fresh mask has landed. The first
+	//dbLoad of the INPUT dataset's own filter can also funnel its stored invalidated flag
+	//through the walk (which re-marks this dataset as its consumer) - so wait for the whole
+	//dataset+filter pair to settle before asserting the gate state.
+	QElapsedTimer	filterWait;
+	filterWait.start();
+	while((computed->invalidated() || computed->defaultFilter()->invalidated()) && filterWait.elapsed() < 30000)
+	{
+		QCoreApplication::processEvents();
+		QThread::msleep(10);	//do not spin a core on loaded machines; the bound is generous anyway
+	}
+	QVERIFY2(!computed->invalidated(),					"the computed dataset never settled after its compute");
+	QVERIFY2(!computed->defaultFilter()->invalidated(), "the computed dataset's own default filter never re-ran after the compute");
 
 	//A second computed dataset that uses the first one as its input must wait for it to be valid,
 	//then cascade.
@@ -390,6 +410,7 @@ void TestEngine::testComputedDataSet()
 	QCOMPARE(spy.count(), 0);
 
 	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
+	disconnect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName);
 }
 
 void TestEngine::testComputedDataSetRecipes()
@@ -402,6 +423,10 @@ void TestEngine::testComputedDataSetRecipes()
 
 	_engines->startStoppedEngine(_engineRep);
 	connect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet, Qt::QueuedConnection);
+	//...and the filter dispatch: a finished compute invalidates the computed dataset's own
+	//default filter (its rows changed), and the dispatch gate holds the next compute in the
+	//chain until that filter's fresh mask has landed - exactly like production.
+	connect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName, Qt::QueuedConnection);
 
 	QSignalSpy spy(_engineRep, SIGNAL(computeDataSetSucceeded(int, const QString &, bool)));
 	QVERIFY2(spy.isValid(), "Spy is broken!");
@@ -622,6 +647,7 @@ void TestEngine::testComputedDataSetRecipes()
 	QVERIFY2(longTyped->rowCount() == 2 * wide->rowCount(), "The typed reshape stacks the same two levels");
 
 	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
+	disconnect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName);
 }
 
 void TestEngine::testBatchAnalysis()

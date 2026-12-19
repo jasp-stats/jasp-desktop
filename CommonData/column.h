@@ -307,7 +307,9 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			void					findDependencies();
 			void					setDependsOn(const stringset & columns);
 			bool					dependsOn(const std::string & columnName, bool refresh = true);
-			bool					iShouldBeSentAgain();
+			///< `ignoreFilterId`: a filter being removed right now (Workspace::onFilterRemoved)
+			///  stops counting as a pending input for this one check.
+			bool					iShouldBeSentAgain(int ignoreFilterId = -1);
 			bool					isComputedByAnalysis(size_t analysisID);
 
 			void					checkForLoopInDependencies(std::string code);

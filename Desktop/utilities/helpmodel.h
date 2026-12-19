@@ -48,7 +48,6 @@ public slots:
 	bool	pageExists(QString pagePath);
 
 signals:
-	void	renderCode(QString javascript);
 	void	visibleChanged(bool visible);
 	void	pagePathChanged(QString pagePath);
 	void	runJavaScriptSignal(QString helpJS);

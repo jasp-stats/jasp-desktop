@@ -238,6 +238,20 @@ void TempFiles::createSpecific(const string &name, int id, string &root, string 
 	if (!std::filesystem::exists(path, error) || error)
 		 std::filesystem::create_directories(path, error);
 
+	//Containment check, mirroring the (dir, filename) overload above: `name` reaches here
+	//from rbridge_requestSpecificFileName, i.e. R-side module code, and a crafted name
+	//("resources/../../../...") would otherwise escape the session directory. The engine
+	//is sandboxed, but a write primitive pointing outside the session dir should not
+	//depend on the sandbox holding.
+	const std::filesystem::path target		= std::filesystem::weakly_canonical(path / name, error);
+	const std::filesystem::path sessionRoot	= std::filesystem::weakly_canonical(std::filesystem::path(_sessionDirName), error);
+	const std::string			sessionStr	= sessionRoot.string();
+
+	if(	error
+	||	target.string() != sessionStr
+	&&	target.string().rfind(sessionStr + "/", 0) != 0)
+		throw std::runtime_error("Refusing to write outside the session directory: '" + relativePath + "/" + name + "'");
+
 	relativePath += "/" + name;
 }
 

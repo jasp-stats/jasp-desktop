@@ -243,6 +243,14 @@ void DataSet::removeFilter(Filter *f)
 
 	const int removedId = f->id();
 
+	//Before anything is torn down: the consumers of this filter (chained filters, computed
+	//columns, computed datasets) are gated on it, and only while it is still in the workspace
+	//can the reference scan see who they are. Workspace::onFilterRemoved dispatches whatever
+	//the gate held back on it - a dangling reference then fails loudly at run time instead of
+	//stalling the consumer invalidated forever.
+	if(_workspace)
+		_workspace->onFilterRemoved(f, true);	//the input-clearing loop below runs right after
+
 	f->dbDelete();
 
 	//Computed datasets that used this filter as their input would otherwise keep a dangling
@@ -489,7 +497,7 @@ void DataSet::insertColumns(size_t index, size_t count,	bool alterDataSetTable)
 
 	assert(_dataSetId > 0);
 
-	beginInsertColumns(QModelIndex(), index, index + count);
+	beginInsertColumns(QModelIndex(), index, index + count - 1);	//Qt: last = first + count - 1
 	
 	intvec colIds = db().columnsInsert(_dataSetId, count, index, "", columnType::unknown, alterDataSetTable);
 	
@@ -943,7 +951,10 @@ void DataSet::setColumnCount(size_t colCount)
 		insertColumns(curCount, colCount-curCount, !alterTableAfterwards);
 
 	else if(colCount < curCount)
-		for(size_t i=curCount-1; i>=colCount; i--)
+		//size_t loop guard: with colCount == 0 the old `i >= colCount` wrapped at i==0
+		//(SIZE_MAX) and removed a wild column - a deterministic crash on an R-delivered
+		//empty data.frame reusing a populated dataset.
+		for(size_t i = curCount; i-- > colCount;)
 			removeColumn(i);
 	
 
@@ -1097,6 +1108,12 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 				newShownFilter = keepUs.empty() ? _defaultFilter : keepUs[std::min(indexWas, keepUs.size() - 1)];
 			}
 
+			//Before the pruned filters leave the workspace: unstick their consumers (their
+			//dispatch gate held back on them), exactly like removeFilter does.
+			if(_workspace)
+				for(Filter * f : destroyUs)
+					_workspace->onFilterRemoved(f);
+
 			_filters = keepUs;
 
 			if(newShownFilter)
@@ -1181,7 +1198,7 @@ bool DataSet::dependsOnDataSet(DataSet * other) const
 	return false;
 }
 
-bool DataSet::iShouldBeSentAgain()
+bool DataSet::iShouldBeSentAgain(int ignoreFilterId)
 {
 	if(!invalidated())
 		return false;
@@ -1193,6 +1210,18 @@ bool DataSet::iShouldBeSentAgain()
 	for(DataSet * input : _workspace->computedDataSetInputDataSets(this))
 		if(input->isComputed() && input->invalidated())
 			return false;
+
+	//Same gate for the filters this dataset reads (its input filter, or a filter referenced
+	//through qualified chains in its code): a compute against a pending mask would bake the
+	//stale mask into the dataset. The filter's reply re-dispatches the gated dataset
+	//(Workspace::propagateFilterValidation), exactly like a pending input dataset does.
+	//`ignoreFilterId` is a filter being removed right now: it stops counting as pending.
+	if(_workspace)
+		for(const int filterId : allInputFilterIds())
+			if(filterId != ignoreFilterId)
+				if(Filter * input = _workspace->filterByIdLive(filterId))
+					if(input->invalidated())
+						return false;
 
 	return true;
 }
@@ -1738,7 +1767,9 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 			return QVariant(section + 1);
 			
 		case int(dataPkgRoles::filter):
-			return !(section >= 0 && shownFilter()->filtered().size() > 0) || shownFilter()->filtered()[section];
+			//The mask can lag the row count (rows added before the filter reply lands): a
+			//section beyond the stored mask counts as accepted, like everywhere else.
+			return section < 0 || section >= int(shownFilter()->filtered().size()) || shownFilter()->filtered()[section];
 		}
 	else
 	{
@@ -1878,9 +1909,11 @@ bool DataSet::insertRows(int row, int count, const QModelIndex &)
 
 bool DataSet::removeRows(int row, int count, const QModelIndex &)
 {
-	if(row == -1)
+	//Out-of-range arguments would erase past the column vectors and announce a removal
+	//range outside the model: clamp here, like RemoveColumnsCommand::redo does.
+	if(row < 0 || count <= 0 || size_t(row + count) > rowCount())
 		return false;
-	
+
 	emit manualEditMade();
 	
 	beginRemoveRows(QModelIndex(), row, row + count - 1);
@@ -1966,7 +1999,7 @@ bool DataSet::insertColumns(int column, int count, const QModelIndex &)
 
 bool DataSet::removeColumns(int column, int count, const QModelIndex &)
 {
-	if(column == -1)
+	if(column < 0 || count <= 0 || size_t(column + count) > columnCount())
 		return false;
 
 	emit manualEditMade();
@@ -2083,11 +2116,41 @@ void DataSet::handleDataSetChanged( int						dataSetID,
 		missingColumns.size()		||
 		changeNameColumns.size()	||
 		rowCountChanged				||
-		hasNewColumns				
+		hasNewColumns
 	)
+	{
 		checkForDependentDatasetsToBeSent();
 
-	
+		//Cross-dataset churn: computed columns and filters in OTHER datasets reading this
+		//dataset's columns through qualified chains are stale now (a rename/removal even
+		//breaks their reference, which then fails loudly on the run). A row-count change
+		//touches every column, so the whole dataset counts as churned then.
+		if(_workspace)
+		{
+			stringset churned;
+
+			if(rowCountChanged)
+			{
+				for(Column * col : _columns)
+					if(!col->name().empty())
+						churned.insert(col->name());
+			}
+			else
+			{
+				for(const QString & changed : changedColumns)
+					churned.insert(fq(changed));
+
+				for(const QString & missing : missingColumns)
+					churned.insert(fq(missing));
+
+				for(auto it = changeNameColumns.begin(); it != changeNameColumns.end(); ++it)
+					churned.insert(fq(it.key()));
+			}
+
+			_workspace->propagateColumnChurnToOtherDataSets(this, churned);
+		}
+	}
+
 }
 
 
@@ -2472,21 +2535,6 @@ Column * DataSet::createComputedColumn(const std::string & name, columnType type
 	refresh();
 
 	return newComputedColumn;
-}
-
-
-void DataSet::invalidateAllComputedColumns()
-{
-	for(Column * col : computedColumns())
-		if(	col->codeType() != computedColumnType::analysis	&& col->codeType() != computedColumnType::analysisNotComputed)
-			col->invalidate();
-	
-	for(Column * col : computedColumns())
-		if(	col->codeType() != computedColumnType::analysis				&&
-			col->codeType() != computedColumnType::analysisNotComputed	&&
-			col->iShouldBeSentAgain()
-		)
-			col->tryAndRunComputedColumn();
 }
 
 

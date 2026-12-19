@@ -462,7 +462,11 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 
 		element.focus();
 
-		element.on("focus", "paste", function (event) {
+		//Plain-text paste interception: must be a DIRECT "paste" handler. The 3-arg
+		//.on("focus", "paste", ...) form binds a delegated handler with SELECTOR "paste"
+		//(matches nothing), so the interception never fired and rich clipboard HTML landed
+		//in this contenteditable title unsanitized (PR #5051's fix had regressed).
+		element.on("paste", function (event) {
 			var pastedData = event.originalEvent.clipboardData.getData('text/plain');
 			this.innerHTML = pastedData;
 			event.preventDefault();

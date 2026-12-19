@@ -12018,6 +12018,568 @@ void TestAll::testRunFiltersColumnAware()
 	QVERIFY2(!f->invalidated(),		"editing a label-filtered column must not invalidate a named filter that does not use it");
 }
 
+void TestAll::testChainedFilterInvalidationAndGate()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("chainA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+
+	Filter * b = ds->createFilter("chainB", true);
+	QVERIFY(b);
+	//B reads A's mask through the unique-filter-name chain of the extended bare-name grammar
+	b->setRFilter("chainA.logical & contGamma > 0");
+
+	QVERIFY2(ws->referencedFilterIdsForFilter(b).count(a->id()) == 1, "the scan must see B's reference to A's mask");
+
+	//Fresh start (each validation runs the validation walk; nothing is pending afterwards)
+	a->setInvalidated(false);
+	b->setInvalidated(false);
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	const auto runsFor = [&runSpy](const QString & filterName)
+	{
+		int runs = 0;
+		for(const QVariantList & args : runSpy)
+			if(args.size() > 1 && args[1].toString() == filterName)
+				runs++;
+		return runs;
+	};
+
+	//T1: editing A invalidates A and its consumer B. A's own request goes out at once (its
+	//inputs are data columns, always settled); B's request is DEFERRED - it must not compute
+	//against A's pending mask.
+	a->setRFilter("contNormal > 1");
+
+	QVERIFY(a->invalidated());
+	QVERIFY(b->invalidated());
+	QCOMPARE(runsFor("chainA"), 1);
+	QCOMPARE(runsFor("chainB"), 0);
+
+	//T2: A's reply is consumed -> B's deferred request is dispatched. B stays invalidated
+	//(only its own reply clears that); the dispatch is not a reply.
+	runSpy.clear();
+	a->setInvalidated(false);
+
+	QVERIFY(!a->invalidated());
+	QCOMPARE(runsFor("chainB"), 1);
+	QVERIFY(b->invalidated());
+
+	//B's reply arrives: B validates, nothing else pending.
+	b->setInvalidated(false);
+	QVERIFY(!b->invalidated());
+
+	//T3: A's mask actually changes while B is fresh -> B must be re-marked and re-dispatched.
+	//The engine-side change is simulated the way production sees it: the mask was already
+	//MATERIALIZED in memory (every filter loads at open before any engine write lands), then
+	//different values arrive in the db and the load that notices them sets the sticky flag.
+	QVERIFY(a->dbLoadResultAndError());	//first materialization: not a change (see the sticky test)
+	QVERIFY(!a->consumeResultsChanged());
+
+	boolvec changedMask(ds->rowCount(), false);
+	changedMask[0] = true;
+	a->db().filterWrite(a->id(), changedMask);
+	QVERIFY(a->dbLoadResultAndError());
+
+	runSpy.clear();
+	a->setInvalidated(false);
+
+	//The re-marking queues B through its own invalidation walk, and the validation walk's
+	//dispatch loop re-emits it; downstream EngineSync collapses the two into one queued
+	//request, so exactly two emissions (not a storm) is the pinned shape here.
+	QVERIFY(b->invalidated());
+	QCOMPARE(runsFor("chainB"), 2);
+}
+
+void TestAll::testFilterConsumersInvalidatedAndGated()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("chainA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+	a->setInvalidated(false);
+
+	//Two computed columns: one reads A's mask as data, one does not. Only the reader may ever
+	//be touched by A's changes (the targeted walk, not the old blunt invalidate-everything).
+	Column * reader = ds->createComputedColumn("maskReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(reader);
+	reader->setRCode("sum(chainA.logical)");
+
+	Column * bystander = ds->createComputedColumn("maskBystander", columnType::scale, computedColumnType::rCode);
+	QVERIFY(bystander);
+	bystander->setRCode("contGamma * 2");
+
+	//A computed dataset with A as its input filter: its whole slice depends on A's mask.
+	CSVImporter importer;
+	DataSet * comp = ws->createDataSet();
+	QVERIFY(comp);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), comp, [](int){});
+	comp->setDataSetType(computedDataSetType::rCode);
+	QVERIFY(comp->setDefaultInputFilterId(a->id()));
+	comp->setRCode("data.frame(x = 1)");
+
+	//setRCode leaves its own column/dataset invalidated (and tries a first dispatch): reset
+	//everything to a fresh start before the actual assertions.
+	reader->validate();
+	bystander->validate();
+	comp->validate();
+
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+	QSignalSpy dsSpy(ws, &Workspace::runComputedDataSet);
+
+	//T1: invalidating A marks exactly its consumers, and gates their dispatch.
+	a->setInvalidated(true);
+
+	QVERIFY(reader->invalidated());
+	QVERIFY(!bystander->invalidated());
+	QVERIFY(comp->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+	QCOMPARE(dsSpy.count(), 0);
+
+	//T2: A's reply dispatches the gated consumers, and only them.
+	a->setInvalidated(false);
+
+	QCOMPARE(colSpy.count(), 1);
+	QCOMPARE(dsSpy.count(), 1);
+}
+
+void TestAll::testChainedFilterLoopWarning()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("loopA", true);
+	Filter * b = ds->createFilter("loopB", true);
+	QVERIFY(a && b);
+	a->setRFilter("contNormal > 0");
+	b->setRFilter("contGamma > 0");
+	a->setInvalidated(false);
+	b->setInvalidated(false);
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	//Close the circle: each reads the other's mask. A's request goes out (it was still settled
+	//when its code gained the reference); B's is deferred (A pending), and the cycle closes.
+	a->setRFilter("loopB.logical & contNormal > 0");
+	b->setRFilter("loopA.logical & contGamma > 0");
+
+	QVERIFY(a->invalidated());
+	QVERIFY(b->invalidated());
+	QCOMPARE(runSpy.count(), 1);
+
+	//Both members carry the same loop message: nothing dispatches in a cycle (every member
+	//waits for every other), and the user gets told why instead of a silent stall.
+	QVERIFY(!a->errorMsg().empty());
+	QVERIFY(a->errorMsg() == b->errorMsg());
+
+	//A's (pre-cycle) request completes: its reply opens B's gate exactly once - the one-shot
+	//unwinding - and B's reply would not re-queue A (validated). No storm.
+	runSpy.clear();
+	a->setInvalidated(false);
+	QCOMPARE(runSpy.count(), 1);
+
+	//The message stays while the circle exists...
+	QVERIFY(!a->errorMsg().empty());
+	QVERIFY(!b->errorMsg().empty());
+
+	//...and breaking the circle clears it (and only it) and lets both run again.
+	b->setRFilter("contGamma > 0");
+	QVERIFY(a->errorMsg().empty());
+	QVERIFY(b->errorMsg().empty());
+
+	//Two INDEPENDENT cycles: the detector accumulates every cycle's members instead of
+	//stopping at the first - both pairs must be reported (and frozen).
+	Filter * c2 = ds->createFilter("loopC", true);
+	Filter * d2 = ds->createFilter("loopD", true);
+	QVERIFY(c2 && d2);
+	c2->setRFilter("contBinom > 0");
+	d2->setRFilter("contExpon > 0");
+	c2->setInvalidated(false);
+	d2->setInvalidated(false);
+
+	c2->setRFilter("loopD.logical & contBinom > 0");
+	d2->setRFilter("loopC.logical & contExpon > 0");
+
+	QVERIFY(!c2->errorMsg().empty());
+	QVERIFY2(c2->errorMsg() == d2->errorMsg(), "both independent cycles must be detected");
+}
+
+void TestAll::testFilterLoopDetectorSelfReferences()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	//Clean title: the chains below must be written exactly as the catalog emits them.
+	ds->setTitle("LoopDS");
+
+	Filter * a = ds->createFilter("selfRefA", true);
+	QVERIFY(a);
+
+	//A chain reference to the filter's OWN namespace is legal, not a cycle edge: a column or
+	//"Row" self-chain rides the filter's own slice at run time, and a mask self-chain fails
+	//loudly there - neither can stall the dispatch (the gate skips them, too).
+	a->setRFilter(fq(ds->title() + ".selfRefA.contNormal > 0"));
+	a->setInvalidated(false);
+	QVERIFY2(a->errorMsg().empty(), "a self-referencing column chain must not be reported as a loop");
+
+	//The context short form of the own dataset resolves through the filter itself: same class.
+	a->setRFilter(fq(ds->title() + ".contGamma < 9"));
+	a->setInvalidated(false);
+	QVERIFY2(a->errorMsg().empty(), "the own-dataset short form resolves through the filter itself and is not a loop");
+
+	//Comments are stripped before the run: a chain mentioned only in a comment is no
+	//reference at all and must not become a phantom edge (the dispatch sidecar scans the
+	//same text, so the scan and the run must agree).
+	Filter * b = ds->createFilter("commentB", true);
+	QVERIFY(b);
+	b->setRFilter("contNormal > 0 # see selfRefA.logical here");
+	QVERIFY2(ws->referencedFilterIdsForFilter(b).empty(), "the scan must not see references inside comments");
+
+	//Now the situation in which the detector actually runs: a chained consumer is FRESH
+	//(so the walk marks it deferred and sees the stuckness) behind A. Even then A's
+	//self-references must not be reported as a loop.
+	Filter * c = ds->createFilter("selfRefC", true);
+	QVERIFY(c);
+	c->setRFilter("selfRefA.logical & contNormal > 0");
+	QVERIFY2(ws->referencedFilterIdsForFilter(c).count(a->id()) == 1, "a real mask chain must still resolve");
+
+	c->setInvalidated(false);
+	a->setInvalidated(true);
+	QVERIFY(c->invalidated());
+	QVERIFY2(a->errorMsg().empty(), "a self-reference in the input filter must not be reported as a loop");
+	QVERIFY2(c->errorMsg().empty(), "a consumer of a self-referencing filter must not be reported as a loop");
+}
+
+void TestAll::testCrossDataSetColumnChurnPropagates()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * alpha = _pkg->dataSet();
+	QVERIFY(ws && alpha);
+
+	//Beta: another dataset whose computed column and filter read ALPHA's columns through
+	//qualified chains (DS.Col short form via Alpha's default filter).
+	CSVImporter importer;
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+
+	//Explicit titles (the default is "DataSet <id>"): the chains below must be written
+	//exactly as the catalog emits them, and a clean title keeps that readable.
+	alpha->setTitle("Alpha");
+	beta->setTitle("Beta");
+
+	const QString alphaTitle = alpha->title();
+
+	Column * reader = beta->createComputedColumn("crossReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(reader);
+	reader->setRCode(fq("mean(" + alphaTitle + ".contNormal)"));
+
+	Filter * crossFiltered = beta->createFilter("crossFiltered", true);
+	QVERIFY(crossFiltered);
+	crossFiltered->setRFilter(fq(alphaTitle + ".contGamma > 0"));
+
+	Column * bystander = beta->createComputedColumn("crossBystander", columnType::scale, computedColumnType::rCode);
+	QVERIFY(bystander);
+	bystander->setRCode("contBinom * 3");
+
+	reader->setInvalidated(false);
+	crossFiltered->setInvalidated(false);
+	bystander->setInvalidated(false);
+
+	//A data change in Alpha's referenced column: the cross-dataset consumer reading exactly
+	//that column re-runs; the one reading a different column of Alpha does not (column-level
+	//targeting, not dataset-level).
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "contNormal" }, {}, {}, false, false);
+
+	QVERIFY(reader->invalidated());
+	QVERIFY(!crossFiltered->invalidated());
+	QVERIFY(!bystander->invalidated());
+	QCOMPARE(colSpy.count(), 1);
+
+	//Same churn on the column the filter reads: the filter re-runs, the reader is fresh and
+	//stays untouched.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "contGamma" }, {}, {}, false, false);
+
+	QVERIFY(!reader->invalidated());
+	QVERIFY(crossFiltered->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+
+	//Same churn on a column nobody references: nothing reacts.
+	crossFiltered->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "debString" }, {}, {}, false, false);
+
+	QVERIFY(!reader->invalidated());
+	QVERIFY(!crossFiltered->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+
+	//Churn arriving through computedColumnSucceeded (a computed column's fresh values) is a
+	//data change for the cross-dataset consumers too.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	ws->computedColumnSucceeded(alpha->id(), "contNormal", QString(), true);
+
+	QVERIFY2(reader->invalidated(), "a computed column's fresh values must invalidate the cross-dataset reader");
+	QCOMPARE(colSpy.count(), 1);
+
+	//A RENAME: the reference scan can no longer see the (now dead) chain, so the textual
+	//fallback catches it - the consumer is invalidated and its re-run fails loudly on the
+	//broken reference (the rcode doctrine), instead of silently keeping stale values.
+	//Column::setName announces the churn itself.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	Column * renamed = alpha->column("contNormal");
+	QVERIFY(renamed);
+	renamed->setNameManually("contNormal2");	//the UI rename path: announces the churn itself
+
+	QVERIFY2(reader->invalidated(), "a rename of a referenced column must invalidate the cross-dataset reader");
+
+	//A REMOVAL: same fallback, same reasoning.
+	reader->setInvalidated(false);
+	crossFiltered->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), {}, QStringList{ "contGamma" }, {}, false, false);
+
+	QVERIFY2(crossFiltered->invalidated(), "a removal of a referenced column must invalidate the cross-dataset filter");
+	QVERIFY2(!reader->invalidated(), "a removal of a column the reader does not use must not touch it");
+
+}
+
+void TestAll::testDataSetRemovalUnsticksConsumers()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * alpha = _pkg->dataSet();
+	QVERIFY(ws && alpha);
+
+	//Beta: a second dataset with a chained filter reading alpha's filter's mask.
+	CSVImporter importer;
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+	beta->setTitle("Beta");
+
+	Filter * a = alpha->createFilter("removalA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+
+	Filter * b = beta->createFilter("removalB", true);
+	QVERIFY(b);
+	b->setRFilter("removalA.logical & contGamma > 0");
+
+	//Beta is fresh; alpha's filter is pending: b is deferred behind it.
+	a->setInvalidated(true);
+	QVERIFY(b->invalidated());
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	//Closing alpha (the shown dataset) unsticks b: its gate opens (the reference dangles,
+	//the run will fail loudly) and the deferred request is dispatched.
+	ws->deleteShownDataSet();
+
+	QVERIFY2(ws->dataSetById(alpha->id()) == nullptr, "precondition: alpha is gone");
+
+	int bRuns = 0;
+	for(const QVariantList & args : runSpy)
+		if(args.size() > 1 && args[1].toString() == "removalB")
+			bRuns++;
+	QVERIFY2(bRuns >= 1, "the consumer deferred on the removed dataset's filter must be dispatched");
+	QVERIFY(b->invalidated());	//the dispatch is not a reply; b's own (failing) run would clear it
+}
+
+void TestAll::testStickyResultsChangedNotPoisonedByFirstLoad()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * f = ds->createFilter("stickyA", true);
+	QVERIFY(f);
+	f->setRFilter("contNormal > 0");
+
+	//Force the db revision up without touching the in-memory copy: the next checkForUpdates
+	//performs the FIRST materialization (the in-memory mask is empty until then).
+	DatabaseInterface * db = DatabaseInterface::singleton();
+	db->filterIncRevision(f->id());
+	QVERIFY(f->checkForUpdates());
+
+	QVERIFY2(!f->consumeResultsChanged(), "the first materialization must not set the sticky results-changed flag");
+
+	//A LATER load that really changes the values still sets it.
+	boolvec changedMask(ds->rowCount(), false);
+	changedMask[0] = true;
+	db->filterWrite(f->id(), changedMask);
+	QVERIFY(f->dbLoadResultAndError());
+	QVERIFY(f->consumeResultsChanged());
+}
+
+void TestAll::testComputeFilterDependencyInvalidated()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * f = ds->createFilter("computeF", true);
+	QVERIFY(f);
+	f->setRFilter("contNormal > 0");
+	f->setInvalidated(false);
+
+	//A computed column with BARE-NAME code whose compute filter is f: no chain the scan
+	//could see, but the run evaluates over f's masked slice, so f is an input.
+	Column * col = ds->createComputedColumn("computeReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(col);
+	col->setRCode("contGamma * 2");
+	col->setComputeFilter("computeF");
+	col->setInvalidated(false);
+
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+
+	//T1: the compute filter's invalidation marks the column and gates it.
+	f->setInvalidated(true);
+	QVERIFY2(col->invalidated(), "a computed column must be a consumer of its compute filter");
+	QCOMPARE(colSpy.count(), 0);	//gated: the compute filter is pending
+
+	//T2: the filter's reply opens the gate and dispatches the column.
+	f->setInvalidated(false);
+	QCOMPARE(colSpy.count(), 1);
+}
+
+void TestAll::testFilterRenameInvalidatesConsumers()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("renameMe", true);
+	Filter * b = ds->createFilter("renameWatcher", true);
+	QVERIFY(a && b);
+	a->setRFilter("contNormal > 0");
+	b->setRFilter("renameMe.logical & contGamma > 0");
+	b->setInvalidated(false);
+	QVERIFY(!b->invalidated());
+
+	//The rename kills b's chain (the reference scan can no longer see it): b must be
+	//invalidated so its re-run surfaces the breakage loudly, instead of keeping stale
+	//results silently.
+	a->setName("renamedFilter");
+	QVERIFY2(b->invalidated(), "renaming a referenced filter must invalidate its consumers");
+}
+
+void TestAll::testCsvDuplicateColumnNamesAreDeduped()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//Case 1: the old single-pass dedup turned headers "A, A_2, A" into "A, A_2, A_2"
+	//(the third column was renamed to A_2, which was ALREADY taken by the second).
+	const QString dupPath = tempDir.filePath("dupnames.csv");
+	QVERIFY(_writeTextFile(dupPath, "A,A_2,A\n1,2,3\n4,5,6\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(dupPath), dataSet, [](int){});
+
+	stringvec names;
+	for(Column * col : dataSet->columns())
+		names.push_back(col->name());
+
+	QVERIFY2(names[0] == "A" && names[1] == "A_2" && names[2] != "A_2",
+			qPrintable(QString("duplicate headers must all get unique names, got: %1,%2,%3")
+							   .arg(tq(names[0]), tq(names[1]), tq(names[2]))));
+	QVERIFY2(std::set<std::string>(names.begin(), names.end()).size() == 3, "all column names must be unique");
+
+	//Case 2: ragged-row growth vs a literal "V4" header - the generated name for the fifth
+	//field would have collided with the header (the old code never checked).
+	const QString raggedPath = tempDir.filePath("ragged.csv");
+	QVERIFY(_writeTextFile(raggedPath, "A,V4\n1,2\n1,2,3,4,5\n"));
+
+	DataSet * ragged = _pkg->workspace()->createDataSet();
+	QVERIFY(ragged);
+	importer.loadDataSet(fq(raggedPath), ragged, [](int){});
+
+	stringvec raggedNames;
+	for(Column * col : ragged->columns())
+		raggedNames.push_back(col->name());
+
+	QVERIFY2(raggedNames.size() == 5, "the ragged row must have grown the column set by three");
+	QString joined;
+	for(const std::string & n : raggedNames)
+		joined += tq(n) + ",";
+	QVERIFY2(std::set<std::string>(raggedNames.begin(), raggedNames.end()).size() == 5,
+			qPrintable(QString("ragged growth must not collide with literal V<n> headers, got: %1").arg(joined)));
+}
+
+void TestAll::testTempFilesSpecificContainment()
+{
+	std::string root, relative;
+
+	//A traversal name must be refused (same zip-slip class the (dir, filename) overload
+	//guards: weakly_canonical resolves above the session directory).
+	const auto expectRefusal = [](const std::string & name, int id)
+	{
+		bool threw = false;
+		try
+		{
+			std::string r, rel;
+			TempFiles::createSpecific(name, id, r, rel);
+		}
+		catch(const std::runtime_error &)
+		{
+			threw = true;
+		}
+		return threw;
+	};
+
+	QVERIFY2(expectRefusal("../../escape.txt", -1),			"a ../ traversal name must be refused");
+	//From sessionDir/resources/3/a: three ".." climb back INTO the session dir (must be
+	//ALLOWED - over-refusing a legitimate name would break real calls), four escape it
+	//(must be refused). weakly_canonical resolves this lexically.
+	QVERIFY2(!expectRefusal("a/../../../escape.txt", 3),		"climbing back into the session dir must be allowed");
+	QVERIFY2(expectRefusal("a/../../../../escape.txt", 3),		"a real escape above the session dir must be refused");
+
+	//A plain name works and lands in the expected resources subtree.
+	TempFiles::createSpecific("legit.txt", -1, root, relative);
+	QCOMPARE(tq(relative), QString("resources/legit.txt"));
+	QCOMPARE(tq(root), tq(TempFiles::sessionDirName()));
+}
+
 void TestAll::testSyncerExportModifyReimportChangesDetected()
 {
 	_pkg = new DataSetPackage(this);

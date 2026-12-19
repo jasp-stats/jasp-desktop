@@ -17,6 +17,7 @@
 //
 
 #include "analyses.h"
+#include "utilities/messageforwarder.h"
 #include "tempfiles.h"
 #include "gui/jaspConfiguration/jaspconfiguration.h"
 #include "modules/ribbonmodel.h"
@@ -721,7 +722,12 @@ Analysis* Analyses::createReport(const std::string& title)
 
 void Analyses::analysisClickedHandler(QString analysisFunction, QString analysisQML, QString analysisTitle, QString module)
 {
-	createAnalysis(module, analysisFunction);
+	//Surface the failure: a silent no-op click (module half-loaded, entry mismatch) looks
+	//like a broken button to the user, while the RPC path already reports errors.
+	Analysis * created = createAnalysis(module, analysisFunction);
+
+	if(!created)
+		MessageForwarder::showWarning(tr("Analysis could not be created"), tr("The analysis %1::%2 failed to start (the module may still be loading - try again).").arg(module, analysisFunction));
 }
 
 
@@ -2155,10 +2161,10 @@ void Analyses::registerRpcHandlers()
 		if (elementList.size() == 0)
 		{
 			Json::Value defaultEl(Json::objectValue);
-			defaultEl["md_text"] = "# Hello World!\\n\\nLorem ipsum dolor sit amet, consectetur adipiscing elit. "
+			defaultEl["md_text"] = "# Hello World!\n\nLorem ipsum dolor sit amet, consectetur adipiscing elit. "
 				"Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, "
-				"quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.\\n\\n"
-				"## Section 2\\n\\nDuis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore "
+				"quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.\n\n"
+				"## Section 2\n\nDuis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore "
 				"eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui "
 				"officia deserunt mollit anim id est laborum.";
 			elementList.append(defaultEl);

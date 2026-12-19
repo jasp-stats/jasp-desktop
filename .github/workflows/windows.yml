@@ -298,6 +298,7 @@ jobs:
             $timeoutSec = 3600
             $tests = @(
                 "JASPTest",
+                "JASPTestEditing",
                 "JASPTestParsedArgs",
                 "JASPTestCsvPrev",
                 "JASPTestDbMigration",

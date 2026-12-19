@@ -36,6 +36,8 @@
 #include "gui/preferencesmodel.h"
 #include "batchresult.h"
 
+#include "workspace.h"
+
 #ifdef linux
 #include "utilities/qmlutils.h"
 #endif
@@ -417,6 +419,18 @@ int main(int argc, char *argv[])
 	std::cout << "QtWebEngineQuick initialized" << std::endl;
 
 	Application a(argvsize, argvs);
+
+	//Translate the Workspace's user-facing loop messages (CommonData is Qt-free,
+	//so it cannot tr() itself): the English source text is what translators see
+	//in the .ts files. Must happen before any loop message is minted (they are
+	//lazily translated on first use).
+	//The English source literals sit at the two loop-message accessors wrapped in
+	//QT_TRANSLATE_NOOP("WorkspaceMessages", ...) - that is what lupdate extracts; this hook
+	//applies the translation at runtime (a variable argument is invisible to lupdate).
+	Workspace::setUserStringTranslator([](const char * english)
+	{
+		return QCoreApplication::translate("WorkspaceMessages", english).toStdString();
+	});
 
 	std::cout << "Application initialized" << std::endl;
 
