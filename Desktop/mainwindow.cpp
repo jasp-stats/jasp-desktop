@@ -2077,7 +2077,15 @@ void MainWindow::registerRpcHandlers()
 
 		connect(event, &FileEvent::completed, this, [this, jobId, event]()
 				{
-					auto& job = _rpcJobs[jobId];
+					auto it = _rpcJobs.find(jobId);
+					//A demoted (timed-out) job whose event completes late must not touch
+					//state: relabeling the current file for a load the caller already gave
+					//up on would be wrong, and operator[] here would re-insert the pruned
+					//entry. The only non-running writer is the demote itself.
+					if (it == _rpcJobs.end() || it->second.status != "running")
+						return;
+
+					auto& job = it->second;
 
 					if (event->isSuccessful())
 					{

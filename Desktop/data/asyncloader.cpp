@@ -209,12 +209,21 @@ void AsyncLoader::saveTask(FileEvent *event)
 
 		
 		if (event->isOnlineNode())	// Not really sure why we would need to do the invokeMethod here?
+		{
+			//The save above (exporter->saveDataSet) can take seconds: the session can be torn
+			//down during it, exactly like the guards at the top of this function defend
+			//against. Re-check instead of dereferencing a destroyed singleton.
+			DataSetPackage * pkg = DataSetPackage::pkg();
+			if (!pkg)
+				throw LoaderException("The data set was closed before the upload could start.");
+
 			QMetaObject::invokeMethod(
 						_odm, "beginUploadFile", Qt::AutoConnection,
 						Q_ARG(QString, event->path()),
 						Q_ARG(QString, "asyncloader"),
-						Q_ARG(QString, tq(DataSetPackage::pkg()->id())),
-						Q_ARG(QString, tq(DataSetPackage::pkg()->initialMD5())));
+						Q_ARG(QString, tq(pkg->id())),
+						Q_ARG(QString, tq(pkg->initialMD5())));
+		}
 		else
 			event->setComplete();
 	}

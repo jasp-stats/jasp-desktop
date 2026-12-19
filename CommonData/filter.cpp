@@ -998,16 +998,3 @@ void Filter::setStatusBarText(const QString &newStatusBarText)
 	_statusBarText  = newStatusBarText;
 }
 
-void Filter::checkFilterResults()
-{
-	//Load new filter values from database
-	if(dbLoadResultAndError())
-	{
-		emit filterErrorMsgChanged();
-		emit refreshAllAnalyses(this);
-		emit refreshAllCompCols(this);
-		data()->resetFilterCounters(); //Should really be part of filter
-		updateStatusBar();
-		emit dataSetShouldRefresh();
-	}
-}

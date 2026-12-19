@@ -41,13 +41,15 @@ const std::string & Workspace::computedDataSetLoopMessage()
 	//Function-local static: minted on FIRST use, after the Desktop has installed
 	//the translator hook - a file-static would initialize before that (static-init
 	//order) and bake in the untranslated English.
-	static const std::string message = userFacingString("A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle.");
+	static const std::string message = userFacingString(QT_TRANSLATE_NOOP("WorkspaceMessages",
+			"A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle."));
 	return message;
 }
 
 const std::string & Workspace::filterLoopMessage()
 {
-	static const std::string message = userFacingString("A loop was found between your filters and the filters they use in their definitions. Change one of the definitions to break the circle.");
+	static const std::string message = userFacingString(QT_TRANSLATE_NOOP("WorkspaceMessages",
+			"A loop was found between your filters and the filters they use in their definitions. Change one of the definitions to break the circle."));
 	return message;
 }
 

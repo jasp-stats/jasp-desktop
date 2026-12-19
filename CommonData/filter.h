@@ -135,7 +135,6 @@ public:
 	stringset					columnsUsedInRFilter()		const;
 
 	static bool					filterNameIsFree(DataSet * dataSet, const std::string & filterName);
-	void						checkFilterResults();
 
 	void						reset();
 
