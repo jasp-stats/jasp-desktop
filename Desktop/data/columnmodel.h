@@ -173,17 +173,13 @@ public slots:
 signals:
 	void 		visibleChanged(bool visible);
 	void 		filteredOutChanged();
-	void 		columnNameChanged();
 	void 		allFiltersReset();
 	void 		rowWidthChanged();
 	void 		dropLevelsChanged();
 	void 		valueMaxWidthChanged();
-	void 		columnDescriptionChanged();
 	void 		labelMaxWidthChanged();
 	void 		chosenColumnChanged();
-	void 		columnTitleChanged();
 	void 		computedTypeChanged();
-	void 		isComputedChanged();
 	void		hasLabelsChanged();
 	void 		currencyCodeChanged();
 	void 		timezoneChanged();

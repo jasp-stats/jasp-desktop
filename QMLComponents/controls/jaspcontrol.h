@@ -289,7 +289,6 @@ private slots:
 	void	_checkControlName();
 
 signals:
-	void	setOptionBlockSignal(	bool blockSignal);
 	void	nameChanged();
 	void	isBoundChanged();
 	void	indentChanged();

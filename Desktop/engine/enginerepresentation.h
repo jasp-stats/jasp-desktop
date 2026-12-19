@@ -172,7 +172,6 @@ signals:
 	void			moduleInstallationFailed(		const QString & moduleName, const QString & errorMessage);
 	void			moduleLoadingSucceeded(			const QString & moduleName, int channelID);
 	void			moduleLoadingFailed(			const QString & moduleName, const QString & errorMessage, int channelID);
-	void			moduleUnloadingFinished(		const QString & moduleName, int channelID);
 	void			moduleUninstallationSucceeded(	const QString & moduleName);
 	void			moduleUninstallationFailed(		const QString & moduleName, const QString & errorMessage);
 

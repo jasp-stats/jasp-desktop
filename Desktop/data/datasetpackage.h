@@ -152,7 +152,6 @@ signals:
 													QMap<QString, QString>	changeNameColumns,
 													bool					rowCountChanged,
 													bool					hasNewColumns);
-				void				runFilter();
 				void				badDataEntered(const QModelIndex index);
 				void				allFiltersReset();
 				

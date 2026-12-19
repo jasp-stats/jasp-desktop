@@ -102,7 +102,6 @@ public:
 
 
 signals:
-				void currentButtonModelChanged();
 				void analysisClickedSignal(QString analysisFunction, QString analysisQML, QString analysisTitle, QString module);
 				void highlightedModuleIndexChanged(int highlightedModuleIndex);
 				void showRCommander();
@@ -110,8 +109,6 @@ signals:
 				void currentRowChanged();
 				void dataLoadedChanged(bool loaded);
 				void dataModeChanged(bool dataMode);
-				void startExternalEdit();
-				void stopExternalEdit();
 				void resizeData();
 				void finishCurrentEdit();
 				void dataInsertComputedColumnBefore(int, bool);

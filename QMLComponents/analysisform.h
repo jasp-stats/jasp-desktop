@@ -140,10 +140,8 @@ public slots:
 	void					toggleRSyntax();
 
 signals:
-	void					formChanged(				AnalysisBase	*	analysis);
 	void					formCompletedSignal();
 	void					refreshTableViewModels();
-	void					errorMessagesItemChanged();
 	void					languageChanged();
 	void					needsRefreshChanged();
 	void					hasVolatileNotesChanged();

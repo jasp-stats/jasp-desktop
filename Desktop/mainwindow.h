@@ -301,14 +301,9 @@ private:
 signals:
 	void saveJaspFile();
 	void editImageCancelled(		int			id, QString name);
-	void updateAnalysesUserData(	QString		userData);
-	void runButtonTextChanged(		QString		runButtonText);
-	void runButtonEnabledChanged(	bool		runButtonEnabled);
 	void progressBarVisibleChanged(	bool		progressBarVisible);
 	void progressBarProgressChanged(int			progressBarProgress);
 	void progressBarStatusChanged(	QString		progressBarStatus);
-	void dataPanelVisibleChanged(	bool		dataPanelVisible);
-	void analysesVisibleChanged(	bool		analysesVisible);
 	void windowTitleChanged();
 	void screenPPIChanged(			int			screenPPI);
 	void dataAvailableChanged(		bool		dataAvailable);
