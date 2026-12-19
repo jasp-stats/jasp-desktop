@@ -703,6 +703,14 @@ private slots:
 	// them so the re-run surfaces the breakage loudly instead of leaving stale results.
 	void	testFilterRenameInvalidatesConsumers();
 
+	// The CSV importer's duplicate-name dedup: the old single-pass check left "A, A_2, A"
+	// as "A, A_2, A_2", and ragged-row growth collided with literal V<n> headers.
+	void	testCsvDuplicateColumnNamesAreDeduped();
+
+	// TempFiles::createSpecific's id-overload carries the same containment check as the
+	// (dir, filename) overload: a traversal name must be refused, a plain name must work.
+	void	testTempFilesSpecificContainment();
+
 	// Sync + export integration tests
 	void	testSyncerExportModifyReimport();
 	void	testSyncerExportModifyReimportChangesDetected();

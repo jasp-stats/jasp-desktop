@@ -12499,6 +12499,87 @@ void TestAll::testFilterRenameInvalidatesConsumers()
 	QVERIFY2(b->invalidated(), "renaming a referenced filter must invalidate its consumers");
 }
 
+void TestAll::testCsvDuplicateColumnNamesAreDeduped()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//Case 1: the old single-pass dedup turned headers "A, A_2, A" into "A, A_2, A_2"
+	//(the third column was renamed to A_2, which was ALREADY taken by the second).
+	const QString dupPath = tempDir.filePath("dupnames.csv");
+	QVERIFY(_writeTextFile(dupPath, "A,A_2,A\n1,2,3\n4,5,6\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(dupPath), dataSet, [](int){});
+
+	stringvec names;
+	for(Column * col : dataSet->columns())
+		names.push_back(col->name());
+
+	QVERIFY2(names[0] == "A" && names[1] == "A_2" && names[2] != "A_2",
+			qPrintable(QString("duplicate headers must all get unique names, got: %1,%2,%3")
+							   .arg(tq(names[0]), tq(names[1]), tq(names[2]))));
+	QVERIFY2(std::set<std::string>(names.begin(), names.end()).size() == 3, "all column names must be unique");
+
+	//Case 2: ragged-row growth vs a literal "V4" header - the generated name for the fifth
+	//field would have collided with the header (the old code never checked).
+	const QString raggedPath = tempDir.filePath("ragged.csv");
+	QVERIFY(_writeTextFile(raggedPath, "A,V4\n1,2\n1,2,3,4,5\n"));
+
+	DataSet * ragged = _pkg->workspace()->createDataSet();
+	QVERIFY(ragged);
+	importer.loadDataSet(fq(raggedPath), ragged, [](int){});
+
+	stringvec raggedNames;
+	for(Column * col : ragged->columns())
+		raggedNames.push_back(col->name());
+
+	QVERIFY2(raggedNames.size() == 5, "the ragged row must have grown the column set by three");
+	QString joined;
+	for(const std::string & n : raggedNames)
+		joined += tq(n) + ",";
+	QVERIFY2(std::set<std::string>(raggedNames.begin(), raggedNames.end()).size() == 5,
+			qPrintable(QString("ragged growth must not collide with literal V<n> headers, got: %1").arg(joined)));
+}
+
+void TestAll::testTempFilesSpecificContainment()
+{
+	std::string root, relative;
+
+	//A traversal name must be refused (same zip-slip class the (dir, filename) overload
+	//guards: weakly_canonical resolves above the session directory).
+	const auto expectRefusal = [](const std::string & name, int id)
+	{
+		bool threw = false;
+		try
+		{
+			std::string r, rel;
+			TempFiles::createSpecific(name, id, r, rel);
+		}
+		catch(const std::runtime_error &)
+		{
+			threw = true;
+		}
+		return threw;
+	};
+
+	QVERIFY2(expectRefusal("../../escape.txt", -1),			"a ../ traversal name must be refused");
+	//From sessionDir/resources/3/a: three ".." climb back INTO the session dir (must be
+	//ALLOWED - over-refusing a legitimate name would break real calls), four escape it
+	//(must be refused). weakly_canonical resolves this lexically.
+	QVERIFY2(!expectRefusal("a/../../../escape.txt", 3),		"climbing back into the session dir must be allowed");
+	QVERIFY2(expectRefusal("a/../../../../escape.txt", 3),		"a real escape above the session dir must be refused");
+
+	//A plain name works and lands in the expected resources subtree.
+	TempFiles::createSpecific("legit.txt", -1, root, relative);
+	QCOMPARE(tq(relative), QString("resources/legit.txt"));
+	QCOMPARE(tq(root), tq(TempFiles::sessionDirName()));
+}
+
 void TestAll::testSyncerExportModifyReimportChangesDetected()
 {
 	_pkg = new DataSetPackage(this);
