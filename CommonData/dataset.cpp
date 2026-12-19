@@ -497,7 +497,7 @@ void DataSet::insertColumns(size_t index, size_t count,	bool alterDataSetTable)
 
 	assert(_dataSetId > 0);
 
-	beginInsertColumns(QModelIndex(), index, index + count);
+	beginInsertColumns(QModelIndex(), index, index + count - 1);	//Qt: last = first + count - 1
 	
 	intvec colIds = db().columnsInsert(_dataSetId, count, index, "", columnType::unknown, alterDataSetTable);
 	
@@ -951,7 +951,10 @@ void DataSet::setColumnCount(size_t colCount)
 		insertColumns(curCount, colCount-curCount, !alterTableAfterwards);
 
 	else if(colCount < curCount)
-		for(size_t i=curCount-1; i>=colCount; i--)
+		//size_t loop guard: with colCount == 0 the old `i >= colCount` wrapped at i==0
+		//(SIZE_MAX) and removed a wild column - a deterministic crash on an R-delivered
+		//empty data.frame reusing a populated dataset.
+		for(size_t i = curCount; i-- > colCount;)
 			removeColumn(i);
 	
 
@@ -1764,7 +1767,9 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 			return QVariant(section + 1);
 			
 		case int(dataPkgRoles::filter):
-			return !(section >= 0 && shownFilter()->filtered().size() > 0) || shownFilter()->filtered()[section];
+			//The mask can lag the row count (rows added before the filter reply lands): a
+			//section beyond the stored mask counts as accepted, like everywhere else.
+			return section < 0 || section >= int(shownFilter()->filtered().size()) || shownFilter()->filtered()[section];
 		}
 	else
 	{
@@ -1904,9 +1909,11 @@ bool DataSet::insertRows(int row, int count, const QModelIndex &)
 
 bool DataSet::removeRows(int row, int count, const QModelIndex &)
 {
-	if(row == -1)
+	//Out-of-range arguments would erase past the column vectors and announce a removal
+	//range outside the model: clamp here, like RemoveColumnsCommand::redo does.
+	if(row < 0 || count <= 0 || size_t(row + count) > rowCount())
 		return false;
-	
+
 	emit manualEditMade();
 	
 	beginRemoveRows(QModelIndex(), row, row + count - 1);
@@ -1992,7 +1999,7 @@ bool DataSet::insertColumns(int column, int count, const QModelIndex &)
 
 bool DataSet::removeColumns(int column, int count, const QModelIndex &)
 {
-	if(column == -1)
+	if(column < 0 || count <= 0 || size_t(column + count) > columnCount())
 		return false;
 
 	emit manualEditMade();

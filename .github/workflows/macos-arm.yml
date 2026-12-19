@@ -119,7 +119,7 @@ jobs:
                 run_one "JASPTest $fn" JASPTest "$fn"
             done
 
-            for exe in JASPTestParsedArgs JASPTestCsvPrev JASPTestDbMigration JASPTestDebugData JASPTestEngine \
+            for exe in JASPTestEditing JASPTestParsedArgs JASPTestCsvPrev JASPTestDbMigration JASPTestDebugData JASPTestEngine \
                        JASPTestEngineImages JASPQuickTest JASPTestColumnEncoderContext JASPTestJsonDiff \
                        JASPTestBatchResult JASPTestBatchInputsModel; do
                 if [ ! -x "$exe" ]; then

@@ -33,6 +33,7 @@
 #include "data/asyncloader.h"
 
 const Version JASPImporter::minJaspVersion = Version("0.18.0");
+const Version JASPImporter::lastIntermediateJaspVersion = Version("0.96.1");
 
 void JASPImporter::loadDataSet(const std::string &path, std::function<void(int)> progressCallback)
 {	
@@ -90,9 +91,10 @@ void JASPImporter::loadDataSet(const std::string &path, std::function<void(int)>
 
 			throw LoaderException(
 				fq(tr("The JASP file is too old (%1) and is not supported anymore.\n"
-					  "Load and save it first in an intermediate JASP version (between %2 and 0.96.1) to upgrade your JASP file to a compatible version")
+					  "Load and save it first in an intermediate JASP version (between %2 and %3) to upgrade your JASP file to a compatible version")
 					   .arg(fileVersion)
-					   .arg(JASPImporter::minJaspVersion.asString())));
+					   .arg(JASPImporter::minJaspVersion.asString())
+					   .arg(JASPImporter::lastIntermediateJaspVersion.asString())));
 		}
 		else
 			throw LoaderException("The file version is too new.\nPlease update to the latest version of JASP to view this file.");

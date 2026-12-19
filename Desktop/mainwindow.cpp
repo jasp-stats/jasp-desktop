@@ -245,6 +245,26 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 
 	if (PreferencesModel::prefs()->rpcServerEnabled() && !_rpcServer->start())
 		Log::log() << "JASP-RPC server failed to start." << std::endl;
+
+	//The toggle must do what it promises at runtime: switching OFF stops the listener
+	//(a user disabling remote control for security reasons does not get "still listening
+	//until restart"), switching ON starts it without a restart. Host/port changes still
+	//need a restart (the listener rebinds only here).
+	auto applyRpcEnabled = [this]()
+	{
+		const bool enabled = PreferencesModel::prefs()->rpcServerEnabled();
+		const bool listening = _rpcServer->isListening();
+
+		if(enabled && !listening)
+		{
+			if(!_rpcServer->start())
+				Log::log() << "JASP-RPC server failed to start on enable." << std::endl;
+		}
+		else if(!enabled && listening)
+			_rpcServer->stop();
+	};
+	applyRpcEnabled();
+	connect(_preferences, &PreferencesModel::rpcServerEnabledChanged, this, applyRpcEnabled);
 	
 
 	JASPTIMER_FINISH(MainWindowConstructor);
@@ -300,6 +320,13 @@ MainWindow::~MainWindow()
 		_analyses->destroyAllForms();
 	}
 	catch(...) {}
+
+	//Delete it, don't just destroy the forms: the leaked object would leave
+	//Analyses::analyses() dangling for any late cleanup that touches it. ~Analyses only
+	//nulls the static, so this is safe (the house pattern: DataSetPackage and ColumnsModel
+	//do the same in their dtors).
+	delete _analyses;
+	_analyses = nullptr;
 
 	_singleton = nullptr;
 
@@ -1995,11 +2022,22 @@ void MainWindow::registerRpcHandlers()
 	// --- data_load ---
 	disp->registerMethodByName("data_load", [this, buildDataInfo](const Json::Value& params) -> Json::Value
 	{
-		// Reject if a load is already in progress
-		for (const auto& [id, job] : _rpcJobs)
+		// Reject if a load is already in progress - but demote a job that has been "running"
+		// for over 10 minutes: if its FileEvent never emitted completed (torn-down event, lost
+		// signal), the latch would otherwise refuse every future data_load until restart.
+		for (auto& [id, job] : _rpcJobs)
 		   if (job.status == "running")
-			   return JaspRpcDispatcher::errorResult(
-				   "A data load is already in progress (job " + std::to_string(id) + ").");
+		   {
+			   if (job.started && time(nullptr) - job.started > 600)
+			   {
+				   job.status = "error";
+				   job.error  = "timeout: the load never reported completion";
+				   Log::log() << "data_load job " << id << " was stuck running for >10min; demoted to error" << std::endl;
+			   }
+			   else
+				   return JaspRpcDispatcher::errorResult(
+					   "A data load is already in progress (job " + std::to_string(id) + ").");
+		   }
 
 		bool wait      = params.get("wait", true).asBool();
 		int  timeoutMs = params.get("timeoutMs", 30000).asInt();
@@ -2012,7 +2050,7 @@ void MainWindow::registerRpcHandlers()
 		std::string path = params["path"].asString();
 
 		int jobId = _nextRpcJobId++;
-		_rpcJobs[jobId] = {"running", ""};
+		_rpcJobs[jobId] = {"running", "", time(nullptr)};
 
 		auto* event = new FileEvent(this, FileEvent::FileOpen);
 		event->setSilent(true);

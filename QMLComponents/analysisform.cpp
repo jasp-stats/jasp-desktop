@@ -945,6 +945,11 @@ void AnalysisForm::addControlError(JASPControl* control, QString message, bool t
 				return;
 			}
 			controlErrorMessageItem->setProperty("form", QVariant::fromValue(this));
+			//The item has JavaScript ownership by default and nothing in QML retains it:
+			//without CppOwnership the engine GC may collect it (this codebase already
+			//carries one QV4 GC workaround) and every later cache iteration would
+			//dereference freed memory.
+			QQmlEngine::setObjectOwnership(controlErrorMessageItem, QQmlEngine::CppOwnership);
 			_controlErrorMessageCache.append(controlErrorMessageItem);
 		}
 

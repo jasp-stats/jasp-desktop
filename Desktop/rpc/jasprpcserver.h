@@ -44,6 +44,9 @@ public:
 	/// Stop listening.
 	void stop();
 
+	/// Whether the listener is currently accepting connections.
+	bool isListening() const { return _tcpServer && _tcpServer->isListening(); }
+
 	/// Return the actual port (useful when port=0 was passed).
 	quint16 serverPort() const;
 

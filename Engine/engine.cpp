@@ -350,7 +350,20 @@ bool Engine::receiveMessages(int timeout)
 			return false;
 		}
 
-		_lastRequest = engineStateFromString(typeSend);
+		//A single malformed/unknown message must not kill the engine (engineStateFromString
+		//throws on unknown names, and run() has no catch): version skew or a corrupted slot
+		//would otherwise terminate the process and trigger the desktop's kill/restart
+		//cascade with a full dataset re-send. Log it verbatim and resume idling.
+		try
+		{
+			_lastRequest = engineStateFromString(typeSend);
+		}
+		catch(std::exception & e)
+		{
+			Log::log() << "Engine received an unknown typeRequest '" << typeSend << "': " << e.what() << "; ignoring it." << std::endl;
+			_lastRequest = engineState::idle;
+			return false;
+		}
 
 #ifdef PRINT_ENGINE_MESSAGES
 		Log::log() << "Engine received " << engineStateToString(_lastRequest) <<" message" << std::endl;

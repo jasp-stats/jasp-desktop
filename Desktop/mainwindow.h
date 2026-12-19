@@ -452,6 +452,7 @@ private:
 	{
 		std::string	status;	// "running", "complete", "error"
 		std::string	error;
+		time_t		started	= 0;	//when the load was dispatched: a job whose FileEvent never completes would otherwise wedge "running" forever and block every later data_load
 	};
 	std::unordered_map<int, RpcLoadJob>	_rpcJobs;
 	int									_nextRpcJobId = 1;

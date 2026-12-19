@@ -30,7 +30,6 @@ add_executable(
 target_include_directories(
 	JASPEngine
 	PUBLIC
-  ${PROJECT_SOURCE_DIR}/QMLComponents
 	${PROJECT_SOURCE_DIR}/R-Interface
 	${PROJECT_SOURCE_DIR}/CommonData
 	${PROJECT_SOURCE_DIR}/Common
@@ -39,7 +38,6 @@ target_include_directories(
 target_link_libraries(
 	JASPEngine
 	PUBLIC
-    QMLComponents
     CommonData
     Common
 	$<$<NOT:$<PLATFORM_ID:Windows>>:R-Interface>

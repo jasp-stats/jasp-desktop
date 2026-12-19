@@ -73,7 +73,10 @@ jobs:
             sudo apt install -y libasound2-dev libxkbfile-dev
             sudo apt install -y libsodium-dev
             git clone https://github.com/jasp-stats/freexl.git
-            cd freexl && ./configure && make && sudo make install
+            #Pinned to the commit the conan pin (freexl/2.0.99.cci.20261210) names: an
+            #unpinned clone drifts, and freexl silently drops inlineStr cells when wrong -
+            #the xlsx-import test signal must not float with master.
+            cd freexl && git -c advice.detachedHead=false checkout 0c1f159 && ./configure && make && sudo make install
         env:
           DEBIAN_FRONTEND: noninteractive
             
@@ -177,7 +180,7 @@ jobs:
                 run_one "JASPTest $fn" JASPTest "$fn"
             done
 
-            for exe in JASPTestParsedArgs JASPTestCsvPrev JASPTestDbMigration JASPTestDebugData JASPTestEngine \
+            for exe in JASPTestEditing JASPTestParsedArgs JASPTestCsvPrev JASPTestDbMigration JASPTestDebugData JASPTestEngine \
                        JASPTestEngineImages JASPQuickTest JASPTestColumnEncoderContext JASPTestJsonDiff \
                        JASPTestBatchResult JASPTestBatchInputsModel; do
                 if [ ! -x "$exe" ]; then
