@@ -12,8 +12,12 @@ TestCase
 
 	SignalSpy { id: formSpy;		target: jaspForm;		signalName: "formCompletedSignal" }
 	SignalSpy { id: textSpy;		target: textField;		signalName: "editingFinished" }
+
+	property int acceptedCount:			0
+	property int noMoveAcceptedCount:	0
 	SignalSpy { id: noMoveSpy;		target: noMoveField;	signalName: "editingFinished" }
 	SignalSpy { id: percentSpy;		target: percentField;	signalName: "editingFinished" }
+	SignalSpy { id: unboundSpy;		target: unboundDouble;	signalName: "editingFinished" }
 
 	Form
 	{
@@ -47,6 +51,21 @@ TestCase
 		}
 	}
 
+	//Outside the Form: isBound() is false, but the validator still rejects the value.
+	DoubleField
+	{
+		id:				unboundDouble
+		min:			0
+		max:			1
+		defaultValue:	0.5
+	}
+
+	Component.onCompleted:
+	{
+		textField.control.accepted.connect(function() { acceptedCount++ })
+		noMoveField.control.accepted.connect(function() { noMoveAcceptedCount++ })
+	}
+
 	function initTestCase()
 	{
 		formSpy.wait(3000)
@@ -66,8 +85,11 @@ TestCase
 	function init()
 	{
 		textSpy.clear()
+		acceptedCount = 0
+		noMoveAcceptedCount = 0
 		noMoveSpy.clear()
 		percentSpy.clear()
+		unboundSpy.clear()
 	}
 
 	function test_1_plainTextFieldEnterFinishes()
@@ -78,6 +100,7 @@ TestCase
 		keyClick(Qt.Key_Return)
 
 		compare(textSpy.count, 1, "Enter must finish a plain/unbound TextField")
+		compare(acceptedCount, 1, "Enter must still emit the inner QTC.TextField's accepted() signal")
 	}
 
 	function test_2_plainTextFieldEnterFinishesWithoutMovingFocus()
@@ -89,6 +112,7 @@ TestCase
 
 		compare(noMoveSpy.count, 1, "Enter must finish even when moveFocusOnEdit is false")
 		compare(noMoveField.control.activeFocus, true, "the field keeps the focus in that case")
+		compare(noMoveAcceptedCount, 1, "accepted() must still be emitted when focus does not move")
 	}
 
 	function test_3_boundValidEnterFinishesAndCommits()
@@ -125,5 +149,17 @@ TestCase
 		//Leaving the field afterwards restores the last valid value (existing behaviour).
 		nextField.control.forceActiveFocus()
 		compare(percentField.boundJson(), 0.42, "blur restores the last valid value")
+	}
+
+	function test_5_unboundInvalidEnterDoesNotFinishOrMoveFocus()
+	{
+		typeIn(unboundDouble, "5")
+		compare(unboundDouble.control.acceptableInput, false)
+
+		keyClick(Qt.Key_Return)
+
+		compare(unboundSpy.count, 0, "an invalid unbound value must not finish editing")
+		compare(unboundDouble.control.activeFocus, true, "an invalid unbound value keeps the focus")
+		compare(unboundDouble.displayValue, "5", "an invalid unbound value must not be rewritten")
 	}
 }

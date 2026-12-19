@@ -127,27 +127,25 @@ TextInputBase
 		editingFinished();
 	}
 
-	//The one Enter handler, called from the inner control's Keys.onReturnPressed. A valid value
-	//finishes the edit (moves the focus when moveFocusOnEdit is set, otherwise emits editingFinished
-	//directly); an invalid bound value runs checkValue() to show the error and keeps the focus.
+	//The Enter action, called from the inner control's Keys.onReturnPressed. Returns true for a
+	//valid value: the key is then left to QTC.TextField, which emits accepted() (external handlers
+	//rely on it) and editingFinished() (already connected to doEditingFinished); the focus moves on
+	//when moveFocusOnEdit is set. An invalid value keeps the focus, and a bound one shows its error.
 	function doReturnPressed()
 	{
-		//Unbound text fields (the data editor's name/title) have no bound value to check:
-		//checkValue() returns false for them, so only gate the finish on bound fields.
-		if (isBound && !checkValue(false, false))
-			return
+		if (!control.acceptableInput)
+		{
+			if (isBound)
+				checkValue(false, false);
+			return false;
+		}
 
 		var nextItem = nextItemInFocusChain();
 
 		if (nextItem && moveFocusOnEdit)
-		{
 			nextItem.forceActiveFocus();
 
-			if (!control.activeFocus)
-				return;
-		}
-
-		doEditingFinished();
+		return true;
 	}
 
 	function undo() {
@@ -311,12 +309,10 @@ TextInputBase
 		// In not in focus, the acceptableInput can be changed because another control has changed the constraint of this control: in this case, the error should be displayed.
 		onAcceptableInputChanged: checkValue(false, true)
 
-		//All Return presses land here, valid or invalid, before QTC.TextField handles the key.
+		//A valid Return is left to QTC.TextField so its accepted() signal still reaches external
+		//handlers (control.onAccepted); an invalid one is consumed here to keep the focus.
 		Keys.onReturnPressed: (event) =>
-		{
-			textField.doReturnPressed();
-			event.accepted = true;
-		}
+			event.accepted = !textField.doReturnPressed()
 
 		background: Rectangle
 		{

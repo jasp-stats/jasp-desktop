@@ -461,9 +461,14 @@ FocusScope
 
 							if(matches.length > 0)
 							{
-								if(!goToPopup.visible)
-									goToPopup.open()
-								goToMatchList.positionViewAtIndex(0, ListView.Beginning)
+								if(activeFocus)
+								{
+									if(!goToPopup.visible)
+										goToPopup.open()
+									goToMatchList.positionViewAtIndex(0, ListView.Beginning)
+								}
+								else
+									goToPopup.close()
 							}
 							else
 								goToPopup.close()
@@ -491,8 +496,8 @@ FocusScope
 							goToPopup.close()
 							text		= ""
 
-							if(dataTableView.view.goToColumnNamed(chosen.text) >= 0)
-								dataTableView.gotoColumn = chosen.index
+							dataTableView.view.setCurrentCell(Math.max(dataTableView.view.currentRow, 0), chosen.index, false)
+							dataTableView.gotoColumn = chosen.index
 							notFound = false
 							dataTableView.view.forceActiveFocus()
 
