@@ -163,6 +163,11 @@ private slots:
 	//(it used to bind to a property that does not exist, so it never showed).
 	void testEditModeShowsEditorHighlight();
 
+	//Deleting the only dataset must clear the rendered grid immediately and return to the
+	//welcome page: the destroyed filter/sorted-data leaves the table proxy without a source,
+	//and no cell edit may be needed to get rid of the old contents.
+	void testDeletingOnlyDataSetClearsTheView();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

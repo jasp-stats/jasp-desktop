@@ -172,7 +172,10 @@ void DataSetTableModel::handleDataSetChange(DataSet * dataSet)
 	//and each of those resets nukes the viewport for a full recalculation. The source's own
 	//signals carry any real content change; the swap itself only matters when it IS a swap
 	//(a shown-filter change swaps the source in onShownFilterChanged, so it is unaffected).
-	if(sourceModel() == model)
+	//When the source was destroyed (deleting its dataset) QSortFilterProxyModel has already
+	//nulled its source pointer WITHOUT emitting sourceModelChanged/modelReset, so a null model
+	//must still run the reset path below even though sourceModel() == nullptr already.
+	if(model && sourceModel() == model)
 		return;
 
 	setSourceModel(model);

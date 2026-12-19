@@ -1047,6 +1047,51 @@ void TestAll::testCancelledImportLeavesTheModelUsable()
 	QCOMPARE(dataSet->columnCount(),			0);								//Nothing of the aborted import is kept, so the next import takes this empty dataset (see Workspace::createDataSet)
 }
 
+///Cancelling the preview of a second data file used to run the loader's failure path, which deleted the *whole* workspace:
+///the dataset that was already open disappeared with the cancelled import. Only the new dataset may go.
+void TestAll::testCancelledImportKeepsExistingDataSet()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * existing = _pkg->dataSet();
+	QVERIFY2(existing, "the first import should have produced a shown dataset");
+
+	const int	existingId		= existing->id(),
+				existingColumns	= existing->columnCount(),
+				existingRows	= existing->rowCount(),
+				existingCount	= int(_pkg->workspace()->dataSets().size());
+	const QVariant firstCell = existing->data(existing->index(0, 0));
+
+	QVERIFY(existingColumns > 0);
+	QVERIFY(existingRows > 0);
+
+	//Answering with '\0' is what pressing Cancel in the preview window comes down to. This runs on the
+	//loader's thread in production, so answer directly while the importer waits for the delimiter.
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
+	QMetaObject::Connection cancelling = connect(DesktopCommunicator::singleton(), &DesktopCommunicator::askCsvDelimiterSignal,
+		this, [](const QString &, char) { DesktopCommunicator::singleton()->delimiterChosen('\0'); }, Qt::DirectConnection);
+
+	AsyncLoader loader;
+	FileEvent event(nullptr, FileEvent::FileOpen, false);
+	QVERIFY(event.setPath(_testLibrary().absoluteFilePath("csv/Data Import Test CSV.csv")));
+
+	QSignalSpy completed(&event, &FileEvent::completed);
+	loader.io(&event);
+	QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+	disconnect(cancelling);
+
+	QVERIFY2(event.isCancelled(), "cancelling the preview should complete the open as cancelled");
+	QVERIFY2(!event.isSuccessful(), "nothing may have been loaded");
+
+	//The first dataset (and only it) is still there and still shown, untouched.
+	QCOMPARE(int(_pkg->workspace()->dataSets().size()), existingCount);
+	QCOMPARE(_pkg->workspace()->shownDataSet(), existing);
+	QCOMPARE(_pkg->workspace()->dataSetById(existingId), existing);
+	QCOMPARE(existing->columnCount(), existingColumns);
+	QCOMPARE(existing->rowCount(), existingRows);
+	QCOMPARE(existing->data(existing->index(0, 0)), firstCell);
+}
+
 ///A NULL in a numeric column of a database is missing, not 0: PostgreSQL, MySQL and ODBC hand it over as a number that is not there
 void TestAll::testDatabaseImportNulls()
 {
