@@ -204,14 +204,10 @@ public:
 			///  scan can still see who reads it): whatever its consumers' dispatch gate held
 			///  back on it dispatches now, ignoring the doomed filter - a dangling reference
 			///  counts as settled and fails loudly at run time, which beats stalling forever.
-			///< A filter is about to be removed (still in the workspace, so the reference
-			///  scan can still see who reads it): whatever its consumers' dispatch gate held
-			///  back on it dispatches now, ignoring the doomed filter - a dangling reference
-			///  counts as settled and fails loudly at run time, which beats stalling forever.
 			///  `clearingInputDatasets`: the caller also clears the defaultInputFilterId of
 			///  computed datasets that had the doomed filter as input (removeFilter and
 			///  deleteShownDataSet do) - those are skipped, their run is forbidden anyway.
-			void							onFilterRemoved(Filter * removed, bool clearingInputDatasets = false);
+			void							onFilterRemoved(Filter * removed, bool clearingInputDatasets = false, int doomedDataSetId = -1);
 			///< The diagnostic loop message for cycles in the filter-reference graph (filters
 			///  reading each other's masks/slices, directly or through other filters). Set on
 			///  the stuck participants while a cycle exists, cleared (and only it) once the
@@ -226,6 +222,12 @@ public:
 			///  texts are deliberately not rewritten). Same-dataset consumers are handled by
 			///  the per-dataset walks (handleDataSetChanged / computedColumnSucceeded).
 			void							propagateColumnChurnToOtherDataSets(DataSet * churned, const stringset & churnedColumns);
+			///< A filter was RENAMED: consumers referencing it BY NAME (chained filters,
+			///  computed columns, computed datasets - any dataset) have a dead chain now,
+			///  which the reference scan can no longer see. A textual fallback (the old name
+			///  as a path segment) invalidates them so the re-run surfaces the breakage
+			///  loudly; constructor JSONs are patched separately.
+			void							propagateFilterRenameToConsumers(Filter * renamed, const std::string & oldFilterName);
 	///< Keep every constructor tree in sync with a column churn in `churned`: computed
 	///< datasets' constructorJson (bare nodes only when `churned` is their input - bare names
 	///< are the input dataset's columns), plus every filter's and computed column's
@@ -439,13 +441,13 @@ private:
 	std::vector<Filter *>			filtersReferencingFilter(int filterId);
 	std::vector<Column *>			computedColumnsReferencingFilter(int filterId);
 	std::vector<DataSet *>			computedDataSetsReferencingFilter(int filterId);
-	///< The gate body shared by filterInputsSettled/computedColumnInputsSettled: every id in
-	///  `filterIds` must resolve to a live, validated filter (`ownFilterId` is skipped - a
-	///  self-reference is rejected loudly at run time, never waited for).
 	///< The resolved references of a FILTER's run code, both halves (comment-stripped rFilter
 	///  + raw generated, see the .cpp): what the id-extraction, the loop detector and the
 	///  churn walk all read.
 	std::vector<WorkspaceChainReference>	resolvedReferencesForFilter(const Filter * filter);
+	///< The gate body shared by filterInputsSettled/computedColumnInputsSettled: every id in
+	///  `filterIds` must resolve to a live, validated filter (`ownFilterId` is skipped - a
+	///  self-reference is rejected loudly at run time, never waited for).
 	bool							_referencedFiltersSettled(const std::set<int> & filterIds, int ownFilterId = -1, int ignoreFilterId = -1);
 	///< The cycle detector behind refreshFilterLoopWarnings: depth-first over the
 	///  filter->filter reference edges; true (plus the message and the stuck members - the

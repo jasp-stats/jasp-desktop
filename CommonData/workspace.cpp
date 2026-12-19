@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <cassert>
 #include <QPointer>
 #include <QSet>
@@ -211,9 +212,10 @@ bool Workspace::checkForUpdates(std::function<void(float)> progressCallback)
 		//computed columns, computed datasets) are gated on them, and only while the filters
 		//are still resolvable can the reference scan see who they are. onFilterRemoved
 		//dispatches whatever the gate held back - the dangling reference then fails loudly
-		//at run time instead of stalling the consumer invalidated forever.
+		//at run time instead of stalling the consumer invalidated forever. The doomed
+		//dataset's own consumers are skipped (doomedDataSetId): they are being deleted too.
 		for(Filter * f : _dataSets[id]->filters())
-			onFilterRemoved(f);
+			onFilterRemoved(f, false, id);
 
 		if(_shownDataSet == _dataSets[id])
 			_shownDataSet = nullptr;
@@ -310,9 +312,10 @@ void Workspace::deleteShownDataSet()
 
 	//Before the dataset leaves the workspace: unstick the consumers of its filters (see the
 	//same handling in checkForUpdates' pruning), while the reference scan can still see them.
-	//The input-clearing loop below runs right after, so the datasets it touches are skipped here.
+	//The input-clearing loop below runs right after, so the datasets it touches are skipped
+	//here, as are the doomed dataset's own consumers.
 	for(Filter * f : _shownDataSet->filters())
-		onFilterRemoved(f, true);
+		onFilterRemoved(f, true, deletedId);
 
 	//Computed datasets that used a filter of the deleted dataset as their input would otherwise keep a
 	//dangling defaultInputFilterId and attempt to run against a dataset that no longer exists. Clear the
@@ -910,6 +913,7 @@ bool Workspace::resolveDataSetSelectionValue(const QString &optionName, const Js
 
 std::vector<WorkspaceChainReference> Workspace::referenceChainCatalog(int contextFilterId)
 {
+
 	//The context: the dataset the selected filter belongs with. Its short-form chains
 	//("DS.Col") resolve through the CONTEXT filter - the filter the editor's dropdown
 	//selected (a computed column's compute filter, a computed dataset's input filter) - not
@@ -1167,6 +1171,15 @@ std::vector<WorkspaceChainReference> Workspace::resolvedReferencesInCode(const s
 	//chains are indistinguishable from ordinary R symbols here (the highlighting is their
 	//validation) - the run fails on them loudly at prepare time.
 	std::vector<WorkspaceChainReference> refs;
+
+	//Cheap exact pre-filter: every chain is a dotted path except the bare "Row" pseudo-
+	//column, so code without a single dot and without "Row" cannot contain a chain. The
+	//catalog build + token scan below are O(workspace), and the dependency walks call this
+	//per consumer per event - workspaces that accumulate datasets would pay it over and
+	//over for the overwhelmingly common bare-name code. ("Row" as a mere substring
+	//over-includes; scanning is the safe direction.)
+	if(code.find('.') == std::string::npos && code.find("Row") == std::string::npos)
+		return refs;
 
 	const std::vector<WorkspaceChainReference> catalog = referenceChainCatalog(contextFilterId);
 	std::map<std::string, const WorkspaceChainReference *> chainByChain;
@@ -1551,7 +1564,12 @@ bool Workspace::computedColumnInputsSettled(const Column * column, int ignoreFil
 	if(!column)
 		return true;
 
-	return _referencedFiltersSettled(referencedFilterIdsForComputedColumn(column), -1, ignoreFilterId);
+	//The compute filter gates too (the run evaluates over its masked slice - see
+	//computedColumnsReferencingFilter), exactly like the chain references in the code.
+	std::set<int> refs = referencedFilterIdsForComputedColumn(column);
+	refs.insert(filterIdByName(column->data()->id(), tq(column->computeFilter())));
+
+	return _referencedFiltersSettled(refs, -1, ignoreFilterId);
 }
 
 std::vector<Filter *> Workspace::filtersReferencingFilter(int filterId)
@@ -1572,8 +1590,19 @@ std::vector<Column *> Workspace::computedColumnsReferencingFilter(int filterId)
 
 	for(const auto & idData : _dataSets)
 		for(Column * col : idData.second->computedColumns())
-			if(col && col->id() != -1 && referencedFilterIdsForComputedColumn(col).count(filterId) > 0)
+		{
+			if(!col || col->id() == -1)
+				continue;
+
+			//The COMPUTE FILTER is an input even for bare-name code: the run shows it before
+			//evaluating (rbridge_evalRComputedColumn), so the slice the code computes over is
+			//masked by it - a mask change changes which rows get values. Bare names produce no
+			//catalog references, so this dependency is invisible to the chain scan.
+			if(filterIdByName(col->data()->id(), tq(col->computeFilter())) == filterId)
 				out.push_back(col);
+			else if(referencedFilterIdsForComputedColumn(col).count(filterId) > 0)
+				out.push_back(col);
+		}
 
 	return out;
 }
@@ -1612,7 +1641,6 @@ void Workspace::propagateFilterInvalidation(Filter * filter)
 		}, Qt::QueuedConnection);
 		return;
 	}
-
 
 	//The marking below lands in Filter::setInvalidated, which re-enters this walk: the outer
 	//walk owns the traversal, nested calls are no-ops. thread_local rather than static: the
@@ -1763,7 +1791,7 @@ void Workspace::propagateFilterValidation(Filter * filter, bool resultsChanged)
 			ds->tryAndRunComputedDataset();
 }
 
-void Workspace::onFilterRemoved(Filter * removed, bool clearingInputDatasets)
+void Workspace::onFilterRemoved(Filter * removed, bool clearingInputDatasets, int doomedDataSetId)
 {
 	if(!removed || !removed->data())
 		return;
@@ -1772,8 +1800,14 @@ void Workspace::onFilterRemoved(Filter * removed, bool clearingInputDatasets)
 	//the workspace - queuing it from another thread would run it after the teardown, where
 	//the QPointer is null and the unstick is silently skipped: the exact stall it exists to
 	//prevent. All callers are on the workspace's thread; anything else is a bug, not
-	//something to paper over with a queued hop.
-	assert(QThread::currentThread() == thread());
+	//something to paper over with a queued hop (hence the assert, and the warning for
+	//release builds where the assert compiles out).
+	if(QThread::currentThread() != thread())
+	{
+		qWarning() << "Workspace::onFilterRemoved called off the workspace thread; the unstick would run after teardown and is skipped";
+		assert(false);
+		return;
+	}
 
 	const int removedId = removed->id();
 
@@ -1782,14 +1816,18 @@ void Workspace::onFilterRemoved(Filter * removed, bool clearingInputDatasets)
 	//counted it as a pending input; it is about to stop existing, so it stops counting (see
 	//the ignoreFilterId of the gates) and whatever the gate held back dispatches now. The run
 	//then fails loudly on the dangling reference - the visible outcome - instead of the
-	//consumer stalling invalidated forever.
+	//consumer stalling invalidated forever. When a whole DATASET is being removed
+	//(doomedDataSetId), its own consumers are skipped: they are doomed anyway and would only
+	//burn a failing engine request after the teardown.
 	for(Filter * dep : filtersReferencingFilter(removedId))
 		if(dep->invalidated() && filterInputsSettled(dep, removedId))
-			emit dep->data()->sendFilterByName(dep->data()->id(), dep->nameQ(), "*");
+			if(doomedDataSetId < 0 || dep->data()->id() != doomedDataSetId)
+				emit dep->data()->sendFilterByName(dep->data()->id(), dep->nameQ(), "*");
 
 	for(Column * col : computedColumnsReferencingFilter(removedId))
-		if(col->invalidated() && col->iShouldBeSentAgain() && computedColumnInputsSettled(col, removedId))
-			col->tryAndRunComputedColumn();
+		if(col->invalidated() && col->iShouldBeSentAgain(removedId))	//ignoreFilterId: the removed filter is still live (and often invalidated) here
+			if(doomedDataSetId < 0 || col->data()->id() != doomedDataSetId)
+				col->tryAndRunComputedColumn();
 
 	//The computed datasets read the removed filter through allInputFilterIds, whose gate is
 	//DataSet::iShouldBeSentAgain - with the filter still live here it must be told to ignore
@@ -1799,7 +1837,8 @@ void Workspace::onFilterRemoved(Filter * removed, bool clearingInputDatasets)
 	for(DataSet * ds : computedDataSetsReferencingFilter(removedId))
 		if(ds->invalidated() && ds->iShouldBeSentAgain(removedId))
 			if(!(clearingInputDatasets && ds->defaultInputFilterId() == removedId))
-				ds->tryAndRunComputedDataset();
+				if(doomedDataSetId < 0 || ds->id() != doomedDataSetId)
+					ds->tryAndRunComputedDataset();
 
 	//The removal changed the reference graph: a cycle may have broken, so the loop message
 	//its members still carry must be re-evaluated (and cleared when the circle is gone).
@@ -1887,8 +1926,9 @@ void Workspace::applyFilterLoopWarnings(const std::string & loopError, const std
 			if(!loopError.empty())
 			{
 				//The message goes on the stuck members (always invalidated: the gate keeps
-				//them from ever dispatching). A member with a REAL error keeps it.
-				if(f->invalidated() && stuckMembers.count(f->id()) && f->errorMsg() != loopError)
+				//them from ever dispatching). A member with a REAL error keeps it - the loop
+				//message only fills an empty error box, it never overwrites diagnostics.
+				if(f->invalidated() && stuckMembers.count(f->id()) && f->errorMsg().empty())
 					f->setErrorMsg(loopError);
 			}
 			else if(f->errorMsg() == kFilterLoopMessage)
@@ -1998,6 +2038,87 @@ void Workspace::propagateColumnChurnToOtherDataSets(DataSet * churned, const str
 
 			if(affected)
 				f->setInvalidated(true);
+		}
+	}
+}
+
+void Workspace::propagateFilterRenameToConsumers(Filter * renamed, const std::string & oldFilterName)
+{
+	if(!renamed || !renamed->data() || oldFilterName.empty() || oldFilterName == renamed->name())
+		return;
+
+	//Confined like the other walks (it marks consumers).
+	if(QThread::currentThread() != thread())
+	{
+		QPointer<Filter> safeFilter = renamed;
+		QMetaObject::invokeMethod(this, [this, safeFilter, oldFilterName]()
+		{
+			if(safeFilter)
+				propagateFilterRenameToConsumers(safeFilter, oldFilterName);
+		}, Qt::QueuedConnection);
+		return;
+	}
+
+	//The reference scan only sees chains that still RESOLVE, and by now the old name's chain
+	//no longer does - so renaming a referenced filter would leave its consumers silently
+	//stale (or silently broken). A textual fallback catches the rename: the old filter name
+	//as a PATH SEGMENT. Unlike a column segment, a filter segment can be the FIRST one (the
+	//unique-name form "F.logical"), so the match is "identifier boundary before, '.' after"
+	//- the column/type segment rides the dot. Over-approximates when a COLUMN carries the
+	//old filter's name and is used with a type suffix ("OldF.nominal"); the failure
+	//directions are unequal as everywhere in the churn fallbacks: a spurious invalidation
+	//merely re-runs a consumer, a missed one keeps it silently stale. The re-run then fails
+	//loudly on the broken reference (the rcode doctrine: rcode texts are deliberately not
+	//rewritten); constructor JSONs are patched separately (patchConstructorJsonsForFilterRename).
+	const auto mentionsRenamedFilter = [&oldFilterName](const std::string & code)
+	{
+		const std::string needle = oldFilterName + ".";
+		for(size_t pos = code.find(needle); pos != std::string::npos; pos = code.find(needle, pos + 1))
+		{
+			const bool boundaryBefore = pos == 0 ||
+					(code[pos - 1] != '_' && !isalnum(static_cast<unsigned char>(code[pos - 1])));
+
+			if(boundaryBefore)
+				return true;
+		}
+		return false;
+	};
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(!ds)
+			continue;
+
+		for(Filter * f : ds->filters())
+		{
+			if(!f || f == renamed)
+				continue;
+
+			if(	mentionsRenamedFilter(stringUtils::stripRComments(f->rFilter())) ||
+				mentionsRenamedFilter(f->generatedFilter()))
+				f->setInvalidated(true);
+		}
+
+		for(Column * col : ds->computedColumns())
+		{
+			if(!col)
+				continue;
+
+			if(mentionsRenamedFilter(col->rCodeStripped()))
+			{
+				col->invalidate();
+				if(col->iShouldBeSentAgain())
+					col->tryAndRunComputedColumn();
+			}
+		}
+
+		if(ds->isComputed() && mentionsRenamedFilter(ds->rCodeStripped()))
+		{
+			ds->invalidate();
+			if(ds->iShouldBeSentAgain())
+				ds->tryAndRunComputedDataset();
 		}
 	}
 }

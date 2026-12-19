@@ -1,6 +1,7 @@
 #include "dirs.h"
 #include "qutils.h"
 #include "testengine.h"
+#include <QThread>
 #include <QSignalSpy>
 #include <QElapsedTimer>
 #include "testinfo.h"
@@ -348,7 +349,10 @@ void TestEngine::testComputedDataSet()
 	QElapsedTimer	filterWait;
 	filterWait.start();
 	while((computed->invalidated() || computed->defaultFilter()->invalidated()) && filterWait.elapsed() < 30000)
+	{
 		QCoreApplication::processEvents();
+		QThread::msleep(10);	//do not spin a core on loaded machines; the bound is generous anyway
+	}
 	QVERIFY2(!computed->invalidated(),					"the computed dataset never settled after its compute");
 	QVERIFY2(!computed->defaultFilter()->invalidated(), "the computed dataset's own default filter never re-ran after the compute");
 

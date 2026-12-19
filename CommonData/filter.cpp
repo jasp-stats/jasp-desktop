@@ -309,9 +309,13 @@ bool Filter::dbLoadResultAndError()
 
 	//Sticky for the reply path: checkForUpdates passes may have consumed this change before
 	//DataSet::filterByNameDone looks at the filter, and the validation walk still needs to
-	//know that the mask the consumers read actually changed.
-	if(changed)
+	//know that the mask the consumers read actually changed. The FIRST materialization (the
+	//in-memory mask is empty and everything differs from it) is not a change: at file open
+	//every filter would otherwise poison the flag and its first reply would re-mark its
+	//whole consumer chain for a mask that is bit-identical to what was stored.
+	if(changed && _resultsMaterialized)
 		_resultsChanged = true;
+	_resultsMaterialized = true;
 
 	calculateFilteredRowCount();
 	 
@@ -381,9 +385,14 @@ void Filter::setName(const std::string &name)
 	{
 		emit nameChanged();
 
-		//stamped constructor nodes reference named filters BY NAME: rewrite them everywhere.
+		//stamped constructor nodes reference named filters BY NAME: rewrite them everywhere,
+		//and the consumers of the old name (chains in other filters' and computed code) get
+		//invalidated - their reference is dead now, and the re-run surfaces that loudly.
 		if(_data && _data->workspace() && _name != DEFAULT_FILTER_NAME)
+		{
 			_data->workspace()->patchConstructorJsonsForFilterRename(this, oldName);
+			_data->workspace()->propagateFilterRenameToConsumers(this, oldName);
+		}
 	}
 }
 

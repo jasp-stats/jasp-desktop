@@ -688,6 +688,21 @@ private slots:
 	// back dispatches, instead of stalling invalidated forever.
 	void	testDataSetRemovalUnsticksConsumers();
 
+	// The sticky results-changed flag must ignore the FIRST materialization (at file open the
+	// in-memory mask is empty, so everything "differs" from it): a reopen may not re-mark the
+	// consumer chains for a mask that is bit-identical to the stored one.
+	void	testStickyResultsChangedNotPoisonedByFirstLoad();
+
+	// A computed column's COMPUTE FILTER masks the slice its code evaluates over: the column
+	// is a consumer of that filter even for bare-name code (no chain the scan could see), is
+	// marked when the filter is invalidated, gated while it is pending, and dispatched by its
+	// reply.
+	void	testComputeFilterDependencyInvalidated();
+
+	// Renaming a referenced filter kills every consumer's chain; the rename walk invalidates
+	// them so the re-run surfaces the breakage loudly instead of leaving stale results.
+	void	testFilterRenameInvalidatesConsumers();
+
 	// Sync + export integration tests
 	void	testSyncerExportModifyReimport();
 	void	testSyncerExportModifyReimportChangesDetected();

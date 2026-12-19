@@ -12076,8 +12076,12 @@ void TestAll::testChainedFilterInvalidationAndGate()
 	QVERIFY(!b->invalidated());
 
 	//T3: A's mask actually changes while B is fresh -> B must be re-marked and re-dispatched.
-	//The engine-side change is simulated the way production sees it: different values in the
-	//db, then the load that notices them (and sets the sticky results-changed flag).
+	//The engine-side change is simulated the way production sees it: the mask was already
+	//MATERIALIZED in memory (every filter loads at open before any engine write lands), then
+	//different values arrive in the db and the load that notices them sets the sticky flag.
+	QVERIFY(a->dbLoadResultAndError());	//first materialization: not a change (see the sticky test)
+	QVERIFY(!a->consumeResultsChanged());
+
 	boolvec changedMask(ds->rowCount(), false);
 	changedMask[0] = true;
 	a->db().filterWrite(a->id(), changedMask);
@@ -12409,6 +12413,90 @@ void TestAll::testDataSetRemovalUnsticksConsumers()
 			bRuns++;
 	QVERIFY2(bRuns >= 1, "the consumer deferred on the removed dataset's filter must be dispatched");
 	QVERIFY(b->invalidated());	//the dispatch is not a reply; b's own (failing) run would clear it
+}
+
+void TestAll::testStickyResultsChangedNotPoisonedByFirstLoad()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * f = ds->createFilter("stickyA", true);
+	QVERIFY(f);
+	f->setRFilter("contNormal > 0");
+
+	//Force the db revision up without touching the in-memory copy: the next checkForUpdates
+	//performs the FIRST materialization (the in-memory mask is empty until then).
+	DatabaseInterface * db = DatabaseInterface::singleton();
+	db->filterIncRevision(f->id());
+	QVERIFY(f->checkForUpdates());
+
+	QVERIFY2(!f->consumeResultsChanged(), "the first materialization must not set the sticky results-changed flag");
+
+	//A LATER load that really changes the values still sets it.
+	boolvec changedMask(ds->rowCount(), false);
+	changedMask[0] = true;
+	db->filterWrite(f->id(), changedMask);
+	QVERIFY(f->dbLoadResultAndError());
+	QVERIFY(f->consumeResultsChanged());
+}
+
+void TestAll::testComputeFilterDependencyInvalidated()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * f = ds->createFilter("computeF", true);
+	QVERIFY(f);
+	f->setRFilter("contNormal > 0");
+	f->setInvalidated(false);
+
+	//A computed column with BARE-NAME code whose compute filter is f: no chain the scan
+	//could see, but the run evaluates over f's masked slice, so f is an input.
+	Column * col = ds->createComputedColumn("computeReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(col);
+	col->setRCode("contGamma * 2");
+	col->setComputeFilter("computeF");
+	col->setInvalidated(false);
+
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+
+	//T1: the compute filter's invalidation marks the column and gates it.
+	f->setInvalidated(true);
+	QVERIFY2(col->invalidated(), "a computed column must be a consumer of its compute filter");
+	QCOMPARE(colSpy.count(), 0);	//gated: the compute filter is pending
+
+	//T2: the filter's reply opens the gate and dispatches the column.
+	f->setInvalidated(false);
+	QCOMPARE(colSpy.count(), 1);
+}
+
+void TestAll::testFilterRenameInvalidatesConsumers()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("renameMe", true);
+	Filter * b = ds->createFilter("renameWatcher", true);
+	QVERIFY(a && b);
+	a->setRFilter("contNormal > 0");
+	b->setRFilter("renameMe.logical & contGamma > 0");
+	b->setInvalidated(false);
+	QVERIFY(!b->invalidated());
+
+	//The rename kills b's chain (the reference scan can no longer see it): b must be
+	//invalidated so its re-run surfaces the breakage loudly, instead of keeping stale
+	//results silently.
+	a->setName("renamedFilter");
+	QVERIFY2(b->invalidated(), "renaming a referenced filter must invalidate its consumers");
 }
 
 void TestAll::testSyncerExportModifyReimportChangesDetected()
