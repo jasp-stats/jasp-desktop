@@ -156,12 +156,28 @@ void AsyncLoader::saveTask(FileEvent *event)
 
 	try
 	{
+		// A queued save can be processed after the session was torn down (quitting JASP
+		// with a save in flight, a test suite cleaning up): DataSetPackage::pkg() is then
+		// nullptr and the loader thread would segfault at isReady(). Fail the event
+		// gracefully instead - nobody is left to receive the file anyway.
+		if (DataSetPackage::pkg() == nullptr)
+			throw LoaderException("The data set was closed before the save could start.");
+
 		int	maxSleepTime	= 2000,
 			sleepTime		= 100,
 			delay			= 0;
-		
-		while (DataSetPackage::pkg()->isReady() == false)
+
+		// The package can also die WHILE we are waiting for it to become ready, so
+		// re-check for null before dereferencing it each iteration.
+		while (true)
 		{
+			DataSetPackage * pkg = DataSetPackage::pkg();
+			if (pkg == nullptr)
+				throw LoaderException("The data set was closed before the save could start.");
+
+			if (pkg->isReady())
+				break;
+
 			if (delay > maxSleepTime)
 				break;
 

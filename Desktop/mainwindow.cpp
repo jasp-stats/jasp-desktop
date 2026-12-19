@@ -2050,6 +2050,25 @@ void MainWindow::registerRpcHandlers()
 		std::string path = params["path"].asString();
 
 		int jobId = _nextRpcJobId++;
+
+		// Prune oldest-FINISHED jobs once the map grows past a cap. Entries are retained so
+		// data_load_status can poll by jobId, but in long automation sessions one entry per
+		// load grows _rpcJobs unboundedly. Ids are monotonic (_nextRpcJobId++), so erasing
+		// the smallest finished ids first removes the oldest; "running" jobs are never touched.
+		constexpr size_t maxRetainedRpcJobs = 50;
+		while (_rpcJobs.size() > maxRetainedRpcJobs)
+		{
+			int oldestFinished = -1;
+			for (const auto& [id, job] : _rpcJobs)
+				if ((job.status == "complete" || job.status == "error") && (oldestFinished < 0 || id < oldestFinished))
+					oldestFinished = id;
+
+			if (oldestFinished < 0)
+				break; // only "running" jobs left; they must stay pollable
+
+			_rpcJobs.erase(oldestFinished);
+		}
+
 		_rpcJobs[jobId] = {"running", "", time(nullptr)};
 
 		auto* event = new FileEvent(this, FileEvent::FileOpen);
