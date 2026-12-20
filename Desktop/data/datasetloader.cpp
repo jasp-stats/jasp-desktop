@@ -71,12 +71,12 @@ Importer* DataSetLoader::getImporter(const string & locator, const string &ext)
 		lowerExt == ".rds")									return new RDataImporter();
 	if( lowerExt == ".mwx" ||
 		lowerExt == ".mpx")									return new MinitabImporter();
-		
+
 	//The classic Minitab reader is an Enterprise (PRO) feature: outside PRO mode the file types stay
 	//unknown to JASP, and the file-dialog filters do not offer them either (see the file menu sources).
-	if(	AppInfo::proMode() && MinitabOldImporter::extSupported(ext))	
+	if(	AppInfo::proMode() && MinitabOldImporter::extSupported(ext))
 															return new MinitabOldImporter(ext);
-	
+
 	return nullptr; //If NULL then JASP will try to load it as a .jasp file (if the extension matches)
 }
 

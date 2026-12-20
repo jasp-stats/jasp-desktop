@@ -89,6 +89,7 @@ ImportDataSet* MinitabOldImporter::loadFile(const std::string &locator, std::fun
 		//column of the dataset gets the same length, the surplus rows are missing.
 		std::vector<std::string>	colNames(colCount);
 		std::vector<int32_t>		colKinds(colCount),
+									colDataTypes(colCount),
 									colRows(colCount);
 		size_t						dataSetRows = rowCount > 0 ? size_t(rowCount) : 0;
 
@@ -99,6 +100,10 @@ ImportDataSet* MinitabOldImporter::loadFile(const std::string &locator, std::fun
 			if(colName)		mtw_free(colName);
 
 			colKinds[col] = mtw_column_kind(doc, sheet, col); //negative for the rare <unparsed> columns: they import as empty columns
+			//The file's declared data type (0 = empty/placeholder, 1 = numeric, 2 = date,
+			//3 = text); -1 when the grammar has no such field (legacy-era files, MTP,
+			//<unparsed> columns) - an absence, not an error.
+			colDataTypes[col] = mtw_column_data_type(doc, sheet, col);
 			int32_t rows  = mtw_column_row_count(doc, sheet, col);
 			colRows[col]  = rows < 0 ? rowCount : rows;
 
@@ -113,28 +118,51 @@ ImportDataSet* MinitabOldImporter::loadFile(const std::string &locator, std::fun
 
 		for(int32_t col = 0; col < colCount; col++)
 		{
-			columnType type = columnType::unknown;
+			MinitabOldImportColumn	* column	= nullptr;
+			const int32_t				rows	= colRows[col];
 
-			if(colKinds[col] == 1)		type = columnType::scale;	//numeric
-			else if(colKinds[col] == 2)	type = columnType::nominal;	//text
-
-			importColumns.push_back(new MinitabOldImportColumn(data, colNames[col], type));
-			importColumns.back()->reserve(dataSetRows);
-		}
-
-		for(int32_t col = 0; col < colCount; col++)
-		{
-			MinitabOldImportColumn * column = importColumns[col];
-			int32_t					rows	= colRows[col];
-
-			if(colKinds[col] == 1) //numeric: one FFI call reads the whole column, missing cells arrive as NaN
+			if(colKinds[col] == 1) //numeric storage: one FFI call reads the whole column, missing cells arrive as NaN
 			{
-				std::vector<double> values((size_t(rows)));
+				std::vector<double> values(rows > 0 ? size_t(rows) : 0);
 
-				int32_t errorCode = mtw_read_numeric(doc, sheet, col, values.data(), rows);
+				if(rows > 0)
+				{
+					int32_t errorCode = mtw_read_numeric(doc, sheet, col, values.data(), rows);
 
-				if(errorCode != 0)
-					throw std::runtime_error(mtwErrorToMessage(fq(tr("Cannot read column %1 of %2").arg(tq(colNames[col])).arg(tq(locator))), -errorCode));
+					if(errorCode != 0)
+						throw std::runtime_error(mtwErrorToMessage(fq(tr("Cannot read column %1 of %2").arg(tq(colNames[col])).arg(tq(locator))), -errorCode));
+				}
+
+				//The file's own type opinion (mtw_column_data_type) decides, like the ReadStat
+				//importers keep the file's declared print formats: 2 = date (day serials,
+				//Excel-compatible epoch), 1 = numeric. When the grammar has no such field
+				//(legacy-era files, MTP) the storage kind stands in. The date opinion is refined
+				//from the whole column first: any serial with a fractional part means datetimes
+				//rather than dates, and datetimes convert to seconds instead of days.
+				columnType	type			= columnType::unknown;
+				double		valueOffset		= 0.0,
+							valueScale		= 1.0;
+
+				if(colDataTypes[col] == 2)
+				{
+					bool hasTimePart = false;
+
+					for(int32_t row = 0; row < rows; row++)
+						if(!std::isnan(values[size_t(row)]) && values[size_t(row)] != std::floor(values[size_t(row)]))
+						{
+							hasTimePart = true;
+							break;
+						}
+
+					type			= hasTimePart ? columnType::datetime : columnType::date;
+					valueOffset		= hasTimePart ? -MinitabOldImportColumn::minitabEpochOffsetDays() * 86400.0
+													: -MinitabOldImportColumn::minitabEpochOffsetDays();
+					valueScale		= hasTimePart ? 86400.0 : 1.0;
+				}
+				else if(colDataTypes[col] == 1 || (colDataTypes[col] < 0 && colKinds[col] == 1))
+					type = columnType::scale;
+
+				column = new MinitabOldImportColumn(data, colNames[col], type, valueOffset, valueScale);
 
 				for(int32_t row = 0; row < rows; row++)
 					column->addValue(values[size_t(row)]);
@@ -144,6 +172,10 @@ ImportDataSet* MinitabOldImporter::loadFile(const std::string &locator, std::fun
 			}
 			else if(colKinds[col] == 2) //text: cell by cell, blanks ("") stay blanks
 			{
+				//The file declares text (data type 3); legacy-era files and MTP have no data-type
+				//field, their text storage kind stands in: nominal, exactly as before.
+				column = new MinitabOldImportColumn(data, colNames[col], colDataTypes[col] != 0 ? columnType::nominal : columnType::unknown);
+
 				for(int32_t row = 0; row < rows; row++)
 				{
 					const char * cell = mtw_read_text_cell(doc, sheet, col, row);
@@ -157,8 +189,14 @@ ImportDataSet* MinitabOldImporter::loadFile(const std::string &locator, std::fun
 			else //empty (or unparsed) column: Minitab stores no data and (in practice) no name for it.
 				//The cells are blanks, so a nameless one is dropped by buildDictionary exactly like a
 				//completely blank csv column, and a named one imports as an all-missing column.
+			{
+				column = new MinitabOldImportColumn(data, colNames[col], columnType::unknown);
+
 				for(size_t row = 0; row < dataSetRows; row++)
 					column->addValue("");
+			}
+
+			importColumns.push_back(column);
 
 			progressCallback(20 + int(70 * (col + 1) / colCount));
 		}

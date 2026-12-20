@@ -36,6 +36,16 @@ if(NOT EXISTS "${MTW_FFI_SUBMODULE}/Cargo.toml")
 endif()
 
 find_program(MTW_FFI_CARGO_EXECUTABLE cargo)
+if(NOT MTW_FFI_CARGO_EXECUTABLE AND WIN32 AND DEFINED ENV{USERPROFILE})
+	#rustup installs to %USERPROFILE%\.cargo\bin but only edits the *user* PATH: a build
+	#launched from a process that predates the install (or from a service) does not see it.
+	set(_mtw_ffi_cargo_home "$ENV{USERPROFILE}/.cargo/bin")
+	if(EXISTS "${_mtw_ffi_cargo_home}/cargo.exe")
+		set(MTW_FFI_CARGO_EXECUTABLE "${_mtw_ffi_cargo_home}/cargo.exe")
+		message(STATUS "mtw-ffi: cargo found outside the PATH at ${MTW_FFI_CARGO_EXECUTABLE}")
+	endif()
+	unset(_mtw_ffi_cargo_home)
+endif()
 if(NOT MTW_FFI_CARGO_EXECUTABLE)
 	message(FATAL_ERROR
 		"cargo was not found on the PATH, but building the mtw-ffi submodule\n"
@@ -90,14 +100,25 @@ add_custom_command(
 
 add_custom_target(mtw_ffi-build DEPENDS "${MTW_FFI_LIBRARY}")
 
+# --- link surface -------------------------------------------------------------
+# The static Rust runtime needs system libraries rustc would pass when it links
+# its own binaries; a C consumer of the staticlib must link them itself (both
+# the ABI probe below and every JASP target that pulls in mtw_ffi).
+
+set(MTW_FFI_SYSTEM_LIBS "")
+if(UNIX AND NOT APPLE)
+	set(MTW_FFI_SYSTEM_LIBS pthread dl m)
+elseif(WIN32)
+	set(MTW_FFI_SYSTEM_LIBS kernel32 advapi32 bcrypt ntdll userenv synchronization ws2_32)
+endif()
+
 if(NOT TARGET mtw_ffi)
 	add_library(mtw_ffi STATIC IMPORTED GLOBAL)
 	set_target_properties(mtw_ffi PROPERTIES
 		IMPORTED_LOCATION             "${MTW_FFI_LIBRARY}"
 		INTERFACE_INCLUDE_DIRECTORIES "${MTW_FFI_SUBMODULE}/crates/mtw-ffi")
-	# The static build pulls in the Rust standard library runtime.
-	if(UNIX AND NOT APPLE)
-		set_property(TARGET mtw_ffi APPEND PROPERTY INTERFACE_LINK_LIBRARIES pthread dl m)
+	if(MTW_FFI_SYSTEM_LIBS)
+		set_property(TARGET mtw_ffi APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${MTW_FFI_SYSTEM_LIBS})
 	endif()
 endif()
 
@@ -121,7 +142,7 @@ int main()
 try_run(_mtw_ffi_probe_run _mtw_ffi_probe_build
 	"${_mtw_ffi_probe_dir}"
 	SOURCES "${_mtw_ffi_probe_dir}/probe.cpp"
-	LINK_LIBRARIES "${MTW_FFI_LIBRARY}"
+	LINK_LIBRARIES "${MTW_FFI_LIBRARY}" ${MTW_FFI_SYSTEM_LIBS}
 	CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${MTW_FFI_SUBMODULE}/crates/mtw-ffi"
 	OUTPUT_VARIABLE _mtw_ffi_probe_output)
 

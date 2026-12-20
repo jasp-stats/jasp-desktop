@@ -104,6 +104,7 @@ private slots:
 	void	testMinitabOldImport();
 	void	testMinitabOldImportProjectPortableAndLegacy();
 	void	testMinitabOldRegistrationAndErrors();
+	void	testMinitabOldDateColumn();
 
 	void	testDataSetsTableUpgrade();
 	void	testSavLabels();

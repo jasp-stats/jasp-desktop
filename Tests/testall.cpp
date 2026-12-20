@@ -2543,6 +2543,53 @@ void TestAll::testMinitabOldRegistrationAndErrors()
 	QVERIFY2(thrownMessage.find("Minitab") != std::string::npos, qPrintable(QString("The error should mention Minitab, got: %1").arg(tq(thrownMessage))));
 }
 
+///The real-world worksheet that started the date work (C:/JASP/Weekly Sales.mtw):
+///'Week' is a declared date column (mtw_column_data_type == 2) storing Excel-compatible
+///day serials (serial 1 = 1900-01-01), 'Sales' a plain numeric column. The date column
+///must arrive typed as date with JASP's canonical days-since-1970 values, and the
+///display must read the calendar again.
+void TestAll::testMinitabOldDateColumn()
+{
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	DatabaseInterface::closeInterfaces(); //Like cleanup() does, a DataSetPackage wants a database of its own
+	_pkg		= new DataSetPackage(this);
+	_importer	= new MinitabOldImporter();
+
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/Weekly Sales.mtw")), _pkg->createDataSet(), [](int){});
+
+	DataSet * dataSet = _pkg->dataSet();
+	QVERIFY2(dataSet, "No dataset!");
+	QCOMPARE(dataSet->columnCount(), 2);
+	QCOMPARE(dataSet->rowCount(), 157);
+
+	Column * week	= dataSet->column("Week");
+	Column * sales	= dataSet->column("Sales");
+	QVERIFY2(week,	"Column 'Week' not found");
+	QVERIFY2(sales, "Column 'Sales' not found");
+
+	QCOMPARE(week->type(),	columnType::date);
+	QCOMPARE(sales->type(),	columnType::scale);
+
+	//Serial 38718 is 2006-01-01 on the Minitab/Excel epoch (serial 0 = 1899-12-30), i.e.
+	//day 13149 since 1970-01-01; the file's weekly steps of 7 follow from there.
+	double read = 0;
+	QVERIFY2(week->numberAt(0, read) && read == 13149.0,	qPrintable(QString("Week row 1 read as %1, expected 13149 (2006-01-01)").arg(read)));
+	QVERIFY2(week->numberAt(1, read) && read == 13156.0,	qPrintable(QString("Week row 2 read as %1, expected 13156 (2006-01-08)").arg(read)));
+	QVERIFY2(week->numberAt(156, read) && read == 14241.0,	qPrintable(QString("Week row 157 read as %1, expected 14241 (2008-12-28)").arg(read)));
+
+	//The display renders the calendar again (the C fallback writes ISO 8601)
+	QCOMPARE(week->getValue(0), std::string("2006-01-01"));
+
+	//Sales stays a plain number (its display format may well be currency, but the format
+	//record's family code cannot be pinned from a single sample - see mtw_column_data_type).
+	//The stored number takes the 16-significant-digit round trip every importer value goes
+	//through (doubleToStringMaxPrec), which can move the last bit: assert at that precision.
+	QVERIFY2(sales->numberAt(0, read) && std::abs(read - 24.248912393475308) < 1e-12,
+			 qPrintable(QString("Sales row 1 read as %1").arg(read, 0, 'g', 17)));
+}
+
 ///A jaspfile saved before csvDelimiter and importLocale existed gets them when it is opened, also when it says it was saved by the version this is
 void TestAll::testDataSetsTableUpgrade()
 {
