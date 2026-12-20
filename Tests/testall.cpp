@@ -29,6 +29,9 @@
 #include "data/importers/jaspimporter.h"
 #include "data/exporters/jaspexporter.h"
 #include "data/importers/excelimporter.h"
+#include "data/importers/excel/excel.h"
+#include "widgets/filemenu/filemenu.h"
+#include "utilities/languagemodel.h"
 #include "data/importers/rdataimporter.h"
 
 #include "data/importers/readstatimporter.h"
@@ -49,10 +52,19 @@
 #include "results/resultsjsinterface.h"
 
 #include <QSignalSpy>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QEventLoop>
 #include <QTimer>
+#include <thread>
+#include <filesystem>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #include <sqlite3.h>
 #include <archive.h>
 #include <archive_entry.h>
@@ -1148,6 +1160,365 @@ void TestAll::testSyncKeepMissingColumns()
 	//The singleton registers globally (PreferencesModelBase::_singleton) and is parented to this
 	//test, so it would survive this test and then make MainWindow's own PreferencesModel assert.
 	delete PreferencesModel::prefs();
+}
+
+void TestAll::testExcelSyncPreservesDataOnReadFailure()
+{
+	auto restoreDelays = qScopeGuard([] { Excel::resetRetryDelaysMsForTesting(); });
+	Excel::setRetryDelaysMsForTesting({10, 10});
+
+	_pkg = new DataSetPackage(this);
+	QMetaObject::Connection syncing = connect(_pkg, &DataSetPackage::checkDoSync, this, [] { return true; });
+	auto stopSyncing = qScopeGuard([syncing] { disconnect(syncing); });
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString srcXlsx = _testLibrary().filePath("excel/Book5.xlsx");
+	QVERIFY2(QFileInfo::exists(srcXlsx), qPrintable(srcXlsx));
+
+	const QString targetPath = tempDir.filePath("live.xlsx");
+	QVERIFY(QFile::copy(srcXlsx, targetPath));
+
+	_pkg->createDataSet();
+	ExcelImporter initialImporter;
+	initialImporter.loadDataSet(fq(targetPath), [](int) {});
+
+	QVERIFY(_pkg->dataSet() != nullptr);
+	const int origCols = _pkg->dataColumnCount();
+	const int origRows = _pkg->dataRowCount();
+	QVERIFY(origCols > 0);
+	QVERIFY(origRows > 0);
+	const std::string origCol0Name = _pkg->dataSet()->column(0)->name();
+	const std::string origCell00   = _pkg->dataSet()->column(0)->getValue(0);
+
+	// Overwrite with corrupt non-ZIP bytes, then run a real AsyncLoader FileSyncData event.
+	{
+		QFile f(targetPath);
+		QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		f.write("corrupt bytes while saving");
+		f.close();
+	}
+
+	AsyncLoader loader;
+	FileEvent *event = new FileEvent(this, FileEvent::FileSyncData, /*routeThroughFileMenu=*/false);
+	event->setPath(targetPath);
+
+	QSignalSpy completedSpy(event, &FileEvent::completed);
+	event->starts();
+	loader.io(event);
+
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 5000);
+	QVERIFY(!event->isSuccessful());
+	QVERIFY(!event->message().isEmpty());
+
+	// Existing dataset must remain completely intact (never wiped on sync error).
+	QVERIFY(_pkg->dataSet() != nullptr);
+	QCOMPARE(_pkg->dataColumnCount(), origCols);
+	QCOMPARE(_pkg->dataRowCount(), origRows);
+	QCOMPARE(_pkg->dataSet()->column(0)->name(), origCol0Name);
+	QCOMPARE(_pkg->dataSet()->column(0)->getValue(0), origCell00);
+
+	event->cleanUp();
+}
+
+void TestAll::testExcelSyncRetriesTransientLock()
+{
+	auto restoreDelays = qScopeGuard([] { Excel::resetRetryDelaysMsForTesting(); });
+	Excel::setRetryDelaysMsForTesting({50, 100, 200, 400});
+
+	_pkg = new DataSetPackage(this);
+	QMetaObject::Connection syncing = connect(_pkg, &DataSetPackage::checkDoSync, this, [] { return true; });
+	auto stopSyncing = qScopeGuard([syncing] { disconnect(syncing); });
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString v1Src = _testLibrary().filePath("excel/Book5.xlsx");
+	const QString v2Src = _testLibrary().filePath("excel/DogToysDIRTY.xlsx");
+	QVERIFY(QFileInfo::exists(v1Src) && QFileInfo::exists(v2Src));
+
+	const QString targetPath = tempDir.filePath("locked.xlsx");
+	QVERIFY(QFile::copy(v1Src, targetPath));
+
+	_pkg->createDataSet();
+	ExcelImporter initialImporter;
+	initialImporter.loadDataSet(fq(targetPath), [](int) {});
+	QCOMPARE(_pkg->dataColumnCount(), 1);
+
+	QFile v2File(v2Src);
+	QVERIFY(v2File.open(QIODevice::ReadOnly));
+	const QByteArray v2Bytes = v2File.readAll();
+	v2File.close();
+	QVERIFY(v2Bytes.size() > 100);
+
+#ifdef _WIN32
+	// Hold an exclusive Win32 lock (FILE_SHARE_NONE) on targetPath while writing v2 bytes,
+	// then release after 250 ms so Excel::open()'s retry loop recovers cleanly.
+	std::atomic<bool> lockAcquired{false};
+	std::thread locker([&]
+	{
+		const std::wstring wPath = targetPath.toStdWString();
+		HANDLE h = CreateFileW(
+			wPath.c_str(),
+			GENERIC_READ | GENERIC_WRITE,
+			0, // FILE_SHARE_NONE
+			nullptr,
+			CREATE_ALWAYS,
+			FILE_ATTRIBUTE_NORMAL,
+			nullptr);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			DWORD written = 0;
+			WriteFile(h, v2Bytes.constData(), static_cast<DWORD>(v2Bytes.size()), &written, nullptr);
+			FlushFileBuffers(h);
+			lockAcquired.store(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(250));
+			CloseHandle(h);
+		}
+		else
+		{
+			lockAcquired.store(true);
+		}
+	});
+	while (!lockAcquired.load())
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+#else
+	// On POSIX, briefly remove the file and replace it after 200 ms to test transient ENOENT retry.
+	QVERIFY(QFile::remove(targetPath));
+	std::thread locker([&]
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		QFile f(targetPath);
+		if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		{
+			f.write(v2Bytes);
+			f.close();
+		}
+	});
+#endif
+
+	ExcelImporter syncImporter;
+	syncImporter.syncDataSet(fq(targetPath), [](int) {});
+	locker.join();
+
+	// DogToysDIRTY.xlsx has 7 columns (vs Book5.xlsx's 1 column).
+	QVERIFY(_pkg->dataSet() != nullptr);
+	QCOMPARE(_pkg->dataColumnCount(), 7);
+}
+
+void TestAll::testExcelDetectsEncryptedContainer()
+{
+	auto restoreDelays = qScopeGuard([] { Excel::resetRetryDelaysMsForTesting(); });
+	// Keep full default delays (~3.85 s) to prove encrypted OLE2 fails fast without retrying.
+	Excel::resetRetryDelaysMsForTesting();
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString encPath = tempDir.filePath("purview_encrypted.xlsx");
+	{
+		QFile f(encPath);
+		QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		const unsigned char ole2Header[8] = {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+		f.write(reinterpret_cast<const char *>(ole2Header), sizeof(ole2Header));
+		f.write(QByteArray(512, '\0'));
+		f.close();
+	}
+
+	QElapsedTimer timer;
+	timer.start();
+
+	std::string caughtMsg;
+	try
+	{
+		Excel excel(fq(encPath));
+		excel.open();
+		QFAIL("Expected Excel::open() to throw on OLE2 encrypted .xlsx container");
+	}
+	catch (const std::exception &e)
+	{
+		caughtMsg = e.what();
+	}
+
+	QVERIFY2(timer.elapsed() < 500, qPrintable(QString("Encrypted .xlsx should fail fast without retrying, took %1 ms").arg(timer.elapsed())));
+	const QString msgLower = tq(caughtMsg).toLower();
+	QVERIFY2(msgLower.contains("encrypted") || msgLower.contains("password"), qPrintable(tq(caughtMsg)));
+}
+
+void TestAll::testExcelClosesHandleOnParseError()
+{
+	auto restoreDelays = qScopeGuard([] { Excel::resetRetryDelaysMsForTesting(); });
+	Excel::setRetryDelaysMsForTesting({10});
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	// Construct a valid minimal ZIP archive (passes PK + EOCD check) that is NOT an xlsx workbook,
+	// so open() succeeds and creates a snapshot, then openWorkbook() fails and ~Excel() must release
+	// any FreeXL handle and remove the snapshot.
+	const QString bogusZipPath = tempDir.filePath("valid_zip_not_xlsx.xlsx");
+	{
+		struct archive *a = archive_write_new();
+		QVERIFY(a != nullptr);
+		QCOMPARE(archive_write_set_format_zip(a), ARCHIVE_OK);
+		QCOMPARE(archive_write_open_filename(a, fq(bogusZipPath).c_str()), ARCHIVE_OK);
+
+		struct archive_entry *entry = archive_entry_new();
+		archive_entry_set_pathname(entry, "hello.txt");
+		archive_entry_set_size(entry, 5);
+		archive_entry_set_filetype(entry, AE_IFREG);
+		archive_entry_set_perm(entry, 0644);
+		QCOMPARE(archive_write_header(a, entry), ARCHIVE_OK);
+		QCOMPARE(archive_write_data(a, "hello", 5), 5);
+		archive_entry_free(entry);
+		QCOMPARE(archive_write_close(a), ARCHIVE_OK);
+		archive_write_free(a);
+	}
+
+	std::string snapshotPath;
+	{
+		Excel excel(fq(bogusZipPath));
+		excel.open();
+		snapshotPath = excel.snapshotPath();
+		QVERIFY(!snapshotPath.empty());
+		QVERIFY(QFileInfo::exists(tq(snapshotPath)));
+
+		bool threw = false;
+		try
+		{
+			excel.openWorkbook();
+			excel.selectActiveWorksheet();
+		}
+		catch (const std::exception &)
+		{
+			threw = true;
+		}
+		QVERIFY(threw);
+	}
+
+	// After ~Excel() ran, snapshot must be removed and source file must be immediately removable on Windows.
+	QVERIFY(!QFileInfo::exists(tq(snapshotPath)));
+	QVERIFY2(QFile::remove(bogusZipPath), "Source .xlsx could not be removed after parse error (leaked handle?)");
+}
+
+void TestAll::testFileMenuWatcherSurvivesAtomicRename()
+{
+	LanguageModel langModel;
+	_pkg = new DataSetPackage(this);
+	_pkg->createDataSet();
+	_pkg->setSynchingExternally(true);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString v1Src = _testLibrary().filePath("excel/Book5.xlsx");
+	const QString v2Src = _testLibrary().filePath("excel/DogToysDIRTY.xlsx");
+	const QString targetPath = tempDir.filePath("1.xlsx");
+	QVERIFY(QFile::copy(v1Src, targetPath));
+	_pkg->setDataFilePath(fq(targetPath));
+	_pkg->setSynchingExternally(true);
+
+	FileMenu fileMenu;
+	fileMenu.setSyncDebounceMs(60);
+	fileMenu.setCurrentDataFile(targetPath);
+	QVERIFY(fileMenu.isWatchingSyncedDirectory());
+
+	QSignalSpy syncSpy(&fileMenu, &FileMenu::syncRequestDispatched);
+
+	// Simulate completion of each dispatched FileEvent (no MainWindow/AsyncLoader in this unit test)
+	// so FileMenu::finalizeFileEvent() clears _syncInFlight and stamps the new file state.
+	connect(&fileMenu, &FileMenu::syncRequestDispatched, &fileMenu, [&fileMenu, targetPath](const QString &)
+	{
+		QTimer::singleShot(10, &fileMenu, [&fileMenu, targetPath]()
+		{
+			for (FileEvent *ev : fileMenu.findChildren<FileEvent *>())
+			{
+				if (!ev->isCompleted())
+				{
+					ev->setDataFilePath(targetPath);
+					ev->setComplete(true);
+				}
+			}
+		});
+	});
+
+	auto atomicReplace = [&](const QString &srcFile)
+	{
+		const QString tmpFile = tempDir.filePath("swap.tmp");
+		QFile::remove(tmpFile);
+		QVERIFY(QFile::copy(srcFile, tmpFile));
+#ifdef _WIN32
+		QVERIFY2(MoveFileExW(tmpFile.toStdWString().c_str(), targetPath.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING) != 0,
+		         qPrintable(QString("MoveFileExW failed with error %1").arg(GetLastError())));
+#else
+		std::filesystem::rename(fq(tmpFile), fq(targetPath));
+#endif
+	};
+
+	// First atomic swap (Book5 -> DogToysDIRTY, different size & mtime).
+	QTest::qWait(50);
+	atomicReplace(v2Src);
+	QTRY_COMPARE_WITH_TIMEOUT(syncSpy.count(), 1, 3000);
+	QTest::qWait(60); // let singleShot complete event #1
+
+	// Second atomic swap (DogToysDIRTY -> Book5): parent-dir watch must STILL be armed and fire again!
+	atomicReplace(v1Src);
+	QTRY_COMPARE_WITH_TIMEOUT(syncSpy.count(), 2, 3000);
+	QTest::qWait(60);
+	QVERIFY(fileMenu.isWatchingSyncedDirectory());
+}
+
+void TestAll::testFileMenuWatcherDebouncesBurst()
+{
+	LanguageModel langModel;
+	_pkg = new DataSetPackage(this);
+	_pkg->createDataSet();
+	_pkg->setSynchingExternally(true);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString v1Src = _testLibrary().filePath("excel/Book5.xlsx");
+	const QString v2Src = _testLibrary().filePath("excel/DogToysDIRTY.xlsx");
+	const QString targetPath = tempDir.filePath("burst.xlsx");
+	QVERIFY(QFile::copy(v1Src, targetPath));
+	_pkg->setDataFilePath(fq(targetPath));
+	_pkg->setSynchingExternally(true);
+
+	FileMenu fileMenu;
+	fileMenu.setSyncDebounceMs(250);
+	fileMenu.setCurrentDataFile(targetPath);
+	QVERIFY(fileMenu.isWatchingSyncedDirectory());
+
+	QSignalSpy syncSpy(&fileMenu, &FileMenu::syncRequestDispatched);
+
+	// 1. An unrelated file written in the same directory must NOT trigger a sync.
+	{
+		QFile unrelated(tempDir.filePath("unrelated.tmp"));
+		QVERIFY(unrelated.open(QIODevice::WriteOnly));
+		unrelated.write("noise");
+		unrelated.close();
+	}
+	QTest::qWait(400);
+	QCOMPARE(syncSpy.count(), 0);
+
+	// 2. Five rapid atomic writes 30 ms apart (< 250 ms debounce) must collapse into 1 sync.
+	for (int i = 0; i < 5; ++i)
+	{
+		const QString tmpFile = tempDir.filePath(QString("swap_%1.tmp").arg(i));
+		QVERIFY(QFile::copy((i % 2 == 0) ? v2Src : v1Src, tmpFile));
+#ifdef _WIN32
+		QVERIFY(MoveFileExW(tmpFile.toStdWString().c_str(), targetPath.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING) != 0);
+#else
+		std::filesystem::rename(fq(tmpFile), fq(targetPath));
+#endif
+		QTest::qWait(30);
+	}
+
+	QTRY_COMPARE_WITH_TIMEOUT(syncSpy.count(), 1, 3000);
+	QTest::qWait(400);
+	QCOMPARE(syncSpy.count(), 1);
 }
 
 

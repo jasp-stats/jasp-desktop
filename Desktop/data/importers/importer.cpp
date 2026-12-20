@@ -24,6 +24,8 @@
 #include "../datasetpackage.h"
 #include "timers.h"
 #include <QThreadPool>
+#include <QMutexLocker>
+#include <exception>
 #include <queue>
 #include "data/asyncloader.h"
 #include "gui/preferencesmodel.h"
@@ -39,8 +41,13 @@ Importer::~Importer() {}
 class InitColumnTask : public QRunnable
 {
 public:
-	InitColumnTask(ImportColumn * importColumn, Column * datasetColumn, std::function<void(int)> progressCells = [](int){})
-		: _importColumn(importColumn), _column(datasetColumn), _progressCells(progressCells)
+	InitColumnTask(
+		ImportColumn * importColumn,
+		Column * datasetColumn,
+		std::function<void(int)> progressCells = [](int){},
+		std::exception_ptr * errorSlot = nullptr,
+		QMutex * errorMutex = nullptr)
+		: _importColumn(importColumn), _column(datasetColumn), _progressCells(progressCells), _errorSlot(errorSlot), _errorMutex(errorMutex)
 	{
 		assert(_column);
 		setAutoDelete(true);
@@ -48,39 +55,58 @@ public:
 	
 	void run() override
 	{
-		int prevRowSent = 0,
-			stepSize	= std::max(int(_importColumn->size())/100, 100);
-		
-		auto handleRow = [&](int curRow)
+		auto finishGuard = qScopeGuard([this]()
 		{
-			if(_progressCells && curRow - prevRowSent > stepSize || curRow >= _importColumn->size() - 1)
-			{
-				_progressCells(curRow - prevRowSent);
-				prevRowSent = curRow;
-			}
-		};
+			_importColumn->finish(!_progressCells);
+		});
 
-        _column->db().preloadInterfaceForThread();
-		
-		_column->initFromLookups(
-					_importColumn->name(),
-					_importColumn->size(),
-					[this, &handleRow](size_t row) { handleRow(row); return _importColumn->valueLookup(row); },
-					[this, &handleRow](size_t row) { handleRow(row); return _importColumn->labelLookup(row); },
-					_importColumn->title(),
-					_importColumn->getColumnType(),
-					_importColumn->allEmptyValuesAsStrings(),
-					DataSetPackage::thresholdScale(),
-					DataSetPackage::orderByValueByDefault(),
-					_importColumn->valuesUseLocale());
-		
-		_importColumn->finish(!_progressCells);
+		try
+		{
+			int prevRowSent = 0,
+				stepSize	= std::max(int(_importColumn->size())/100, 100);
+			
+			auto handleRow = [&](int curRow)
+			{
+				if(_progressCells && curRow - prevRowSent > stepSize || curRow >= _importColumn->size() - 1)
+				{
+					_progressCells(curRow - prevRowSent);
+					prevRowSent = curRow;
+				}
+			};
+
+			_column->db().preloadInterfaceForThread();
+			
+			_column->initFromLookups(
+						_importColumn->name(),
+						_importColumn->size(),
+						[this, &handleRow](size_t row) { handleRow(row); return _importColumn->valueLookup(row); },
+						[this, &handleRow](size_t row) { handleRow(row); return _importColumn->labelLookup(row); },
+						_importColumn->title(),
+						_importColumn->getColumnType(),
+						_importColumn->allEmptyValuesAsStrings(),
+						DataSetPackage::thresholdScale(),
+						DataSetPackage::orderByValueByDefault(),
+						_importColumn->valuesUseLocale());
+		}
+		catch (...)
+		{
+			if (_errorSlot && _errorMutex)
+			{
+				QMutexLocker lock(_errorMutex);
+				if (!*_errorSlot)
+					*_errorSlot = std::current_exception();
+			}
+			else
+				Log::log() << "Unhandled exception in InitColumnTask::run()" << std::endl;
+		}
 	}
 		
 private:
 	ImportColumn			*	_importColumn	= nullptr;
 	Column					*	_column			= nullptr;
 	std::function<void(int)>	_progressCells	= nullptr;
+	std::exception_ptr		*	_errorSlot		= nullptr;
+	QMutex					*	_errorMutex		= nullptr;
 };
 
 typedef std::vector<InitColumnTask*> InitColumnTasks;
@@ -176,11 +202,14 @@ void Importer::loadDataSet(const std::string &locator, std::function<void(int)> 
 		DataSetPackage::pkg()->dataSet()->setDescription(_importDataSet->description());
 		DataSetPackage::pkg()->setDataSetSize(columnCount, rowCount);
 		
+		std::exception_ptr workerError;
+		QMutex workerErrorMutex;
+
 		for(int colNo=0; colNo<columnCount; colNo++)
 		{
 			ImportColumn	* importColumn	= _importDataSet->getColumn(colNo);
 			Column			* dataSetColumn	= DataSetPackage::pkg()->dataSet()->column(colNo);
-			InitColumnTask	* task			= new InitColumnTask(importColumn, dataSetColumn, totalCellsCallback);
+			InitColumnTask	* task			= new InitColumnTask(importColumn, dataSetColumn, totalCellsCallback, &workerError, &workerErrorMutex);
 			
 			connect(importColumn, &ImportColumn::finished, this, &Importer::importColumnFinished, Qt::DirectConnection);
 			
@@ -195,6 +224,9 @@ void Importer::loadDataSet(const std::string &locator, std::function<void(int)> 
 			keepWaiting = _waitingFor.size() > 0;
 			_serialFinishing.unlock();
 		}
+
+		if (workerError)
+			std::rethrow_exception(workerError);
 		
 		DataSetPackage::pkg()->dataSet()->endBatchedToDB([&](float f){ progressCallback(75 + f * 25); });
 	}
@@ -243,8 +275,9 @@ void Importer::syncDataSet(const std::string &locator, std::function<void(int)> 
 
 	DataSetPackage::pkg()->beginSynchingData();
 
-	//Just like in loadDataSet, the model reset beginSynchingData opens is closed as well when the sync fails before endSynchingData
-	auto whenTheSyncFails = qScopeGuard([]{ deleteDataSetAfterFailure(); DataSetPackage::pkg()->endSynchingData({}, {}, {}, false, false); });
+	// Close the model reset opened by beginSynchingData if syncing fails, while preserving the
+	// existing dataset intact (do NOT wipe the user's loaded data on a sync failure).
+	auto whenTheSyncFails = qScopeGuard([]{ DataSetPackage::pkg()->endSynchingData({}, {}, {}, false, false); });
 		
 	int		rowCount		= _importDataSet->rowCount(),
 			totalCells		= rowCount * _importDataSet->columnCount(),
@@ -274,6 +307,8 @@ void Importer::syncDataSet(const std::string &locator, std::function<void(int)> 
 	_waitingFor.clear();
 	InitColumnTasks tasks;
 	ImportColumns newColumns;
+	std::exception_ptr workerError;
+	QMutex workerErrorMutex;
 	
 	//First we simply make sure that every column in the import dataset that has the same name as one in the data is linked to it.
 	for (ImportColumn * importColumn : _importDataSet->columns())
@@ -296,7 +331,7 @@ void Importer::syncDataSet(const std::string &locator, std::function<void(int)> 
 				importColumn->allEmptyValuesAsStrings()
 				))
 			{				
-				InitColumnTask	* task			= new InitColumnTask(importColumn, dataSetColumn, totalCellsCallback);
+				InitColumnTask	* task			= new InitColumnTask(importColumn, dataSetColumn, totalCellsCallback, &workerError, &workerErrorMutex);
 				
 				connect(importColumn, &ImportColumn::finished, this, &Importer::importColumnFinished, Qt::DirectConnection);
 				
@@ -327,7 +362,7 @@ void Importer::syncDataSet(const std::string &locator, std::function<void(int)> 
 		Log::log() << "New column " << newColumn->name() << std::endl;
 
 		Column			* dataSetColumn	= (!keepMissingColsWhenSyncing && oldColQ.size() > 0) ? oldColQ.front() : dataSet->newColumn(newColumn->name());
-		InitColumnTask	* task			= new InitColumnTask(newColumn, dataSetColumn, totalCellsCallback);
+		InitColumnTask	* task			= new InitColumnTask(newColumn, dataSetColumn, totalCellsCallback, &workerError, &workerErrorMutex);
 
 		connect(newColumn, &ImportColumn::finished, this, &Importer::importColumnFinished, Qt::DirectConnection);
 
@@ -355,6 +390,9 @@ void Importer::syncDataSet(const std::string &locator, std::function<void(int)> 
 	}
 	
 	tasks.clear();
+
+	if (workerError)
+		std::rethrow_exception(workerError);
 
 	dataSet->endBatchedToDB([&](float f){ progress(75 + f * 25); });
 

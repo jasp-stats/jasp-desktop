@@ -2224,6 +2224,19 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 			_applicationExiting = false;
 
 	}
+	else if (event->operation() == FileEvent::FileSyncData)
+	{
+		if (!event->isSuccessful() && !event->isCancelled() && !event->isSilent())
+		{
+			const QString err = !event->message().isEmpty() ? event->message() : event->getLastError();
+			if (!_fileMenu || _fileMenu->shouldShowSyncFailureWarning(err))
+			{
+				MessageForwarder::showWarning(
+					tr("Data synchronization failed"),
+					tr("Could not synchronize with the data file.\nYour current data has been kept.\n\n%1").arg(err));
+			}
+		}
+	}
 	else if (event->operation() == FileEvent::FileExportResults)
 	{
 		if(!event->path().endsWith(".pdf") && _preferences->currentThemeName() != "lightTheme")

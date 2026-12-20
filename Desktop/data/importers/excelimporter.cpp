@@ -20,6 +20,7 @@
 #include "data/importers/excel/excelimportcolumn.h"
 #include "utilities/qutils.h"
 #include <columnutils.h>
+#include <memory>
 #include <string>
 #include <QFileInfo>
 #include <QDebug>
@@ -31,13 +32,11 @@ ImportDataSet* ExcelImporter::loadFile(const std::string &locator, std::function
 {
 	JASPTIMER_RESUME(ExcelImporter::loadFile);
 
-	ImportDataSet* data = new ImportDataSet(this);
+	std::unique_ptr<ImportDataSet> data(new ImportDataSet(this));
 	stringvec 	colNames;
 
-	uint16_t	cols;
-	uint32_t	rows;
-	uint32_t	row;
-	uint16_t	col;
+	uint16_t	cols = 0;
+	uint32_t	rows = 0;
 
 	std::vector<ExcelImportColumn *> importColumns;
 
@@ -88,7 +87,7 @@ ImportDataSet* ExcelImporter::loadFile(const std::string &locator, std::function
 					colName += "_" + std::to_string(i + 1);
 
 				colNames[i] = colName;
-				importColumns.push_back(new ExcelImportColumn(data, colName, rows - 1));
+				importColumns.push_back(new ExcelImportColumn(data.get(), colName, rows - 1));
 			}
 		}
 		else 
@@ -106,5 +105,5 @@ ImportDataSet* ExcelImporter::loadFile(const std::string &locator, std::function
 
 	JASPTIMER_STOP(ExcelImporter::loadFile);
 
-	return data;
+	return data.release();
 }
