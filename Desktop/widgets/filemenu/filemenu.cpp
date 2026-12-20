@@ -236,9 +236,13 @@ void FileMenu::armWatcherForFile(const QString &path, bool stampCurrentState)
 
 	if (!absDir.isEmpty())
 		_watcherArmed = _watcher.addPath(absDir);
+	// Also watch the file itself: on Windows, directory watches only fire on create/delete/rename
+	// (Excel atomic saves), while file watches fire on in-place writes (CSV / LibreOffice saves).
+	if (fi.exists())
+		_watcher.addPath(absPath);
 
 	Log::log() << "[FileMenu::armWatcherForFile] Watching parent dir '" << absDir.toStdString()
-	           << "' for '" << absPath.toStdString() << "' (armed=" << _watcherArmed << ")" << std::endl;
+	           << "' and file '" << absPath.toStdString() << "' (armed=" << _watcherArmed << ")" << std::endl;
 }
 
 void FileMenu::disarmWatcher()
@@ -596,6 +600,23 @@ void FileMenu::watchedDirectoryChanged(const QString &dirPath)
 		Log::log() << "[FileMenu::watchedDirectoryChanged] Target temporarily absent (mid-swap?): " << _watchedFilePath.toStdString() << std::endl;
 		return;
 	}
+
+	// Re-arm the per-file watch if an atomic swap caused Qt to drop it.
+	bool fileWatched = false;
+	for (const QString &entry : _watcher.files())
+	{
+#ifdef _WIN32
+		if (QDir::cleanPath(entry).compare(QDir::cleanPath(_watchedFilePath), Qt::CaseInsensitive) == 0)
+#else
+		if (QDir::cleanPath(entry) == QDir::cleanPath(_watchedFilePath))
+#endif
+		{
+			fileWatched = true;
+			break;
+		}
+	}
+	if (!fileWatched)
+		_watcher.addPath(_watchedFilePath);
 
 	if (!hasWatchedFileChangedSinceLastSync())
 		return;
