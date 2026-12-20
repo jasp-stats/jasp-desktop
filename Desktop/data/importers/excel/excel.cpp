@@ -280,7 +280,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 	{
 		const DWORD err = GetLastError();
 		retryableOut = isRetryableWin32Error(err);
-		errorOut = "Could not open Excel file for reading (Windows error " + std::to_string(err) + ")";
+		errorOut = fq(tr("Could not open Excel file for reading (Windows error %1)").arg(err));
 		std::error_code ec;
 		std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 		return false;
@@ -291,7 +291,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 	{
 		src.reset();
 		retryableOut = true;
-		errorOut = "File is empty or still being written";
+		errorOut = fq(tr("File is empty or still being written"));
 		std::error_code ec;
 		std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 		return false;
@@ -313,7 +313,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 		const DWORD err = GetLastError();
 		src.reset();
 		retryableOut = false;
-		errorOut = "Could not create temporary snapshot for Excel file (Windows error " + std::to_string(err) + ")";
+		errorOut = fq(tr("Could not create temporary snapshot for Excel file (Windows error %1)").arg(err));
 		std::error_code ec;
 		std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 		return false;
@@ -326,7 +326,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 		{
 			const DWORD err = GetLastError();
 			retryableOut = isRetryableWin32Error(err);
-			errorOut = "Could not read Excel file (Windows error " + std::to_string(err) + ")";
+			errorOut = fq(tr("Could not read Excel file (Windows error %1)").arg(err));
 			dst.reset();
 			src.reset();
 			std::error_code ec;
@@ -344,7 +344,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 			{
 				const DWORD err = GetLastError();
 				retryableOut = false;
-				errorOut = "Could not write temporary snapshot for Excel file (Windows error " + std::to_string(err) + ")";
+				errorOut = fq(tr("Could not write temporary snapshot for Excel file (Windows error %1)").arg(err));
 				dst.reset();
 				src.reset();
 				std::error_code ec;
@@ -366,7 +366,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 	{
 		const int errNo = errno;
 		retryableOut = (errNo == ENOENT || errNo == EACCES || errNo == EAGAIN || errNo == EBUSY || !QFileInfo::exists(tq(_path)));
-		errorOut = "Could not access Excel file: " + fq(src.errorString());
+		errorOut = fq(tr("Could not access Excel file: %1").arg(src.errorString()));
 		std::error_code ec;
 		std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 		return false;
@@ -376,7 +376,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 	if (!dst.open(QIODevice::WriteOnly | QIODevice::Truncate))
 	{
 		retryableOut = false;
-		errorOut = "Could not create temporary snapshot for Excel file: " + fq(dst.errorString());
+		errorOut = fq(tr("Could not create temporary snapshot for Excel file: %1").arg(dst.errorString()));
 		std::error_code ec;
 		std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 		return false;
@@ -388,7 +388,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 		if (n < 0)
 		{
 			retryableOut = true;
-			errorOut = "Could not read Excel file: " + fq(src.errorString());
+			errorOut = fq(tr("Could not read Excel file: %1").arg(src.errorString()));
 			dst.close();
 			std::error_code ec;
 			std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
@@ -400,7 +400,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 		if (dst.write(reinterpret_cast<const char *>(ioBuf.data()), n) != n)
 		{
 			retryableOut = false;
-			errorOut = "Could not write temporary snapshot for Excel file: " + fq(dst.errorString());
+			errorOut = fq(tr("Could not write temporary snapshot for Excel file: %1").arg(dst.errorString()));
 			dst.close();
 			std::error_code ec;
 			std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
@@ -422,7 +422,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 	{
 		removeSnapshot();
 		retryableOut = true;
-		errorOut = "File is empty";
+		errorOut = fq(tr("File is empty"));
 		return false;
 	}
 
@@ -432,7 +432,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 		{
 			removeSnapshot();
 			retryableOut = false;
-			errorOut = "This Excel file appears to be encrypted or password-protected (e.g. Microsoft Purview sensitivity label or workbook encryption) and cannot be read directly by JASP. Remove protection or export as CSV.";
+			errorOut = fq(tr("This Excel file appears to be encrypted or password-protected (e.g. Microsoft Purview sensitivity label or workbook encryption) and cannot be read directly by JASP. Remove protection or export as CSV."));
 			return false;
 		}
 
@@ -440,7 +440,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 		{
 			removeSnapshot();
 			retryableOut = true;
-			errorOut = "Excel file appears incomplete or not a valid .xlsx archive (the file may still be saving)";
+			errorOut = fq(tr("Excel file appears incomplete or not a valid .xlsx archive (the file may still be saving)"));
 			return false;
 		}
 	}
@@ -448,7 +448,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 	{
 		removeSnapshot();
 		retryableOut = true;
-		errorOut = "Excel file appears incomplete (the file may still be saving)";
+		errorOut = fq(tr("Excel file appears incomplete (the file may still be saving)"));
 		return false;
 	}
 
@@ -459,7 +459,7 @@ void Excel::open()
 {
 	const QString extension = QFileInfo(tq(_path)).suffix().toLower();
 	if (extension != "xls" && extension != "xlsx")
-		throw std::runtime_error("Unsupported file format: " + fq(extension));
+		throw std::runtime_error(fq(tr("Unsupported file format: %1").arg(extension)));
 
 	const bool isXlsx = (extension == "xlsx");
 	const std::vector<int> delays = currentRetryDelaysMs();
@@ -483,14 +483,14 @@ void Excel::open()
 		std::this_thread::sleep_for(std::chrono::milliseconds(delays[attempt]));
 	}
 
-	throw std::runtime_error(lastError.empty() ? "Could not access Excel file" : lastError);
+	throw std::runtime_error(lastError.empty() ? fq(tr("Could not access Excel file")) : lastError);
 }
 
 void Excel::openWorkbook()
 {
 	const QString extension = QFileInfo(tq(_path)).suffix().toLower();
 	if (extension != "xls" && extension != "xlsx")
-		throw std::runtime_error("Unsupported file format: " + fq(extension));
+		throw std::runtime_error(fq(tr("Unsupported file format: %1").arg(extension)));
 
 	if (_snapshotPath.empty())
 		open();
@@ -535,18 +535,20 @@ void Excel::openWorkbook()
 		open();
 	}
 
-	throw std::runtime_error(
-		"Unexpected error while loading excel file: " + std::string(freexlErrorName(ret)) +
-		" (error code: " + std::to_string(ret) + ")");
+	throw std::runtime_error(fq(
+		tr("Unexpected error while loading Excel file: %1 (error code: %2)")
+			.arg(QString::fromLatin1(freexlErrorName(ret)))
+			.arg(ret)));
 }
 
 void Excel::selectActiveWorksheet()
 {
 	int ret = freexl_select_active_worksheet(_handle, 0);  // import the first worksheet(index=0) by default.
 	if (ret != FREEXL_OK)
-		throw std::runtime_error(
-			"Could not select active worksheet: " + std::string(freexlErrorName(ret)) +
-			" (error code: " + std::to_string(ret) + ")");
+		throw std::runtime_error(fq(
+			tr("Could not select active worksheet: %1 (error code: %2)")
+				.arg(QString::fromLatin1(freexlErrorName(ret)))
+				.arg(ret)));
 }
 
 void Excel::getWorksheetDimensions(uint32_t &rows, uint16_t &cols)
@@ -554,9 +556,10 @@ void Excel::getWorksheetDimensions(uint32_t &rows, uint16_t &cols)
 	int ret = freexl_worksheet_dimensions(_handle, &rows, &cols);
 
 	if (ret != FREEXL_OK)
-		throw std::runtime_error(
-			"Could not read worksheet dimensions: " + std::string(freexlErrorName(ret)) +
-			" (error code: " + std::to_string(ret) + ")");
+		throw std::runtime_error(fq(
+			tr("Could not read worksheet dimensions: %1 (error code: %2)")
+				.arg(QString::fromLatin1(freexlErrorName(ret)))
+				.arg(ret)));
 
 	_numCols = cols; //get cols count while read sheet
 }

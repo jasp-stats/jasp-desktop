@@ -318,7 +318,7 @@ void AsyncLoader::loadPackage(QString id)
 				if(!syncTargetDataSet)
 				{
 					Log::log() << "[AsyncLoader::loadPackage] syncTargetDataSet is NULL after _currentEvent->dataSet()" << std::endl;
-					_currentEvent->setComplete(false, "No dataset found for sync");
+					_currentEvent->setComplete(false, tr("No dataset found for sync"));
 
 					//Release the syncer guard exactly once, like every other exit of this branch.
 					Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted with success=false (no dataset)" << std::endl;

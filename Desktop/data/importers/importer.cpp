@@ -248,7 +248,7 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 	Log::log() << "[Importer::syncDataSet] START: locator=" << locator << ", dataSetId=" << (dataSet ? dataSet->id() : -1) << std::endl;
 
 	if(!dataSet)
-		throw LoaderException("No dataset found for sync");
+		throw LoaderException(fq(tr("No dataset found for sync")));
 
 	_synching			= true;
 	_progressCallback	= progress;
@@ -443,7 +443,7 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 			Qt::BlockingQueuedConnection);
 
 		if(!invoked)
-			throw std::runtime_error("Could not apply synchronized data to dataset.");
+			throw std::runtime_error(fq(tr("Could not apply synchronized data to dataset.")));
 		if(applyException)
 			std::rethrow_exception(applyException);
 	}
