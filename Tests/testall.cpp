@@ -1449,8 +1449,20 @@ void TestAll::testFileMenuWatcherSurvivesAtomicRename()
 		QFile::remove(tmpFile);
 		QVERIFY(QFile::copy(srcFile, tmpFile));
 #ifdef _WIN32
-		QVERIFY2(MoveFileExW(tmpFile.toStdWString().c_str(), targetPath.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING) != 0,
-		         qPrintable(QString("MoveFileExW failed with error %1").arg(GetLastError())));
+		BOOL moved = FALSE;
+		DWORD lastErr = 0;
+		for (int attempt = 0; attempt < 20 && !moved; ++attempt)
+		{
+			moved = MoveFileExW(tmpFile.toStdWString().c_str(), targetPath.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING);
+			if (!moved)
+			{
+				lastErr = GetLastError();
+				if (lastErr != ERROR_ACCESS_DENIED && lastErr != ERROR_SHARING_VIOLATION)
+					break;
+				QTest::qWait(25);
+			}
+		}
+		QVERIFY2(moved != 0, qPrintable(QString("MoveFileExW failed with error %1").arg(lastErr)));
 #else
 		std::filesystem::rename(fq(tmpFile), fq(targetPath));
 #endif
@@ -1465,6 +1477,23 @@ void TestAll::testFileMenuWatcherSurvivesAtomicRename()
 	// Second atomic swap (DogToysDIRTY -> Book5): parent-dir watch must STILL be armed and fire again!
 	atomicReplace(v1Src);
 	QTRY_COMPARE_WITH_TIMEOUT(syncSpy.count(), 2, 3000);
+	QTest::qWait(60);
+	QVERIFY(fileMenu.isWatchingSyncedDirectory());
+
+	// Third save: in-place overwrite (like CSV / LibreOffice) AFTER atomic swaps — verifies the
+	// per-file watch was re-armed and in-place writes trigger sync on Windows too.
+	{
+		QFile src(v2Src);
+		QVERIFY(src.open(QIODevice::ReadOnly));
+		const QByteArray bytes = src.readAll();
+		src.close();
+
+		QFile dst(targetPath);
+		QVERIFY(dst.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		QCOMPARE(dst.write(bytes), bytes.size());
+		dst.close();
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(syncSpy.count(), 3, 3000);
 	QTest::qWait(60);
 	QVERIFY(fileMenu.isWatchingSyncedDirectory());
 }
@@ -1509,7 +1538,20 @@ void TestAll::testFileMenuWatcherDebouncesBurst()
 		const QString tmpFile = tempDir.filePath(QString("swap_%1.tmp").arg(i));
 		QVERIFY(QFile::copy((i % 2 == 0) ? v2Src : v1Src, tmpFile));
 #ifdef _WIN32
-		QVERIFY(MoveFileExW(tmpFile.toStdWString().c_str(), targetPath.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING) != 0);
+		BOOL moved = FALSE;
+		DWORD lastErr = 0;
+		for (int attempt = 0; attempt < 20 && !moved; ++attempt)
+		{
+			moved = MoveFileExW(tmpFile.toStdWString().c_str(), targetPath.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING);
+			if (!moved)
+			{
+				lastErr = GetLastError();
+				if (lastErr != ERROR_ACCESS_DENIED && lastErr != ERROR_SHARING_VIOLATION)
+					break;
+				QTest::qWait(25);
+			}
+		}
+		QVERIFY2(moved != 0, qPrintable(QString("MoveFileExW failed with error %1").arg(lastErr)));
 #else
 		std::filesystem::rename(fq(tmpFile), fq(targetPath));
 #endif

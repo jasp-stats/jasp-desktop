@@ -342,9 +342,10 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 				const DWORD err = GetLastError();
 				retryableOut = false;
 				errorOut = "Could not write temporary snapshot for Excel file (Windows error " + std::to_string(err) + ")";
-				dst.h = (CloseHandle(dst.h), INVALID_HANDLE_VALUE);
+				dst.reset();
+				src.reset();
 				std::error_code ec;
-				std::filesystem::remove_all(std::filesystem::u8path(dir), ec);
+				std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 				return false;
 			}
 			totalWritten += written;
@@ -353,6 +354,9 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 		updateTail(ioBuf.data(), bytesRead);
 		totalBytes += bytesRead;
 	}
+	// Close both handles before any validation failure path attempts to delete the snapshot on Windows.
+	dst.reset();
+	src.reset();
 #else
 	QFile src(tq(_path));
 	if (!src.open(QIODevice::ReadOnly))
@@ -384,7 +388,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 			errorOut = "Could not read Excel file: " + fq(src.errorString());
 			dst.close();
 			std::error_code ec;
-			std::filesystem::remove_all(std::filesystem::u8path(dir), ec);
+			std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 			return false;
 		}
 		if (n == 0)
@@ -396,7 +400,7 @@ bool Excel::trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableO
 			errorOut = "Could not write temporary snapshot for Excel file: " + fq(dst.errorString());
 			dst.close();
 			std::error_code ec;
-			std::filesystem::remove_all(std::filesystem::u8path(dir), ec);
+			std::filesystem::remove_all(fsPathFromUtf8(dir), ec);
 			return false;
 		}
 
