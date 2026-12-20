@@ -702,14 +702,14 @@ void MainWindow::makeConnections()
 		  _package->workspace()->refresh();
 	}, Qt::QueuedConnection);
 
-	connect(_loader,				&AsyncLoader::syncCompleted,						this,					[this](int dataSetId, bool success){
+	connect(_loader,				&AsyncLoader::syncCompleted,						this,					[this](int dataSetId, bool success, const QString & errorMessage){
 		Log::log() << "[MainWindow::syncCompleted] Received: dataSetId=" << dataSetId << ", success=" << success << std::endl;
 		DataSet * ds = _package->workspace() ? _package->workspace()->dataSetById(dataSetId) : nullptr;
 		Log::log() << "[MainWindow::syncCompleted] dataSetById returned: " << (ds ? QString::number(ds->id()) : "NULL") << std::endl;
 		if(ds)
 		{
 		  Log::log() << "[MainWindow::syncCompleted] Calling setSyncingResult for datasetId=" << ds->id() << std::endl;
-		  ds->syncer().setSyncingResult(success);
+		  ds->syncer().setSyncingResult(success, _batchRunning ? QString() : errorMessage);
 		  Log::log() << "[MainWindow::syncCompleted] setSyncingResult returned" << std::endl;
 		}
 	}, Qt::QueuedConnection);

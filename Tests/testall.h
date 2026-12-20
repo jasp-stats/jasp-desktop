@@ -842,6 +842,15 @@ private slots:
 	void	testCsvLargeFileBufferRefill();			///< determineNumRows refills both buffer ends: >64KB csv keeps its exact row count
 	void	testJaspEncryptDecryptRobustness();		///< crafted encrypted .jasp files throw catchable runtime_errors, never read OOB
 
+	// Windows .xlsx live-sync resilience & thread-safety regression tests
+	void	testExcelSyncPreservesDataOnReadFailure();
+	void	testExcelSyncRetriesTransientLock();
+	void	testSyncerSurvivesAtomicRename();
+	void	testSyncerDebouncesBurst();
+	void	testExcelDetectsEncryptedContainer();
+	void	testExcelClosesHandleOnParseError();
+	void	testSyncerThreadAffinityAfterAsyncLoad();
+
 	// a broken preferences QML only ever surfaced as "Received QML warnings" in a real run
 	// (twice), while every non-UI test stayed green. It clears the JASP_TEST_BACKENDLESS flag
 	// the command-line chain tests leave behind (why it used to fail in full runs but not on

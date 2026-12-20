@@ -562,10 +562,7 @@ bool FileMenu::checkSyncFileExists(const QString &path, bool waitForExistence)
 	bool result = checkFn(checkExists) && checkFn(checkNotEmpty);
 
 	if (!result)
-	{
 		Log::log() << "Could not find a valid Sync file in " << path << std::endl;
-		clearSyncData();
-	}
 
 	return result;
 }

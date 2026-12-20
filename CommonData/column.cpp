@@ -1,6 +1,7 @@
 ﻿#include "log.h"
 #include <cassert>
 #include <QDateTime>
+#include <QThread>
 #include <QTimeZone>
 #include "qutils.h"
 #include "column.h"
@@ -36,6 +37,9 @@ Column::Column(DataSet * data, int id)
 	_emptyValues(		new EmptyValues(data->emptyValues())),
 	_autoSortByValue(	_autoSortByValuesByDefault)
 {
+	if(_emptyValues->thread() != thread())
+		_emptyValues->moveToThread(thread());
+
 	if(_id != -1)
 		db().columnSetAutoSort(_id, _autoSortByValue); //Store autosort in db
 	
@@ -308,7 +312,8 @@ bool Column::setName(const std::string &name)
 	db().columnSetName(_id, _name);
 	incRevision();
 	
-	emit nameChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit nameChanged();
 
 	return true;
 }
@@ -329,7 +334,8 @@ void Column::setTitle(const std::string &title)
 	db().columnSetTitle(_id, _title);
 	incRevision();
 	
-	emit titleChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit titleChanged();
 	
 	refresh();
 	data()->refresh(false);
@@ -408,7 +414,8 @@ void Column::setCurrencyCode(const std::string &currencyCode)
 	db().columnSetCurrencyCode(_id, _currencyCode);
 	incRevision();
 
-	emit currencyCodeChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit currencyCodeChanged();
 
 	//Every cell re-renders through the new code (doubleToDisplayString reads _currencyCode at
 	//display time) and the rendered strings change shape, so re-measure the widths exactly like
@@ -468,7 +475,8 @@ void Column::setTimezone(const std::string &timezone)
 	db().columnSetTimezone(_id, _timeZone);
 	incRevision();
 
-	emit timezoneChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit timezoneChanged();
 
 	//The wall-clock rendering of every datetime cell shifts with the zone (and can change shape,
 	//e.g. offsets/minutes), so re-measure the widths like a type flip does (see setType).
@@ -527,7 +535,7 @@ void Column::setType(columnType colType)
 	db().columnSetType(_id, _type);
 	incRevision();
 	
-	if(!wasUnknown)
+	if(!wasUnknown && !(data() && data()->modelAnnouncementsDeferred()))
 	{
 		emit columnTypeChanged();
 		emit data()->columnTypeChanged(nameQ());
@@ -4104,6 +4112,12 @@ bool Column::setData(const QModelIndex &index, const QVariant &value, int role)
 
 void Column::refresh(bool doDataChanged)	
 { 
+	if(data() && data()->modelAnnouncementsDeferred())
+	{
+		data()->markModelAnnouncementDirty();
+		return;
+	}
+
 	beginResetModel();
 	
 	
@@ -4116,6 +4130,8 @@ void Column::refresh(bool doDataChanged)
 	emit columnTypeChanged();
 	emit codeTypeChanged();
 	emit hasLabelsChanged();
+	emit currencyCodeChanged();
+	emit timezoneChanged();
 	
 	endResetModel(); 
 }

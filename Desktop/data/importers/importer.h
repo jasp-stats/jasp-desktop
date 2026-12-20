@@ -3,6 +3,8 @@
 
 #include <QMutex>
 #include <QObject>
+#include <QWaitCondition>
+#include <exception>
 #include "importdataset.h"
 #include <boost/function.hpp>
 #include <QCoreApplication>
@@ -45,9 +47,11 @@ protected:
 	bool						_synching = false;
 	
 private:	
-	ImportDataSet *				_importDataSet;
+	ImportDataSet *				_importDataSet	= nullptr;
 	QMutex						_serialFinishing;
+	QWaitCondition				_finishCondition;
 	std::set<ImportColumn*>		_waitingFor;
+	std::exception_ptr			_taskException;
 	std::function<void(int)>	_progressCallback;
 	
 };

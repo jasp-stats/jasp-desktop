@@ -16,6 +16,8 @@
 //
 #include "log.h"
 #include <cassert>
+#include <QMutexLocker>
+#include <QThread>
 #include "timers.h"
 #include "qutils.h"
 #include "dataset.h"
@@ -39,13 +41,21 @@ DataSet::DataSet(Workspace * workspace, int id)
 	_encoder = ColumnEncoder::createCanonical();	// the DataSet owns the mint, the namespaces (views) belong to the filters
 	_syncer  = new DataSetSyncer(this);
 	_emptyValues	= new EmptyValues(nullptr);
+	//DataSetBaseNode already moved `this` to the GUI thread; keep our helper QObjects on the same
+	//thread so QFileSystemWatcher, timers, and signals never cross thread boundaries.
+	if(_syncer->thread() != thread())
+		_syncer->moveToThread(thread());
+	if(_emptyValues->thread() != thread())
+		_emptyValues->moveToThread(thread());
 	connect(_emptyValues,	&EmptyValues::emptyValuesChanged,	this,		&DataSet::emptyValuesChanged			);
 	connect(this,			&DataSet::emptyValuesChanged,		_workspace, &Workspace::emptyValuesChanged			);
 	
 	if(id == -1)			dbCreate();
 	else if(id > 0)			dbLoad(id);
 	
-	_undoStack = new UndoStack(this);
+	_undoStack = new UndoStack(nullptr);
+	if(_undoStack->thread() != thread())
+		_undoStack->moveToThread(thread());
 	
 	//Undoing the hand-made edits all the way back to the synced point (setDataFileSynch marks that
 	//spot on the stack) means the data matches its data file again, so the synching can go back on.
@@ -94,6 +104,12 @@ DataSet::~DataSet()
 	if(ColumnEncoder::currentEncoder() == _encoder)
 		ColumnEncoder::setCurrentEncoder(nullptr);
 
+	if(_undoStack)
+	{
+		disconnect(_undoStack, nullptr, this, nullptr);
+		delete _undoStack;
+		_undoStack = nullptr;
+	}
 	delete _syncer;
 	_syncer = nullptr;
 	delete _encoder;
@@ -323,10 +339,13 @@ void DataSet::dbDelete()
 void DataSet::beginBatchedToDB(bool deferModelAnnouncements)
 {
 	if(_writeBatchedToDBDepth == 0)
+	{
+		QMutexLocker lock(&_batchChangedMutex);
 		_changedDuringBatch = {};
+	}
 
 	if(deferModelAnnouncements)
-		_modelAnnouncementDeferred = true;
+		_modelAnnouncementDeferred.store(true, std::memory_order_relaxed);
 
 	_writeBatchedToDBDepth++;
 }
@@ -363,14 +382,18 @@ void DataSet::endBatchedToDB(std::function<void(float)> progressCallback, Column
 	//The deferred model announcements of an import/sync batch fire here, once: the whole
 	//burst (setColumnCount/setRowCount/createColumn-per-column) collapses into a single
 	//modelReset instead of one or two per column.
-	if(_writeBatchedToDBDepth == 0 && _modelAnnouncementDeferred)
+	if(_writeBatchedToDBDepth == 0 && _modelAnnouncementDeferred.load(std::memory_order_relaxed))
 	{
-		_modelAnnouncementDeferred	= false;
-		const bool dirty			= _modelAnnouncementDirty;
-		_modelAnnouncementDirty		= false;
+		_modelAnnouncementDeferred.store(false, std::memory_order_relaxed);
+		const bool dirty = _modelAnnouncementDirty.exchange(false, std::memory_order_relaxed);
 
 		if(dirty)
-			refresh();
+		{
+			if(QThread::currentThread() == thread())
+				refresh();
+			else
+				QMetaObject::invokeMethod(this, [this]() { refresh(); }, Qt::BlockingQueuedConnection);
+		}
 	}
 }
 
@@ -426,6 +449,18 @@ void DataSet::columnsReorder(stringvec order)
 	}
 	
 	assert(colSet == orderSet);
+
+	bool alreadyInOrder = true;
+	for(size_t i=0; i<_columns.size(); i++)
+	{
+		if(_columns[i]->name() != order[i])
+		{
+			alreadyInOrder = false;
+			break;
+		}
+	}
+	if(alreadyInOrder)
+		return;
 	
 	for(size_t i=0; i<_columns.size(); i++)
 	{
@@ -440,6 +475,12 @@ void DataSet::columnsReorder(stringvec order)
 
 void DataSet::columnRefreshed(Column *column)
 {
+	if(_modelAnnouncementDeferred.load(std::memory_order_relaxed))
+	{
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
+		return;
+	}
+
 	int idx = columnIndex(column);
 	emit dataChanged(index(0, idx), index(qMax(rowCount() - 1, 0), idx), roleNames().keys());
 }
@@ -471,14 +512,20 @@ void DataSet::removeColumn(size_t index)
 {
 	assert(_dataSetId > 0);
 
-	beginRemoveColumns(QModelIndex(), index, index);
+	const bool announce = !_modelAnnouncementDeferred.load(std::memory_order_relaxed);
+	if(announce)
+		beginRemoveColumns(QModelIndex(), index, index);
+	else
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
+
 	Column * removeMe = _columns[index];
 	_columns.erase(_columns.begin() + index);
 
 	removeMe->dbDelete();
 	delete removeMe;
 	
-	endRemoveColumns();
+	if(announce)
+		endRemoveColumns();
 
 	incRevision();
 }
@@ -497,7 +544,11 @@ void DataSet::insertColumns(size_t index, size_t count,	bool alterDataSetTable)
 
 	assert(_dataSetId > 0);
 
-	beginInsertColumns(QModelIndex(), index, index + count - 1);	//Qt: last = first + count - 1
+	const bool announce = !_modelAnnouncementDeferred.load(std::memory_order_relaxed);
+	if(announce)
+		beginInsertColumns(QModelIndex(), index, index + count - 1);	//Qt: last = first + count - 1
+	else
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
 	
 	intvec colIds = db().columnsInsert(_dataSetId, count, index, "", columnType::unknown, alterDataSetTable);
 	
@@ -510,7 +561,8 @@ void DataSet::insertColumns(size_t index, size_t count,	bool alterDataSetTable)
 		newColumn->setRowCount(_rowCount);
 	}
 	
-	endInsertColumns();
+	if(announce)
+		endInsertColumns();
 
 	incRevision();
 }
@@ -554,18 +606,24 @@ Column * DataSet::createColumn(const std::string & name, columnType columnType)
 	if(getColumnIndex(name) >= 0)
 		return nullptr;
 
-	beginInsertColumns(QModelIndex(), columnCount(), columnCount());
+	const bool announce = !_modelAnnouncementDeferred.load(std::memory_order_relaxed);
+	if(announce)
+		beginInsertColumns(QModelIndex(), columnCount(), columnCount());
+	else
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
 	
 	Column * col = new Column(this, db().columnInsert(_dataSetId, -1, name));
 	col->setName(name);
 	col->setDefaultValues(columnType, false);
 	_columns.push_back(col);
-	endInsertColumns();
+	if(announce)
+		endInsertColumns();
 
 	incRevision();
 	
 	refresh();
-	emit manualEditMade();
+	if(!_synchingDataNow)
+		emit manualEditMade();
 
 	return col;
 }
@@ -703,7 +761,7 @@ void DataSet::handleUndoCleanChanged(bool clean)
 	//Undone back to the point where the data still matched the data file (see setDataFileSynch), so
 	//the edits that switched the synching off are gone and it can go back on. Only when those edits
 	//were what switched it off, of course.
-	if(!clean || !_manualEdits || !_synchTurnedOffByManualEdits)
+	if(!clean || !_manualEdits || !_synchTurnedOffByManualEdits || !_syncer)
 		return;
 
 	//startFileSyncing() re-arms the watcher and flips dataFileSynch back on, which clears the
@@ -936,6 +994,7 @@ void DataSet::upgradeEmptyValsFrom018To019(const Json::Value & emptyVals)
 
 void DataSet::batchColumnHadChange(Column *col)
 {
+	QMutexLocker lock(&_batchChangedMutex);
 	_changedDuringBatch.insert(col);
 }
 
@@ -1456,9 +1515,9 @@ void DataSet::refresh(bool doColumnsToo)
 	//Inside a batch that deferred model announcements (an import/sync): skip the reset AND
 	//the change-emissions below - the batch end emits one reset covering the whole burst,
 	//and per-column description/dataFile announcements mid-import are noise anyway.
-	if(_modelAnnouncementDeferred)
+	if(_modelAnnouncementDeferred.load(std::memory_order_relaxed))
 	{
-		_modelAnnouncementDirty = true;
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
 		return;
 	}
 
@@ -2326,6 +2385,12 @@ void DataSet::resetVariableTypes(int thresholdScale)
 
 void DataSet::emitColumnChanged(const QString & colName)
 {
+	if(_modelAnnouncementDeferred.load(std::memory_order_relaxed))
+	{
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
+		return;
+	}
+
 	emit datasetChanged(_dataSetId, {colName}, {}, {}, false, false);
 	
 	int colIndex = columnIndex(column(fq(colName)));
