@@ -291,8 +291,13 @@ void AsyncLoader::loadPackage(QString id)
 		{
 			Log::log() << "Loader Exception in loadPackage: " << e.what() << std::endl;
 
-			DataSetPackage::pkg()->dbDelete();
-			DataSetPackage::pkg()->deleteDataSet(); //Make sure we dont keep failed stuff in memory
+			// For a sync, we only reload into an existing dataset; a (transient) failure must not
+			// wipe the user's loaded data grid.
+			if (_currentEvent->operation() != FileEvent::FileSyncData)
+			{
+				DataSetPackage::pkg()->dbDelete();
+				DataSetPackage::pkg()->deleteDataSet(); //Make sure we dont keep failed stuff in memory
+			}
 
 			if (dataNode != nullptr)
 				_odm->deleteActionDataNode(id);
@@ -302,8 +307,11 @@ void AsyncLoader::loadPackage(QString id)
 		{
 			Log::log() << "Exception in loadPackage: " << e.what() << std::endl;
 
-			DataSetPackage::pkg()->dbDelete();
-			DataSetPackage::pkg()->deleteDataSet(); //Make sure we dont keep failed stuff in memory
+			if (_currentEvent->operation() != FileEvent::FileSyncData)
+			{
+				DataSetPackage::pkg()->dbDelete();
+				DataSetPackage::pkg()->deleteDataSet(); //Make sure we dont keep failed stuff in memory
+			}
 
 			if (dataNode != nullptr)
 				_odm->deleteActionDataNode(id);

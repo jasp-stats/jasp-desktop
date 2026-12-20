@@ -33,6 +33,12 @@ private slots:
 	void	testDataSetsTableUpgrade();
 	void	testSavLabels();
 	void	testFilterLabels();
+	void	testExcelSyncPreservesDataOnReadFailure();
+	void	testExcelSyncRetriesTransientLock();
+	void	testExcelDetectsEncryptedContainer();
+	void	testExcelClosesHandleOnParseError();
+	void	testFileMenuWatcherSurvivesAtomicRename();
+	void	testFileMenuWatcherDebouncesBurst();
 
 private:
 	DataSetPackage		*	_pkg		= nullptr;

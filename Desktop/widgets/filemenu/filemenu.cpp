@@ -18,6 +18,7 @@
 
 #include "filemenu.h"
 
+#include <QDateTime>
 #include <QFileInfo>
 #include "utilities/settings.h"
 #include "utilities/messageforwarder.h"
@@ -44,11 +45,15 @@ FileMenu::FileMenu(QObject *parent) : FileEventRouter(parent)
 	_resourceButtonsVisible	= new ResourceButtonsVisible(this, _resourceButtons);
 	
 
-	connect(&_watcher,			&QFileSystemWatcher::fileChanged,			this,			&FileMenu::dataFileModifiedHandler	);
+	_syncDebounceTimer.setSingleShot(true);
+	connect(&_syncDebounceTimer, &QTimer::timeout,								this,			&FileMenu::onSyncDebounceTimeout	);
+	connect(&_watcher,			&QFileSystemWatcher::directoryChanged,			this,			&FileMenu::watchedDirectoryChanged	);
+	connect(&_watcher,			&QFileSystemWatcher::fileChanged,				this,			&FileMenu::dataFileModifiedHandler	);
 	connect(_actionButtons,		&ActionButtons::buttonClicked,				this,			&FileMenu::actionButtonClicked		);
 	connect(_actionButtons,		&ActionButtons::selectedActionChanged,		this,			&FileMenu::setFileoperation			);
 	connect(_resourceButtons,	&ResourceButtons::selectedButtonChanged,	this,			&FileMenu::resourceButtonClicked	);
-	connect(_currentDataFile,	&CurrentDataFile::setCheckAutomaticSync,	_mainWindow,	&MainWindow::setCheckAutomaticSync	);
+	if (_mainWindow)
+		connect(_currentDataFile,	&CurrentDataFile::setCheckAutomaticSync,	_mainWindow,	&MainWindow::setCheckAutomaticSync	);
 
 	_actionButtons->setEnabled(ActionButtons::New,				true);
 	_actionButtons->setEnabled(ActionButtons::Open,				true);
@@ -175,7 +180,11 @@ void FileMenu::sync()
 			path =  MessageForwarder::browseOpenFile(tr("Find Data File"), "", tr("Data File").arg("*.csv *.txt *.tsv *.sav *.zsav *.ods *.xls *.xlsx *.dta *.por *.sas7bdat *.sas7bcat *.xpt *.rdata *.rds *.mwx *.mpx"));
 		}
 	
-		_mainWindow->setCheckAutomaticSync(false);
+		_lastSyncWasAuto = false;
+		_lastAttemptedMTimeMs  = -1;
+		_lastAttemptedFileSize = -1;
+		if (_mainWindow)
+			_mainWindow->setCheckAutomaticSync(false);
 		setSyncRequest(path);
 	}	
 }
@@ -189,23 +198,119 @@ void FileMenu::close()
 	_actionButtons->setSelectedAction(ActionButtons::FileOperation::Open);
 }
 
+void FileMenu::armWatcherForFile(const QString &path, bool stampCurrentState)
+{
+	disarmWatcher();
+
+	if (path.isEmpty() || _currentDataFile->isOnlineFile(path) || path.startsWith("http"))
+		return;
+
+	QFileInfo fi(path);
+	const QString absPath = fi.absoluteFilePath();
+	const QString absDir  = fi.absolutePath();
+
+#ifdef _WIN32
+	const bool sameFile = (_watchedFilePath.compare(absPath, Qt::CaseInsensitive) == 0);
+#else
+	const bool sameFile = (_watchedFilePath == absPath);
+#endif
+
+	_watchedFilePath = absPath;
+	_watchedDirPath  = absDir;
+
+	if (stampCurrentState || !sameFile)
+	{
+		_lastAttemptedMTimeMs  = -1;
+		_lastAttemptedFileSize = -1;
+		if (fi.exists())
+		{
+			_lastSyncedMTimeMs  = fi.lastModified().toMSecsSinceEpoch();
+			_lastSyncedFileSize = fi.size();
+		}
+		else
+		{
+			_lastSyncedMTimeMs  = -1;
+			_lastSyncedFileSize = -1;
+		}
+	}
+
+	if (!absDir.isEmpty())
+		_watcherArmed = _watcher.addPath(absDir);
+
+	Log::log() << "[FileMenu::armWatcherForFile] Watching parent dir '" << absDir.toStdString()
+	           << "' for '" << absPath.toStdString() << "' (armed=" << _watcherArmed << ")" << std::endl;
+}
+
+void FileMenu::disarmWatcher()
+{
+	_syncDebounceTimer.stop();
+	_pendingSync = false;
+
+	if (!_watcher.directories().isEmpty())
+		_watcher.removePaths(_watcher.directories());
+	if (!_watcher.files().isEmpty())
+		_watcher.removePaths(_watcher.files());
+
+	_watcherArmed = false;
+}
+
+bool FileMenu::hasWatchedFileChangedSinceLastSync(qint64 *mtimeMsOut, qint64 *sizeOut) const
+{
+	if (_watchedFilePath.isEmpty())
+		return false;
+
+	QFileInfo fi(_watchedFilePath);
+	if (!fi.exists())
+		return false;
+
+	const qint64 curMtimeMs = fi.lastModified().toMSecsSinceEpoch();
+	const qint64 curSize    = fi.size();
+
+	if (mtimeMsOut) *mtimeMsOut = curMtimeMs;
+	if (sizeOut)    *sizeOut    = curSize;
+
+	if (_lastSyncedMTimeMs < 0)
+		return true;
+
+	if (curMtimeMs == _lastSyncedMTimeMs && curSize == _lastSyncedFileSize)
+		return false;
+
+	if (_lastAttemptedMTimeMs >= 0 && curMtimeMs == _lastAttemptedMTimeMs && curSize == _lastAttemptedFileSize)
+		return false;
+
+	return true;
+}
+
 void FileMenu::setCurrentDataFile(const QString &path)
 {
-	QString currentPath = _currentDataFile->getCurrentFilePath();
-	if (!currentPath.isEmpty())
-		_watcher.removePath(currentPath);
+	disarmWatcher();
 
 	bool setCurrentPath = true;
 	if (!path.isEmpty())
 	{
 		if (checkSyncFileExists(path))
 		{
-			bool sync = DataSetPackage::pkg()->synchingExternally();
+			const bool sync = DataSetPackage::pkg()->synchingExternally();
 			if (sync)
-				_watcher.addPath(path);
+				armWatcherForFile(path, /*stampCurrentState=*/true);
+			else
+			{
+				QFileInfo fi(path);
+				_watchedFilePath    = fi.absoluteFilePath();
+				_watchedDirPath     = fi.absolutePath();
+				_lastSyncedMTimeMs  = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1;
+				_lastSyncedFileSize = fi.exists() ? fi.size() : -1;
+			}
 		}
 		else
 			setCurrentPath = false;
+	}
+	else
+	{
+		_watchedFilePath.clear();
+		_watchedDirPath.clear();
+		_lastSyncedMTimeMs  = -1;
+		_lastSyncedFileSize = -1;
 	}
 
 	if (setCurrentPath)
@@ -216,13 +321,35 @@ void FileMenu::setDataFileWatcher(bool watch)
 {
 	QString path = _currentDataFile->getCurrentFilePath();
 	if (path.isEmpty())
+	{
+		if (!watch)
+			disarmWatcher();
 		return;
+	}
 
 	if (!(watch && !_currentDataFile->isOnlineFile(path)))
-		_watcher.removePath(path);
+	{
+		disarmWatcher();
+		return;
+	}
 
-	else if(_watcher.addPath(path))
-		dataFileModifiedHandler(path);
+	const QString absPath = QFileInfo(path).absoluteFilePath();
+#ifdef _WIN32
+	const bool alreadyArmedSame = _watcherArmed && (_watchedFilePath.compare(absPath, Qt::CaseInsensitive) == 0);
+#else
+	const bool alreadyArmedSame = _watcherArmed && (_watchedFilePath == absPath);
+#endif
+	if (alreadyArmedSame)
+		return;
+
+	armWatcherForFile(absPath, /*stampCurrentState=*/false);
+	if (_watcherArmed && (DataSetPackage::pkg()->manualEdits() || _lastSyncedMTimeMs < 0 || hasWatchedFileChangedSinceLastSync()))
+	{
+		_lastSyncWasAuto = true;
+		if (_mainWindow)
+			_mainWindow->setCheckAutomaticSync(false);
+		syncDataFile(absPath, true);
+	}
 }
 
 
@@ -278,7 +405,11 @@ void FileMenu::startFileEvent()
 
 	Log::log() << "[FileMenu::startFileEvent] START: event->operation()=" << event->operation() << ", event->isSuccessful()=" << event->isSuccessful() << std::endl;
 
-	_mainWindow->fileEventRequestHandler(event);
+	if (event->operation() == FileEvent::FileSyncData)
+		_syncInFlight = true;
+
+	if (_mainWindow)
+		_mainWindow->fileEventRequestHandler(event);
 
 }
 
@@ -340,9 +471,19 @@ void FileMenu::finalizeFileEvent()
 	}
 	else if (event->operation() == FileEvent::FileSyncData)
 	{
-		if (event->isSuccessful())		setCurrentDataFile(event->dataFilePath());
+		_syncInFlight = false;
+
+		if (event->isSuccessful())
+		{
+			_lastAutoSyncWarnMs = 0;
+			_lastAutoSyncWarnMsg.clear();
+			setCurrentDataFile(event->dataFilePath());
+		}
 		else
-			Log::log() << "Sync failed: " << event->getLastError().toStdString() << std::endl;
+		{
+			const QString errorMsg = !event->message().isEmpty() ? event->message() : event->getLastError();
+			Log::log() << "Sync failed: " << errorMsg.toStdString() << std::endl;
+		}
 	}
 	else if (event->operation() == FileEvent::FileClose)
 	{
@@ -380,9 +521,32 @@ void FileMenu::finalizeFileEvent()
 		}
 	}
 
-	_mainWindow->fileEventRequestFinalize(event);
+	const bool isSyncEvent = (event->operation() == FileEvent::FileSyncData);
+	const bool syncSucceeded = event->isSuccessful();
+
+	if (_mainWindow)
+		_mainWindow->fileEventRequestFinalize(event);
 
 	event->cleanUp();
+
+	if (isSyncEvent && _pendingSync)
+	{
+		_pendingSync = false;
+		if (_watcherArmed && !_watchedFilePath.isEmpty() && DataSetPackage::pkg()->synchingExternally())
+		{
+			QFileInfo fi(_watchedFilePath);
+			if (fi.exists())
+			{
+				const qint64 curMtimeMs = fi.lastModified().toMSecsSinceEpoch();
+				const qint64 curSize    = fi.size();
+				const bool shouldRetry = syncSucceeded
+					? hasWatchedFileChangedSinceLastSync()
+					: (curMtimeMs != _lastAttemptedMTimeMs || curSize != _lastAttemptedFileSize);
+				if (shouldRetry)
+					_syncDebounceTimer.start(std::max(_syncDebounceMs, 0));
+			}
+		}
+	}
 }
 
 void FileMenu::syncDataFile(const QString& path, bool waitForExistence)
@@ -390,7 +554,24 @@ void FileMenu::syncDataFile(const QString& path, bool waitForExistence)
 	bool autoSync = DataSetPackage::pkg()->synchingExternally();
 	if (autoSync)
 		setSyncRequest(path, waitForExistence);
-	Log::log() << "[FileMenu::finalizeFileEvent] END" << std::endl;
+	Log::log() << "[FileMenu::syncDataFile] END" << std::endl;
+}
+
+bool FileMenu::shouldShowSyncFailureWarning(const QString &errorMessage)
+{
+	if (!_lastSyncWasAuto)
+		return true;
+
+	constexpr qint64 kAutoSyncWarningCooldownMs = 10000;
+	const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+	if (_lastAutoSyncWarnMs > 0
+		&& (nowMs - _lastAutoSyncWarnMs) < kAutoSyncWarningCooldownMs
+		&& errorMessage == _lastAutoSyncWarnMsg)
+		return false;
+
+	_lastAutoSyncWarnMs  = nowMs;
+	_lastAutoSyncWarnMsg = errorMessage;
+	return true;
 }
 
 void FileMenu::refresh()
@@ -400,10 +581,73 @@ void FileMenu::refresh()
 	_dataLibrary->refres();
 }
 
+void FileMenu::watchedDirectoryChanged(const QString &dirPath)
+{
+	Q_UNUSED(dirPath);
+
+	if (!_watcherArmed || _watchedFilePath.isEmpty() || !DataSetPackage::pkg()->synchingExternally())
+		return;
+
+	QFileInfo fi(_watchedFilePath);
+	if (!fi.exists())
+	{
+		// Excel's 4-step atomic save briefly renames the original file away before renaming the temp
+		// file into place. Keep watching the parent directory so the rename-in event triggers sync.
+		Log::log() << "[FileMenu::watchedDirectoryChanged] Target temporarily absent (mid-swap?): " << _watchedFilePath.toStdString() << std::endl;
+		return;
+	}
+
+	if (!hasWatchedFileChangedSinceLastSync())
+		return;
+
+	if (_syncDebounceMs > 0)
+		_syncDebounceTimer.start(_syncDebounceMs);
+	else
+		onSyncDebounceTimeout();
+}
+
+void FileMenu::onSyncDebounceTimeout()
+{
+	if (_watchedFilePath.isEmpty() || !DataSetPackage::pkg()->synchingExternally())
+		return;
+
+	QFileInfo fi(_watchedFilePath);
+	if (!fi.exists())
+		return;
+
+	qint64 curMtimeMs = -1;
+	qint64 curSize    = -1;
+	if (!hasWatchedFileChangedSinceLastSync(&curMtimeMs, &curSize))
+		return;
+
+	if (_syncInFlight)
+	{
+		Log::log() << "[FileMenu::onSyncDebounceTimeout] Sync already in flight; queueing pending sync" << std::endl;
+		_pendingSync = true;
+		return;
+	}
+
+	_lastAttemptedMTimeMs  = curMtimeMs;
+	_lastAttemptedFileSize = curSize;
+	_lastSyncWasAuto       = true;
+
+	if (_mainWindow)
+		_mainWindow->setCheckAutomaticSync(false);
+	syncDataFile(_watchedFilePath, true);
+}
+
 void FileMenu::dataFileModifiedHandler(QString path)
 {
-	_mainWindow->setCheckAutomaticSync(false);
-	syncDataFile(path, true);
+	if (!DataSetPackage::pkg()->synchingExternally())
+		return;
+
+	if (_watchedFilePath.isEmpty() && !path.isEmpty())
+		_watchedFilePath = QFileInfo(path).absoluteFilePath();
+
+	if (_syncDebounceMs > 0)
+		_syncDebounceTimer.start(_syncDebounceMs);
+	else
+		onSyncDebounceTimeout();
 }
 
 void FileMenu::analysisAdded(Analysis *analysis)
@@ -506,6 +750,8 @@ void FileMenu::setSyncRequest(const QString& path, bool waitForExistence)
 	if (path.isEmpty() || !DataSetPackage::pkg()->hasDataSet() || !checkSyncFileExists(path, waitForExistence))
 		return;
 
+	emit syncRequestDispatched(path);
+
 	FileEvent *event = new FileEvent(this, FileEvent::FileSyncData);
 	event->setPath(path);
 	event->starts();
@@ -536,7 +782,11 @@ bool FileMenu::checkSyncFileExists(const QString &path, bool waitForExistence)
 	if (!result)
 	{
 		Log::log() << "Could not find a valid Sync file in " << path << std::endl;
-		clearSyncData();
+		// For watcher-driven syncs (waitForExistence == true), do NOT tear down the watcher or
+		// clear the synced file path: Excel/OneDrive atomic saves can leave the file transiently
+		// absent or 0 bytes before replacing it.
+		if (!waitForExistence)
+			clearSyncData();
 	}
 
 	return result;
@@ -546,6 +796,12 @@ bool FileMenu::checkSyncFileExists(const QString &path, bool waitForExistence)
 void FileMenu::clearSyncData()
 {
 	setDataFileWatcher(false); // must be done before setting the current to empty.
+	_watchedFilePath.clear();
+	_watchedDirPath.clear();
+	_lastSyncedMTimeMs     = -1;
+	_lastSyncedFileSize    = -1;
+	_lastAttemptedMTimeMs  = -1;
+	_lastAttemptedFileSize = -1;
 	_currentDataFile->setCurrentFilePath(QString());
 }
 

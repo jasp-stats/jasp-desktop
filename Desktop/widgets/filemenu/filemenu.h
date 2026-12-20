@@ -22,6 +22,7 @@
 
 #include <QObject>
 #include <QFileSystemWatcher>
+#include <QTimer>
 #include <QVector>
 
 #include "widgets/filemenu/recentfiles.h"
@@ -96,6 +97,12 @@ public:
 	
 	void			syncDataFile(const QString& path, bool waitForExistence = false);
 
+	bool			shouldShowSyncFailureWarning(const QString &errorMessage);
+	void			setSyncDebounceMs(int ms)		{ _syncDebounceMs = ms; }
+	int				syncDebounceMs()		const	{ return _syncDebounceMs; }
+	bool			isWatchingSyncedDirectory() const { return _watcherArmed && !_watcher.directories().isEmpty(); }
+	QString			watchedFilePath()		const	{ return _watchedFilePath; }
+
 
 	FileOperation						fileoperation()				const	{ return _fileoperation;			}
 	DataLibrary						*	datalibrary()				const	{ return _dataLibrary;				}
@@ -123,6 +130,7 @@ signals:
 	void showContact();
 	void showCommunity();
 	void modeChanged(FileEvent::FileMode mode);
+	void syncRequestDispatched(const QString &path);
 
 public slots:
 	void analysisAdded(Analysis *analysis);
@@ -145,7 +153,14 @@ public slots:
 	void enableButtonsForOpenedWorkspace(bool enableSaveButton = false);
 	void buttonsForEmptyWorkspace();
 
+private slots:
+			void watchedDirectoryChanged(const QString &dirPath);
+			void onSyncDebounceTimeout();
+
 private:
+			void armWatcherForFile(const QString &path, bool stampCurrentState);
+			void disarmWatcher();
+			bool hasWatchedFileChangedSinceLastSync(qint64 *mtimeMsOut = nullptr, qint64 *sizeOut = nullptr) const;
 			bool checkSyncFileExists(const QString &path, bool waitForExistence = false);
 			void clearSyncData();
 			void setSyncRequest(const QString& path, bool waitForExistence = false);
@@ -167,6 +182,20 @@ private:
 	ResourceButtonsVisible		*	_resourceButtonsVisible		= nullptr;
 
 	QFileSystemWatcher				_watcher;
+	QTimer							_syncDebounceTimer;
+	int								_syncDebounceMs				= 400;
+	QString							_watchedFilePath;
+	QString							_watchedDirPath;
+	qint64							_lastSyncedMTimeMs			= -1;
+	qint64							_lastSyncedFileSize			= -1;
+	qint64							_lastAttemptedMTimeMs		= -1;
+	qint64							_lastAttemptedFileSize		= -1;
+	bool							_watcherArmed				= false;
+	bool							_syncInFlight				= false;
+	bool							_pendingSync				= false;
+	bool							_lastSyncWasAuto			= false;
+	qint64							_lastAutoSyncWarnMs			= 0;
+	QString							_lastAutoSyncWarnMsg;
 	FileEvent::FileMode				_mode						= FileEvent::FileOpen;
 	QString							_currentFilePath;
 	Utils::FileType					_currentFileType			= Utils::FileType::unknown;
