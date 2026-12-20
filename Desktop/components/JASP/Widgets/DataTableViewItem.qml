@@ -96,6 +96,8 @@ Item
 
 		onPressed: (mouse) =>
 		{
+			dataTableView.gotoColumn = -1	//a click anywhere in the data drops the Go-to header highlight
+
 			//All press semantics (plain = select+anchor+draggable, shift = extend and keep dragging,
 			//ctrl = toggle) live in DataSetViewBase::pressCell so the QML cannot re-anchor by accident.
 			//

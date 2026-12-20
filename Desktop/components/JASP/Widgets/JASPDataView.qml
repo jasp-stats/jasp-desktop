@@ -8,6 +8,9 @@ import JASP
 FocusScope
 {
 	id: __JASPDataViewRoot
+
+	//The column a Go-to just jumped to; its header stays highlighted until the next navigation
+	property int gotoColumn: -1
 				property alias view:					theView
 				property alias model:					theView.model
 				property alias selection:				theView.selection

@@ -53,17 +53,18 @@ class DataSetTableModel : public FilteredData
 
 public:
 	explicit				DataSetTableModel(QObject * parent, bool showInactive = true);
-	bool					filterAcceptsColumn(int source_column,	const QModelIndex &source_parent)	const override;
+				bool			filterAcceptsColumn(int source_column,	const QModelIndex &source_parent)	const override;
 
-				int			columnsLabelFilteredCount()					const				{ return dataSetSourceModel()->columnsLabelFilteredCount();								}
-	Q_INVOKABLE bool		isColumnNameFree(QString name)								{ return dataSetSourceModel()->isColumnNameFree(fq(name));								}
-				QString		columnFilter() const;
+				int				columnsLabelFilteredCount()					const				{ return dataSetSourceModel()->columnsLabelFilteredCount();								}
+	Q_INVOKABLE bool				isColumnNameFree(QString name)								{ return dataSetSourceModel()->isColumnNameFree(fq(name));								}
+							QString			columnFilter() const;
 
-	Q_INVOKABLE void		setColumnName(int col, QString name);
-	Q_INVOKABLE QVariant	columnTypesWithIcons()				const				{ return getColumnTypesWithIcons();							}
-				void		setColumnFilter(const QString &newColumnFilter);
-	Q_INVOKABLE bool		columnUsedInEasyFilter(int column)		const;
-	Q_INVOKABLE void		resetAllFilters()											{		 dataSetSourceModel()->resetAllFilters();									}
+	Q_INVOKABLE void				setColumnName(int col, QString name);
+	Q_INVOKABLE QStringList	columnNames()						const;	///< names of the shown columns, in view order
+	Q_INVOKABLE QVariant		columnTypesWithIcons()				const				{ return getColumnTypesWithIcons();							}
+							void				setColumnFilter(const QString &newColumnFilter);
+	Q_INVOKABLE bool				columnUsedInEasyFilter(int column)		const;
+	Q_INVOKABLE void				resetAllFilters()											{		 dataSetSourceModel()->resetAllFilters();									}
 
 	//Live row sorting: the spec is stored on the followed filter ("a filter is a dataset view"),
 	//SortedData applies it. scale columns sort numerically, ordinal by label-index, nominal by

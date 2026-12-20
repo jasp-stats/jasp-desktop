@@ -18,10 +18,10 @@
 #include "dataenums.h"
 #include "datasettablemodel.h"
 #include "sorteddata.h"
+#include "qutils.h"
 #include <QKeyEvent>
 #include <QTimer>
 #include <QQuickWindow>
-#include <QLocale>
 #include <algorithm>
 #include <utility>
 
@@ -2540,7 +2540,8 @@ void DataSetViewBase::computeSelectionStats()
 	}
 
 	int64_t	nonEmpty = 0, missing = 0, numeric = 0;
-	double	sum = 0;
+	double	sum = 0, minimum = 0, maximum = 0;
+	bool	haveNumeric = false;
 
 	int valueRole = getRole("value");
 
@@ -2570,6 +2571,17 @@ void DataSetViewBase::computeSelectionStats()
 					{
 						numeric++;
 						sum += dbl;
+
+						if(!haveNumeric)
+						{
+							minimum = maximum = dbl;
+							haveNumeric = true;
+						}
+						else
+						{
+							minimum = std::min(minimum, dbl);
+							maximum = std::max(maximum, dbl);
+						}
 					}
 				}
 			}
@@ -2580,8 +2592,10 @@ void DataSetViewBase::computeSelectionStats()
 	if(missing)	parts << tr("Missing: %1").arg(missing);
 	if(numeric)
 	{
-		parts << tr("Sum: %1").arg(QLocale::system().toString(sum, 'g', 9));
-		parts << tr("Mean: %1").arg(QLocale::system().toString(sum / numeric, 'g', 9));
+		parts << tr("Sum: %1").arg(QColumnUtils::doubleToString(sum, true, 9));
+		parts << tr("Mean: %1").arg(QColumnUtils::doubleToString(sum / numeric, true, 9));
+		parts << tr("Min: %1").arg(QColumnUtils::doubleToString(minimum, true, 9));
+		parts << tr("Max: %1").arg(QColumnUtils::doubleToString(maximum, true, 9));
 	}
 
 	_selectionStats = parts.join("   ");

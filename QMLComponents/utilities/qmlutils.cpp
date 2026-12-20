@@ -26,6 +26,7 @@
 #include "jasptheme.h"
 #include "knownissues.h"
 #include "workspace.h"
+#include "fuzzysearch.h"
 
 
 #ifdef linux
@@ -56,6 +57,11 @@ static ColumnEncoder * currentDatasetEncoder()
 	DataSet * ds = ws ? ws->shownDataSet() : nullptr;
 
 	return ds ? ds->shownEncoder() : nullptr;
+}
+
+QVariantList QmlUtils::fuzzyMatches(const QStringList & candidates, const QString & query, int maxResults)
+{
+	return FuzzySearch::matches(candidates, query, maxResults);
 }
 
 QString QmlUtils::encodeAllColumnNames(const QString & str)

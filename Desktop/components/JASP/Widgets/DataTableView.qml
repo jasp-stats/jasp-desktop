@@ -420,26 +420,114 @@ FocusScope
 					}
 					
 					//Go to row/column (Ctrl+G): a bare integer (or #N) jumps to that 1-based row number
-					//in the current column, any other text to the column by name/title. Unknown input
-					//briefly marks the field and reverts it.
+					//in the current column, any other text to the column by name/title. While a column query
+					//is typed a suggestion list opens under the field (dataSetModel.columnNames()), the matched
+					//characters highlighted; Enter or a click jumps to the picked column and Escape closes it.
+					//Unknown input briefly marks the field and reverts it.
 					TextField
 					{
 						id:						goToInput
-						placeholderText:		qsTr("Go to")
+						placeholderText:		"🔍 " + qsTr("Go to...")
 						font:					jaspTheme.font
 						color:					jaspTheme.textEnabled
 						height:					rowLayoutStatusBar.height
+						width:					150 * jaspTheme.uiScale
 						padding:				0
 						
 						hoverEnabled:				true
 						ToolTip.visible:			hovered
 						ToolTip.text:				qsTr("Type a row number or a column name and press Enter to go there (%1)").arg(MACOS ? qsTr("Cmd+G") : qsTr("Ctrl+G"))
-						ToolTip.timeout:			5000
-						ToolTip.delay:				500
-						ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
 						
-						property bool notFound: false
-						
+						property bool notFound:	false
+						property var  matches:	[]		//the current column suggestions, with the matched character indices
+						property int  matchIndex: -1	//the suggestion Enter accepts / the keyboard highlight
+
+						//A bare integer (or #N) is a row jump, anything else may name a column - the same split goTo() makes. Only column queries get a suggestion list.
+						function refreshColumnMatches()
+						{
+							var query = text.trim()
+
+							if(query === "" || /^#?\d+$/.test(query))
+							{
+								matches		= []
+								matchIndex	= -1
+								goToPopup.close()
+								return
+							}
+
+							//The one shared matcher (Common/fuzzysearch.h), exposed to QML as qmlUtils.fuzzyMatches.
+							matches		= qmlUtils.fuzzyMatches(dataSetModel.columnNames(), query, 50)
+							matchIndex	= matches.length > 0 ? 0 : -1
+
+							if(matches.length > 0)
+							{
+								if(activeFocus)
+								{
+									if(!goToPopup.visible)
+										goToPopup.open()
+									goToMatchList.positionViewAtIndex(0, ListView.Beginning)
+								}
+								else
+									goToPopup.close()
+							}
+							else
+								goToPopup.close()
+						}
+
+						//Up/Down move the keyboard highlight through the suggestions, wrapping at the ends.
+						function moveSelection(delta)
+						{
+							if(matches.length === 0)
+								return
+
+							matchIndex = (matchIndex + delta + matches.length) % matches.length
+							goToMatchList.positionViewAtIndex(matchIndex, ListView.Contain)
+						}
+
+						//Jump to a suggestion: move to the column (one cell selected) and highlight its header.
+						function acceptSuggestion(index)
+						{
+							if(index < 0 || index >= matches.length)
+								return false
+
+							var chosen = matches[index]
+
+							matches = []
+							goToPopup.close()
+							text		= ""
+
+							dataTableView.view.setCurrentCell(Math.max(dataTableView.view.currentRow, 0), chosen.index, false)
+							dataTableView.gotoColumn = chosen.index
+							notFound = false
+							dataTableView.view.forceActiveFocus()
+
+							return true
+						}
+
+						//A single StyledText line with the matched characters bold. Everything else is
+						//escaped, because column names are user data and StyledText parses HTML.
+						function styledColumnName(name, positions)
+						{
+							var bold = ""
+							var last		= 0
+
+							for(var i = 0; i < positions.length; i++)
+							{
+								var position = positions[i]
+
+								if(position < last || position >= name.length)
+									continue
+
+								if(position > last)
+									bold += Qt.escapeHtml(name.substring(last, position))
+
+								bold += "<b>" + Qt.escapeHtml(name.charAt(position)) + "</b>"
+								last = position + 1
+							}
+
+							return bold + Qt.escapeHtml(name.substring(last))
+						}
+
 						background:				Rectangle
 						{
 							color:				jaspTheme.controlBackgroundColor
@@ -450,8 +538,42 @@ FocusScope
 							implicitHeight:		rowLayoutStatusBar.height
 						}
 						
+						//Arrow keys move the highlight, Enter accepts it, Escape just closes the list.
+						Keys.onDownPressed:		(event) => { if(goToPopup.visible) { moveSelection( 1); event.accepted = true } }
+						Keys.onUpPressed:		(event) => { if(goToPopup.visible) { moveSelection(-1); event.accepted = true } }
+						Keys.onReturnPressed:	(event) => { if(goToPopup.visible && acceptSuggestion(matchIndex)) event.accepted = true }
+						Keys.onEnterPressed:	(event) => { if(goToPopup.visible && acceptSuggestion(matchIndex)) event.accepted = true }
+						Keys.onEscapePressed:	(event) => { if(goToPopup.visible) { goToPopup.close(); event.accepted = true } }
+
+						onTextChanged: { notFound = false; refreshColumnMatches() }
+						onActiveFocusChanged: if(!activeFocus) goToPopup.close()
+
+						Connections
+						{
+							target: dataSetModel
+							function onModelReset()        { dataTableView.gotoColumn = -1; goToInput.refreshColumnMatches() }
+							function onLayoutChanged()     { dataTableView.gotoColumn = -1; goToInput.refreshColumnMatches() }
+							function onColumnsInserted()   { dataTableView.gotoColumn = -1; goToInput.refreshColumnMatches() }
+							function onColumnsRemoved()    { dataTableView.gotoColumn = -1; goToInput.refreshColumnMatches() }
+							function onHeaderDataChanged() { goToInput.refreshColumnMatches() }
+						}
+
+						//Navigate away from the Go-to column (arrow keys) and its header highlight goes too.
+						Connections
+						{
+							target: dataTableView.view
+							function onCurrentCellChanged()
+							{
+								if(dataTableView.gotoColumn >= 0 && dataTableView.view.currentCol !== dataTableView.gotoColumn)
+									dataTableView.gotoColumn = -1
+							}
+						}
+
 						onAccepted:
 						{
+							if(goToPopup.visible && acceptSuggestion(matchIndex))
+								return
+
 							if(text.trim() === "")
 								return
 							
@@ -475,6 +597,67 @@ FocusScope
 							interval:		1500
 							onTriggered:	goToInput.notFound = false
 						}
+
+						//The suggestion list under the Go-to input: a non-modal popup so the field keeps
+						//the keyboard (focus: false); Enter and Escape are handled by the field above.
+						Popup
+						{
+							id:					goToPopup
+							parent:				goToInput
+							y:					goToInput.height + 2
+							width:				Math.max(goToInput.width, 220 * jaspTheme.uiScale)
+							height:				Math.min(Math.max(goToInput.matches.length, 1), 10) * 22 * jaspTheme.uiScale + 2
+							padding:			0
+							focus:				false
+							modal:				false
+							closePolicy:		Popup.CloseOnPressOutside
+
+							background: Rectangle
+							{
+								color:			jaspTheme.controlBackgroundColor
+								border.color:	jaspTheme.buttonBorderColor
+								border.width:	1
+								radius:			jaspTheme.borderRadius
+							}
+
+							contentItem: ListView
+							{
+								id:						goToMatchList
+								clip:					true
+								model:					goToInput.matches
+
+								delegate: Rectangle
+								{
+									width:				goToMatchList.width
+									height:				22 * jaspTheme.uiScale
+									color:				index === goToInput.matchIndex ? jaspTheme.itemSelectedColor : (goToMatchMouse.containsMouse ? jaspTheme.itemHoverColor : "transparent")
+
+									Text
+									{
+										id:					goToMatchText
+										anchors.fill:			parent
+										anchors.margins:		4 * jaspTheme.uiScale
+										verticalAlignment:		Text.AlignVCenter
+										text:					goToInput.styledColumnName(modelData.text, modelData.positions)
+										textFormat:				Text.StyledText
+										elide:					Text.ElideRight
+										font:					jaspTheme.font
+										color:					index === goToInput.matchIndex ? jaspTheme.white : jaspTheme.textEnabled
+									}
+
+									MouseArea
+									{
+										id:					goToMatchMouse
+										hoverEnabled:		true
+										anchors.fill:		parent
+										onClicked:			goToInput.acceptSuggestion(index)
+
+										ToolTip.visible:	containsMouse && goToMatchText.truncated
+										ToolTip.text:		modelData.text
+									}
+								}
+							}
+						}
 					}
 					
 					//Spacer that pushes the selection stats to the right edge of the status bar
@@ -490,6 +673,19 @@ FocusScope
 						visible:				text !== ""
 						font:					jaspTheme.font
 						color:					jaspTheme.textEnabled
+
+						MouseArea
+						{
+							anchors.fill:		parent
+							acceptedButtons:	Qt.NoButton
+							hoverEnabled:		true
+
+							//Only when the stats do not fit the status bar row: no tooltip for the common case.
+							ToolTip.visible:		containsMouse
+												&& selectionStatsText.mapToItem(dataStatusBar, 0, 0).x + selectionStatsText.width
+												   > dataStatusBar.width - jaspTheme.generalAnchorMargin
+							ToolTip.text:		selectionStatsText.text
+						}
 					}
 					
 	
