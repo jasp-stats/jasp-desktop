@@ -6,7 +6,7 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 "X-Language: zh_Hans\n"
 "X-Qt-Contexts: true\n"
-"PO-Revision-Date: 2026-12-20 09:09+0000\n"
+"PO-Revision-Date: 2026-12-21 09:51+0000\n"
 "Last-Translator: Shun Wang <shuonwang@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://hosted.weblate.org/"
 "projects/jasp/jaspdesktop/zh_Hans/>\n"
@@ -9401,9 +9401,8 @@ msgstr "向右填充"
 
 msgctxt "DataTableView|"
 msgid "Context menu"
-msgstr ""
+msgstr "上下文菜单"
 
-#, fuzzy
 msgctxt "DataTableView|"
 msgid "None"
 msgstr "不排序"
@@ -9412,16 +9411,16 @@ msgctxt "DataTableView|"
 msgid ""
 "Type part of a column name to show only the columns whose names contain it "
 "(case-sensitive)"
-msgstr ""
+msgstr "输入列名的一部分以仅显示名称中包含该列名的列（区分大小写）"
 
 msgctxt "DataTableView|"
 msgid "Go to"
-msgstr ""
+msgstr "跳转至"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "Type a row number or a column name and press Enter to go there (%1)"
-msgstr ""
+msgstr "输入行号或列名并按回车键，即可跳转至相应位置 (%1)"
 
 msgctxt "DataTableView|"
 msgid "Cmd+G"
@@ -9513,15 +9512,15 @@ msgstr ""
 
 msgctxt "DataTableViewFind|"
 msgid "Find next (F3)"
-msgstr ""
+msgstr "查找下一个 (F3)"
 
 msgctxt "DataTableViewFind|"
 msgid "Match case"
-msgstr ""
+msgstr "区分大小写"
 
 msgctxt "DataTableViewFind|"
 msgid "Whole words only"
-msgstr ""
+msgstr "单元格匹配"
 
 msgctxt "DataTableViewFind|"
 msgid "Replace with"
