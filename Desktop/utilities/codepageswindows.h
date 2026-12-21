@@ -17,6 +17,7 @@ class CodePagesWindows : public QObject
 
 public:
 	explicit							CodePagesWindows(QObject *parent = nullptr);
+										~CodePagesWindows() override { if (_singleton == this) _singleton = nullptr; }
 
 	static	std::string					convertCodePageStrToUtf8(	const std::string	& raw					);
 	static	void						addCodepageIdentifier(		const std::wstring	& codePageIdentifier	);

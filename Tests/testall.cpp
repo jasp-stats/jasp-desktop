@@ -21,6 +21,17 @@
 #include "analysis/analyses.h"	// Analyses::decodeLegacyResultTokens (static gate+sweep)
 #include "data/exporters/dataexporter.h"
 #include "data/importers/excelimporter.h"
+#include "data/importers/excel/excel.h"
+#include "data/asyncloaderthread.h"
+#include <atomic>
+#include <filesystem>
+#include <thread>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #include "data/importers/rdataimporter.h"
 #include "data/importers/readstatimporter.h"
 #include "data/importers/minitabimporter.h"
@@ -3196,6 +3207,7 @@ void TestAll::testSyncerRetriesFileChangeMissedDuringSync()
 	//the sync guard: this test drives the missed-change replay deterministically via fileChanged.
 	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), QFileInfo(testFilePath).lastModified().toSecsSinceEpoch());
 
+	syncer.setDebounceMs(0); //exercise synchronous missed-change replay directly
 	syncer.startFileSyncing(testFilePath);
 	QVERIFY(syncer.isFileSyncing());
 
@@ -18005,6 +18017,441 @@ void TestAll::testJaspEncryptDecryptRobustness()
 
 	//Wrong password
 	decryptExpectThrow("wrong password entirely");
+}
+
+void TestAll::testExcelSyncPreservesDataOnReadFailure()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString srcXlsx = _testLibrary().absoluteFilePath("excel/Book5.xlsx");
+	const QString targetXlsx = tempDir.filePath("sync_preserve.xlsx");
+	QVERIFY(QFile::copy(srcXlsx, targetXlsx));
+
+	ExcelImporter importer;
+	importer.loadDataSet(fq(targetXlsx), ds, [](int){});
+	const int origCols = ds->columnCount();
+	const int origRows = ds->rowCount();
+	QVERIFY(origCols > 0);
+	QVERIFY(origRows > 0);
+	const QString origCell00 = ds->data(ds->index(0, 0), int(dataPkgRoles::value)).toString();
+
+	//Shorten retry delays so this failure test stays fast.
+	Excel::setRetryDelaysMsForTesting({10, 20});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	//Overwriting with corrupt bytes BEFORE arming the watcher (and matching the stored mtime)
+	//ensures only the explicit syncNow() below triggers one sync.
+	QVERIFY(_writeTextFile(targetXlsx, "not-a-valid-xlsx-file"));
+	ds->setDataFileAndTimeStamp(fq(targetXlsx), QFileInfo(targetXlsx).lastModified().toSecsSinceEpoch());
+
+	AsyncLoader * loader = new AsyncLoader(this);
+	auto cleanupLoader = qScopeGuard([loader]() { delete loader; });
+	QSignalSpy completedSpy(loader, &AsyncLoader::syncCompleted);
+	QSignalSpy warningSpy(&ds->syncer(), &DataSetSyncer::showWarning);
+
+	connect(ds, &DataSet::syncRequired, loader, &AsyncLoader::onSyncRequired, Qt::QueuedConnection);
+	connect(loader, &AsyncLoader::syncCompleted, this, [ds](int id, bool success, const QString & err) {
+		if (id == ds->id())
+			ds->syncer().setSyncingResult(success, err);
+	}, Qt::QueuedConnection);
+
+	ds->syncer().setDebounceMs(0);
+	ds->syncer().startFileSyncing(targetXlsx);
+	auto stopSyncer = qScopeGuard([ds]() { ds->syncer().stopFileSyncing(); });
+
+	ds->syncer().syncNow();
+
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 5000);
+	QCOMPARE(completedSpy.first().at(1).toBool(), false);
+	QVERIFY(!completedSpy.first().at(2).toString().isEmpty());
+	QTRY_COMPARE_WITH_TIMEOUT(warningSpy.count(), 1, 2000);
+
+	//Existing dataset must be completely intact.
+	QCOMPARE(_pkg->dataSet(), ds);
+	QCOMPARE(ds->columnCount(), origCols);
+	QCOMPARE(ds->rowCount(), origRows);
+	QCOMPARE(ds->data(ds->index(0, 0), int(dataPkgRoles::value)).toString(), origCell00);
+	QVERIFY(ds->syncer().isFileSyncing());
+
+	ds->syncer().stopFileSyncing();
+}
+
+void TestAll::testExcelSyncRetriesTransientLock()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	connect(_pkg, &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString book5 = _testLibrary().absoluteFilePath("excel/Book5.xlsx");
+	const QString updated = _testLibrary().absoluteFilePath("excel/CurrencyDateTime.xlsx");
+	const QString targetXlsx = tempDir.filePath("sync_retry_lock.xlsx");
+	QVERIFY(QFile::copy(book5, targetXlsx));
+
+	{
+		ExcelImporter importer;
+		importer.loadDataSet(fq(targetXlsx), ds, [](int){});
+	}
+	const int origCols = ds->columnCount();
+	QVERIFY(origCols > 0);
+
+	//Replace contents with CurrencyDateTime.xlsx.
+	QFile::remove(targetXlsx);
+	QVERIFY(QFile::copy(updated, targetXlsx));
+
+	Excel::setRetryDelaysMsForTesting({50, 100, 150, 200, 250});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	//Hold an exclusive lock (Windows) or temporarily move the file aside (POSIX) for 220ms
+	//while ExcelImporter::syncDataSet runs, verifying that exponential backoff retries succeed.
+	std::atomic<bool> lockAcquired{false};
+	std::thread blocker([&]()
+	{
+#ifdef _WIN32
+		const std::wstring wPath = targetXlsx.toStdWString();
+		HANDLE h = CreateFileW(wPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			lockAcquired.store(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(220));
+			CloseHandle(h);
+		}
+#else
+		const QString hiddenPath = targetXlsx + ".hidden";
+		if (QFile::rename(targetXlsx, hiddenPath))
+		{
+			lockAcquired.store(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(220));
+			QFile::rename(hiddenPath, targetXlsx);
+		}
+#endif
+	});
+
+	QTRY_VERIFY_WITH_TIMEOUT(lockAcquired.load(), 2000);
+
+	bool syncOk = false;
+	try
+	{
+		ExcelImporter importer;
+		importer.syncDataSet(fq(targetXlsx), ds, [](int){});
+		syncOk = true;
+	}
+	catch (const std::exception & e)
+	{
+		blocker.join();
+		QFAIL(qPrintable(QString("Expected transient lock retry to succeed, but threw: %1").arg(e.what())));
+	}
+
+	blocker.join();
+	QVERIFY(syncOk);
+	QVERIFY(ds->column("When") != nullptr);
+	QVERIFY(ds->column("Amount") != nullptr);
+}
+
+void TestAll::testSyncerSurvivesAtomicRename()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	connect(_pkg, &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString book5 = _testLibrary().absoluteFilePath("excel/Book5.xlsx");
+	const QString curDt = _testLibrary().absoluteFilePath("excel/CurrencyDateTime.xlsx");
+	const QString targetXlsx = tempDir.filePath("atomic_target.xlsx");
+	QVERIFY(QFile::copy(book5, targetXlsx));
+
+	ds->setDataFileAndTimeStamp(fq(targetXlsx), QFileInfo(targetXlsx).lastModified().toSecsSinceEpoch());
+
+	DataSetSyncer & syncer = ds->syncer();
+	syncer.setDebounceMs(100);
+	syncer.startFileSyncing(targetXlsx);
+	QVERIFY(syncer.isFileSyncing());
+
+	QSignalSpy syncRequiredSpy(&syncer, &DataSetSyncer::syncRequired);
+
+	auto atomicReplace = [&](const QString & srcPath, int tag)
+	{
+		const QString tmpPath = tempDir.filePath(QString("atomic_tmp_%1.xlsx").arg(tag));
+		QFile::remove(tmpPath);
+		QVERIFY(QFile::copy(srcPath, tmpPath));
+#ifdef _WIN32
+		QVERIFY(MoveFileExW(tmpPath.toStdWString().c_str(), targetXlsx.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
+#else
+		std::error_code ec;
+		std::filesystem::rename(tmpPath.toStdString(), targetXlsx.toStdString(), ec);
+		QVERIFY(!ec);
+#endif
+	};
+
+	//Swap #1: replace with CurrencyDateTime.xlsx
+	QTest::qWait(50);
+	atomicReplace(curDt, 1);
+	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 1, 5000);
+	syncer.setSyncingResult(true);
+
+	//Swap #2: replace back with Book5.xlsx (a per-file watcher would have died after swap #1)
+	QTest::qWait(50);
+	atomicReplace(book5, 2);
+	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 2, 5000);
+	syncer.setSyncingResult(true);
+
+	syncer.stopFileSyncing();
+}
+
+void TestAll::testSyncerDebouncesBurst()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	connect(_pkg, &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString csvPath = tempDir.filePath("burst.csv");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n"));
+
+	{
+		CSVImporter importer;
+		importer.loadDataSet(fq(csvPath), ds, [](int){});
+	}
+	ds->setDataFileAndTimeStamp(fq(csvPath), QFileInfo(csvPath).lastModified().toSecsSinceEpoch());
+
+	DataSetSyncer & syncer = ds->syncer();
+	syncer.setDebounceMs(250);
+	syncer.startFileSyncing(csvPath);
+	auto stopSyncer = qScopeGuard([&syncer]() { syncer.stopFileSyncing(); });
+	QVERIFY(syncer.isFileSyncing());
+
+	QSignalSpy syncRequiredSpy(&syncer, &DataSetSyncer::syncRequired);
+
+	//Write 5 rapid updates 30ms apart: all 5 must collapse into a single debounced syncRequired.
+	for (int i = 1; i <= 5; ++i)
+	{
+		QTest::qWait(30);
+		QVERIFY(_writeTextFile(csvPath, QString("a,b\n%1,%2\n").arg(i * 10).arg(i * 10 + 1).toUtf8()));
+	}
+
+	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 1, 5000);
+	//Wait past another debounce window to verify no extra spurious signals fire.
+	QTest::qWait(400);
+	QCOMPARE(syncRequiredSpy.count(), 1);
+
+	//Syncing the final file must yield the last burst value ("50").
+	{
+		CSVImporter importer;
+		importer.syncDataSet(fq(csvPath), ds, [](int){});
+	}
+	QCOMPARE(ds->data(ds->index(0, 0), int(dataPkgRoles::value)).toString(), QString("50"));
+
+	syncer.setSyncingResult(true);
+	syncer.stopFileSyncing();
+}
+
+void TestAll::testExcelDetectsEncryptedContainer()
+{
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString encXlsx = tempDir.filePath("purview_encrypted.xlsx");
+
+	//OLE2 Compound File header (D0 CF 11 E0 A1 B1 1A E1) as produced by Purview/IRM or workbook encryption.
+	QByteArray ole2Payload;
+	ole2Payload.append("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8);
+	ole2Payload.append(QByteArray(512, '\0'));
+	QVERIFY(_writeTextFile(encXlsx, ole2Payload));
+
+	//Even with full default retry delays (3.85s total), encrypted detection must fail fast (0 retries).
+	Excel::resetRetryDelaysMsForTesting();
+	QElapsedTimer timer;
+	timer.start();
+
+	bool threwExpected = false;
+	try
+	{
+		Excel excel(fq(encXlsx));
+		excel.open();
+		QFAIL("Expected Excel::open() to throw on OLE2-encrypted .xlsx");
+	}
+	catch (const std::exception & e)
+	{
+		const QString msg = QString::fromStdString(e.what());
+		threwExpected = msg.contains("encrypted", Qt::CaseInsensitive)
+			&& msg.contains("Purview", Qt::CaseInsensitive);
+		QVERIFY2(threwExpected, qPrintable("Unexpected error message: " + msg));
+	}
+
+	QVERIFY(threwExpected);
+	QVERIFY2(timer.elapsed() < 1000, qPrintable(QString("Encrypted .xlsx detection retried unnecessarily (%1 ms)").arg(timer.elapsed())));
+}
+
+void TestAll::testExcelClosesHandleOnParseError()
+{
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString badXlsx = tempDir.filePath("corrupt_zip_like.xlsx");
+
+	//Passes ZIP header ('PK') and EOCD ('PK\x05\x06') check, so open() succeeds and snapshots,
+	//then freexl_open_xlsx() fails during openWorkbook().
+	QByteArray fakeZip;
+	fakeZip.append("PK\x03\x04", 4);
+	fakeZip.append(QByteArray(64, 'A'));
+	fakeZip.append("PK\x05\x06", 4);
+	fakeZip.append(QByteArray(18, '\0'));
+	QVERIFY(_writeTextFile(badXlsx, fakeZip));
+
+	Excel::setRetryDelaysMsForTesting({10});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	std::string snapshotPathObserved;
+	bool threw = false;
+	{
+		Excel excel(fq(badXlsx));
+		excel.open();
+		snapshotPathObserved = excel.snapshotPath();
+		QVERIFY(!snapshotPathObserved.empty());
+		QVERIFY(QFileInfo::exists(tq(snapshotPathObserved)));
+
+		try
+		{
+			excel.openWorkbook();
+			excel.selectActiveWorksheet();
+		}
+		catch (const std::exception &)
+		{
+			threw = true;
+		}
+	} //~Excel() must close any FreeXL handle and remove the snapshot directory.
+
+	QVERIFY(threw);
+	QVERIFY2(!QFileInfo::exists(tq(snapshotPathObserved)), "Excel destructor leaked temp snapshot file");
+	QVERIFY2(QFile::remove(badXlsx), "Source .xlsx could not be deleted (possible leaked handle on Windows)");
+}
+
+void TestAll::testSyncerThreadAffinityAfterAsyncLoad()
+{
+	_pkg = new DataSetPackage(this);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString targetXlsx = tempDir.filePath("affinity.xlsx");
+	QVERIFY(QFile::copy(_testLibrary().absoluteFilePath("excel/Book5.xlsx"), targetXlsx));
+
+	AsyncLoaderThread loaderThread;
+	AsyncLoader * loader = new AsyncLoader();
+	loader->moveToThread(&loaderThread);
+	loaderThread.start();
+
+	auto stopThread = qScopeGuard([&]()
+	{
+		QMetaObject::invokeMethod(loader, "deleteLater", Qt::QueuedConnection);
+		loaderThread.quit();
+		loaderThread.wait(5000);
+	});
+
+	FileEvent * event = new FileEvent(this, FileEvent::FileOpen, /*routeThroughFileMenu=*/false);
+	QVERIFY(event->setPath(targetXlsx));
+	QSignalSpy completedSpy(event, &FileEvent::completed);
+
+	QMetaObject::invokeMethod(loader, [loader, event]() { loader->io(event); }, Qt::QueuedConnection);
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 10000);
+	QVERIFY2(event->isSuccessful(), qPrintable("Async open failed: " + event->message()));
+	event->cleanUp();
+
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds != nullptr);
+	QCOMPARE(ds->thread(), qApp->thread());
+	QCOMPARE(ds->syncer().thread(), qApp->thread());
+	QCOMPARE(ds->emptyValues()->thread(), qApp->thread());
+	QCOMPARE(ds->undoStack()->thread(), qApp->thread());
+}
+
+void TestAll::testDeferredBatchEmitsColumnTypeChanged()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds != nullptr);
+
+	Column * colA = ds->column("contNormal");
+	QVERIFY(colA != nullptr);
+	QCOMPARE(colA->type(), columnType::scale);
+	colA->setInvalidated(false);
+
+	Column * colB = ds->createColumn("colB", columnType::unknown);
+	QVERIFY(colB != nullptr);
+	colB->setRowCount(ds->rowCount());
+
+	QSignalSpy dsTypeSpy(ds, &DataSet::columnTypeChanged);
+	QSignalSpy colATypeSpy(colA, &Column::columnTypeChanged);
+
+	ds->beginBatchedToDB(/*deferModelAnnouncements=*/true);
+
+	// Change colA twice (should coalesce to one deferred DataSet::columnTypeChanged("contNormal") at batch end)
+	// and colB from unknown (wasUnknown == true: must not emit DataSet::columnTypeChanged).
+	colA->setType(columnType::ordinal);
+	colA->setType(columnType::nominal);
+	colB->setType(columnType::nominal);
+
+	// Signals are suppressed while the deferred batch is open, but invalidate() still runs.
+	QCOMPARE(dsTypeSpy.count(), 0);
+	QCOMPARE(colATypeSpy.count(), 0);
+	QVERIFY(colA->invalidated());
+
+	ds->endBatchedToDB();
+
+	QCOMPARE(dsTypeSpy.count(), 1);
+	QCOMPARE(dsTypeSpy.first().first().toString(), QString("contNormal"));
+	QVERIFY(colATypeSpy.count() >= 1);
+	QCOMPARE(colA->type(), columnType::nominal);
+}
+
+void TestAll::testFailedAsyncOpenDeletesWorkspaceBeforeCompleted()
+{
+	_pkg = new DataSetPackage(this);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString badXlsx = tempDir.filePath("corrupt_open.xlsx");
+	QVERIFY(_writeTextFile(badXlsx, "not-a-valid-xlsx-file"));
+
+	Excel::setRetryDelaysMsForTesting({10});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	AsyncLoaderThread loaderThread;
+	AsyncLoader * loader = new AsyncLoader();
+	loader->moveToThread(&loaderThread);
+	loaderThread.start();
+
+	auto stopThread = qScopeGuard([&]()
+	{
+		QMetaObject::invokeMethod(loader, "deleteLater", Qt::QueuedConnection);
+		loaderThread.quit();
+		loaderThread.wait(5000);
+	});
+
+	FileEvent * event = new FileEvent(this, FileEvent::FileOpen, /*routeThroughFileMenu=*/false);
+	QVERIFY(event->setPath(badXlsx));
+
+	std::atomic<bool> sawDataSetOnCompleted{true};
+	connect(event, &FileEvent::completed, this, [this, &sawDataSetOnCompleted]()
+	{
+		sawDataSetOnCompleted.store(_pkg->hasDataSet());
+	}, Qt::DirectConnection);
+
+	QSignalSpy completedSpy(event, &FileEvent::completed);
+	QMetaObject::invokeMethod(loader, [loader, event]() { loader->io(event); }, Qt::QueuedConnection);
+
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 10000);
+	QCOMPARE(event->isSuccessful(), false);
+	QVERIFY2(!sawDataSetOnCompleted.load(), "deleteWorkspace() must complete before FileEvent::setComplete() emits completed()");
+	QVERIFY(!_pkg->hasDataSet());
+	event->cleanUp();
 }
 
 

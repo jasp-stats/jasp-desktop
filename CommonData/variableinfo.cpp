@@ -3,11 +3,28 @@
 #include "dataset.h"
 #include "column.h"
 #include "QTimer"
+#include <QPointer>
 #include <QThread>
 
 VariableInfo::VariableInfo(VariableInfoProvider* providerInfo, QObject * parent) :
-	QObject(parent ? parent : providerInfo && providerInfo->providerModel() ? providerInfo->providerModel() : nullptr)
+	QObject(nullptr)
 {
+	QObject * targetParent = parent ? parent : (providerInfo && providerInfo->providerModel() ? providerInfo->providerModel() : nullptr);
+	if(targetParent)
+	{
+		QThread * target = targetParent->thread();
+		if(thread() != target)
+			moveToThread(target);
+		if(QThread::currentThread() == target)
+			setParent(targetParent);
+		else
+		{
+			QPointer<VariableInfo> self(this);
+			QPointer<QObject> p(targetParent);
+			QMetaObject::invokeMethod(p, [self, p]() { if(self && p) self->setParent(p); }, Qt::QueuedConnection);
+		}
+	}
+
 	if(providerInfo)
 		setProvider(providerInfo);
 }

@@ -31,7 +31,9 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMetaObject>
 #include <QScopeGuard>
+#include <QThread>
 #include <memory>
 
 #include "timers.h"
@@ -139,11 +141,23 @@ void DataSetLoader::loadPackage(const string &locator, const string &extension, 
 		catch (...)
 		{
 			//A failed or cancelled import must not leave its half-loaded (possibly empty) dataset behind, nor touch any dataset that was already there.
+			//Workspace lives on the GUI thread (Workspace::onFilterRemoved asserts workspace-thread affinity), so run deleteDataSet on its thread.
 			DataSetPackage * afterPackage = DataSetPackage::pkg();
 			Workspace * afterWorkspace = afterPackage ? afterPackage->workspace() : nullptr;
 
-			if(createdNewDataSet && afterWorkspace && afterWorkspace->dataSetById(dataSetId) == dataSet)
-				afterWorkspace->deleteDataSet(dataSetId);
+			if(createdNewDataSet && afterWorkspace)
+			{
+				auto deleteHalfLoaded = [afterWorkspace, dataSetId, dataSet]()
+				{
+					if(afterWorkspace->dataSetById(dataSetId) == dataSet)
+						afterWorkspace->deleteDataSet(dataSetId);
+				};
+
+				if(QThread::currentThread() == afterWorkspace->thread())
+					deleteHalfLoaded();
+				else
+					QMetaObject::invokeMethod(afterWorkspace, deleteHalfLoaded, Qt::BlockingQueuedConnection);
+			}
 
 			throw;
 		}

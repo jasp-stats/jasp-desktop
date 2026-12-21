@@ -72,7 +72,7 @@ void AsyncLoader::onSyncRequired(DataSet * dataSet, const QString & locator, con
 	if((locator.isEmpty() && databaseJson.isEmpty()) || !dataSet)
 	{
 		Log::log() << "[AsyncLoader::onSyncRequired] EMPTY locator/databaseJson or NULL dataSet, aborting" << std::endl;
-		emit syncCompleted(dataSetId, false); //Nothing sensible to sync; release the syncer guard.
+		emit syncCompleted(dataSetId, false, QString()); //Nothing sensible to sync; release the syncer guard.
 		return;
 	}
 
@@ -318,11 +318,12 @@ void AsyncLoader::loadPackage(QString id)
 				if(!syncTargetDataSet)
 				{
 					Log::log() << "[AsyncLoader::loadPackage] syncTargetDataSet is NULL after _currentEvent->dataSet()" << std::endl;
-					_currentEvent->setComplete(false, "No dataset found for sync");
+					const int syncDataSetId = _currentEvent->dataSetId();
+					_currentEvent->setComplete(false, tr("No dataset found for sync"));
 
 					//Release the syncer guard exactly once, like every other exit of this branch.
 					Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted with success=false (no dataset)" << std::endl;
-					emit syncCompleted(_currentEvent->dataSetId(), false);
+					emit syncCompleted(syncDataSetId, false, QString());
 					return;
 				}
 				Log::log() << "[AsyncLoader::loadPackage] Calling syncPackage for datasetId=" << syncTargetDataSet->id() << std::endl;
@@ -361,73 +362,103 @@ void AsyncLoader::loadPackage(QString id)
 				{
 					QFileInfo fileInfo(_currentEvent->path());
 					long timestamp = fileInfo.isFile() ? fileInfo.lastModified().toSecsSinceEpoch() : 0;
+					const std::string dataFilePathStr = _currentEvent->path().toStdString();
+					const Json::Value dbVal = _currentEvent->database();
 
-					bookkeepingDataSet->setDataFileAndTimeStamp(_currentEvent->path().toStdString(), timestamp);
-					bookkeepingDataSet->setDatabaseJson(_currentEvent->database());
+					auto updateBookkeeping = [bookkeepingDataSet, dataFilePathStr, timestamp, dbVal]()
+					{
+						bookkeepingDataSet->setDataFileAndTimeStamp(dataFilePathStr, timestamp);
+						bookkeepingDataSet->setDatabaseJson(dbVal);
+					};
+
+					if (QThread::currentThread() == bookkeepingDataSet->thread())
+						updateBookkeeping();
+					else
+						QMetaObject::invokeMethod(bookkeepingDataSet, updateBookkeeping, Qt::BlockingQueuedConnection);
 				}
 
 				pkg->setFileReadOnly(_currentEvent->isReadOnly());
 				_currentEvent->setDataFilePath(QString::fromStdString(bookkeepingDataSet->dataFilePath()));
 			}
 
+			if (dataNode != nullptr)
+				_odm->deleteActionDataNode(id);
+
+			//Snapshot all fields needed from _currentEvent before setComplete(): completed() wakes up
+			//FileMenu::finalizeFileEvent() on the GUI thread, which calls event->cleanUp() (deleteLater).
+			const int syncDataSetId = _currentEvent->dataSetId();
+
 			//Sync completion is delivered through AsyncLoader::syncCompleted (slot on the GUI thread via a
 			//QueuedConnection), which covers success here and failure in the catch blocks below, so the
 			//syncer's re-entrancy guard (_isSyncing) is released exactly once.
-			//setComplete() must come *before* the emit: isSuccessful() is only true once the event is
-			//completed, and reporting the sync to the syncer before that would always claim failure.
 			_currentEvent->setComplete();
 
 			if(syncTargetDataSet)
 			{
-				Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted for datasetId=" << _currentEvent->dataSetId() << ", success=" << _currentEvent->isSuccessful() << std::endl;
-				emit syncCompleted(_currentEvent->dataSetId(), _currentEvent->isSuccessful());
+				Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted for datasetId=" << syncDataSetId << ", success=true" << std::endl;
+				emit syncCompleted(syncDataSetId, true, QString());
 			}
 			else
 			{
 				Log::log() << "[AsyncLoader::loadPackage] syncTargetDataSet is NULL, NOT emitting syncCompleted" << std::endl;
 			}
-
-			if (dataNode != nullptr)
-				_odm->deleteActionDataNode(id);
 		}
 		catch (LoaderException & e)
 		{
 			Log::log() << "Loader Exception in loadPackage: " << e.what() << std::endl;
 
-			//For a sync we only reload one existing dataset; a (transient) failure must not destroy the
-			//whole workspace. Release the syncer's re-entrancy guard via syncCompleted so later syncs can
-			//still run; the dataset stays alive on the GUI thread.
-			if (_currentEvent->operation() == FileEvent::FileSyncData)
-			{
-				Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted for datasetId=" << _currentEvent->dataSetId() << ", success=false (exception)" << std::endl;
-				emit syncCompleted(_currentEvent->dataSetId(), false);
-			}
-			else if (!e.cancelled)
-				DataSetPackage::pkg()->deleteWorkspace(false); //Make sure we dont keep failed stuff in memory
-			else
-				//A cancelled load (dismissed csv preview or encryption question) leaves the workspace that was already there untouched;
-				//only the empty dataset DataSetLoader created for it was removed again, so let the GUI refresh its views of that.
-				emit dataSetsChanged();
+			//Snapshot fields and tear down any failed non-sync workspace *before* setComplete():
+			//completed() dispatches FileMenu::finalizeFileEvent() on the GUI thread, which inspects
+			//!_package->hasDataSet() and deletes _currentEvent via cleanUp().
+			const bool isSync = (_currentEvent->operation() == FileEvent::FileSyncData);
+			const int syncDataSetId = _currentEvent->dataSetId();
+			const QString errMsg = (!e.cancelled && !_currentEvent->isSilent()) ? tq(e.what()) : QString();
 
 			if (dataNode != nullptr)
 				_odm->deleteActionDataNode(id);
+
+			if (!isSync)
+			{
+				if (!e.cancelled)
+					DataSetPackage::pkg()->deleteWorkspace(false); //Make sure we dont keep failed stuff in memory
+				else
+					//A cancelled load (dismissed csv preview or encryption question) leaves the workspace that was already there untouched;
+					//only the empty dataset DataSetLoader created for it was removed again, so let the GUI refresh its views of that.
+					emit dataSetsChanged();
+			}
+
 			_currentEvent->setComplete(false, e.what(), e.cancelled);
+
+			//For a sync we only reload one existing dataset; a (transient) failure must not destroy the
+			//whole workspace. Release the syncer's re-entrancy guard via syncCompleted so later syncs can
+			//still run; the dataset stays alive on the GUI thread.
+			if (isSync)
+			{
+				Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted for datasetId=" << syncDataSetId << ", success=false (exception)" << std::endl;
+				emit syncCompleted(syncDataSetId, false, errMsg);
+			}
 		}
 		catch (exception & e)
 		{
 			Log::log() << "Exception in loadPackage: " << e.what() << std::endl;
 
-			if (_currentEvent->operation() == FileEvent::FileSyncData)
-			{
-				Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted for datasetId=" << _currentEvent->dataSetId() << ", success=false (exception)" << std::endl;
-				emit syncCompleted(_currentEvent->dataSetId(), false);
-			}
-			else
-				DataSetPackage::pkg()->deleteWorkspace(true); //Make sure we dont keep failed stuff in memory
+			const bool isSync = (_currentEvent->operation() == FileEvent::FileSyncData);
+			const int syncDataSetId = _currentEvent->dataSetId();
+			const QString errMsg = !_currentEvent->isSilent() ? tq(e.what()) : QString();
 
 			if (dataNode != nullptr)
 				_odm->deleteActionDataNode(id);
+
+			if (!isSync)
+				DataSetPackage::pkg()->deleteWorkspace(true); //Make sure we dont keep failed stuff in memory
+
 			_currentEvent->setComplete(false, e.what());
+
+			if (isSync)
+			{
+				Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted for datasetId=" << syncDataSetId << ", success=false (exception)" << std::endl;
+				emit syncCompleted(syncDataSetId, false, errMsg);
+			}
 		}
 
 		JASPTIMER_STOP(AsyncLoader::loadPackage);

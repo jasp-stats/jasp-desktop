@@ -18,6 +18,8 @@
 #ifndef DATASET_H
 #define DATASET_H
 
+#include <atomic>
+#include <QMutex>
 #include "databaseconnectioninfo.h"
 #include "datasetbasenode.h"
 #include "emptyvalues.h"
@@ -139,7 +141,9 @@ public:
 			void			endBatchedToDB(Columns columns) { endBatchedToDB([](float){}, columns); }
 			///< True while a batch that deferred model announcements is open: SortedData skips
 			///  forwarding the per-event resets (the batch end's single reset supersedes them).
-			bool			modelAnnouncementsDeferred()	const { return _modelAnnouncementDeferred;	}
+			bool			modelAnnouncementsDeferred()	const { return _modelAnnouncementDeferred.load(std::memory_order_relaxed);	}
+			void			markModelAnnouncementDirty()		  { _modelAnnouncementDirty.store(true, std::memory_order_relaxed);			}
+			void			markColumnTypeChanged(const QString & columnName);
 			
 			void			removeColumn(	const	std::string &	name	);
 			void			removeColumn(			size_t			index	);
@@ -399,9 +403,11 @@ private:
 	int						_dataSetId				= -1,
 							_rowCount				= -1,
 							_writeBatchedToDBDepth	= 0;
-	bool					_modelAnnouncementDeferred	= false,
-							_modelAnnouncementDirty		= false;
+	std::atomic<bool>		_modelAnnouncementDeferred	{false},
+							_modelAnnouncementDirty		{false};
+	QMutex					_batchChangedMutex;
 	ColumnSet				_changedDuringBatch		= {};
+	QStringList				_deferredColumnTypeChanges;
 	long					_dataFileTimestamp		= 0;
 	std::string				_dataFilePath,
 							_title;

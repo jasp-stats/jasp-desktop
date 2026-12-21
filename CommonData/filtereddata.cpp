@@ -19,11 +19,28 @@
 #include "filtereddata.h"
 #include "dataset.h"
 #include "sorteddata.h"
+#include <QPointer>
+#include <QThread>
 
 FilteredData::FilteredData(QObject * parent, Filter * filter)
-: QSortFilterProxyModel(parent),
+: QSortFilterProxyModel(nullptr),
   _filter(filter)
 {
+	if(parent)
+	{
+		QThread * target = parent->thread();
+		if(thread() != target)
+			moveToThread(target);
+		if(QThread::currentThread() == target)
+			setParent(parent);
+		else
+		{
+			QPointer<FilteredData> self(this);
+			QPointer<QObject> targetParent(parent);
+			QMetaObject::invokeMethod(targetParent, [self, targetParent]() { if(self && targetParent) self->setParent(targetParent); }, Qt::QueuedConnection);
+		}
+	}
+
 	//The mask is materialized together with the resets that carry it (engine dbLoad -> refresh,
 	//filter swaps), so a dynamic re-filter on every forwarded data change only burns cycles on
 	//big datasets (and Amplifies import storms for no gain). filterAcceptsRow is fully overridden

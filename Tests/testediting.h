@@ -178,6 +178,11 @@ private slots:
 	//and no cell edit may be needed to get rid of the old contents.
 	void testDeletingOnlyDataSetClearsTheView();
 
+	//Regression: rapid back-to-back .xlsx syncs while DataSetView/SortedData/DataSetTableModel
+	//are live in data mode must not hit cross-thread sendEvent asserts, turn off dataFileSynch,
+	//hang, or crash, and the view must end on the final workbook's values.
+	void testRapidMultiSyncInDataModeNoCrash();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

@@ -909,6 +909,17 @@ private slots:
 	void	testControlMouseAreaBindingSeesItsParent();
 	void	testEntryBaseEnabledPropertyDoesNotTriggerShadowWarning();
 
+	// Windows .xlsx live-sync resilience & thread-safety regression tests
+	void	testExcelSyncPreservesDataOnReadFailure();
+	void	testExcelSyncRetriesTransientLock();
+	void	testSyncerSurvivesAtomicRename();
+	void	testSyncerDebouncesBurst();
+	void	testExcelDetectsEncryptedContainer();
+	void	testExcelClosesHandleOnParseError();
+	void	testSyncerThreadAffinityAfterAsyncLoad();
+	void	testDeferredBatchEmitsColumnTypeChanged();
+	void	testFailedAsyncOpenDeletesWorkspaceBeforeCompleted();
+
 	// a broken preferences QML only ever surfaced as "Received QML warnings" in a real run
 	// (twice), while every non-UI test stayed green. It clears the JASP_TEST_BACKENDLESS flag
 	// the command-line chain tests leave behind (why it used to fail in full runs but not on

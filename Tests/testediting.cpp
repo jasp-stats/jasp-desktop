@@ -7,6 +7,18 @@
 #include "qutils.h"
 #include "data/datasetpackage.h"
 #include "data/importers/csvimporter.h"
+#include "data/importers/excelimporter.h"
+#include "datasetsyncer.h"
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <filesystem>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #include "data/expanddataproxymodel.h"
 #include "qquick/datasetview.h"
 #include "mainwindow.h"
@@ -31,7 +43,6 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QMouseEvent>
-#include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <fstream>
 #include <random>
@@ -1901,4 +1912,80 @@ void TestEditing::testDeletingOnlyDataSetClearsTheView()
 	QVERIFY(_mainWindow->dataAvailable());
 	QVERIFY(!_mainWindow->welcomePageVisible());
 	QCOMPARE(_view->shownText(0, _dataSet->getColumnIndex("contNormal")), QString("0.99122228"));
+}
+
+void TestEditing::testRapidMultiSyncInDataModeNoCrash()
+{
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString book5  = _testLibrary().absoluteFilePath("excel/Book5.xlsx");
+	const QString curDt  = _testLibrary().absoluteFilePath("excel/CurrencyDateTime.xlsx");
+	const QString dirty  = _testLibrary().absoluteFilePath("excel/DogToysDIRTY.xlsx");
+	const QString target = tempDir.filePath("live_sync_burst.xlsx");
+	QVERIFY(QFile::copy(book5, target));
+
+	DataSet * ds = DataSetPackage::pkg()->createDataSet();
+	QVERIFY(ds != nullptr);
+	DataSetPackage::pkg()->workspace()->setShownDataSet(ds);
+	DataSetPackage::pkg()->workspace()->refresh();
+
+	{
+		ExcelImporter importer;
+		importer.loadDataSet(fq(target), ds, [](int){});
+	}
+	const int book5Cols = ds->columnCount();
+	QVERIFY(book5Cols > 0);
+	DataSetPackage::pkg()->newDataLoaded();
+	_dataSet = ds;
+
+	QTRY_VERIFY(_view->isVisible());
+	QTRY_VERIFY(_view->getColumnHeader(0) != nullptr);
+	QTest::qWait(100);
+
+	ds->setDataFileAndTimeStamp(fq(target), QFileInfo(target).lastModified().toSecsSinceEpoch());
+	ds->syncer().setDebounceMs(60);
+	ds->syncer().startFileSyncing(target);
+	auto stopSyncer = qScopeGuard([ds]() { ds->syncer().stopFileSyncing(); });
+	QVERIFY(ds->dataFileSynch());
+	QVERIFY(ds->syncer().isFileSyncing());
+
+	QSignalSpy finishedSpy(&ds->syncer(), &DataSetSyncer::syncingFinished);
+
+	//Drive 10 back-to-back watcher-triggered atomic .xlsx swaps through MainWindow's real
+	//AsyncLoaderThread while the QML DataSetView is live in data mode, cycling schemas with
+	//different column counts, row counts, labels, dates, and currency columns.
+	const QStringList sequence = { curDt, book5, curDt, dirty, book5, curDt, book5, curDt, dirty, book5 };
+	for (int i = 0; i < sequence.size(); ++i)
+	{
+		const QString tmp = tempDir.filePath(QString("swap_%1.tmp").arg(i));
+		QFile::remove(tmp);
+		QVERIFY(QFile::copy(sequence[i], tmp));
+
+		const int prevFinished = finishedSpy.count();
+#ifdef _WIN32
+		QVERIFY(MoveFileExW(tmp.toStdWString().c_str(), target.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
+#else
+		std::error_code ec;
+		std::filesystem::rename(tmp.toStdString(), target.toStdString(), ec);
+		QVERIFY(!ec);
+#endif
+
+		QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), prevFinished + 1, 30000);
+		QVERIFY2(finishedSpy.last().at(1).toBool(), qPrintable(QString("Sync #%1 failed").arg(i + 1)));
+		//Adding/removing columns during sync must never flip dataFileSynch off.
+		QVERIFY2(ds->dataFileSynch(), qPrintable(QString("dataFileSynch unexpectedly turned off after sync #%1").arg(i + 1)));
+		QVERIFY(ds->syncer().isFileSyncing());
+	}
+
+	//Let any trailing watcher debounce settle so AsyncLoaderThread is idle before teardown.
+	QTest::qWait(200);
+	QCOMPARE(finishedSpy.count(), sequence.size());
+
+	//Final workbook is Book5.xlsx: verify the DataSet and live DataSetView both reflect it.
+	QCOMPARE(ds->columnCount(), book5Cols);
+	QTRY_VERIFY(_view->getColumnHeader(0) != nullptr);
+	const QString expected00 = ds->data(ds->index(0, 0), Qt::DisplayRole).toString();
+	QVERIFY(!expected00.isEmpty());
+	QTRY_COMPARE_WITH_TIMEOUT(_view->shownText(0, 0), expected00, 5000);
 }
