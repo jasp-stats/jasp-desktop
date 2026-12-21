@@ -489,8 +489,18 @@ void ScriptConstructorModel::moveNode(ScriptNode * node, DropTarget target)
 	if(target.isValid() && isAncestor(node, target.parent))
 		return;
 
+	// A Root target's index counts positions in the layout the drop spots were built from,
+	// i.e. BEFORE the detach below: a node moved to a spot at or after its own old position
+	// lands one slot earlier in the shortened list. Compensating keeps the adjacency
+	// contract of the root spots ("the spot directly below a row leaves that row put",
+	// drop-just-below-itself is a no-op) instead of shuffling everything down.
+	const int oldRootIndex = rootIndexOf(node);
+
 	beginEdit();
 	detachFromParent(node);
+
+	if(target.isRoot() && oldRootIndex >= 0 && oldRootIndex < target.index)
+		target.index--;
 
 	if(target.isValid())
 		placeAt(node, target);

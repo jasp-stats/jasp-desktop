@@ -44,7 +44,10 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QLibraryInfo>
 #include <QMutex>
 #include <QMutexLocker>
@@ -52,11 +55,16 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include <QtEndian>
+
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
+#include <vector>
 
 namespace
 {
@@ -497,6 +505,21 @@ SandboxPolicy EngineSandbox::buildPolicyForEngine(int channel, const QString & e
 		appendUniqueNonEmpty(policy.roPaths, jaspRLib);
 #endif
 
+	// ---- RO dirs derived from DT_RUNPATH/DT_RPATH of allow-listed ELF objects ----
+	// Bundled module / R-home .so files can carry build-time RUNPATHs to dependency
+	// prefixes outside every static entry (e.g. a JAGS built under a CI prefix); without
+	// these the engine's dlopen fails with EACCES under the Landlock fs allow-list.
+	// Derivation only ever reads binaries inside the already-allow-listed roots, so
+	// user-controlled trees (userModulesDir, userRLibrary) are deliberately excluded.
+	const QStringList derivedRunPathDirs = EngineSandbox::collectRunPathDirs(
+		{ AppDirs::bundledModulesDir(), policy.rHome });
+	for (const QString & derivedDir : derivedRunPathDirs)
+		appendUniqueNonEmpty(policy.roPaths, derivedDir);
+	if (!derivedRunPathDirs.isEmpty())
+		Log::log() << "Engine sandbox: " << derivedRunPathDirs.size()
+				   << " RO dir(s) derived from RUNPATHs: ["
+				   << fq(derivedRunPathDirs.join(QStringLiteral(", "))) << "]" << std::endl;
+
 	const QString extraRo = qEnvironmentVariable("JASP_SANDBOX_EXTRA_RO");
 	if (!extraRo.isEmpty())
 	{
@@ -576,6 +599,283 @@ QString EngineSandbox::canonicalOrAbsolutePath(const QString & path)
 		return QString::fromStdString(canon.string());
 
 	return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+
+// ---------------------------------------------------------------------------
+// Minimal ELF reader for EngineSandbox::collectRunPathDirs (see header).
+// Reads just enough of an ELF shared object to resolve the strings referenced
+// by DT_RUNPATH / DT_RPATH: ident, program headers, PT_LOAD (for the
+// vaddr→file-offset translation of DT_STRTAB) and PT_DYNAMIC. No section
+// headers (stripped binaries), no external tools, no process spawns.
+// Every access is bounds-checked; anything that does not parse as a
+// little-endian ELF32/ELF64 simply yields no entries.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+constexpr uint64_t kPtLoadSegment    = 1;
+constexpr uint64_t kPtDynamicSegment = 2;
+constexpr int64_t  kDtNullTag        = 0;
+constexpr int64_t  kDtStrtabTag      = 5;
+constexpr int64_t  kDtStrszTag       = 10;
+constexpr int64_t  kDtRpathTag       = 15;
+constexpr int64_t  kDtRunpathTag     = 29;
+constexpr uint64_t kMaxDynamicBytes  = 1u << 20;  // sanity cap on the PT_DYNAMIC file size
+constexpr uint64_t kMaxStrtabBytes   = 1u << 16;  // sanity cap on the string table read
+constexpr uint32_t kMaxProgramHeaders = 4096;
+
+struct ElfLoadSegment
+{
+	uint64_t vaddr  = 0;
+	uint64_t filesz = 0;
+	uint64_t offset = 0;
+};
+
+bool readFileChunk(QFile & file, qint64 offset, char * dst, qint64 size)
+{
+	return offset >= 0 && size > 0 && file.seek(offset) && file.read(dst, size) == size;
+}
+
+uint16_t readU16(const char * p) { return qFromLittleEndian<uint16_t>(p); }
+uint32_t readU32(const char * p) { return qFromLittleEndian<uint32_t>(p); }
+uint64_t readU64(const char * p) { return qFromLittleEndian<uint64_t>(p); }
+
+qint64 vaddrToFileOffset(const std::vector<ElfLoadSegment> & loads, uint64_t vaddr)
+{
+	for (const ElfLoadSegment & seg : loads)
+		if (vaddr >= seg.vaddr && vaddr - seg.vaddr < seg.filesz)
+			return static_cast<qint64>(seg.offset + (vaddr - seg.vaddr));
+	return -1;
+}
+
+/// Raw (colon-split later by the caller) RUNPATH/RPATH strings of one ELF file.
+/// Empty when the file is not a parseable little-endian ELF with a dynamic segment.
+QStringList elfRunPathStrings(const QString & filePath)
+{
+	QStringList paths;
+
+	QFile file(filePath);
+	if (!file.open(QIODevice::ReadOnly))
+		return paths;
+
+	const qint64 fileSize = file.size();
+
+	char ident[16];
+	if (!readFileChunk(file, 0, ident, 16))
+		return paths;
+	if (ident[0] != '\x7f' || ident[1] != 'E' || ident[2] != 'L' || ident[3] != 'F')
+		return paths;
+	const bool is64Bit = ident[4] == 2;
+	if ((!is64Bit && ident[4] != 1) || ident[5] != 1) // ELF32/ELF64, little-endian only
+		return paths;
+
+	const qint64 headerSize = qMin<qint64>(64, fileSize);
+	if (headerSize < (is64Bit ? 0x40 : 0x34))
+		return paths;
+
+	char header[64];
+	if (!readFileChunk(file, 0, header, headerSize))
+		return paths;
+
+	const uint64_t phoff     = is64Bit ? readU64(header + 0x20) : readU32(header + 0x1c);
+	const uint16_t phentsize = is64Bit ? readU16(header + 0x36) : readU16(header + 0x2a);
+	const uint16_t phnum     = is64Bit ? readU16(header + 0x38) : readU16(header + 0x2c);
+
+	if (phnum == 0 || phnum >= 0xffff /* PN_XNUM */ || phnum > kMaxProgramHeaders)
+		return paths;
+	if (phentsize < (is64Bit ? 56u : 32u))
+		return paths;
+	if (phoff > static_cast<uint64_t>(fileSize) ||
+		phnum * static_cast<uint64_t>(phentsize) > static_cast<uint64_t>(fileSize) - phoff)
+		return paths;
+
+	std::vector<ElfLoadSegment> loads;
+	uint64_t dynOffset = 0, dynSize = 0;
+	bool haveDynamic = false;
+
+	for (uint32_t i = 0; i < phnum; ++i)
+	{
+		std::vector<char> phdr(phentsize);
+		if (!readFileChunk(file, static_cast<qint64>(phoff + i * phentsize), phdr.data(), phentsize))
+			return paths;
+
+		const uint64_t pType   = readU32(phdr.data());
+		const uint64_t pOffset = is64Bit ? readU64(phdr.data() + 8)  : readU32(phdr.data() + 4);
+		const uint64_t pVaddr  = is64Bit ? readU64(phdr.data() + 16) : readU32(phdr.data() + 8);
+		const uint64_t pFilesz = is64Bit ? readU64(phdr.data() + 32) : readU32(phdr.data() + 16);
+
+		if (pType == kPtLoadSegment)
+			loads.push_back({ pVaddr, pFilesz, pOffset });
+		else if (pType == kPtDynamicSegment && !haveDynamic)
+		{
+			haveDynamic = true;
+			dynOffset   = pOffset;
+			dynSize     = pFilesz;
+		}
+	}
+
+	if (!haveDynamic)
+		return paths;
+	dynSize = std::min<uint64_t>(dynSize, kMaxDynamicBytes);
+	if (dynOffset > static_cast<uint64_t>(fileSize) ||
+		dynSize > static_cast<uint64_t>(fileSize) - dynOffset)
+		return paths;
+
+	const uint64_t dynEntrySize = is64Bit ? 16 : 8;
+	const uint64_t entryCount   = dynSize / dynEntrySize;
+	std::vector<char> dyn(static_cast<size_t>(entryCount * dynEntrySize));
+	if (!readFileChunk(file, static_cast<qint64>(dynOffset), dyn.data(), static_cast<qint64>(dyn.size())))
+		return paths;
+
+	uint64_t strtabVaddr = 0, strtabSize = 0;
+	bool haveStrtab = false;
+	std::vector<uint64_t> runpathOffsets;
+
+	for (uint64_t i = 0; i < entryCount; ++i)
+	{
+		const char * entry = dyn.data() + i * dynEntrySize;
+		const int64_t  tag = is64Bit ? static_cast<int64_t>(readU64(entry))
+									 : static_cast<int64_t>(static_cast<int32_t>(readU32(entry)));
+		const uint64_t val = is64Bit ? readU64(entry + 8) : readU32(entry + 4);
+
+		if (tag == kDtNullTag)
+			break;
+		switch (tag)
+		{
+		case kDtStrtabTag:    strtabVaddr = val; haveStrtab = true; break;
+		case kDtStrszTag:     strtabSize  = val; break;
+		case kDtRpathTag:
+		case kDtRunpathTag:   runpathOffsets.push_back(val); break;
+		default: break;
+		}
+	}
+
+	if (!haveStrtab || runpathOffsets.empty())
+		return paths;
+
+	const qint64 strtabOffset = vaddrToFileOffset(loads, strtabVaddr);
+	if (strtabOffset < 0 || strtabSize == 0 ||
+		strtabOffset > fileSize || strtabSize > static_cast<uint64_t>(fileSize) - strtabOffset)
+		return paths;
+
+	const uint64_t strtabReadSize = std::min<uint64_t>(strtabSize, kMaxStrtabBytes);
+	std::vector<char> strtab(static_cast<size_t>(strtabReadSize));
+	if (!readFileChunk(file, strtabOffset, strtab.data(), static_cast<qint64>(strtabReadSize)))
+		return paths;
+
+	for (const uint64_t stringOffset : runpathOffsets)
+	{
+		if (stringOffset >= strtabReadSize)
+			continue;
+		const char * start = strtab.data() + stringOffset;
+		const void * nul   = memchr(start, '\0', strtabReadSize - stringOffset);
+		const int length   = nul ? static_cast<int>(static_cast<const char *>(nul) - start)
+								 : static_cast<int>(strtabReadSize - stringOffset);
+		paths.append(QString::fromLocal8Bit(start, length));
+	}
+
+	return paths;
+}
+
+} // namespace
+
+QStringList EngineSandbox::collectRunPathDirs(const QStringList & roots)
+{
+	static QMutex cacheMutex;
+	static QHash<QString, QStringList> cache;
+	const QString cacheKey = roots.join(QLatin1Char('\n'));
+	{
+		QMutexLocker lock(&cacheMutex);
+		const auto it = cache.constFind(cacheKey);
+		if (it != cache.constEnd())
+			return *it;
+	}
+
+	// Dependency prefixes never legitimately live in these areas; a RUNPATH pointing
+	// there would only ever widen the allow-list into user/system state. (Deliberately
+	// NOT forbidden: /mnt, /media, /opt, ... — external install prefixes are exactly
+	// where CI-built dependencies such as JAGS live, the motivating case.)
+	static const char * kForbiddenRunPathTargets[] = {
+		"/home", "/root", "/tmp", "/var/tmp", "/proc", "/dev", "/sys", "/run"
+	};
+	auto isForbiddenRunPathTarget = [](const QString & dir)
+	{
+		for (const char * prefix : kForbiddenRunPathTargets)
+		{
+			const QString p = QString::fromLatin1(prefix);
+			if (dir == p || dir.startsWith(p + QLatin1Char('/')))
+				return true;
+		}
+		return false;
+	};
+
+	QSet<QString> derived;
+
+	for (const QString & rootRaw : roots)
+	{
+		const QString root = QDir::cleanPath(rootRaw);
+		if (root.isEmpty() || !QFileInfo::exists(root))
+			continue;
+
+		// Symlinks are skipped outright: never let a link point the scan outside
+		// the roots (the real file, if any, is scanned at its own location).
+		QDirIterator it(root, { QStringLiteral("*.so*") },
+						QDir::Files | QDir::NoSymLinks,
+						QDirIterator::Subdirectories);
+
+		while (it.hasNext())
+		{
+			for (const QString & raw : elfRunPathStrings(it.next()))
+			{
+				for (const QString & partRaw : raw.split(QLatin1Char(':'), Qt::SkipEmptyParts))
+				{
+					const QString part = partRaw.trimmed();
+					// ld.so tokens ($ORIGIN/$LIB/$PLATFORM) are never expanded: $ORIGIN
+					// resolves inside the bundle (already allow-listed through its root),
+					// and "$ORIGIN/../.." style chains would be an escape hatch.
+					if (part.isEmpty() || part.contains(QLatin1Char('$')))
+						continue;
+
+					const QString dir = QDir::cleanPath(part);
+					if (!dir.startsWith(QLatin1Char('/')) || dir == QLatin1String("/"))
+						continue;
+					if (isForbiddenRunPathTarget(dir))
+						continue;
+					derived.insert(dir);
+				}
+			}
+		}
+	}
+
+	QStringList result;
+	for (const QString & dir : derived)
+	{
+		// At or below a root: the root rule already grants this, don't inflate the list.
+		bool coveredByRoot = false;
+		for (const QString & rootRaw : roots)
+		{
+			const QString root = QDir::cleanPath(rootRaw);
+			if (!root.isEmpty() && (dir == root || dir.startsWith(root + QLatin1Char('/'))))
+			{
+				coveredByRoot = true;
+				break;
+			}
+		}
+		if (!coveredByRoot)
+			result.append(dir);
+	}
+
+	result.sort();
+	if (result.size() > kMaxRunPathDirs)
+		result.resize(kMaxRunPathDirs);
+
+	{
+		QMutexLocker lock(&cacheMutex);
+		cache.insert(cacheKey, result);
+	}
+
+	return result;
 }
 
 QString EngineSandbox::deriveAppContainerSidString(const QString & containerName)

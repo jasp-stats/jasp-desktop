@@ -3,7 +3,10 @@
 #include "testengine.h"
 #include <QThread>
 #include <QSignalSpy>
+#include <QFile>
+#include <QTextStream>
 #include <QElapsedTimer>
+#include <QFile>
 #include "testinfo.h"
 #include "tempfiles.h"
 #include "processinfo.h"
@@ -1781,6 +1784,139 @@ void TestEngine::testFilterVectorReferencesEndToEnd()
 	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
 }
 
+///Regression for the per-analysis filter switch (the user report: switching which filter an
+///analysis uses produced an R error in the results until a manual refresh): the engine encodes
+///the analysis' options against the dataset's SHOWN filter view, and the preload read hands R
+///the frame of that same view. Engine::runAnalysis used to switch the shown filter only AFTER
+///the options were encoded, so the first run after a switch sent R options in the PREVIOUS
+///filter's namespace while the frame used the new one: every statistic became Inf and the
+///results serializer threw. The fix switches the shown filter (and re-anchors the current
+///encoder) before the encode. This test drives the real Engine::runAnalysis with a hand-built
+///analysis request (exactly what the desktop sends) and pins the contract: after the switch,
+///the option tokens and the frame columns must live in the NEW filter's namespace and agree.
+///NB: the desktop-side reply is deliberately irrelevant here (no Analysis object exists, so the
+///representation would ignore it anyway); the run under test reports through a file the
+///analysis function writes into the session dir.
+void TestEngine::testAnalysisRunEncodesOptionsAgainstTheShownFilter()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+
+	_engines->startStoppedEngine(_engineRep);
+	QTRY_VERIFY_WITH_TIMEOUT(_engineRep->idle(), 60000);
+	QVERIFY2(loadJaspBase(_engineRep, moduleLib), "Could not load jaspBase in the engine");
+
+	//A second, genuinely different filter, in the state the user's world has: it EXISTS with a
+	//real mask (half the rows, written straight to the db like any computed verdict - the engine
+	//materializes it from there) and the analysis simply switches which filter it binds to. No
+	//filter run in between: the shown filter must still be the default one when the switched run
+	//arrives, which is exactly the situation the bug lived in.
+	Filter * filterOdd = _data->createFilter("Filter 2", true);
+	QVERIFY2(filterOdd != _data->defaultFilter(), "createFilter did not make a new filter");
+
+	boolvec oddMask(_data->rowCount(), false);
+	for(int r = 1; r < int(_data->rowCount()); r += 2)	//keep the odd V1 values (V1 counts 1..100)
+		oddMask[r] = true;
+	QVERIFY2(filterOdd->setFilterVector(oddMask), "Could not set Filter 2's verdicts");
+	QCOMPARE(filterOdd->filteredRowCount(), int(_data->rowCount() / 2));
+
+	//The analysis function under test: report what THIS run actually saw - the frame's column
+	//names (the namespace the preload read delivered) and the option values (the namespace the
+	//options were encoded in). They must agree, in EVERY run, whatever filter is shown.
+	const QString sessionDir	= QString::fromStdString(TempFiles::sessionDirName());
+	const QString obsFile1		= sessionDir + "/filterswitch-obs-1.txt",
+					obsFile2		= sessionDir + "/filterswitch-obs-2.txt";
+	QFile::remove(obsFile1);
+	QFile::remove(obsFile2);
+
+	const std::string rFunction =
+		"function(jaspResults, dataset, options) {"
+		"  out <- tryCatch({"
+		"    vars <- paste(unlist(options$variables), collapse=',');"
+		"    cols <- paste(colnames(dataset), collapse=',');"
+		"    paste0('rows=', nrow(dataset), ';cols=', cols, ';vars=', vars)"
+		"  }, error = function(e) paste0('error=', conditionMessage(e)));"
+		"  writeLines(out, '%1');"
+		"}";
+
+	auto makeRequest = [&](const std::string & filterName, const QString & obsFile)
+	{
+		Json::Value request(Json::objectValue);
+		request["typeRequest"]			= "analysis";
+		request["id"]					= 424242;
+		request["perform"]				= "run";
+		request["name"]					= "testFilterSwitchNamespace";
+		request["title"]				= "Filter switch namespace test";
+		request["dataSetId"]			= _data->id();
+		request["filter"]				= filterName;
+		request["preloadData"]			= true;
+		request["revision"]				= 1;
+		request["resultFont"]			= "";
+		request["dynamicModuleCall"]	= tq(rFunction).arg(obsFile).toStdString();
+
+		//Same shape the desktop sends: a {value, types} term option plus its shouldEncode meta.
+		Json::Value variables(Json::objectValue);
+		variables["value"]				= Json::Value(Json::arrayValue);
+		variables["value"].append("contNormal");
+		variables["types"]				= Json::Value(Json::arrayValue);
+		variables["types"].append("scale");
+		Json::Value options(Json::objectValue);
+		options["variables"]			= variables;
+		Json::Value varMeta(Json::objectValue);
+		varMeta["shouldEncode"]			= true;
+		Json::Value meta(Json::objectValue);
+		meta["variables"]				= varMeta;
+		options[".meta"]				= meta;
+		request["options"]				= options;
+
+		return request;
+	};
+
+	//Run 1: on the dataset's default filter. Baseline: options and frame agree in its namespace.
+	_engines->channel(_engineRep->channelNumber())->send(makeRequest("DEFAULT_FILTER", obsFile1).toStyledString());
+	QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(obsFile1), 180000);
+
+	QStringList run1;
+	{
+		QFile f(obsFile1);
+		QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable("Could not read " + obsFile1));
+		run1 = QTextStream(&f).readLine().split(';', Qt::KeepEmptyParts);
+	}
+	QVERIFY2(!run1.join(';').startsWith("error="), qPrintable("Run 1 errored in R: " + run1.join(';')));
+	QCOMPARE(run1[0], "rows=100");
+	const QString cols1 = run1[1].mid(5), vars1 = run1[2].mid(5);
+	QVERIFY2(cols1.startsWith("JASPColumn_D1_F1_") && cols1.endsWith("_Encoded"),
+			qPrintable("Run 1 frame is not in the default filter's namespace: " + run1[1]));
+	QCOMPARE(vars1, cols1);			//the option tokens are the frame's columns
+
+	//Run 2: THE SWITCH - the same analysis, the same options, now bound to Filter 2. Without the
+	//fix this run encoded the options in the default filter's namespace (the shown filter at
+	//encode time) while the frame used Filter 2's: vars stayed _F1_ while cols became _F2_ (and
+	//the statistics silently all became Inf, which is what turned the user's results into an R
+	//error). The regression pins both halves: the frame is the new namespace AND the options
+	//moved with it.
+	_engines->channel(_engineRep->channelNumber())->send(makeRequest("Filter 2", obsFile2).toStyledString());
+	QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(obsFile2), 180000);
+
+	QStringList run2;
+	{
+		QFile f(obsFile2);
+		QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable("Could not read " + obsFile2));
+		run2 = QTextStream(&f).readLine().split(';', Qt::KeepEmptyParts);
+	}
+	QVERIFY2(!run2.join(';').startsWith("error="), qPrintable("Run 2 errored in R: " + run2.join(';')));
+	QCOMPARE(run2[0], "rows=50");	//the newly shown filter's mask is what the frame carries
+	const QString cols2 = run2[1].mid(5), vars2 = run2[2].mid(5);
+	QVERIFY2(cols2.startsWith("JASPColumn_D1_F2_") && cols2.endsWith("_Encoded"),
+			qPrintable("Run 2 frame is not in Filter 2's namespace: " + run2[1]));
+	QCOMPARE(vars2, cols2);			//THE regression: the options must be re-encoded into it too
+}
+
 ///The read-side behavior of filter-as-data, end-to-end: a cross-dataset reference fails the
 ///run LOUDLY and TYPED (its mask indexes the other dataset's rows, which share no row space
 ///with this frame) EVEN when the referenced filter never ran - the dataset check runs before
@@ -1995,6 +2131,100 @@ void TestEngine::testDateDatetimeNativeDelivery()
 		QCOMPARE(evalR("jaspGetColumnFormat('NoSuchColumn')$currencyCode"),									QString(""));
 	}
 	catch(const std::exception & e) { QFAIL(e.what()); }
+}
+
+void TestEngine::testDescriptivesSingleVariableCompletes()
+{
+	//Regression: jaspTable::deriveColumnType (in the jaspBase the engine loads) classified a
+	//column whose only formatted cell ({value, type, format}) is its first one as "unknown",
+	//after which toRObject() called asString() on that object and threw
+	//"Type is not convertible to string" - a fatalError for the whole analysis. Every
+	//Descriptives run with exactly one variable hit this (the mixed cells of its table then
+	//form single-row columns); with two variables the same columns have 2+ rows and completed.
+	//
+	//The run below is the real analysis path: the commander engine loads jaspBase +
+	//jaspDescriptives from the installed module library (JASP_TEST_MODULE_LIB or the user
+	//modules dir, like the other engine tests) and runs jaspBase::runJaspResults with the
+	//options JASP itself generates for a one-variable Descriptives run, exactly like
+	//Engine::runAnalysis hands them to R. Only the desktop-side request generation is replaced
+	//by the captured fixture Tests/TestLibrary/descriptivesDefaultOptions.json (see the comment
+	//at its use below for how to regenerate it). The engine saves the jaspResults RDS alongside
+	//the JSON (JASP_RESULTS_RDS is always set for engines), which is the path that calls
+	//toRObject().
+
+	QVERIFY2(_engines, "No EngineSync!");
+
+	EngineRepresentation * rcmd = _engines->createRCmdEngine();
+	_engines->startStoppedEngine(rcmd);
+	QTRY_VERIFY_WITH_TIMEOUT(rcmd->idle(), 60000);
+
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+	if(!QDir(moduleLib + "/jaspDescriptives").exists())
+		QSKIP("The module library has no jaspDescriptives: install JASP's modules to run this test");
+
+	QVERIFY2(loadJaspBase(rcmd, moduleLib), "Could not load jaspBase in the commander engine");
+
+	QSignalSpy spy(rcmd, SIGNAL(rCodeReturnedLog(const QString &, bool)));
+	QVERIFY2(spy.isValid(), "Spy is broken!");
+
+	//jaspBase is loaded already (module load request above), so library(jaspDescriptives)
+	//resolves it against the loaded one instead of pulling the bundle's second copy - which
+	//would reset all the C++ statics the engine installed (send/poll/log callbacks).
+	rcmd->runScriptOnProcess("suppressPackageStartupMessages(library(jaspDescriptives)); 'descriptivesLoaded'");
+	QVERIFY2(spy.wait(120000), "No reply while loading jaspDescriptives");
+	const QString loadLog = spy.takeFirst()[0].toString();
+	spy.clear();
+	QVERIFY2(!loadLog.contains("Error", Qt::CaseInsensitive), qPrintable("library(jaspDescriptives) failed: " + loadLog));
+
+	const QString optionsPath = _testLibrary().absoluteFilePath("descriptivesDefaultOptions.json");
+	QVERIFY2(QFileInfo::exists(optionsPath), "The descriptives options fixture is missing");
+
+	//The fixture carries the options exactly as R receives them in a Descriptives run (captured
+	//by dumping the parsed options in jaspBase::runJaspResults for a two-variable run of
+	//jaspDescriptives 0.98.1). The variables selection is replaced below with one contNormal
+	//reference (encoded the way the engine encodes option values) plus its type.
+	//runJaspResults is called with preloadData = FALSE and a wrapper that reads the dataset
+	//itself through the typed-read bridge (.readDataSetToEnd, the mechanism the engine uses for
+	//analyses that do not preload): the preloaded-delivery queue that Engine::runAnalysis fills
+	//is not reachable from R, and without it the preloaded frame would not contain the typed
+	//column descriptives indexes. Everything else - the real analysis code, the real results
+	//objects, complete() and the RDS save that calls toRObject() - runs exactly as in JASP.
+	const QString script = QString(
+		"jaspBase:::setSaveLocation(tempdir(), 'jaspResults.json')\n"
+		"jaspBase:::setWriteSealLocation(tempdir(), 'writeSeal.txt')\n"
+		"optionsJson <- readLines('%1', warn = FALSE)\n"
+		"options <- jsonlite::fromJSON(optionsJson, simplifyVector = FALSE)\n"
+		"options$variables       <- list(encodeColNames('contNormal'))\n"
+		"options$`variables.types` <- list('scale')\n"
+		"runWrapper <- function(jaspResults, dataset, options) {\n"
+		"	vars        <- unlist(options$variables)\n"
+		"	types       <- unlist(options$`variables.types`)\n"
+		"	numVars     <- vars[types == 'scale']\n"
+		"	nomVars     <- vars[types %in% c('nominal', 'ordinal')]\n"
+		"	dataset     <- .readDataSetToEnd(columns.as.numeric = if (length(numVars)) numVars else NULL,\n"
+		"	                                 columns.as.ordinal  = if (length(nomVars)) nomVars else NULL)\n"
+		"	jaspDescriptives::DescriptivesInternal(jaspResults = jaspResults, dataset = dataset, options = options)\n"
+		"}\n"
+		"	optionsJson <- jsonlite::toJSON(options, auto_unbox = TRUE, digits = NA, null = 'null')\n"
+		"	result <- jaspBase::runJaspResults(name = 'Descriptives', title = 'Descriptive Statistics',\n"
+		"	                                   dataKey = 'null', stateKey = 'null', options = optionsJson,\n"
+		"	                                   functionCall = 'runWrapper', preloadData = FALSE)\n"
+		"	cat('ENGINE_TEST_RESULT:', result, '\\n')\n").arg(fq(optionsPath));
+
+	rcmd->runScriptOnProcess(script);
+	QVERIFY2(spy.wait(180000), "No reply from the descriptives run");
+	const QString runLog = spy.takeFirst()[0].toString();
+	spy.clear();
+
+	QVERIFY2(!runLog.contains("Error", Qt::CaseInsensitive), qPrintable("The descriptives run errored: " + runLog));
+	QVERIFY2(runLog.contains("ENGINE_TEST_RESULT"), qPrintable("The analysis result marker is missing: " + runLog));
+
+	//Success returns {"keep":[...]} from finishJaspResults; a fatalError comes back as a status
+	//JSON instead (and an exception inside saveResults surfaces as an R error above).
+	QVERIFY2(!runLog.contains("fatalError"), qPrintable("The analysis hit a fatalError: " + runLog));
+	QVERIFY2(runLog.contains("\"keep\""), qPrintable("The analysis did not complete normally: " + runLog));
 }
 
 

@@ -42,6 +42,15 @@ find_package(ZLIB 1.2 REQUIRED)
 find_package(Iconv 1.16 REQUIRED)
 find_package(SQLite3 3.37.0 REQUIRED)
 
+# FindSQLite3 names its imported target SQLite3::SQLite3 in newer CMake versions, while older
+# CMake versions (and some platform setups, e.g. macOS) only provide SQLite::SQLite3. Alias
+# whichever one is missing onto whichever one exists so the project links on every machine.
+if(TARGET SQLite3::SQLite3 AND NOT TARGET SQLite::SQLite3)
+	add_library(SQLite::SQLite3 ALIAS SQLite3::SQLite3)
+elseif(TARGET SQLite::SQLite3 AND NOT TARGET SQLite3::SQLite3)
+	add_library(SQLite3::SQLite3 ALIAS SQLite::SQLite3)
+endif()
+
 #if(USE_CONAN)
 #  find_package(jsoncpp 1.9 REQUIRED)
 #endif()

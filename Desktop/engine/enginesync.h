@@ -62,7 +62,11 @@ public:
 
 	bool					activateUtilEngine() const;
 	void					setActivateUtilEngine(bool newActivateUtilEngine);
-	
+
+	//Public so tests can drive the engine's mailbox directly (Tests/testengine sends hand-built
+	//analysis requests through it); production code reaches the channel through channelSignal.
+	IPCChannel			*	channel(size_t channelNumber);
+
 public slots:
 	void		destroyEngine(EngineRepresentation * engine);
 	void		stopAndDestroyEngine(EngineRepresentation * engine);
@@ -155,8 +159,6 @@ private slots:
 	bool	anEngineIdleSoon() const;
 	bool	moduleHasEngine(const std::string & name) { return _moduleEngines.count(name); }
 	void	resetListModel()	{ beginResetModel(); endResetModel(); } // lets keep things easy here, it doesnt have to be highperf
-
-	IPCChannel * channel(size_t channelNumber);
 
 private:
 	std::vector<EngineRepresentation *> orderedEngines() const;

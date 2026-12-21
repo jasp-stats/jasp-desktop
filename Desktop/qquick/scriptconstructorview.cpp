@@ -1,6 +1,7 @@
 #include "scriptconstructorview.h"
 #include "scriptnodeitem.h"
 #include "jasptheme.h"
+#include "preferencesmodelbase.h"
 #include "qutils.h"
 #include "data/columnsmodel.h"
 #include "variableinfo.h"
@@ -26,6 +27,17 @@
 /// Width of the frame drawn around the script area, as in the old QML constructors
 /// (rectangularColumnContainer in FilterConstructor.qml / ComputedColumnsConstructor.qml).
 static constexpr qreal scriptAreaBorderWidth = 1.0;
+
+/// The keys a ROOT drop spot accepts: the union of every key any node offers when dragged
+/// (columns per type / bare {"number","string","ordered"}, filter refs {"boolean"}, row
+/// refs {"number"}, literals, functions, operators, row functions). A root spot is "a
+/// formula row of its own", so it takes whatever any palette entry can offer; the mode
+/// checks (allBoolean in filter mode, the computed column/dataset one-formula cap) judge
+/// the RESULT at apply time, exactly like the old drop-anywhere root insertion did.
+static stringvec rootDropSpotKeys()
+{
+	return {"number", "string", "boolean", "ordered"};
+}
 
 ScriptConstructorView::ScriptConstructorView(QQuickItem * parent)
 	: QQuickItem(parent)
@@ -74,6 +86,15 @@ ScriptConstructorView::ScriptConstructorView(QQuickItem * parent)
 		connect(ws, &Workspace::filtersCountChanged,	this, [this](){ schedulePaletteRebuild(); });
 		connect(ws, &Workspace::datasetChanged,			this, [this](int, QStringList, QStringList, QMap<QString,QString>, bool, bool){ schedulePaletteRebuild(); });
 	}
+
+	// Live rescaling: every metric below derives from JaspTheme::uiScale(), which follows the
+	// preferences' zoom (Ctrl+=/-/0 and the preferences' Zoom %). When it changes, the scaled
+	// chrome and items are rebuilt (fonts and block sizes are baked at item creation) - see
+	// scheduleUiScaleRefresh(). Queued like DataSetViewBase::resetItems, and only connected
+	// when the preferences singleton already exists: this view may be created before it (bare
+	// tests), and connecting must not materialise the plain base (which pins uiScale at 1).
+	if(PreferencesModelBase * prefs = PreferencesModelBase::existingPreferences())
+		connect(prefs, &PreferencesModelBase::uiScaleChanged, this, &ScriptConstructorView::scheduleUiScaleRefresh, Qt::QueuedConnection);
 }
 
 // -------------------------------------------------------------------------------------
@@ -579,28 +600,131 @@ void ScriptConstructorView::nodeEdited()
 // Theme metrics
 // -------------------------------------------------------------------------------------
 
-qreal ScriptConstructorView::blockDim() const
+// The constructor's own base metrics, replicating the old QML constructors' context
+// properties (mainwindow.cpp: baseBlockDim 20, baseFontSize 16; the spacing between blocks
+// was 2 there). The R-code display and the palette width cap deliberately do NOT come from
+// here: they use the theme's own metrics (fontRCode, textFieldWidth), which already scale
+// with uiScale on the theme's side.
+static constexpr qreal	baseBlockDim			= 20.0;
+static constexpr qreal	baseFontPixelSize		= 16.0;
+static constexpr qreal	baseSpacing				= 2.0;
+
+/// THE one rounding convention for every base*uiScale product in the constructor: qRound on
+/// the product, never a static_cast<int> truncation. Composite sizes (desiredMinimumHeight,
+/// layoutAll's strip heights, item fractions) are sums/products of these rounded components
+/// and are deliberately NOT rounded again - so the same zoom factor always yields the same
+/// layout proportions, whatever the platform or DPI.
+static qreal scaledBase(qreal base)
 {
 	JaspTheme * theme = JaspTheme::currentTheme();
-	return 20.0 * (theme ? theme->uiScale() : 1.0);
+	return qRound(base * (theme ? theme->uiScale() : 1.0));
+}
+
+qreal ScriptConstructorView::blockDim() const
+{
+	return scaledBase(baseBlockDim);
 }
 
 qreal ScriptConstructorView::fontPixelSize() const
 {
-	JaspTheme * theme = JaspTheme::currentTheme();
-	return 16.0 * (theme ? theme->uiScale() : 1.0);
+	return scaledBase(baseFontPixelSize);
 }
 
 qreal ScriptConstructorView::spacing() const
 {
-	return 2.0 * (JaspTheme::currentTheme() ? JaspTheme::currentTheme()->uiScale() : 1.0);
+	return scaledBase(baseSpacing);
+}
+
+QFont ScriptConstructorView::constructorFont(bool bold) const
+{
+	JaspTheme * theme = JaspTheme::currentTheme();
+	QFont f = theme ? theme->font() : QFont();
+	f.setPixelSize(qRound(fontPixelSize()));	// already rounded; qRound keeps the convention at the QFont boundary
+	if(bold) f.setBold(true);
+	return f;
+}
+
+qreal ScriptConstructorView::currentUiScale() const
+{
+	JaspTheme * theme = JaspTheme::currentTheme();
+	return theme ? qreal(theme->uiScale()) : 1.0;
 }
 
 qreal ScriptConstructorView::desiredMinimumHeight() const
 {
 	// Operator bar + the bottom strip's search box row + hint line + a little breathing room
-	// (mirrors the old constructors, plus the search boxes' strip).
+	// (mirrors the old constructors, plus the search boxes' strip). A sum of the ROUNDED
+	// components - the total is not rounded again (the one rounding convention, see
+	// scaledBase()).
 	return blockDim() * 1.75 + fontPixelSize() * 2 + blockDim() * 3 + blockDim() * 1.5;
+}
+
+void ScriptConstructorView::scheduleUiScaleRefresh()
+{
+	// Queued (DataSetViewBase::resetItems pattern): the direct connections fire the themes'
+	// uiScaleHandler() first, so by the time this runs the theme metrics this view reads are
+	// the new ones. The singleShot coalesces a burst of signals into one rebuild.
+	if(!_chromeBuilt || _uiScaleRefreshScheduled)
+		return;
+
+	_uiScaleRefreshScheduled = true;
+	QTimer::singleShot(0, this, [this]()
+	{
+		_uiScaleRefreshScheduled = false;
+		if(_chromeBuilt)
+			refreshUiScaleMetrics();
+	});
+}
+
+void ScriptConstructorView::refreshUiScaleMetrics()
+{
+	// Only a real scale change may relayout: the signal also fires for preference refreshes
+	// that leave the scale identical, and every relayout here rebuilds the whole chrome.
+	const qreal scale = currentUiScale();
+	if(_appliedUiScale >= 0 && qFuzzyCompare(scale, _appliedUiScale))
+		return;
+	_appliedUiScale = scale;
+
+	JASPTIMER_SCOPE(ScriptConstructor refreshUiScaleMetrics);
+
+	// A live drag holds items the rebuild replaces (the mouse-grab quirk): abort it first,
+	// exactly like the debounced palette rebuild does.
+	cancelDrag();
+
+	// The persistent chrome (built once in buildChrome) baked its fonts and the theme's
+	// scaled border radius at creation: re-apply those. Everything else is rebuilt below and
+	// picks the new metrics up at creation.
+	applyChromeMetrics();
+
+	// Prototypes and node items bake their font and block sizes at creation, and the palette
+	// width bookkeeping is derived from them: rebuild through the exact paths a mode change /
+	// model reset uses (no bespoke rescale walk over existing items, so there is no second
+	// code path to keep drift-free). Each build ends in layoutAll(), which re-emits
+	// desiredMinimumHeightChanged when the value moved.
+	buildOperatorBar();
+	buildColumnPalette();
+	buildFunctionPalette();
+	rebuildFormulaItems();
+}
+
+void ScriptConstructorView::applyChromeMetrics()
+{
+	JaspTheme * theme = JaspTheme::currentTheme();
+
+	if(QQuickText * hint = qobject_cast<QQuickText*>(_hint.data()))
+		hint->setFont(constructorFont());
+
+	// The generated-R display follows the theme's own (scaled) R-code font, like at build.
+	if(QQuickText * rCode = qobject_cast<QQuickText*>(_rCodeDisplay.data()))
+		rCode->setFont(theme ? theme->fontRCode() : QFont());
+
+	for(QQuickTextField * input : { _columnSearchInput.data(), _functionSearchInput.data() })
+		if(input)
+			input->setFont(constructorFont());
+
+	for(QQuickItem * box : { _columnSearchBox.data(), _functionSearchBox.data() })
+		if(QQuickRectangle * rect = qobject_cast<QQuickRectangle*>(box))
+			rect->setRadius(theme ? theme->borderRadius() : 4.0);
 }
 
 // -------------------------------------------------------------------------------------
@@ -652,6 +776,9 @@ void ScriptConstructorView::ensureChromeBuilt()
 	// connection, and the rebuildFormulaItems() below renders the seeded row).
 	seedComputedDataSetIfEmpty();
 	_chromeBuilt = true;
+	// The layout now reflects the current scale: refreshUiScaleMetrics() only rebuilds when
+	// this moves (so a stale connect from before the build never triggers a first rebuild).
+	_appliedUiScale = currentUiScale();
 
 	rebuildFormulaItems();
 }
@@ -734,9 +861,7 @@ void ScriptConstructorView::buildChrome()
 	hint->setHAlign(QQuickText::AlignHCenter);
 	hint->setWrapMode(QQuickText::Wrap);
 	hint->setColor(theme ? theme->textEnabled() : QColor("black"));
-	QFont f = theme ? theme->font() : QFont();
-	f.setPixelSize(static_cast<int>(fontPixelSize()));
-	hint->setFont(f);
+	hint->setFont(constructorFont());
 	hint->setZ(5);
 	_hint = hint;
 
@@ -789,9 +914,7 @@ void ScriptConstructorView::buildChrome()
 		QQuickTextField * input = new QQuickTextField();
 		input->setParentItem(box);
 		input->setSelectByMouse(true);
-		QFont f = theme ? theme->font() : QFont();
-		f.setPixelSize(static_cast<int>(fontPixelSize()));
-		input->setFont(f);
+		input->setFont(constructorFont());
 		input->setColor(theme ? theme->textEnabled() : QColor("black"));
 		input->setVAlign(QQuickTextInput::AlignVCenter);
 		input->setPlaceholderText(placeholder);
@@ -879,6 +1002,13 @@ void ScriptConstructorView::clearFormulaItems()
 
 	_nodeItems.clear();
 	_rootItems.clear();
+
+	// The root drop spots are view-owned items (no model node behind them): freed here,
+	// rebuilt by rebuildFormulaItems from the current formula count.
+	for(ScriptDropSpot * spot : _rootDropSpots)
+		if(spot)
+			spot->deleteLater();
+	_rootDropSpots.clear();
 }
 
 void ScriptConstructorView::_clearPaletteChildren(QQuickItem * palette)
@@ -910,6 +1040,39 @@ void ScriptConstructorView::rebuildFormulaItems()
 	{
 		ScriptNodeItem * item = makeNodeItem(formula, _scriptColumn);
 		_rootItems.append(item);
+	}
+
+	// Root drop spots: one below each formula row, targeting the position right after it
+	// (the spot below the last row is the "new row" spot; the spot between two rows is the
+	// "insert here" spot). With no formulas a single default one targets position 0. They
+	// are plain ScriptDropSpots (same gray "..." styling, hover/error markers) and accept
+	// anything any palette entry can offer - the mode checks judge the result at apply time.
+	// NB: they are NOT part of the bestDropSpotFor fallback chains (only a precise hit
+	// resolves to them), so dropping next to one still absorbs into a formula (gobble).
+	const int formulaCount = static_cast<int>(_rootItems.size());
+	const int spotCount    = formulaCount == 0 ? 1 : formulaCount;
+
+	for(int k = 0; k < spotCount; k++)
+	{
+		ScriptDropSpot * spot = new ScriptDropSpot(this, _scriptColumn);
+		// A stable name so QML (and debugging tooling) can tell the root spots apart from
+		// the formula-internal ones.
+		spot->setObjectName("scriptConstructorRootDropSpot");
+
+		DropTarget target = DropTarget::root(formulaCount == 0 ? 0 : k + 1);
+		target.dropKeys	= rootDropSpotKeys();
+		target.optional	= true;		// an empty row is never a completeness error
+		spot->setTarget(target);
+
+		// The gray "..." placeholder (the marker border stays hidden until a drag hovers
+		// or an error is flagged - identical to every other empty spot).
+		spot->setDefaultText("...");
+
+		// The item spans the whole inter-row band, so the invisible hit area is contiguous
+		// with the rows above and below (the visible "..." is centered inside it).
+		spot->setDefaultSize(QSizeF(blockDim() * 3, blockDim() + spacing() * 2));
+
+		_rootDropSpots.append(spot);
 	}
 
 	layoutAll();
@@ -1137,12 +1300,31 @@ void ScriptConstructorView::layoutScriptArea()
 	qreal y = spacing();
 	qreal x = spacing();
 
-	for(ScriptNodeItem * item : _rootItems)
+	// Each formula row is followed by its root drop spot (one per row; a single default one
+	// when there are no formulas). The spot's item spans the whole inter-row band, so the
+	// rows sit spacing() apart from it on both sides.
+	const int rowCount	= _rootItems.size();
+	const int spotCount	= _rootDropSpots.size();
+
+	for(int i = 0; i < std::max(rowCount, spotCount); i++)
 	{
-		item->layout();
-		item->setX(x);
-		item->setY(y);
-		y += item->preferredHeight() + spacing() * 2;
+		if(i < rowCount)
+		{
+			ScriptNodeItem * item = _rootItems[i];
+			item->layout();
+			item->setX(x);
+			item->setY(y);
+			y += item->preferredHeight() + spacing();
+		}
+
+		if(i < spotCount)
+		{
+			ScriptDropSpot * spot = _rootDropSpots[i];
+			spot->layout();
+			spot->setX(x);
+			spot->setY(y);
+			y += spot->height() + spacing();
+		}
 	}
 
 	// Inset by the frame so snippets don't sit on the script area's border.
@@ -1594,6 +1776,31 @@ void ScriptConstructorView::buildColumnPalette()
 				item->setHoverGrow(f.id != openFilterId);
 				placeEntry(item);
 
+				// The slice's Row pseudo-column entry (the 1-based row numbers the slice
+				// delivers, as data): every filter slice gets one, directly under its filter
+				// entry, the context filter's included - the numbers are static per slice
+				// (the mask delivery already applies the filter), so unlike the context
+				// FILTER entry this one stays draggable. Same provenance stamping as the
+				// columns: bare under the context filter (its namespace is the editor's own
+				// - the emitted reference is the plain "Row"), stamped with the source slice
+				// otherwise. No column-type stamp: row numbers are untyped numeric data.
+				if(f.hasRow)
+				{
+					auto * rowProto = new ScriptNodeColumn("");
+					rowProto->setIsRowRef(true);
+
+					if(f.id != _contextFilterId)
+					{
+						rowProto->setDataSetName(fq(ds.title));
+						rowProto->setFilterName(fq(f.name));
+						rowProto->setDataSetId(ds.id);
+						rowProto->setFilterId(f.id);
+					}
+
+					ScriptNodeItem * rowItem = addPrototypeItem(rowProto, content, maxTextW);
+					placeEntry(rowItem);
+				}
+
 				if(f.id != openFilterId)
 					continue;
 
@@ -1741,6 +1948,9 @@ void ScriptConstructorView::collectDropSpots(QList<ScriptDropSpot*> & out) const
 	for(const auto & pair : _nodeItems)
 		if(pair.second)
 			out.append(pair.second->dropSpots());
+
+	// The root spots are not owned by any node item.
+	out.append(_rootDropSpots);
 }
 
 // True when 'ancestor' is a strict parent-item ancestor of 'item'.
@@ -1801,14 +2011,20 @@ ScriptDropSpot * ScriptConstructorView::bestDropSpotFor(ScriptNode * node, const
 			return hit;
 
 	// Candidate spots: empty (or holding the dragged item itself), accepting the node's keys,
-	// and not inside the dragged subtree.
+	// and not inside the dragged subtree. Root spots are deliberately NOT candidates: they
+	// only ever resolve through a PRECISE hit (step 1), so the fallbacks below keep the
+	// absorb-into-formula behavior - a drop next to a root spot still fills/gobbles a
+	// formula instead of silently becoming its own row.
 	QList<ScriptDropSpot*> spots;
 	collectDropSpots(spots);
 
 	QList<QPair<QPointF, ScriptDropSpot*>> candidates; // scene top-left of the spot
 	for(ScriptDropSpot * spot : spots)
 	{
-		if(!spot || (spot->filledItem() && spot->filledItem() != dragged))
+		if(!spot || spot->target().isRoot())
+			continue;
+
+		if(spot->filledItem() && spot->filledItem() != dragged)
 			continue;
 
 		if(dragged && itemHasAncestor(spot, dragged))

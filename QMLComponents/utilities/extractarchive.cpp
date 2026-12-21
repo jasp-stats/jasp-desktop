@@ -56,7 +56,7 @@ bool ExtractArchive::_extractArchiveToFolder(std::string archiveFilename, std::s
 
 	struct archive *a = archive_read_new();
 	archive_read_support_format_all(a);
-	archive_read_support_compression_all(a);
+	archive_read_support_filter_all(a); // deprecated archive_read_support_compression_all is a plain alias of this call
 
 	struct archive *ext = archive_write_disk_new();
 	archive_write_disk_set_options(ext, flags);
@@ -199,7 +199,7 @@ bool ExtractArchive::isFileAnArchive(std::string filename)
 
 	struct archive *a = archive_read_new();
 	archive_read_support_format_all(a);
-	archive_read_support_compression_all(a);
+	archive_read_support_filter_all(a); // deprecated archive_read_support_compression_all is a plain alias of this call
 
 	bool itIsAnArchive = archive_read_open_filename(a, filename.c_str(), 10240) == ARCHIVE_OK;
 
@@ -223,7 +223,7 @@ std::string ExtractArchive::extractSingleTextFileFromArchive(std::string archive
 
 	struct archive *a = archive_read_new();
 	archive_read_support_format_all(a);
-	archive_read_support_compression_all(a);
+	archive_read_support_filter_all(a); // deprecated archive_read_support_compression_all is a plain alias of this call
 
 	if ((r = archive_read_open_filename(a, archiveFilename.c_str(), 10240)))
 		throw std::runtime_error("File opening failed");

@@ -173,6 +173,31 @@ TestCase
 		sc.applyRequested.disconnect(handler)
 	}
 
+	// The per-row root drop spots ("place as its own row") are plain C++ ScriptDropSpots:
+	// one below each formula row, a single default one when the slate is empty. They carry
+	// a stable objectName, so the QML side can count them without any new API.
+	function test_root_drop_spots_present()
+	{
+		function countRootSpots(item)
+		{
+			var count = item.objectName === "scriptConstructorRootDropSpot" ? 1 : 0
+			for(var i = 0; i < item.children.length; i++)
+				count += countRootSpots(item.children[i])
+			return count
+		}
+
+		sc.mode = ScriptConstructorMode.Filter
+		sc.constructorJson = twoBooleanFormulas
+		// The spots replaced by the rebuild are deleteLater()ed and still children until the
+		// event loop runs: let them go before counting (same staleness the node items have).
+		wait(0)
+		compare(countRootSpots(sc), 2)
+
+		sc.constructorJson = '{"formulas":[]}'
+		wait(0)
+		compare(countRootSpots(sc), 1)
+	}
+
 	// Regression guard: C++-constructed leaves must keep the view's QQmlContext, otherwise the
 	// QQuickImage loader returns an empty pixmap (status Ready but paintedWidth 0) and the
 	// watermark/never-sized decoration stays 0x0. Also guards buildOperatorBar() against

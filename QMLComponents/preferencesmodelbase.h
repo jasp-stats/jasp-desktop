@@ -31,6 +31,12 @@ public:
 
 	static PreferencesModelBase* preferences();
 
+	///< The preferences singleton when it already exists, nullptr otherwise. Unlike
+	///  preferences() this never constructs one: connects from objects that can exist before
+	///  the app's PreferencesModel (or in tests) stay optional instead of materialising the
+	///  plain base (which would pin uiScale() at 1 for the rest of the process).
+	static PreferencesModelBase* existingPreferences()				{ return _singleton; }
+
 public slots:
 	void			currentThemeNameHandler();
 	virtual void	setCurrentThemeName(QString currentThemeName)	{}

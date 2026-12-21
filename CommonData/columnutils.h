@@ -34,6 +34,7 @@ public:
 	typedef std::function<bool(const std::string &, double &, bool, const std::string &)> toDateF; ///< (text, out, isDatetime, timezoneId) -> parsed?
 
 	friend class PreferencesModel;
+	friend class TestAll; ///< the UTF-8 golden-table test reaches the private _convertEscapedUnicodeToUTF8 (the public path's regex only matches 4 hex digits)
 
 	static bool					getIntValue(	const std::string	& value, int	& intValue);
 	static bool					getIntValue(	const double		& value, int	& intValue);
