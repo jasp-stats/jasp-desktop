@@ -817,6 +817,12 @@ private slots:
 	// the computed-column transforms, cut/replaceNA or the random-data generators.
 	void	testScriptConstructorFunctionPalette();
 
+	// ColumnRefClassifier: the R code view's column-reference highlighting must use exactly
+	// the oracles the engine resolves references with (the reference-chain catalog + the
+	// strict decode table + the context namespace's bare names) - here without any rendering.
+	void	testColumnRefClassifier();
+
+
 	// A number literal's inline editor shows the value in full, and committing it unchanged (a
 	// focus loss) keeps the exact value.
 	void	testScriptConstructorNumberLiteralText();
@@ -834,6 +840,35 @@ private slots:
 	// A dragged formula leaves the formula rows: a relayout during the drag does not snap it back,
 	// and a cancelled drag (the columns model changed) gives it its row back.
 	void	testScriptConstructorDragKeepsFormulaRows();
+
+	// The per-row root drop spots ("place as its own row"): one below each formula row (a
+	// single default one when empty), a precise drop inserts at that position, undo/redo
+	// round-trips, and the computed-column one-formula cap still rejects at apply time.
+	void	testScriptConstructorRootDropSpots();
+
+	// Root spots only ever match a PRECISE hit: an empty-space drop still resolves to
+	// nothing (-> root insertion + gobble-left) and a drop on a formula body resolves to
+	// that formula's own slot, never to a root spot.
+	void	testScriptConstructorRootSpotPreciseHitOnly();
+
+	// moveNode with a Root target: the target index counts pre-detach positions, so
+	// dropping a row onto the spot directly below itself is a no-op.
+	void	testScriptConstructorMoveNodeRootIndex();
+
+	// The accordion's per-slice "Row" pseudo-column prototypes: one per filter slice
+	// (stamped, or bare under the context filter), drag -> isRowRef node with the expected
+	// qualified / bare R emission.
+	void	testScriptConstructorRowRefPalette();
+
+	// isRowRef nodes serialize stably and emit the slice chain ("DS.F.Row") or the bare
+	// context form ("Row").
+	void	testScriptConstructorRowRefRoundTrip();
+
+	// Zooming (Ctrl+=/-/0, the preferences' Zoom %) must rescale the open constructor LIVE:
+	// its metrics follow JaspTheme::uiScale, fonts are re-applied over the rebuilt items and
+	// zooming back returns the exact same geometry (no drift). The qmltest harness is
+	// window-less and cannot assert geometry (AGENTS.md), so the C++ view is driven directly.
+	void	testScriptConstructorUiScaleRelayout();
 
 	// Boots the real QML MainWindow headlessly, loads a dataset and shows the filter window
 	// (which instantiates the C++ ScriptConstructorView). Serves as a profiling harness for
@@ -853,6 +888,26 @@ private slots:
 	void	testSaveTextToFilePinning();			///< the results page can only save to paths this session handed out
 	void	testCsvLargeFileBufferRefill();			///< determineNumRows refills both buffer ends: >64KB csv keeps its exact row count
 	void	testJaspEncryptDecryptRobustness();		///< crafted encrypted .jasp files throw catchable runtime_errors, never read OOB
+	void	testUtf8EncodersGoldenTable();			///< golden in->out table for the manual UTF-8 encoders that replaced std::wstring_convert (byte-exact, platform-independent: no std-behaviour oracle)
+	void	testReferenceChainCollisionDetected();	///< a column named like another column's delivery-type variant collides on the same chain text: reported, first claim still wins
+
+	// The tooltip MouseArea every JASPControl creates for itself must be created with this control
+	// as its visual parent before the inline component's bindings are evaluated: a plain create()
+	// evaluates `anchors.fill: parent.mouseAreaZone` while `parent` is still null, one
+	// "TypeError: Cannot read property 'mouseAreaZone' of null" per created control.
+	//
+	// Modules::EntryBase shadows QQuickItem's `enabled` with its own menu-entry flag, which the QML
+	// engine announces once per run ("qt.qml.propertyCache.append: Member enabled of the object
+	// Modules::EntryBase overrides a member of the base object"). The shadow is deliberate (module
+	// Descriptions bind `enabled:` on their entries), so the property must be declared in a way Qt
+	// accepts as an intentional override and keeps silent about.
+	//
+	// Both slots create their QML in a bare engine of their own, which makes them the first
+	// Controls-2 QML of the process: run them after all the other MainWindow-constructing tests
+	// (their QQuickStyle::setStyle must not end up after QML was already loaded) but before
+	// testMainWindowShowsFilterWindow, which must stay last.
+	void	testControlMouseAreaBindingSeesItsParent();
+	void	testEntryBaseEnabledPropertyDoesNotTriggerShadowWarning();
 
 	// a broken preferences QML only ever surfaced as "Received QML warnings" in a real run
 	// (twice), while every non-UI test stayed green. It clears the JASP_TEST_BACKENDLESS flag

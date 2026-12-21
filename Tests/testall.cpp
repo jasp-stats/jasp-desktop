@@ -5,7 +5,11 @@
 #include "processinfo.h"
 #include "dirs.h"
 #include <QDir>
+#include <QQmlEngine>
+#include <QQmlComponent>
 #include "qutils.h"
+#include "knownissues.h"
+#include "utilities/qmlutils.h"
 #include "databaseinterface.h"
 #include "data/datasetpackage.h"
 #include "data/importers/csvimporter.h"
@@ -38,6 +42,7 @@
 #include "utilities/currencytable.h"
 #include "utilities/languagemodel.h"
 #include "gui/preferencesmodel.h"
+#include "jasptheme.h"
 #include "widgets/filemenu/resourcebuttons.h"
 #include "utilities/desktopcommunicator.h"
 #include "datasetsyncer.h"
@@ -45,6 +50,8 @@
 #include <QScopeGuard>
 #include <QTimeZone>
 #include "columnutils.h"
+#include "log.h"
+#include <sstream>
 #include "appinfo.h"
 #include <cmath>
 #include "dataset.h"
@@ -54,6 +61,7 @@
 #include "sorteddata.h"
 #include "rowsorter.h"
 #include "columnencoder.h"
+#include "columnrefclassifier.h"
 #include "databridge.h"
 #include "rbridge.h"
 #include "datasetrecipes.h"
@@ -126,6 +134,8 @@
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <random>
 #include <functional>
+#include <memory>
+#include <algorithm>
 #include <sqlite3.h>
 #include <archive.h>
 #include <archive_entry.h>
@@ -634,7 +644,7 @@ void TestAll::testDataImport()
 	{
 		std::cerr << "Json does not exist yet, creating it now!" << std::endl;
 		QFile jsonFile(jsonFilePath);
-		jsonFile.open(QFile::OpenModeFlag::WriteOnly);
+		QVERIFY2(jsonFile.open(QFile::OpenModeFlag::WriteOnly), qPrintable(jsonFile.errorString()));
 		jsonFile.write(compareMe.toStyledString().c_str());
 		jsonFile.close();
 	}
@@ -643,7 +653,7 @@ void TestAll::testDataImport()
 
 	QFile jsonFile(jsonFilePath);
 
-	jsonFile.open(QFile::OpenModeFlag::ReadOnly);
+	QVERIFY2(jsonFile.open(QFile::OpenModeFlag::ReadOnly), qPrintable(jsonFile.errorString()));
 
 	std::string jsonTxt  = fq(jsonFile.readAll());
 
@@ -972,7 +982,7 @@ void TestAll::testJaspDataImport()
 	{
 		std::cerr << "Json does not exist yet, creating it now!" << std::endl;
 		QFile jsonFile(jsonFilePath);
-		jsonFile.open(QFile::OpenModeFlag::WriteOnly);
+		QVERIFY2(jsonFile.open(QFile::OpenModeFlag::WriteOnly), qPrintable(jsonFile.errorString()));
 		jsonFile.write(compareMe.toStyledString().c_str());
 		jsonFile.close();
 
@@ -983,7 +993,7 @@ void TestAll::testJaspDataImport()
 	QFile jsonFile(jsonFilePath);
 	
 	
-	jsonFile.open(QFile::OpenModeFlag::ReadOnly);
+	QVERIFY2(jsonFile.open(QFile::OpenModeFlag::ReadOnly), qPrintable(jsonFile.errorString()));
 
 	std::string jsonTxt  = fq(jsonFile.readAll());
 
@@ -14240,6 +14250,145 @@ void TestAll::testBrokenUpgradesQmlGivesWarning()
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
+///While the QML-signature tests create their objects, warnings that announce a broken or shadowed
+///QML signature are collected (and still forwarded to the handler that was installed before) for
+///the tests to assert on: the mouseAreaZone TypeError of the controls' tooltip MouseArea, and the
+///qt.qml.propertyCache shadowing note about Modules::EntryBase's `enabled`.
+static QStringList * _mouseAreaWarningCollector		= nullptr;
+static QStringList * _entryBaseShadowWarningCollector = nullptr;
+
+static void qmlSignatureWarningHandler(QtMsgType type, const QMessageLogContext & context, const QString & msg)
+{
+	if(_mouseAreaWarningCollector && msg.contains("mouseAreaZone"))
+		*_mouseAreaWarningCollector << msg;
+
+	if(_entryBaseShadowWarningCollector && msg.contains("overrides a member of the base object"))
+		*_entryBaseShadowWarningCollector << msg;
+
+	if(_previousMessageHandler)
+		_previousMessageHandler(type, context, msg);
+}
+
+void TestAll::testControlMouseAreaBindingSeesItsParent()
+{
+	// setupQMLEngine seeds two process-wide singletons when they do not exist yet
+	// (PreferencesModelBase and KnownIssues); an orphaned one makes the next MainWindow test's
+	// constructor assert. Hand the engine our own pair and take it back afterwards: their
+	// destructors clear the singletons again.
+	PreferencesModelBase * ownPreferences	= new PreferencesModelBase();
+	KnownIssues			* ownKnownIssues	= new KnownIssues();
+	auto deleteOwnSingletons = qScopeGuard([ownPreferences, ownKnownIssues]()
+	{
+		delete ownPreferences;	// ~PreferencesModelBase clears its singleton
+		delete ownKnownIssues;	// ~KnownIssues clears its singleton
+	});
+
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty("preferencesModel", QVariant::fromValue(ownPreferences));
+	QmlUtils::setupQMLEngine(&engine);
+
+	QStringList mouseAreaWarnings;
+	_previousMessageHandler			= qInstallMessageHandler(qmlSignatureWarningHandler);
+	_mouseAreaWarningCollector		= &mouseAreaWarnings;
+	auto restoreHandler				= qScopeGuard([]
+	{
+		qInstallMessageHandler(_previousMessageHandler);
+		_previousMessageHandler			= nullptr;
+		_mouseAreaWarningCollector		= nullptr;
+	});
+
+	QQmlComponent component(&engine);
+	component.setData(
+		"import QtQuick\n"
+		"import JASP.Controls\n"
+		"Form {\n"
+		"	width: 300\n"
+		"	height: 200\n"
+		"	CheckBox { objectName: \"mouseAreaTestCheckBox\"; label: \"mouse area test\" }\n"
+		"}\n", QUrl("testControlMouseArea.qml"));
+
+	QScopedPointer<QObject> form(component.create());
+	QVERIFY2(form, qPrintable(component.errors().isEmpty() ? QString("The form was not created")
+															: component.errors().first().toString()));
+
+	// The CheckBox must have its tooltip MouseArea as a direct visual child: otherwise the
+	// warning-check below would pass vacuously (nothing evaluated the binding at all).
+	QQuickItem * checkBox = form->findChild<QQuickItem*>("mouseAreaTestCheckBox");
+	QVERIFY2(checkBox, "The form did not contain the CheckBox");
+
+	bool hasMouseArea = false;
+	for (QQuickItem * child : checkBox->childItems())
+		if (child->metaObject()->className() == QStringLiteral("QQuickMouseArea"))
+			hasMouseArea = true;
+	QVERIFY2(hasMouseArea, "The CheckBox did not create its tooltip MouseArea");
+
+	// Reparenting the MouseArea away from its control re-evaluates the anchor binding with a null
+	// parent: the unguarded `parent.mouseAreaZone` produced its "Cannot read property
+	// 'mouseAreaZone' of null" TypeError exactly there (intermittent spam during form churn).
+	for (QQuickItem * child : checkBox->childItems())
+		if (child->metaObject()->className() == QStringLiteral("QQuickMouseArea"))
+			child->setParentItem(nullptr);
+
+	QVERIFY2(mouseAreaWarnings.isEmpty(), qPrintable(mouseAreaWarnings.join("\n")));
+
+	// The binding also re-evaluates when the control loses its parent again (destruction): destroy
+	// the form while the handler is still capturing, so a null-parent evaluation of
+	// `anchors.fill: parent.mouseAreaZone` cannot slip through there either.
+	form.reset();
+	engine.clearComponentCache();
+}
+
+void TestAll::testEntryBaseEnabledPropertyDoesNotTriggerShadowWarning()
+{
+	// A bare engine does not go through MainWindow, which is what registers the JASP.Module types.
+	QmlUtils::registerQmlModuleTypes();
+
+	// Same singleton care as testControlMouseAreaBindingSeesItsParent: setupQMLEngine must not
+	// leave orphaned PreferencesModelBase/KnownIssues singletons behind for the MainWindow tests.
+	PreferencesModelBase * ownPreferences	= new PreferencesModelBase();
+	KnownIssues			* ownKnownIssues	= new KnownIssues();
+	auto deleteOwnSingletons = qScopeGuard([ownPreferences, ownKnownIssues]()
+	{
+		delete ownPreferences;	// ~PreferencesModelBase clears its singleton
+		delete ownKnownIssues;	// ~KnownIssues clears its singleton
+	});
+
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty("preferencesModel", QVariant::fromValue(ownPreferences));
+	QmlUtils::setupQMLEngine(&engine);
+
+	QStringList shadowWarnings;
+	_previousMessageHandler				= qInstallMessageHandler(qmlSignatureWarningHandler);
+	_entryBaseShadowWarningCollector	= &shadowWarnings;
+	auto restoreHandler					= qScopeGuard([]
+	{
+		qInstallMessageHandler(_previousMessageHandler);
+		_previousMessageHandler				= nullptr;
+		_entryBaseShadowWarningCollector	= nullptr;
+	});
+
+	// Instantiating any EntryBase subclass makes the engine build the property cache that walks
+	// EntryBase itself, which is where the shadowing note is emitted.
+	QQmlComponent component(&engine);
+	component.setData(
+		"import JASP.Module\n"
+		"GroupTitle {\n"
+		"	objectName: \"shadowTestEntry\"\n"
+		"	title: \"shadow test\"\n"
+		"	enabled: false\n"
+		"}\n", QUrl("testEntryBaseEnabled.qml"));
+
+	QScopedPointer<QObject> entry(component.create());
+	QVERIFY2(entry, qPrintable(component.errors().isEmpty() ? QString("The GroupTitle was not created")
+															 : component.errors().first().toString()));
+
+	// The shadow must remain a fully working property: module Descriptions bind `enabled:` on
+	// their entries, so a binding (not just the warning) must still resolve.
+	QCOMPARE(entry->property("enabled").toBool(), false);
+
+	QVERIFY2(shadowWarnings.isEmpty(), qPrintable(shadowWarnings.join("\n")));
+}
+
 void TestAll::testRSyntaxOptionsAreUpgradedByTheirModule()
 {
 	MainWindow * mw = nullptr;
@@ -14619,6 +14768,165 @@ void TestAll::testScriptConstructorGoldenR()
 
 	// ! (operator-bar-only function) wraps a single boolean argument
 	checkR(formulas({funcNode("!", {funcArg("logical(s)", {"boolean"}, boolNode(true))})}), "!(TRUE)\n");
+
+	// %in% (set membership) behaves like the other comparison operators
+	checkR(formulas({opNode("%in%", colNode("group", 2), strNode("a"))}), "(as.integer(group.ordinal) %in% 'a')\n");
+
+	// --- Emission goldens for EVERY registered function -----------------------------------
+	// Each entry pins the R emission shape of one registry function: argument count and order,
+	// the literal kind each argument slot emits, and the naRm flag. The sweep below iterates
+	// over the WHOLE registry, so a function without a golden entry here fails the test - new
+	// catalog entries must add their line (or fix the def) before they land.
+	const std::map<std::string, std::string> functionGoldens = {
+		// pre-existing palette + operator-bar + transform + sampler entries
+		{ "abs",				"abs(1)"							},
+		{ "sd",					"sd(1, na.rm=TRUE)"					},
+		{ "var",				"var(1, na.rm=TRUE)"				},
+		{ "sum",				"sum(1, na.rm=TRUE)"				},
+		{ "prod",				"prod(1, na.rm=TRUE)"				},
+		{ "zScores",			"zScores(1)"						},
+		{ "min",				"min(1, na.rm=TRUE)"				},
+		{ "max",				"max(1, na.rm=TRUE)"				},
+		{ "mean",				"mean(1, na.rm=TRUE)"				},
+		{ "sign",				"sign(1)"							},
+		{ "round",				"round(1, 1)"						},
+		{ "length",				"length('s')"						},
+		{ "median",				"median(1, na.rm=TRUE)"				},
+		{ "ifelse",				"ifelse(TRUE, TRUE, TRUE)"			},
+		{ "hasSubstring",		"hasSubstring('s', 's')"			},
+		{ "is.na",				"is.na('s')"						},
+		{ "sqrt",				"sqrt(1)"							},
+		{ "!",					"!(TRUE)"							},
+		{ "log",				"log(1)"							},
+		{ "log2",				"log2(1)"							},
+		{ "log10",				"log10(1)"							},
+		{ "logb",				"logb(1, 1)"						},
+		{ "exp",				"exp(1)"							},
+		{ "fishZ",				"fishZ(1)"							},
+		{ "invFishZ",			"invFishZ(1)"						},
+		{ "logit",				"logit(1)"							},
+		{ "invLogit",			"invLogit(1)"						},
+		{ "BoxCox",				"BoxCox(1, 1, 1, TRUE)"				},
+		{ "BoxCoxAuto",			"BoxCoxAuto(1, 1, 1, 's', 1, 1, 1, TRUE)"	},
+		{ "invBoxCox",			"invBoxCox(1, 1, 1, TRUE)"			},
+		{ "powerTransform",		"powerTransform(1, 1, 1)"			},
+		{ "powerTransformAuto",	"powerTransformAuto(1, 1, 1, 1, 1, 1)"	},
+		{ "YeoJohnson",			"YeoJohnson(1, 1)"					},
+		{ "YeoJohnsonAuto",		"YeoJohnsonAuto(1, 1, 1)"			},
+		{ "Johnson",			"Johnson(1, 1, 1)"					},
+		{ "cut",				"cut(1, 1)"							},
+		{ "replaceNA",			"replaceNA('s', 's')"				},
+		{ "ifElse",				"ifElse(TRUE, TRUE, TRUE)"			},
+		{ "normalDist",			"normalDist(1, 1)"					},
+		{ "tDist",				"tDist(1, 1)"						},
+		{ "chiSqDist",			"chiSqDist(1, 1)"					},
+		{ "fDist",				"fDist(1, 1, 1)"					},
+		{ "binomDist",			"binomDist(1, 1)"					},
+		{ "negBinomDist",		"negBinomDist(1, 1)"				},
+		{ "geomDist",			"geomDist(1)"						},
+		{ "poisDist",			"poisDist(1)"						},
+		{ "betaDist",			"betaDist(1, 1)"					},
+		{ "unifDist",			"unifDist(1, 1)"					},
+		{ "gammaDist",			"gammaDist(1, 1)"					},
+		{ "expDist",			"expDist(1)"						},
+		{ "logNormDist",		"logNormDist(1, 1)"					},
+		{ "weibullDist",		"weibullDist(1, 1)"					},
+		// conversions (catalog expansion)
+		{ "as.numeric",			"as.numeric('s')"					},
+		{ "as.integer",			"as.integer('s')"					},
+		{ "as.character",		"as.character(TRUE)"				},
+		{ "as.factor",			"as.factor(TRUE)"					},
+		{ "as.logical",			"as.logical('s')"					},
+		{ "as.Date",			"as.Date('s')"						},
+		{ "as.POSIXct",			"as.POSIXct('s')"					},
+		// strings
+		{ "paste0",				"paste0('s', 's')"					},
+		{ "paste",				"paste('s', 's')"					},
+		{ "substr",				"substr('s', 1, 1)"					},
+		{ "sub",				"sub('s', 's', 's')"				},
+		{ "gsub",				"gsub('s', 's', 's')"				},
+		{ "tolower",			"tolower('s')"						},
+		{ "toupper",			"toupper('s')"						},
+		{ "trimws",				"trimws('s')"						},
+		{ "nchar",				"nchar('s')"						},
+		{ "grepl",				"grepl('s', 's')"					},
+		{ "startsWith",			"startsWith('s', 's')"				},
+		{ "endsWith",			"endsWith('s', 's')"				},
+		{ "sprintf",			"sprintf('s', 's')"					},
+		// math
+		{ "floor",				"floor(1)"							},
+		{ "ceiling",			"ceiling(1)"						},
+		{ "trunc",				"trunc(1)"							},
+		{ "signif",				"signif(1, 1)"						},
+		{ "pmin",				"pmin(1, 1)"						},
+		{ "pmax",				"pmax(1, 1)"						},
+		{ "cumsum",				"cumsum(1)"							},
+		{ "rank",				"rank(1)"							},
+		{ "weighted.mean",		"weighted.mean(1, 1, na.rm=TRUE)"	},
+		{ "IQR",				"IQR(1, na.rm=TRUE)"				},
+		// date parts + factors
+		{ "difftime",			"difftime(1, 1)"					},
+		{ "weekdays",			"weekdays(1)"						},
+		{ "months",				"months(1)"							},
+		{ "quarters",			"quarters(1)"						},
+		{ "droplevels",			"droplevels('s')"					},
+		{ "relevel",			"relevel('s', 's')"					},
+		// distribution densities / cumulative probabilities
+		{ "dnorm",				"dnorm(1, 1, 1)"					},
+		{ "pnorm",				"pnorm(1, 1, 1)"					},
+		{ "qnorm",				"qnorm(1, 1, 1)"					},
+		{ "dt",					"dt(1, 1)"							},
+		{ "pt",					"pt(1, 1)"							},
+		{ "dpois",				"dpois(1, 1)"						},
+		{ "ppois",				"ppois(1, 1)"						},
+		{ "dbinom",				"dbinom(1, 1, 1)"					},
+		{ "pbinom",				"pbinom(1, 1, 1)"					},
+		{ "dexp",				"dexp(1, 1)"						},
+		{ "pexp",				"pexp(1, 1)"						},
+		{ "dchisq",				"dchisq(1, 1)"						},
+		{ "pchisq",				"pchisq(1, 1)"						},
+		{ "dunif",				"dunif(1, 1, 1)"					},
+		{ "punif",				"punif(1, 1, 1)"					},
+		{ "dgamma",				"dgamma(1, 1, 1)"					},
+		{ "pgamma",				"pgamma(1, 1, 1)"					},
+		{ "dlnorm",				"dlnorm(1, 1, 1)"					},
+		{ "plnorm",				"plnorm(1, 1, 1)"					},
+		{ "dweibull",			"dweibull(1, 1, 1)"					},
+		{ "pweibull",			"pweibull(1, 1, 1)"					}
+	};
+
+	// The fill rule mirrors what a user's first available drop produces: a slot takes the
+	// literal of its FIRST drop key (number -> 1, string -> 's', boolean -> TRUE), so the
+	// goldens above pin which kind each slot accepts first as well.
+	auto goldenLiteral = [](const stringvec & keys) -> Json::Value
+	{
+		if(keys.empty() || keys[0] == "number")		return numNode(1);
+		if(keys[0] == "string")						return strNode("s");
+		if(keys[0] == "boolean")					return boolNode(true);
+		return numNode(1);
+	};
+
+	for(const ScriptFunctionDef & def : ScriptConstructorRegistry::instance().functions())
+	{
+		const auto goldenIt = functionGoldens.find(def.name);
+		QVERIFY2(goldenIt != functionGoldens.end(), (std::string("no toR golden registered for function '") + def.name + "': add one to testScriptConstructorGoldenR").c_str());
+
+		Json::Value args = Json::arrayValue;
+		for(const ScriptParamDef & param : def.params)
+			args.append(funcArg(param.optional ? "?" + param.name : param.name, param.dropKeys, goldenLiteral(param.dropKeys)));
+
+		Json::Value node;
+		node["nodeType"]		= "Function";
+		node["functionName"]	= def.name;
+		node["arguments"]		= args;
+
+		// The model must accept the node in the mode the function is offered in (drag keys do
+		// not depend on the mode, but fromJson may check it) - Filter when the palette offers
+		// it there, ComputedColumn otherwise. The trailing newline of toR is mode-dependent:
+		// filters end every formula line with one, computed columns are a bare expression.
+		model.setMode(def.inFilterPalette ? ScriptConstructorMode::Filter : ScriptConstructorMode::ComputedColumn);
+		checkR(formulas({node}), goldenIt->second + (def.inFilterPalette ? "\n" : ""));
+	}
 }
 
 void TestAll::testScriptConstructorQualifiedOutwardToR()
@@ -15624,8 +15932,13 @@ void TestAll::testScriptConstructorRoundTrip()
 	// information, which is what .jasp file round-trips rely on.
 
 	const std::vector<std::string> columnNames	= {"contNormal", "contBinom", "group", "ord", "text"};
-	const std::vector<std::string> operators	= {"+", "-", "*", "/", "^", "%%", "==", "!=", "<", "<=", ">", ">=", "&", "|", "%|%"};
-	const std::vector<std::string> functions	= {"abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median", "ifelse", "hasSubstring", "is.na", "log", "exp", "BoxCox", "cut", "replaceNA"};
+	const std::vector<std::string> operators	= {"+", "-", "*", "/", "^", "%%", "==", "!=", "<", "<=", ">", ">=", "&", "|", "%|%", "%in%"};
+	const std::vector<std::string> functions	= {"abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median", "ifelse", "hasSubstring", "is.na", "log", "exp", "BoxCox", "cut", "replaceNA",
+												   "as.numeric", "as.integer", "as.character", "as.factor", "as.logical", "as.Date", "as.POSIXct",
+												   "paste0", "paste", "substr", "sub", "gsub", "tolower", "toupper", "trimws", "nchar", "grepl", "startsWith", "endsWith", "sprintf",
+												   "floor", "ceiling", "trunc", "signif", "pmin", "pmax", "cumsum", "rank", "weighted.mean", "IQR",
+												   "difftime", "weekdays", "months", "quarters", "droplevels", "relevel",
+												   "dnorm", "pnorm", "qnorm", "dt", "pt", "dpois", "ppois", "dbinom", "pbinom", "dexp", "pexp", "dchisq", "pchisq", "dunif", "punif", "dgamma", "pgamma", "dlnorm", "plnorm", "dweibull", "pweibull"};
 	const std::vector<std::string> rowFunctions	= {"rowMean", "rowSum", "rowSD", "rowVariance", "rowMedian", "rowMin", "rowMax"};
 
 	std::function<Json::Value(std::mt19937 &, int)> makeNode = [&](std::mt19937 & rng, int depth) -> Json::Value
@@ -16189,19 +16502,32 @@ void TestAll::testScriptConstructorFunctionPalette()
 	};
 
 	// The deleted FilterWindow.qml functionModel (its row functions come from rowFunctions(), and
-	// sqrt and ! live in the operator bar).
+	// sqrt and ! live in the operator bar), extended with the curated catalog additions that
+	// serve filters: text manipulation/conversion, date parts and the two rounding companions.
 	QStringList filterPalette = { "abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median",
-												   "ifelse", "hasSubstring", "is.na" };
+												   "ifelse", "hasSubstring", "is.na",
+												   "as.numeric", "as.integer", "as.character",
+												   "paste0", "paste", "substr", "sub", "gsub", "tolower", "toupper", "trimws", "nchar", "grepl", "startsWith", "endsWith",
+												   "floor", "ceiling",
+												   "difftime", "weekdays", "months", "quarters" };
 	filterPalette.sort();
 	QCOMPARE(paletteNames(ScriptConstructorMode::Filter), filterPalette);
 
-	// The deleted ComputeColumnWindow.qml functionModel, used by both column modes.
+	// The deleted ComputeColumnWindow.qml functionModel, used by both column modes: everything
+	// above plus the conversions, label formatting, math and distribution entries that only
+	// make sense where the result need not be logical.
 	QStringList columnPalette = { "abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median",
 												   "log", "log2", "log10", "logb", "exp", "fishZ", "invFishZ", "logit", "invLogit",
 												   "BoxCox", "BoxCoxAuto", "invBoxCox", "powerTransform", "powerTransformAuto", "YeoJohnson", "YeoJohnsonAuto", "Johnson",
 												   "cut", "replaceNA", "ifElse", "hasSubstring", "is.na",
+												   "as.numeric", "as.integer", "as.character", "as.factor", "as.logical", "as.Date", "as.POSIXct",
+												   "paste0", "paste", "substr", "sub", "gsub", "tolower", "toupper", "trimws", "nchar", "grepl", "startsWith", "endsWith",
+												   "sprintf", "floor", "ceiling", "trunc", "signif", "pmin", "pmax", "cumsum", "rank", "weighted.mean", "IQR",
+												   "difftime", "weekdays", "months", "quarters", "droplevels", "relevel",
 												   "normalDist", "tDist", "chiSqDist", "fDist", "binomDist", "negBinomDist", "geomDist", "poisDist",
-												   "betaDist", "unifDist", "gammaDist", "expDist", "logNormDist", "weibullDist" };
+												   "betaDist", "unifDist", "gammaDist", "expDist", "logNormDist", "weibullDist",
+												   "dnorm", "pnorm", "qnorm", "dt", "pt", "dpois", "ppois", "dbinom", "pbinom", "dexp", "pexp",
+												   "dchisq", "pchisq", "dunif", "punif", "dgamma", "pgamma", "dlnorm", "plnorm", "dweibull", "pweibull" };
 	columnPalette.sort();
 	QCOMPARE(paletteNames(ScriptConstructorMode::ComputedColumn),	columnPalette);
 	QCOMPARE(paletteNames(ScriptConstructorMode::ComputedDataSet),	columnPalette);
@@ -16225,6 +16551,89 @@ void TestAll::testScriptConstructorFunctionPalette()
 	rowPalette << "data.frame";
 	rowPalette.sort();
 	QCOMPARE(rowPaletteNames(ScriptConstructorMode::ComputedDataSet),	rowPalette);
+}
+
+void TestAll::testColumnRefClassifier()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = Workspace::singleton();
+	QVERIFY(ws);
+	DataSet * ds = ws->shownDataSet();
+	QVERIFY(ds);
+	ds->setTitle("debug");	//the CSV loader already sets this from the file name; pinned so the chains below stay stable
+
+	Filter * defaultFilter = ds->defaultFilter();
+	QVERIFY(defaultFilter);
+	ColumnEncoder * view = defaultFilter->columnEncoder();
+	QVERIFY(view);
+
+	QStringList ownNames;
+	for(const Column * col : ds->columns())
+		ownNames << col->nameQ();
+	QVERIFY(ownNames.contains("contNormal"));
+
+	ColumnRefClassifier classifier;
+	classifier.refresh(defaultFilter->id(), ownNames);
+
+	// (a) extended bare-name chains: the full form, the default-filter short form, the typed
+	// variants, the filter-as-data mask and the Row row-numbers forms. With a context the
+	// bare "Row" is the context slice's row numbers, and the (single) DEFAULT_FILTER name is
+	// unique so its "F.*" short forms resolve too.
+	auto isChain = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::QualifiedChain;
+	};
+	QVERIFY2(isChain("debug.DEFAULT_FILTER.contNormal"),	"full chain must resolve");
+	QVERIFY2(isChain("debug.contNormal"),					"default-filter short form must resolve");
+	QVERIFY2(isChain("debug.contNormal.scale"),				"typed variant must resolve");
+	QVERIFY2(isChain("debug.DEFAULT_FILTER.logical"),		"filter-as-data mask must resolve");
+	QVERIFY2(isChain("debug.DEFAULT_FILTER.Row"),			"full row-numbers chain must resolve");
+	QVERIFY2(isChain("debug.Row"),							"short row-numbers chain must resolve");
+	QVERIFY2(isChain("Row"),								"bare Row (context) must resolve");
+	QVERIFY2(isChain("DEFAULT_FILTER.contNormal"),			"unique-filter short form must resolve");
+	QVERIFY2(isChain("DEFAULT_FILTER.logical"),				"unique-filter mask short form must resolve");
+
+	// (b) encoded tokens: whatever the strict decode table holds highlights, exactly the
+	// tokens the engine rewrites code into.
+	auto isEncoded = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::EncodedToken;
+	};
+	QVERIFY2(isEncoded(tq(view->encode("contNormal"))),		"encoded bare token must resolve");
+	QVERIFY2(isEncoded(tq(view->encode("contNormal.scale"))),	"encoded typed token must resolve");
+
+	// (c) the context namespace's bare names, with or without a delivery-type suffix, and
+	// backtick-quoted.
+	auto isOwn = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::OwnName;
+	};
+	QVERIFY2(isOwn("contNormal"),			"bare own column must resolve");
+	QVERIFY2(isOwn("contNormal.scale"),		"own column with type suffix must resolve");
+	QVERIFY2(isOwn("`contNormal`"),			"backticked own column must resolve");
+	QVERIFY2(isOwn("debString"),			"another own column must resolve");
+
+	// (d) everything else stays unhighlighted: R functions (identifiers with dots are legion),
+	// typos, unknown chains, unknown type suffixes, keywords.
+	auto isNone = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::None;
+	};
+	QVERIFY2(isNone("as.numeric"),				"R function must not highlight as a column");
+	QVERIFY2(isNone("mean"),					"R function must not highlight as a column");
+	QVERIFY2(isNone("TRUE"),					"keyword must not highlight as a column");
+	QVERIFY2(isNone("debug.nietbestaand"),		"unknown chain must not highlight");
+	QVERIFY2(isNone("contNermal"),				"typo must not highlight");
+	QVERIFY2(isNone("debug.contNormal.bogus"),	"unknown type suffix must not highlight");
+	QVERIFY2(isNone("debug.contNormal.nietbestaand"), "unknown column must not highlight");
+
+	// (e) without a context there is no bare "Row" - it would claim somebody else's row
+	// numbers - while the per-dataset row chains keep resolving.
+	ColumnRefClassifier noContext;
+	noContext.refresh(-1, ownNames);
+	QVERIFY2(noContext.classify("Row") == ColumnRefKind::None,			"bare Row needs a context");
+	QVERIFY2(noContext.classify("debug.Row") == ColumnRefKind::QualifiedChain, "dataset row chain needs no context");
 }
 
 void TestAll::testScriptConstructorNumberLiteralText()
@@ -16369,6 +16778,496 @@ void TestAll::testScriptConstructorDragKeepsFormulaRows()
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	view.setWidth(view.width() + 20);
 	QVERIFY(rowItem() != nullptr);
+}
+
+void TestAll::testScriptConstructorRootDropSpots()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QStandardItemModel		columns;	// outlives the view, which listens to it
+	ScriptConstructorView	view;
+	view.setColumnsModel(&columns);
+	view.setSize(QSizeF(800, 400));
+	view.ensureChromeBuilt();
+
+	auto rootSpots = [&]()
+	{
+		QList<ScriptDropSpot*>	all, roots;
+		view.collectDropSpots(all);
+		for(ScriptDropSpot * spot : all)
+			if(spot && spot->target().isRoot())
+				roots.append(spot);
+		return roots;
+	};
+
+	auto spotCenter = [](ScriptDropSpot * spot)
+	{
+		return spot->mapToScene(QPointF(spot->width() / 2, spot->height() / 2));
+	};
+
+	// No formulas: a single default root spot targeting the first position.
+	QList<ScriptDropSpot*> roots = rootSpots();
+	QCOMPARE(roots.size(), 1);
+	QCOMPARE(roots[0]->target().index, 0);
+
+	// Two formulas: one root spot per row, targeting the position right after it.
+	view.model()->insertNode(new ScriptNodeLiteral(ScriptNode::Type::Number), DropTarget::root());
+	view.model()->insertNode(new ScriptNodeLiteral(ScriptNode::Type::Number), DropTarget::root());
+	view.refresh();
+
+	roots = rootSpots();
+	QCOMPARE(roots.size(), 2);
+	QCOMPARE(roots[0]->target().index, 1);
+	QCOMPARE(roots[1]->target().index, 2);
+
+	// A drop precisely on the first spot inserts BETWEEN the two rows.
+	auto * middle = new ScriptNodeLiteral(ScriptNode::Type::Number);
+	middle->setNumberValue(2);
+	view.startDragNew(middle, spotCenter(roots[0]));
+	view.dragMove(spotCenter(roots[0]));
+	view.endDrag(spotCenter(roots[0]));
+	QCOMPARE(view.model()->formulaCount(), 3);
+	QVERIFY(dynamic_cast<ScriptNodeLiteral*>(view.model()->formulaAt(1)) != nullptr);
+
+	// The spots were rebuilt for the new row count: three rows, the last spot appends.
+	roots = rootSpots();
+	QCOMPARE(roots.size(), 3);
+	ScriptNode * last = new ScriptNodeLiteral(ScriptNode::Type::Number);
+	view.startDragNew(last, spotCenter(roots[2]));
+	view.endDrag(spotCenter(roots[2]));
+	QCOMPARE(view.model()->formulaCount(), 4);
+	QVERIFY(dynamic_cast<ScriptNodeLiteral*>(view.model()->formulaAt(3)) != nullptr);
+
+	// Undo/redo round-trips the last drop (and rebuilds the spots with it).
+	view.undo();
+	QCOMPARE(view.model()->formulaCount(), 3);
+	QCOMPARE(rootSpots().size(), 3);
+	view.redo();
+	QCOMPARE(view.model()->formulaCount(), 4);
+	QCOMPARE(rootSpots().size(), 4);
+
+	// The computed-column mode keeps the model authoritative for the SLATE (a drop on the
+	// root spot below the single formula is taken in), while the existing apply-time check
+	// is what rejects a second formula - no silent UI promises.
+	ScriptConstructorView colView;
+	colView.setColumnsModel(&columns);
+	colView.setSize(QSizeF(800, 400));
+	colView.setMode(ScriptConstructorMode::ComputedColumn);
+	colView.ensureChromeBuilt();
+
+	colView.model()->insertNode(new ScriptNodeColumn("contNormal"), DropTarget::root());
+	colView.refresh();
+	QCOMPARE(colView.model()->formulaCount(), 1);
+
+	QList<ScriptDropSpot*> colRoots;
+	{
+		QList<ScriptDropSpot*> all;
+		colView.collectDropSpots(all);
+		for(ScriptDropSpot * spot : all)
+			if(spot && spot->target().isRoot())
+				colRoots.append(spot);
+	}
+	QCOMPARE(colRoots.size(), 1);
+
+	ScriptNode * extra = new ScriptNodeColumn("contBinom");
+	colView.startDragNew(extra, spotCenter(colRoots[0]));
+	colView.endDrag(spotCenter(colRoots[0]));
+	QCOMPARE(colView.model()->formulaCount(), 2);
+	QVERIFY(!colView.checkAndApply());
+	QVERIFY(!colView.lastCheckPassed());
+
+	colView.undo();
+	QCOMPARE(colView.model()->formulaCount(), 1);
+}
+
+void TestAll::testScriptConstructorRootSpotPreciseHitOnly()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QStandardItemModel		columns;	// outlives the view, which listens to it
+	ScriptConstructorView	view;
+	view.setColumnsModel(&columns);
+	view.setSize(QSizeF(800, 400));
+	view.ensureChromeBuilt();
+
+	// One bare column formula (its row sits at the top-left of the script area).
+	view.model()->insertNode(new ScriptNodeColumn("contNormal"), DropTarget::root());
+	view.refresh();
+
+	// An empty-space drop must NOT resolve to a root spot (they are precise-hit only):
+	// bestDropSpotFor returns nothing, so endDrag falls back to root insertion + gobble-left.
+	const QPointF emptySpace(400, 250);
+	ScriptNode * op = new ScriptNodeOperator(">", false);
+	QVERIFY(view.bestDropSpotFor(op, emptySpace, nullptr) == nullptr);
+
+	view.startDragNew(op, emptySpace);
+	view.endDrag(emptySpace);
+	QCOMPARE(view.model()->formulaCount(), 1);
+	auto * rootOp = dynamic_cast<ScriptNodeOperator*>(view.model()->formulaAt(0));
+	QVERIFY(rootOp != nullptr);
+	QVERIFY(dynamic_cast<ScriptNodeColumn*>(rootOp->leftChild()) != nullptr);
+	QVERIFY(rootOp->rightChild() == nullptr);
+	QCOMPARE(view.model()->toR(), std::string("(contNormal.scale > null)\n"));
+
+	// A drop on a formula BODY (here: on the "(" of the gobbled operator's row, beside its
+	// slots) resolves to the formula's own empty slot - never to a root spot.
+	QList<ScriptDropSpot*> all;
+	view.collectDropSpots(all);
+	int rootSpotCount = 0;
+	for(ScriptDropSpot * spot : all)
+		if(spot && spot->target().isRoot())
+			rootSpotCount++;
+	QCOMPARE(all.size(), 3);		// the operator's two slots + the one root spot
+	QCOMPARE(rootSpotCount, 1);
+
+	ScriptNodeItem * opItem = nullptr;
+	for(QQuickItem * child : view.scriptArea()->childItems())
+		for(QQuickItem * row : child->childItems())
+			if(auto * item = qobject_cast<ScriptNodeItem*>(row); item && item->node() == rootOp)
+				opItem = item;
+	QVERIFY(opItem != nullptr);
+
+	ScriptNode * col = new ScriptNodeColumn("contBinom");
+	ScriptDropSpot * hit = view.bestDropSpotFor(col, opItem->mapToScene(QPointF(1, 1)), nullptr);
+	QVERIFY(hit != nullptr);
+	QVERIFY(!hit->target().isRoot());
+	QCOMPARE(hit->target().parent, rootOp);
+}
+
+void TestAll::testScriptConstructorMoveNodeRootIndex()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	ScriptConstructorModel model;
+	QUndoStack stack;
+	model.setUndoStack(&stack);
+
+	auto literal = [](double v)
+	{
+		auto * lit = new ScriptNodeLiteral(ScriptNode::Type::Number);
+		lit->setNumberValue(v);
+		return lit;
+	};
+	auto values = [&]()
+	{
+		QStringList out;
+		for(ScriptNode * f : model.formulas())
+			if(auto * lit = dynamic_cast<ScriptNodeLiteral*>(f))
+				out << QString::number(lit->numberValue());
+		return out;
+	};
+
+	model.insertNode(literal(1), DropTarget::root());
+	model.insertNode(literal(2), DropTarget::root());
+	model.insertNode(literal(3), DropTarget::root());
+	QCOMPARE(values(), (QStringList() << "1" << "2" << "3"));
+
+	// Inserting at a root index lands exactly there.
+	model.insertNode(literal(9), DropTarget::root(1));
+	QCOMPARE(values(), (QStringList() << "1" << "9" << "2" << "3"));
+
+	// Dropping a row onto the spot directly below itself is a no-op (and pushes no command).
+	const int commands = stack.count();
+	model.moveNode(model.formulaAt(0), DropTarget::root(1));
+	QCOMPARE(values(), (QStringList() << "1" << "9" << "2" << "3"));
+	QCOMPARE(stack.count(), commands);
+
+	// The first row two spots down: it lands right below the (former) second row.
+	model.moveNode(model.formulaAt(0), DropTarget::root(2));
+	QCOMPARE(values(), (QStringList() << "9" << "1" << "2" << "3"));
+
+	// The last row onto the last spot: already there, no-op.
+	model.moveNode(model.formulaAt(3), DropTarget::root(4));
+	QCOMPARE(values(), (QStringList() << "9" << "1" << "2" << "3"));
+
+	// A middle row to the spot below the first row.
+	model.moveNode(model.formulaAt(2), DropTarget::root(1));
+	QCOMPARE(values(), (QStringList() << "9" << "2" << "1" << "3"));
+
+	// Undo/redo round-trips the last move.
+	stack.undo();
+	QCOMPARE(values(), (QStringList() << "9" << "1" << "2" << "3"));
+	stack.redo();
+	QCOMPARE(values(), (QStringList() << "9" << "2" << "1" << "3"));
+}
+
+void TestAll::testScriptConstructorRowRefPalette()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	DataSet * alpha = ws->shownDataSet();
+	QVERIFY(alpha);
+	alpha->setTitle("Alpha");
+	Filter * keepMe = alpha->createFilter("KeepMe", true);
+	QVERIFY(keepMe);
+
+	// The palette catalog carries a Row entry per filter slice.
+	bool sawAlpha = false;
+	for(const WorkspacePaletteDataSet & ds : ws->paletteCatalog())
+		if(ds.id == alpha->id())
+		{
+			sawAlpha = true;
+			QCOMPARE(ds.filters.size(), size_t(2));	// the default filter + KeepMe
+			for(const WorkspacePaletteFilter & f : ds.filters)
+				QVERIFY(f.hasRow);
+		}
+	QVERIFY(sawAlpha);
+
+	QStandardItemModel columns;	// outlives the view, which listens to it
+
+	auto rowProtos = [](ScriptConstructorView & v)
+	{
+		QList<ScriptNodeColumn*> out;
+		for(ScriptNodeItem * item : v.findChildren<ScriptNodeItem*>())
+			if(!item->acceptsDrops() && item->node() && item->node()->type() == ScriptNode::Type::Column)
+				if(auto * col = dynamic_cast<ScriptNodeColumn*>(item->node()); col && col->isRowRef())
+					out << col;
+		return out;
+	};
+
+	// Filter mode scopes the palette to the context dataset; without a context filter id
+	// every Row prototype is stamped with its slice.
+	{
+		ScriptConstructorView view;
+		view.setColumnsModel(&columns);
+		view.setSize(QSizeF(800, 400));
+		view.ensureChromeBuilt();
+
+		QList<ScriptNodeColumn*> rows = rowProtos(view);
+		QCOMPARE(rows.size(), 2);	// the default filter's slice + KeepMe's
+
+		for(ScriptNodeColumn * col : rows)
+		{
+			QCOMPARE(col->columnName(), std::string(""));
+			QCOMPARE(col->dataSetId(), alpha->id());
+			QVERIFY(col->filterId() >= 0);
+		}
+
+		// Dragging the FIRST prototype (the default filter's slice) in as its own row emits
+		// the slice's chain with the DEFAULT_FILTER spelling (same grammar as filter-as-data).
+		ScriptNode * dragged = rows[0]->cloneEmpty();
+		view.model()->insertNode(dragged, DropTarget::root());
+		view.refresh();
+		QCOMPARE(view.model()->formulaCount(), 1);
+		QCOMPARE(view.model()->toR(), std::string("Alpha.DEFAULT_FILTER.Row\n"));
+	}
+
+	// With the constructor AIMED at KeepMe, that slice's Row renders BARE (its namespace is
+	// the editor's own: the emitted reference is the plain "Row") and stays draggable, while
+	// the other slices' Row entries remain stamped.
+	{
+		ScriptConstructorView view;
+		view.setColumnsModel(&columns);
+		view.setContextFilterId(keepMe->id());
+		view.setSize(QSizeF(800, 400));
+		view.ensureChromeBuilt();
+
+		QList<ScriptNodeColumn*> rows = rowProtos(view);
+		QCOMPARE(rows.size(), 2);
+
+		ScriptNodeColumn * bare = nullptr;
+		for(ScriptNodeColumn * col : rows)
+			if(col->dataSetId() < 0 && col->filterId() < 0 && col->dataSetName().empty())
+				bare = col;
+		QVERIFY(bare != nullptr);
+
+		ScriptNode * dragged = bare->cloneEmpty();
+		view.model()->insertNode(dragged, DropTarget::root());
+		view.refresh();
+		QCOMPARE(view.model()->formulaCount(), 1);
+		QCOMPARE(view.model()->toR(), std::string("Row\n"));
+	}
+}
+
+void TestAll::testScriptConstructorRowRefRoundTrip()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	// (a) A stamped row ref keeps its stamps through the JSON round-trip, offers the numeric
+	// drag keys and emits the slice's chain.
+	ScriptNodeColumn stamped("");
+	stamped.setIsRowRef(true);
+	stamped.setDataSetName("Beta");
+	stamped.setFilterName("KeepMyId");
+	stamped.setDataSetId(7);
+	stamped.setFilterId(9);
+
+	Json::Value json = stamped.toJson();
+	QVERIFY(json.isMember("isRowRef"));
+
+	ScriptNode * parsed = ScriptNode::fromJson(json);
+	QVERIFY(parsed != nullptr);
+	auto * col = dynamic_cast<ScriptNodeColumn*>(parsed);
+	QVERIFY(col != nullptr);
+	QVERIFY(col->isRowRef());
+	QCOMPARE(col->dataSetName(), std::string("Beta"));
+	QCOMPARE(col->filterName(), std::string("KeepMyId"));
+	QCOMPARE(col->dataSetId(), 7);
+	QCOMPARE(col->filterId(), 9);
+	QCOMPARE(keyList(col->dragKeys(ScriptConstructorMode::Filter)), QStringList{"number"});
+	ScriptNode::deleteTree(parsed);
+
+	ScriptConstructorModel model;
+	model.setMode(ScriptConstructorMode::Filter);
+
+	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", 7, 9, true) }));
+	std::string first = model.toString();
+	model.fromJson(first);
+	QCOMPARE(model.toString(), first);
+	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.Row\n"));
+
+	// (b) The context slice's bare row ref: no stamps at all, and the bare "Row" emission
+	// (referenceChainCatalog's context entry) - resolvable in the editor's own namespace.
+	Json::Value bare = colNode("", -1, -1);
+	bare["isRowRef"] = true;
+
+	model.fromJson(formulas({ bare }));
+	first = model.toString();
+	model.fromJson(first);
+	QCOMPARE(model.toString(), first);
+	QCOMPARE(model.toR(), std::string("Row\n"));
+}
+void TestAll::testScriptConstructorUiScaleRelayout()
+{
+	// The view rescales on PreferencesModelBase::uiScaleChanged (queued) and reads the scale
+	// from JaspTheme::currentTheme(). How the scale is moved depends on which singleton this
+	// run has:
+	// - the full suite (or any MainWindow-bearing run) leaks its real PreferencesModel: drive
+	//   it through setUiScale (the production path, Settings writes are sandboxed in tests);
+	// - a lone run has no singleton: a tiny emit-only subclass stands in (no Settings writes,
+	//   no construction of the real model);
+	// - a plain base as singleton (not reachable through these paths) pins uiScale() at 1.
+	class StandInPrefs : public PreferencesModelBase
+	{
+	public:
+		double	uiScale() override { return _scale; }
+		void	bump(double scale) { _scale = scale; emit uiScaleChanged(); }
+		double	_scale = 1.0;
+	};
+
+	PreferencesModelBase	*	prefsSingleton	= PreferencesModelBase::existingPreferences();
+	PreferencesModel		*	realPrefs		= qobject_cast<PreferencesModel*>(prefsSingleton);
+	std::unique_ptr<StandInPrefs>	standIn;
+
+	if(realPrefs)
+	{
+	}
+	else if(!prefsSingleton)
+	{
+		standIn = std::make_unique<StandInPrefs>();
+		prefsSingleton = standIn.get();
+	}
+	else
+		QSKIP("A plain PreferencesModelBase is the singleton: the ui scale cannot be moved here");
+
+	// The theme owns the scaled metrics the view reads. A lone run has none: a stack theme
+	// becomes the current one (and steps aside again when the slot returns). uiScaleHandler()
+	// is what the real app runs on a zoom change (preferences -> every theme); calling it
+	// keeps the theme in sync with the moved preferences the same way mainwindow does.
+	JaspTheme * theme = JaspTheme::currentTheme();
+	std::unique_ptr<JaspTheme> ownTheme;
+	if(!theme)
+	{
+		ownTheme = std::make_unique<JaspTheme>();
+		theme = ownTheme.get();
+	}
+	theme->uiScaleHandler();
+
+	ScriptConstructorView view;
+	view.setSize(QSizeF(800, 400));
+	view.ensureChromeBuilt();
+
+	// A number literal gives the assertions a real item: its editor leaf bakes viewFont at
+	// creation, and layoutScriptArea() positions it from the scaled metrics.
+	auto * number = new ScriptNodeLiteral(ScriptNode::Type::Number);
+	view.model()->insertNode(number, DropTarget::root());
+	view.refresh();
+
+	// The zoom rebuild replaces the items: re-resolve after every scale step (and only the
+	// live item matches - the replaced one is gone once its DeferredDelete ran, which the
+	// QTRY_* event processing takes care of).
+	auto findRow = [&]() -> ScriptNodeItem *
+	{
+		for(QQuickItem * scriptColumn : view.scriptArea()->childItems())
+			for(QQuickItem * child : scriptColumn->childItems())
+				if(auto * item = qobject_cast<ScriptNodeItem*>(child); item && item->node() == number)
+					return item;
+		return nullptr;
+	};
+	auto findRowInput = [&]() -> QQuickItem *
+	{
+		ScriptNodeItem * row = findRow();
+		if(!row)
+			return static_cast<QQuickItem*>(nullptr);
+		for(QQuickItem * child : row->childItems())
+			if(QByteArray(child->metaObject()->className()) == "QQuickTextInput")
+				return child;	// the literal's inline editor, the only text input in a Number row
+		return static_cast<QQuickItem*>(nullptr);
+	};
+	auto rowFontPixelSize = [&]() -> int
+	{
+		QVariant font = findRowInput() ? findRowInput()->property("font") : QVariant();
+		return font.isValid() ? font.value<QFont>().pixelSize() : -1;
+	};
+
+	ScriptNodeItem * rowItem = findRow();
+	QVERIFY(rowItem);
+
+	const int		fontBefore		= rowFontPixelSize();
+	const qreal		blockBefore		= view.blockDim();
+	const QPointF	rowPosBefore	= rowItem->position();
+	const QSizeF	rowSizeBefore	= QSizeF(rowItem->width(), rowItem->height());
+	const qreal		minHeightBefore	= view.desiredMinimumHeight();
+	QVERIFY(fontBefore > 0);
+
+	const qreal		originalScale	= prefsSingleton->uiScale();
+	const qreal		zoomedScale		= std::min(3.0, originalScale * 1.5);
+	QVERIFY2(zoomedScale > originalScale, "test needs headroom to zoom in");
+
+	// Zoom in 1.5x (well within the 0.2-3.0 clamp; every base metric moves at this factor).
+	auto setScale = [&](qreal scale)
+	{
+		if(realPrefs)
+			realPrefs->setUiScale(scale);
+		else
+			standIn->bump(scale);
+		theme->uiScaleHandler();	// the production propagation: the theme re-reads the preferences
+	};
+	setScale(zoomedScale);
+
+	// The connect is queued, so the rebuild lands on a later event loop turn: the FIRST wait
+	// must compare something that is only true after the rebuild (a QTRY whose condition
+	// already holds would pass without ever pumping the event loop).
+	QTRY_COMPARE(rowFontPixelSize(), int(view.fontPixelSize()));	// item font == the view's metric
+	QVERIFY(rowFontPixelSize() != fontBefore);						// the font really moved
+	QVERIFY(!qFuzzyCompare(view.blockDim(), blockBefore));		// the metrics really moved
+	QVERIFY(view.desiredMinimumHeight() > minHeightBefore);
+	// The rebuilt row picked up the new geometry, consistently with the view's own composition
+	// (sum of the rounded components, the one rounding convention).
+	QCOMPARE(view.desiredMinimumHeight(),
+			view.blockDim() * 1.75 + view.fontPixelSize() * 2 + view.blockDim() * 3 + view.blockDim() * 1.5);
+
+	// Zooming back must reproduce the exact same layout: every metric is a pure function of
+	// the rounded base * scale, so there can be no drift on repeated zoom in/out.
+	setScale(originalScale);
+	QTRY_COMPARE(rowFontPixelSize(), fontBefore);	// only true once the rebuild ran (pumps the loop)
+	ScriptNodeItem * backRow = findRow();
+	QVERIFY(backRow);
+	QCOMPARE(backRow->position(), rowPosBefore);
+	QCOMPARE(QSizeF(backRow->width(), backRow->height()), rowSizeBefore);
+	QCOMPARE(view.blockDim(), blockBefore);
+	QCOMPARE(view.desiredMinimumHeight(), minHeightBefore);
+
+	// No relayout storm: scaling to the SAME value must not rebuild anything - the row item
+	// stays the very same object.
+	ScriptNodeItem * itemBeforeNoOp = findRow();
+	setScale(originalScale);
+	QTest::qWait(1);	// let the queued handler run: the change guard must reject the no-op
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	QCOMPARE(findRow(), itemBeforeNoOp);
 }
 
 
@@ -16822,6 +17721,177 @@ void TestAll::testCsvLargeFileBufferRefill()
 	QCOMPARE(tq((*ds)["label"]->getValue(expectedRows - 1)), QString(QString("value%1").arg(expectedRows - 1)));
 }
 
+
+void TestAll::testUtf8EncodersGoldenTable()
+{
+	// Golden input->output table for the manual UTF-8 encoders that replaced the deprecated
+	// std::wstring_convert (58c40d040). Byte-exact expectations only: the deprecated std
+	// implementations differ per platform (libstdc++/MSVC/libc++ error semantics), so a std
+	// behaviour oracle would not be portable across Linux/Windows/macOS - the intended
+	// semantics are pinned instead. Surrogate-pair cases are representable on every platform;
+	// single-wchar scalars above U+FFFF only exist where wchar_t is 32-bit, so those live
+	// under the WCHAR_MAX guard.
+	const auto encodeLog = [](const std::wstring & wStr)
+	{
+		std::ostringstream os;
+		os << wStr; // Log's operator<<(std::ostream&, const std::wstring&)
+		return os.str();
+	};
+
+	struct LogCase { std::wstring in; const char * out; bool throws; };
+	const std::vector<LogCase> logCases = {
+		{ L"",					"",					false },
+		{ L"A",					"A",				false },
+		{ L"\x7F",				"\x7F",				false },	// 1-byte boundary
+		{ L"\x80",				"\xC2\x80",			false },	// 2-byte start
+		{ L"\xE9",				"\xC3\xA9",			false },
+		{ L"\x7FF",				"\xDF\xBF",			false },	// 2-byte top
+		{ L"\x800",				"\xE0\xA0\x80",		false },	// 3-byte start
+		{ L"\x20AC",			"\xE2\x82\xAC",		false },	// €
+		{ L"\xFFFF",			"\xEF\xBF\xBF",		false },	// 3-byte top
+		{ L"\xD800\xDC00",		"\xF0\x90\x80\x80",	false },	// surrogate pair -> U+10000 (4-byte start)
+		{ L"\xDBFF\xDFFF",		"\xF4\x8F\xBF\xBF",	false },	// surrogate pair -> U+10FFFF
+		{ L"\xD800\xDFFF",		"\xF0\x90\x8F\xBF",	false },	// surrogate pair -> U+103FF
+		{ L"a\xD800" L"\xDC00" L"b", "a\xF0\x90\x80\x80" "b", false },
+		{ L"\xC3\xA9\xD800",	"\xC3\x83\xC2\xA9", false },	// trailing high surrogate: partial result, no throw
+		{ L"\xDC00",			nullptr,			true  },	// lone low surrogate
+		{ L"\xDFFF",			nullptr,			true  },	// lone low surrogate (top edge)
+		{ L"\xD800" L"A",		nullptr,			true  },	// high surrogate not followed by a low one
+	};
+	for (size_t logCaseIndex = 0; logCaseIndex < logCases.size(); logCaseIndex++)
+	{
+		const LogCase & logCase = logCases[logCaseIndex];
+		std::string result;
+		bool threw = false;
+		std::string what;
+		try { result = encodeLog(logCase.in); }
+		catch (const std::range_error & e) { threw = true; what = e.what(); }
+		catch (...) { threw = true; what = "non-range_error exception"; }
+		if (logCase.throws)
+			QVERIFY2(threw, qPrintable(QString("expected std::range_error but %1 (case %2, size %3)")
+				.arg(threw ? "got a different escape" : "nothing was thrown").arg(logCaseIndex).arg(logCase.in.size())));
+		else
+		{
+			QVERIFY2(!threw, qPrintable(QString("unexpected throw in case %1 (size %2, units %3 %4): %5")
+				.arg(logCaseIndex).arg(logCase.in.size())
+				.arg(logCase.in.size() > 0 ? (int)logCase.in[0] : -1)
+				.arg(logCase.in.size() > 1 ? (int)logCase.in[1] : -1)
+				.arg(QString::fromStdString(what))));
+			QCOMPARE(result, std::string(logCase.out));
+		}
+	}
+
+#if WCHAR_MAX > 0xFFFF // single-wchar scalars above U+FFFF need 32-bit wchar_t (Linux/macOS)
+	const std::vector<LogCase> logCasesWide = {
+		{ L"\x10000",	"\xF0\x90\x80\x80",	false },
+		{ L"\x1F600",	"\xF0\x9F\x98\x80",	false },
+		{ L"\x10FFFF",	"\xF4\x8F\xBF\xBF",	false },
+		{ L"\x110000",	nullptr,			true  },
+	};
+	for (const LogCase & logCase : logCasesWide)
+	{
+		std::string result;
+		bool threw = false;
+		std::string what;
+		try { result = encodeLog(logCase.in); }
+		catch (const std::range_error & e) { threw = true; what = e.what(); }
+		catch (...) { threw = true; what = "non-range_error exception"; }
+		if (logCase.throws)
+			QVERIFY2(threw, "expected std::range_error but nothing was thrown");
+		else
+		{
+			QVERIFY2(!threw, qPrintable(QString("unexpected throw: %1").arg(QString::fromStdString(what))));
+			QCOMPARE(result, std::string(logCase.out));
+		}
+	}
+#endif
+
+	// ColumnUtils::_convertEscapedUnicodeToUTF8: the hex-string path is wchar-free, so the
+	// 4-byte branch is exercised on every platform (the caller's regex only matches 4 hex
+	// digits, but the function itself is exact for longer values).
+	struct HexCase { const char * hex; const char * out; bool throws; };
+	const std::vector<HexCase> hexCases = {
+		{ "0041",	"A",				false },
+		{ "007F",	"\x7F",				false },
+		{ "0080",	"\xC2\x80",			false },
+		{ "00E9",	"\xC3\xA9",			false },
+		{ "07FF",	"\xDF\xBF",			false },
+		{ "0800",	"\xE0\xA0\x80",		false },
+		{ "20AC",	"\xE2\x82\xAC",		false },
+		{ "FFFF",	"\xEF\xBF\xBF",		false },
+		{ "10000",	"\xF0\x90\x80\x80",	false },	// beyond the caller's 4-digit regex; the function is exact
+		{ "10FFFF",	"\xF4\x8F\xBF\xBF",	false },
+		{ "D800",	nullptr,			true  },
+		{ "DBFF",	nullptr,			true  },
+		{ "DFFF",	nullptr,			true  },
+		{ "110000",	nullptr,			true  },
+		{ "GGGG",	"GGGG",				false },	// non-hex input passes through unchanged
+		{ "",		"",					false },
+	};
+	for (const HexCase & hexCase : hexCases)
+	{
+		std::string result;
+		bool threw = false;
+		std::string what;
+		try { result = ColumnUtils::_convertEscapedUnicodeToUTF8(hexCase.hex); }
+		catch (const std::range_error & e) { threw = true; what = e.what(); }
+		catch (...) { threw = true; what = "non-range_error exception"; }
+		if (hexCase.throws)
+			QVERIFY2(threw, qPrintable(QString("expected std::range_error but %1 for hex %2")
+				.arg(threw ? "got a different escape" : "nothing was thrown").arg(hexCase.hex)));
+		else
+		{
+			QVERIFY2(!threw, qPrintable(QString("unexpected throw: %1").arg(QString::fromStdString(what))));
+			QCOMPARE(result, std::string(hexCase.out));
+		}
+	}
+
+	// U+0000 round-trips as a NUL byte.
+	QCOMPARE(ColumnUtils::_convertEscapedUnicodeToUTF8("0000"), std::string(1, '\0'));
+
+	// The public in-place variant replaces every 4-digit escape and leaves the rest alone.
+	std::string mixed = "x<U+00E9>y<U+20AC>z<U+12>keep";
+	ColumnUtils::convertEscapedUnicodeToUTF8(mixed);
+	QCOMPARE(mixed, std::string("x\xC3\xA9y\xE2\x82\xACz<U+12>keep"));
+}
+
+void TestAll::testReferenceChainCollisionDetected()
+{
+	QVERIFY(_newPkgWithDataSet());
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+	DataSet * ds = ws->shownDataSet();
+	QVERIFY(ds);
+	ds->setTitle("CollisionDS");
+
+	// A column named like another column's delivery-type variant: "contNormal" emits
+	// "…DEFAULT_FILTER.contNormal.scale" as its .scale variant, and the real column
+	// "contNormal.scale" emits the same text as its own chain. First claim wins (the
+	// variant, by column order) - unchanged behaviour - but the collision must be
+	// REPORTED: silently resolving to the wrong column is what dots in names create.
+	Column * gamma = ds->column("contGamma");
+	QVERIFY(gamma);
+	QVERIFY2(gamma->setNameQ("contNormal.scale"), "renaming a column to a variant-shaped name should succeed");
+
+	std::vector<std::string> collisions;
+	const std::vector<WorkspaceChainReference> catalog = ws->referenceChainCatalog(-1, &collisions);
+
+	const std::string collidedChain = "CollisionDS.DEFAULT_FILTER.contNormal.scale";
+	bool reported = false;
+	for (const std::string & c : collisions)
+		if (c == collidedChain)
+			reported = true;
+	QVERIFY2(reported, qPrintable(tq("expected the variant-form collision to be reported, got " + std::to_string(collisions.size()) + " collision(s)")));
+
+	// The catalog itself keeps its shape: the chain text appears exactly once (first claim
+	// wins is unchanged behaviour) and still resolves - the warning only makes the
+	// ambiguity visible.
+	size_t hits = 0;
+	for (const WorkspaceChainReference & ref : catalog)
+		if (ref.chain == collidedChain)
+			hits++;
+	QCOMPARE(hits, size_t(1));
+}
 
 void TestAll::testJaspEncryptDecryptRobustness()
 {

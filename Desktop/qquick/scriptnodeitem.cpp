@@ -42,11 +42,16 @@
 // destroyed), so every access must be guarded.
 static QFont viewFont(ScriptConstructorView * view, bool bold = false)
 {
-	JaspTheme * theme = JaspTheme::currentTheme();
-	QFont f = theme ? theme->font() : QFont();
-	f.setPixelSize(static_cast<int>(view ? view->fontPixelSize() : 16));
-	if(bold) f.setBold(true);
-	return f;
+	// The view owns the font metric (theme family + the constructor's qRound'ed pixel size,
+	// see ScriptConstructorView::constructorFont) so a rescale cannot produce two font
+	// conventions. The view-less fallback is only reachable from degenerate callers.
+	if(!view)
+	{
+		QFont f;
+		f.setPixelSize(qRound(16.0));
+		return f;
+	}
+	return view->constructorFont(bold);
 }
 
 static QString themeIconPath()
@@ -184,7 +189,15 @@ void ScriptImage::geometryChange(const QRectF & newGeometry, const QRectF & oldG
 
 QSizeF ScriptDropSpot::defaultSpotSize() const
 {
+	if(_defaultSize.isValid())
+		return _defaultSize;
+
 	return QSizeF(_view ? _view->blockDim() * 3 : 60, _view ? _view->blockDim() : 20);
+}
+
+void ScriptDropSpot::setDefaultSize(const QSizeF & size)
+{
+	_defaultSize = size;
 }
 
 ScriptDropSpot::ScriptDropSpot(ScriptConstructorView * view, QQuickItem * parent)

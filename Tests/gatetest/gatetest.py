@@ -156,6 +156,7 @@ def main() -> int:
 
         done = 0
         t_start = time.time()
+        analysis_timings: list[dict] = []   # per-analysis dt for the report (extra field, no renames)
         for module, analysis in pairs:
             done += 1
             if jasp_proc.poll() is not None:
@@ -173,6 +174,8 @@ def main() -> int:
             label = f"[{done}/{len(pairs)}] {module}/{analysis}"
             try:
                 dt, layer = run_one_analysis(client, module, analysis, cfg)
+                analysis_timings.append({"module": module, "analysis": analysis,
+                                         "duration_s": round(dt, 3), "layer": layer})
                 log(f"{label} ... OK ({dt:.1f}s, via {layer})")
             except GateFailure as e:
                 log(f"{label} ... FAIL: {e}")
@@ -197,7 +200,7 @@ def main() -> int:
             failures.append({"type": "cleanup", "detail": f"analyses_list failed: {e}"})
 
         elapsed = time.time() - t_start
-        return finish(failures, client, jasp_proc, cfg, done, elapsed)
+        return finish(failures, client, jasp_proc, cfg, done, elapsed, analysis_timings)
 
     except KeyboardInterrupt:
         log("\nInterrupted.")
@@ -212,7 +215,7 @@ def main() -> int:
         shutdown_jasp(jasp_proc)
 
 
-def finish(failures, client, jasp_proc, cfg, done, elapsed) -> int:
+def finish(failures, client, jasp_proc, cfg, done, elapsed, analysis_timings=()) -> int:
     # finish() always runs before we shut JASP down ourselves, so anything that
     # already exited did so on its own — and a clean exit(0) is a real death mode
     # for JASP (quitOnLastWindowClosed, see AGENTS.md), so NO exit code is exempt.
@@ -238,6 +241,10 @@ def finish(failures, client, jasp_proc, cfg, done, elapsed) -> int:
     log(f"Analyses run:        {done} ({elapsed:.0f}s)")
     log(f"JASP failures:       {len(jasp_failures)}")
     log(f"MCP layer failures:  {len(mcp_failures)}" + (f"  (also {client.mcp_failures} per-call fallbacks)" if client.mcp_failures else ""))
+    if analysis_timings:
+        dts = [t["duration_s"] for t in analysis_timings]
+        log(f"Analysis timing:     avg {sum(dts) / len(dts):.2f}s, max {max(dts):.2f}s "
+            f"({len(dts)} timings in the report)")
     if failures:
         for f in failures:
             where = f"{f.get('module', '')}/{f.get('analysis', '')}: " if f.get("module") else ""
@@ -251,6 +258,8 @@ def finish(failures, client, jasp_proc, cfg, done, elapsed) -> int:
                 "analyses_done": done,
                 "mcp_ok": client.mcp is not None and client.mcp_ok,
                 "failures": failures,
+                "elapsed_s": round(elapsed, 1),
+                "analysis_timings": list(analysis_timings),
             }, f, indent=2)
         log(f"Report written to {cfg.report}")
 

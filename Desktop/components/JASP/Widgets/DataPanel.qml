@@ -213,14 +213,11 @@ Rectangle
 					}
 				}
 
-				Item
-				{
-					Layout.fillWidth: true
-				}
-
-				//all the way on the right: opens the "new dataset" menu (shared with the
+				//directly next to the tabs: opens the "new dataset" menu (shared with the
 				//ribbon's New Data button). The add-filter "+" lives inside the shown
-				//dataset's group now, so this is the only "+" on the row.
+				//dataset's group now, so this is the only "+" on the row. The filler Item
+				//behind it keeps the row left-anchored, so the button grows along with
+				//the tab list instead of sitting pinned at the far right.
 				JaspControls.MenuButton
 				{
 					id:					addDataSetButtonTop
@@ -229,6 +226,11 @@ Rectangle
 					onClicked:			mainWindowRoot.showNewDataSetMenu(addDataSetButtonTop)
 					radius:				height
 					toolTip:			qsTr("New dataset")
+				}
+
+				Item
+				{
+					Layout.fillWidth: true
 				}
 			}
 		}

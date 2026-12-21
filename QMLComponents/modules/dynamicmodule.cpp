@@ -155,7 +155,8 @@ void DynamicModule::initialize(QQmlContext * context)
 		url = QUrl::fromLocalFile(descriptionInfo.absoluteFilePath());
 
 		QFile descriptionFile(descriptionInfo.absoluteFilePath());
-		descriptionFile.open(QFile::ReadOnly);
+		if(!descriptionFile.open(QFile::ReadOnly))
+			throw std::runtime_error(getQmlDescriptionFilename() + " could not be opened!");
 
 		qmlTxt = descriptionFile.readAll();
 

@@ -31,7 +31,7 @@ class EntryBase : public DescriptionChildBase
 	Q_PROPERTY(EntryType	entryType		READ entryType										NOTIFY entryTypeChanged			) //Entry type can only be set in constructor, to keep things manageable
 	Q_PROPERTY(bool			requiresData	READ requiresData		WRITE setRequiresData		NOTIFY requiresDataChanged		)
 	Q_PROPERTY(bool			preloadData		READ preloadData		WRITE setPreloadData		NOTIFY preloadDataChanged		)
-	Q_PROPERTY(bool			enabled			READ enabled			WRITE setEnabled			NOTIFY enabledEntryChanged		) //Hmm, this already exists in QQuickItem, maybe a problem?
+	Q_PROPERTY(bool			enabled			READ enabled			WRITE setEnabled			NOTIFY enabledEntryChanged		FINAL	) //Shadows QQuickItem::enabled deliberately: this is the menu-entry flag, not the item's interactivity. FINAL marks the shadow as intentional so the QML property cache does not warn about it.
 	Q_PROPERTY(bool			debug			READ debug				WRITE setDebug				NOTIFY debugChanged				)
 	Q_PROPERTY(bool			hasWrapper		READ hasWrapper			WRITE setHasWrapper			NOTIFY hasWrapperChanged		)
 

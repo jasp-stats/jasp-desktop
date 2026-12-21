@@ -445,4 +445,6 @@ void TestJsonDiff::editsSurviveReusedPlotScenario()
 }
 
 QTEST_MAIN(TestJsonDiff)
-#include "testjsondiff.moc"
+// NB: no `#include "testjsondiff.moc"` here: TestJsonDiff lives in testjsondiff.h (with
+// Q_OBJECT), so AUTOMOC compiles the header's moc separately. The source .moc is empty and
+// only made AutoMoc warn "includes the moc file, but does not contain a Q_OBJECT".

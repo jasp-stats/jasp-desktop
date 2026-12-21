@@ -358,8 +358,8 @@ void Workspace::deleteDataSet(int dataSetId)
 	//same handling in checkForUpdates' pruning), while the reference scan can still see them.
 	//The input-clearing loop below runs right after, so the datasets it touches are skipped
 	//here, as are the doomed dataset's own consumers.
-	for(Filter * f : _shownDataSet->filters())
-		onFilterRemoved(f, true, deletedId);
+	for(Filter * f : dataSet->filters())
+		onFilterRemoved(f, true, dataSetId);
 
 	//Computed datasets that used a filter of the deleted dataset as their input would otherwise keep a
 	//dangling defaultInputFilterId and attempt to run against a dataset that no longer exists. Clear the
@@ -956,7 +956,7 @@ bool Workspace::resolveDataSetSelectionValue(const QString &optionName, const Js
 
 
 
-std::vector<WorkspaceChainReference> Workspace::referenceChainCatalog(int contextFilterId)
+std::vector<WorkspaceChainReference> Workspace::referenceChainCatalog(int contextFilterId, std::vector<std::string> * collisions)
 {
 
 	//The context: the dataset the selected filter belongs with. Its short-form chains
@@ -971,13 +971,35 @@ std::vector<WorkspaceChainReference> Workspace::referenceChainCatalog(int contex
 	//(".logical" mask, "Row" row numbers) with the same text, and the caller's own bare names
 	//overlay the catalog last (the own namespace is the primary one).
 	std::vector<WorkspaceChainReference> out;
-	std::map<std::string, bool> claimed;	//chain -> a column chain already claimed it
+	std::map<std::string, std::string> claimed;	//chain -> "dsId:filterId:columnName" of the claimant (pseudo chains claim too; only column-vs-column is a misresolution)
 
-	const auto emitRef = [&out, &claimed](WorkspaceChainReference ref)
+	const auto claimIdentity = [](const WorkspaceChainReference & ref)
 	{
-		if(claimed.count(ref.chain))
-			return;	//columns win: a real column's chain suppresses the pseudo chain with the same text
-		claimed[ref.chain] = true;
+		return std::to_string(ref.dataSetId) + ":" + std::to_string(ref.filterId) + ":" + ref.columnName;
+	};
+
+	const auto emitRef = [&out, &claimed, &claimIdentity, collisions](WorkspaceChainReference ref)
+	{
+		const std::string identity = claimIdentity(ref);
+		const auto claimedIt = claimed.find(ref.chain);
+		if(claimedIt != claimed.end())
+		{
+			//columns win: a real column's chain suppresses the pseudo chain with the same text.
+			//A *different column* claiming the same text is reachable through dots in dataset
+			//titles / filter names (and variant-shaped column names, e.g. a column literally
+			//named "Col.scale" next to a column "Col"): the first claim wins unchanged, but
+			//the silent misresolution becomes visible here.
+			if(ref.kind == WorkspaceChainReference::Kind::column && claimedIt->second != identity)
+			{
+				Log::log() << "referenceChainCatalog: chain '" << ref.chain << "' is claimed by both "
+						   << claimedIt->second << " and " << identity << "; only the first resolves."
+						   << " Dots in dataset titles or filter names make this reachable." << std::endl;
+				if(collisions)
+					collisions->push_back(ref.chain);
+			}
+			return;
+		}
+		claimed[ref.chain] = identity;
 		out.push_back(std::move(ref));
 	};
 
@@ -1356,12 +1378,14 @@ std::vector<WorkspacePaletteDataSet> Workspace::paletteCatalog() const
 		//ALL filters of the dataset, the default one included and flagged: each is
 		//referenceable as data through the filter-as-data form. Default first, then the
 		//named ones in registration order - again the tabs' order (filterDropDownList).
+		//Every slice also carries its Row pseudo-column entry (hasRow): the slice's 1-based
+		//row numbers as data, static per slice (see WorkspacePaletteFilter::hasRow).
 		Filter * defaultFilter = dataSet->defaultFilter();
 		if(defaultFilter)
-			entry.filters.push_back({ defaultFilter->id(), tq(defaultFilter->name()), defaultFilter->title(), true });
+			entry.filters.push_back({ defaultFilter->id(), tq(defaultFilter->name()), defaultFilter->title(), true, true });
 		for(Filter * filter : dataSet->filters())
 			if(filter != defaultFilter)
-				entry.filters.push_back({ filter->id(), tq(filter->name()), filter->title(), false });
+				entry.filters.push_back({ filter->id(), tq(filter->name()), filter->title(), false, true });
 
 		//ALL columns ONCE, in DATA order (the dataset's column index order - the order the
 		//spreadsheet shows them in): the accordion groups by dataset, so unlike

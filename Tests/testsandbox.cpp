@@ -20,10 +20,14 @@
 #include <QFile>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QUdpSocket>
 
+#include <QtEndian>
+
+#include "utilities/appdirs.h"
 #include "utilities/enginesandbox.h"
 #include "utilities/processhelper.h"
 
@@ -47,8 +51,13 @@ private slots:
 	void testEnvironmentScrubbing();
 	void testScratchLifecycle();
 	void testSandboxStatusSummary();
+	void testPolicyIncludesRunPathDirs();
 
 #ifdef __linux__
+	void testRunPathDerivationFixture();
+	void testRunPathDerivationAdversarial();
+	void testRunPathDerivationCraftedElf();
+	void testRunPathDerivationSecurity();
 	void testLinuxRuleSafetyInvariants();
 	void testLinuxProbeActive();
 	void testLinuxLiveFilesystemConfinement();
@@ -223,6 +232,24 @@ void TestSandbox::testSandboxStatusSummary()
 	QCOMPARE(disabled.summaryString(), QStringLiteral("Sandbox status: Disabled"));
 }
 
+void TestSandbox::testPolicyIncludesRunPathDirs()
+{
+	// Wiring check: every directory that collectRunPathDirs derives from the policy's own
+	// roots must end up in the policy's read-only list (RO-only: roPaths is read-only on
+	// every backend; rwPaths/execPaths must stay untouched by derivation).
+	const EngineScratch scratch = EngineSandbox::allocEngineScratch(1);
+	const SandboxPolicy policy  = EngineSandbox::buildPolicyForEngine(1, QString(), scratch);
+
+	const QStringList derived = EngineSandbox::collectRunPathDirs(
+		{ AppDirs::bundledModulesDir(), policy.rHome });
+
+	for (const QString & dir : derived)
+	{
+		QVERIFY2(policy.roPaths.contains(dir), qPrintable(QStringLiteral("derived dir missing from roPaths: %1").arg(dir)));
+		QVERIFY2(!policy.rwPaths.contains(dir), qPrintable(QStringLiteral("derived dir must never be RW: %1").arg(dir)));
+	}
+}
+
 #ifdef __linux__
 
 namespace
@@ -252,7 +279,323 @@ int runSandboxedSh(const SandboxPolicy & policy, const QString & script, QString
 	return proc.exitStatus() == QProcess::NormalExit ? proc.exitCode() : -997;
 }
 
+QString findCCompiler()
+{
+	for (const QString & candidate : { QStringLiteral("cc"), QStringLiteral("gcc"), QStringLiteral("clang") })
+	{
+		const QString path = QStandardPaths::findExecutable(candidate);
+		if (!path.isEmpty())
+			return path;
+	}
+	return {};
+}
+
+/// Compiles a tiny shared object with the given linker rpath flags (test fixture only —
+/// the RUNPATH derivation itself never spawns processes).
+bool compileSharedObject(const QString & cc, const QString & srcFile, const QString & outFile,
+						 const QStringList & rpathFlags, QString * errorOut = nullptr)
+{
+	QFile src(srcFile);
+	if (!src.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		return false;
+	src.write("int jasp_fixture_symbol(void) { return 42; }\n");
+	src.close();
+
+	QProcess proc;
+	proc.setProgram(cc);
+	proc.setArguments(QStringList{ QStringLiteral("-shared"), QStringLiteral("-fPIC"),
+								   QStringLiteral("-o"), outFile }
+					  + rpathFlags + QStringList{ srcFile });
+	proc.start();
+	if (!proc.waitForFinished(30000))
+	{
+		proc.kill();
+		proc.waitForFinished(1000);
+		if (errorOut)
+			*errorOut = QStringLiteral("compiler timed out");
+		return false;
+	}
+	if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+	{
+		if (errorOut)
+			*errorOut = QString::fromUtf8(proc.readAllStandardError());
+		return false;
+	}
+	return true;
+}
+
+/// Hand-crafted minimal ELF64 with a PT_LOAD whose file offset (0xB0) differs from its
+/// vaddr (0x1000), so DT_STRTAB resolution really exercises the vaddr→file-offset
+/// translation (a gcc-built .so often maps identity, which would hide a broken parser).
+void writeCraftedElf(const QString & path, const QString & runPath, qint64 runpathTag)
+{
+	QByteArray strtab;
+	strtab.append('\0');
+	strtab.append(runPath.toUtf8());
+	strtab.append('\0');
+	Q_ASSERT(strtab.size() <= 64);
+	strtab += QByteArray(64 - strtab.size(), '\0');
+
+	auto put16 = [](quint16 v) { char b[2]; qToLittleEndian(v, b); return QByteArray(b, 2); };
+	auto put32 = [](quint32 v) { char b[4]; qToLittleEndian(v, b); return QByteArray(b, 4); };
+	auto put64 = [](quint64 v) { char b[8]; qToLittleEndian(v, b); return QByteArray(b, 8); };
+
+	QByteArray f;
+	f += QByteArray("\x7f" "ELF", 4);
+	f += char(2); // ELF64
+	f += char(1); // little-endian
+	f += char(1); // EI_VERSION
+	f += char(0); // EI_OSABI
+	f += char(0); // ABI version
+	f += QByteArray(7, '\0');
+	f += put16(3);      // e_type  = ET_DYN
+	f += put16(62);     // e_machine = EM_X86_64
+	f += put32(1);      // e_version
+	f += put64(0);      // e_entry
+	f += put64(64);     // e_phoff
+	f += put64(0);      // e_shoff
+	f += put32(0);      // e_flags
+	f += put16(64);     // e_ehsize
+	f += put16(56);     // e_phentsize
+	f += put16(2);      // e_phnum
+	f += put16(64);     // e_shentsize
+	f += put16(0);      // e_shnum
+	f += put16(0);      // e_shstrndx
+	Q_ASSERT(f.size() == 64);
+
+	// PT_LOAD: file offset 0xB0 ↔ vaddr 0x1000
+	f += put32(1);      // p_type = PT_LOAD
+	f += put32(5);      // p_flags = R|X
+	f += put64(0xB0);   // p_offset
+	f += put64(0x1000); // p_vaddr
+	f += put64(0x1000); // p_paddr
+	f += put64(0x100);  // p_filesz
+	f += put64(0x100);  // p_memsz
+	f += put64(0x1000); // p_align
+	// PT_DYNAMIC
+	f += put32(2);      // p_type = PT_DYNAMIC
+	f += put32(6);      // p_flags = RW
+	f += put64(0xB0);   // p_offset
+	f += put64(0x1000); // p_vaddr
+	f += put64(0x1000); // p_paddr
+	f += put64(64);     // p_filesz (4 entries)
+	f += put64(64);     // p_memsz
+	f += put64(8);      // p_align
+	Q_ASSERT(f.size() == 64 + 2 * 56);
+
+	f += put64(5);  f += put64(0x1040);          // DT_STRTAB (virtual address!)
+	f += put64(10); f += put64(64);              // DT_STRSZ
+	f += put64(static_cast<quint64>(runpathTag)); f += put64(1); // DT_RUNPATH / DT_RPATH → strtab offset 1
+	f += put64(0);  f += put64(0);               // DT_NULL
+	Q_ASSERT(f.size() == 0xB0 + 64);
+
+	f += strtab; // file offset 0xF0 → vaddr 0x1040
+	Q_ASSERT(f.size() == 0xF0 + 64);
+
+	QFile out(path);
+	QVERIFY(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+	QCOMPARE(out.write(f), qint64(f.size()));
+}
+
 } // namespace
+
+void TestSandbox::testRunPathDerivationFixture()
+{
+	const QString cc = findCCompiler();
+	if (cc.isEmpty())
+		QSKIP("no C compiler available");
+
+	QTemporaryDir base;
+	QVERIFY(base.isValid());
+	const QString source = base.filePath(QStringLiteral("fixture.c"));
+
+	// RUNPATH targets deliberately live outside the temp dir: derived dirs under /tmp
+	// would be dropped by the derivation's own forbid list.
+	const QString externalA = QStringLiteral("/opt/jasp-runpath-fixture/jags-prefix/lib");
+	const QString externalB = QStringLiteral("/opt/jasp-runpath-fixture/other/lib");
+
+	const QString moduleRoot = base.filePath(QStringLiteral("modules"));
+	const QString libDir     = moduleRoot + QStringLiteral("/libs/testpkg");
+	QVERIFY(QDir().mkpath(libDir));
+
+	QString log;
+	// Separate -rpath flags (linker emits one DT_RUNPATH)
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/testpkg.so"),
+			{ QStringLiteral("-Wl,-rpath,") + externalA, QStringLiteral("-Wl,-rpath,") + externalB }, &log),
+		qPrintable(log));
+	// Colon-joined in a single entry
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/joined.so"),
+			{ QStringLiteral("-Wl,-rpath,%1:%2").arg(externalA, externalB) }, &log),
+		qPrintable(log));
+	// Old-style DT_RPATH (--disable-new-dtags)
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/oldtags.so"),
+			{ QStringLiteral("-Wl,--disable-new-dtags"), QStringLiteral("-Wl,-rpath,") + externalB }, &log),
+		qPrintable(log));
+	// No RUNPATH at all
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/plain.so"), {}, &log),
+		qPrintable(log));
+	// $ORIGIN must be dropped, never expanded
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/origin.so"),
+			{ QStringLiteral("-Wl,-rpath,$ORIGIN/../evil") }, &log),
+		qPrintable(log));
+
+	// Corrupt "ELF"
+	{
+		QFile broken(libDir + QStringLiteral("/broken.so"));
+		QVERIFY(broken.open(QIODevice::WriteOnly));
+		broken.write("definitely not an elf image, just text");
+	}
+
+	// Symlinked file must be skipped, even when it points at a real .so with a RUNPATH
+	const QString outsideDir = base.filePath(QStringLiteral("outside"));
+	QVERIFY(QDir().mkpath(outsideDir));
+	QVERIFY2(compileSharedObject(cc, source, outsideDir + QStringLiteral("/evil.so"),
+			{ QStringLiteral("-Wl,-rpath,/opt/jasp-runpath-fixture/should-not-appear") }, &log),
+		qPrintable(log));
+	QVERIFY(QFile::link(outsideDir + QStringLiteral("/evil.so"), libDir + QStringLiteral("/link.so")));
+	// Symlinked *directory* must not be descended into either
+	QVERIFY(QFile::link(outsideDir, moduleRoot + QStringLiteral("/linkdir")));
+
+	const QStringList derived = EngineSandbox::collectRunPathDirs({ moduleRoot });
+	QCOMPARE(derived, (QStringList{ externalA, externalB }));
+
+	// Rule-explosion cap: 300 declared dirs → exactly kMaxRunPathDirs survive, sorted.
+	const QString capRoot = base.filePath(QStringLiteral("capmod"));
+	QVERIFY(QDir().mkpath(capRoot + QStringLiteral("/libs/cappkg")));
+	QStringList rpathFlags;
+	for (int i = 0; i < 300; ++i)
+		rpathFlags << QStringLiteral("-Wl,-rpath,/cap/dir/%1").arg(i, 4, 10, QLatin1Char('0'));
+	QVERIFY2(compileSharedObject(cc, source, capRoot + QStringLiteral("/libs/cappkg/cap.so"), rpathFlags, &log),
+		qPrintable(log));
+
+	const QStringList capped = EngineSandbox::collectRunPathDirs({ capRoot });
+	QCOMPARE(capped.size(), EngineSandbox::kMaxRunPathDirs);
+	QCOMPARE(capped.first(), QStringLiteral("/cap/dir/0000"));
+	QCOMPARE(capped.last(), QStringLiteral("/cap/dir/0255"));
+
+	// Only non-deriving content → empty result
+	const QString emptyRoot = base.filePath(QStringLiteral("emptyroot"));
+	QVERIFY(QDir().mkpath(emptyRoot + QStringLiteral("/libs/plainpkg")));
+	QVERIFY2(compileSharedObject(cc, source, emptyRoot + QStringLiteral("/libs/plainpkg/plain.so"), {}, &log),
+		qPrintable(log));
+	QVERIFY(EngineSandbox::collectRunPathDirs({ emptyRoot }).isEmpty());
+
+	// Only corrupt content → empty result
+	const QString corruptRoot = base.filePath(QStringLiteral("corruptroot"));
+	QVERIFY(QDir().mkpath(corruptRoot));
+	{
+		QFile broken(corruptRoot + QStringLiteral("/junk.so"));
+		QVERIFY(broken.open(QIODevice::WriteOnly));
+		broken.write("\x7f NOPE not really");
+	}
+	QVERIFY(EngineSandbox::collectRunPathDirs({ corruptRoot }).isEmpty());
+
+	// Non-existent root → empty result, no crash
+	QVERIFY(EngineSandbox::collectRunPathDirs({ base.filePath(QStringLiteral("does/not/exist")) }).isEmpty());
+}
+
+void TestSandbox::testRunPathDerivationAdversarial()
+{
+	// Adversarial RUNPATH entries: the derivation must judge the *cleaned* path, never the
+	// raw string - a ".." chain from an innocent-looking prefix must not widen the allow-list
+	// into user/system state, while the same chain into a legitimate install prefix (the
+	// motivating JAGS case) must survive. Relative entries resolve against the process CWD
+	// at runtime and must never become rules at all.
+	const QString cc = findCCompiler();
+	if (cc.isEmpty())
+		QSKIP("no C compiler available");
+
+	QTemporaryDir base;
+	QVERIFY(base.isValid());
+	const QString source = base.filePath(QStringLiteral("adversarial.c"));
+	const QString moduleRoot = base.filePath(QStringLiteral("modules"));
+	const QString libDir = moduleRoot + QStringLiteral("/libs/advpkg");
+	QVERIFY(QDir().mkpath(libDir));
+
+	QString log;
+	// Relative entries (plain and ..-chains) must be dropped entirely.
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/relative.so"),
+			{ QStringLiteral("-Wl,-rpath,relative/dir"), QStringLiteral("-Wl,-rpath,../evil") }, &log),
+		qPrintable(log));
+	// ..-chain that *cleans* into a forbidden target: raw string starts innocently (/opt/...),
+	// resolved target is user state -> dropped.
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/traverse-forbidden.so"),
+			{ QStringLiteral("-Wl,-rpath,/opt/fixtures/../../home/evil") }, &log),
+		qPrintable(log));
+	// ..-chain that cleans into a legitimate install prefix -> kept (the JAGS case).
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/traverse-legit.so"),
+			{ QStringLiteral("-Wl,-rpath,/opt/fixtures/../jags-prefix/lib") }, &log),
+		qPrintable(log));
+	// Redundant separators/trailing slash must normalize and dedup onto the plain form.
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/sloppy.so"),
+			{ QStringLiteral("-Wl,-rpath,/opt/jags-prefix//lib/") }, &log),
+		qPrintable(log));
+	QVERIFY2(compileSharedObject(cc, source, libDir + QStringLiteral("/plain.so"),
+			{ QStringLiteral("-Wl,-rpath,/opt/jags-prefix/lib") }, &log),
+		qPrintable(log));
+
+	const QStringList derived = EngineSandbox::collectRunPathDirs({ moduleRoot });
+	QCOMPARE(derived, (QStringList{ QStringLiteral("/opt/jags-prefix/lib") }));
+}
+
+void TestSandbox::testRunPathDerivationCraftedElf()
+{
+	QTemporaryDir base;
+	QVERIFY(base.isValid());
+	const QString root = base.filePath(QStringLiteral("root"));
+	QVERIFY(QDir().mkpath(root));
+
+	const QString depRun = QStringLiteral("/opt/jasp-crafted-dep/runpath");
+	const QString depRpa = QStringLiteral("/opt/jasp-crafted-dep/rpath");
+	writeCraftedElf(root + QStringLiteral("/crafted_runpath.so"), depRun, /*runpathTag=*/29);
+	writeCraftedElf(root + QStringLiteral("/crafted_rpath.so"),   depRpa, /*rpathTag=*/15);
+
+	// Both tags honoured, de-duplicated, sorted (rpath < runpath)
+	const QStringList derived = EngineSandbox::collectRunPathDirs({ root });
+	QCOMPARE(derived, (QStringList{ depRpa, depRun }));
+
+	// Broken vaddr translation (identity) would read past EOF and yield nothing:
+	// the assert above is exactly what kills that failure mode.
+}
+
+void TestSandbox::testRunPathDerivationSecurity()
+{
+	const QString cc = findCCompiler();
+	if (cc.isEmpty())
+		QSKIP("no C compiler available");
+
+	QTemporaryDir base;
+	QVERIFY(base.isValid());
+	const QString source = base.filePath(QStringLiteral("fixture.c"));
+
+	// "Bundled" tree: one binary with a legit external RUNPATH, one whose RUNPATH names
+	// the root itself (must not be re-added), plus a symlinked decoy.
+	const QString root = base.filePath(QStringLiteral("bundled"));
+	QVERIFY(QDir().mkpath(root + QStringLiteral("/libs/mypkg")));
+	QString log;
+	QVERIFY2(compileSharedObject(cc, source, root + QStringLiteral("/libs/mypkg/m.so"),
+			{ QStringLiteral("-Wl,-rpath,/opt/jasp-security-fixture/legit/dep"),
+			  QStringLiteral("-Wl,-rpath,") + root }, &log),
+		qPrintable(log));
+	// Symlink decoy: points at the untrusted outside binary; only the link lives in
+	// the root, so the RUNPATH it carries must never be derived.
+	QVERIFY(QFile::link(base.filePath(QStringLiteral("untrusted/evil.so")),
+						root + QStringLiteral("/libs/mypkg/link-evil.so")));
+
+	// Untrusted binary OUTSIDE the roots carries a RUNPATH into a sensitive dir:
+	// it is never scanned (not inside a root) and /home is forbidden regardless.
+	QVERIFY(QDir().mkpath(base.filePath(QStringLiteral("untrusted"))));
+	QVERIFY2(compileSharedObject(cc, source, base.filePath(QStringLiteral("untrusted/evil.so")),
+			{ QStringLiteral("-Wl,-rpath,/home/alice/secret") }, &log),
+		qPrintable(log));
+
+	const QStringList derived = EngineSandbox::collectRunPathDirs({ root });
+
+	QCOMPARE(derived, QStringList{ QStringLiteral("/opt/jasp-security-fixture/legit/dep") });
+	QVERIFY(!derived.contains(QStringLiteral("/home/alice/secret")));
+	QVERIFY(!derived.contains(root));
+	QVERIFY(!derived.contains(base.filePath(QStringLiteral("untrusted"))));
+}
 
 void TestSandbox::testLinuxRuleSafetyInvariants()
 {

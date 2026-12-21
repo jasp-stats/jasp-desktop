@@ -1035,8 +1035,28 @@ void Engine::runAnalysis()
 	DataSet * dataset = provideAndUpdateDataSet(_analysisDataSetId);
 	Log::log() << "Analysis will be run now, it has DataSet id " << _analysisDataSetId << " and filter '" << _analysisFilter << "', it " << (dataset ? " found a loaded one" : " did not find one though..") << "." << std::endl;
 
+	//Switch the dataset's shown filter to the analysis' own filter BEFORE anything encodes.
+	//The options walk (and the aware plan's unqualified fallback) resolves names through the
+	//SHOWN filter's view, and the preload read hands R the frame of that same view: both must
+	//agree. Doing this after the encode (the old order) left the options in the PREVIOUS
+	//filter's namespace while the frame used the new one - switching the per-analysis filter
+	//then made the run index columns that do not exist (every statistic became Inf and the
+	//results serializer threw a fatal error). Only show a filter that actually exists:
+	//showFilter(name) creates a new filter for an unknown name, which would silently
+	//fabricate one from a stale analysis request.
+	if(dataset && !_analysisFilter.empty() && dataset->filter(_analysisFilter))
+	{
+		dataset->showFilter(_analysisFilter);
+
+		//showFilter() does not re-point the process-global encoder (the slice reads do that
+		//explicitly): anchor the legacy indirection at the newly shown view so the encode
+		//below and the frame it describes live in the same namespace.
+		if(ColumnEncoder * view = dataset->shownEncoder())
+			ColumnEncoder::setCurrentEncoder(view);
+	}
+
 	Json::Value encodedAnalysisOptions = _analysisOptions;
-	
+
 	updateOptionsAccordingToMeta(encodedAnalysisOptions);
 
 	std::string multiDataSetJson;
@@ -1061,11 +1081,6 @@ void Engine::runAnalysis()
 		//Non-aware: the classic single (shown) dataset path, encoded against the current encoder.
 		_analysisColsTypes = ColumnEncoder::encodeColumnNamesinOptions(encodedAnalysisOptions, _analysisPreloadData);
 	}
-
-	if(dataset && !_analysisFilter.empty() && dataset->filter(_analysisFilter))
-		dataset->showFilter(_analysisFilter); //Only show a filter that actually exists: showFilter(name)
-		                                        //creates a new filter for an unknown name, which would
-		                                        //silently fabricate one from a stale analysis request.
 
 	// strip the transient `.filterIds` provenance from the ENCODED copy at the
 	//very last moment before R sees it (prepareMultiDataSetRun consumed it above; the unencoded

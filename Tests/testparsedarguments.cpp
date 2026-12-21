@@ -56,7 +56,9 @@ QString createTempJaspFile(const QTemporaryDir& dir, const QString& name = "test
 {
 	QString path = dir.path() + "/" + name;
 	QFile f(path);
-	f.open(QIODevice::WriteOnly);
+	// qFatal instead of QVERIFY: these helpers return QString, so QVERIFY's bare `return;` is ill-formed here.
+	if(!f.open(QIODevice::WriteOnly))
+		qFatal("Could not create temp file %s: %s", qUtf8Printable(path), qUtf8Printable(f.errorString()));
 	f.close();
 	return path;
 }
@@ -65,7 +67,9 @@ QString createTempDataFile(const QTemporaryDir& dir, const QString& name = "data
 {
 	QString path = dir.path() + "/" + name;
 	QFile f(path);
-	f.open(QIODevice::WriteOnly);
+	// qFatal instead of QVERIFY: these helpers return QString, so QVERIFY's bare `return;` is ill-formed here.
+	if(!f.open(QIODevice::WriteOnly))
+		qFatal("Could not create data file %s: %s", qUtf8Printable(path), qUtf8Printable(f.errorString()));
 	f.write("a,b\n1,2\n");
 	f.close();
 	return path;

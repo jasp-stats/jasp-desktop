@@ -17,6 +17,7 @@
 //
 
 #include "rsyntaxhighlighter.h"
+#include "columnrefclassifier.h"
 #include "workspace.h"
 
 RSyntaxHighlighter::RSyntaxHighlighter(QTextDocument *parent, VariableInfo * varInfo)
@@ -84,13 +85,17 @@ RSyntaxHighlighter::RSyntaxHighlighter(QTextDocument *parent, VariableInfo * var
 		"rev", "rexp", "rf", "rgamma", "rgeom", "rhyper", "rlnorm", "rlogis", "rnbinom", "rnorm",
 		"round", "rowMeans", "rowSums", "rowsum", "rpois", "rt", "runif", "rweibull", "rwilcox",
 		"sample", "scale", "sd", "seq", "setdiff", "setequal", "sin", "sign", "solve", "sort",
-		"spline", "sqrt", "stack", "str", "strftime", "strptime", "strsplit", "sub", "subset",
+		"spline", "sprintf", "sqrt", "stack", "str", "strftime", "strptime", "strsplit", "sub", "subset",
 		"substr", "sum", "summary", "t", "t.test", "table", "tan", "tanh", "tapply", "tolower",
 		"toString", "toupper", "trimws", "unclass", "union", "unique", "unstack", "var",
 		"weighted.mean", "weekdays", "which", "which.max", "which.min", "xtabs", "YeoJohnson",
 		"YeoJohnsonAuto", ".setColumnDataAsScale", ".setColumnDataAsOrdinal", ".setColumnDataAsNominal",
 		".setColumnDataAsNominalText",
 		"function", "stop",
+		// Registry additions (scriptconstructorregistry.cpp): the constructors' vocabulary must
+		// highlight in the R code view too. Cosmetic: highlighting only, the engine sandbox gates
+		// what actually runs.
+		"startsWith", "endsWith", "floor", "ceiling", "trunc", "signif", "IQR", "droplevels", "relevel",
 		"normalDist", "tDist", "chiSqDist", "fDist", "binomDist", "negBinomDist", "geomDist",
 		"poisDist", "integerDist", "betaDist", "unifDist", "gammaDist", "expDist", "logNormDist",
 		"weibullDist",
@@ -191,8 +196,31 @@ RSyntaxHighlighter::RSyntaxHighlighter(QTextDocument *parent, VariableInfo * var
 
 
 
+void RSyntaxHighlighter::refreshColumnRefState()
+{
+	// The reference catalog's context is the filter being edited (Workspace::shownFilter):
+	// it decides which bare "Row" and which short-form chains are valid right now. Without a
+	// shown filter there is no context (-1) and only the per-dataset chains remain.
+	int contextFilterId = -1;
+	if(Workspace * ws = Workspace::singleton())
+		if(Filter * filter = ws->shownFilter())
+			contextFilterId = filter->id();
+
+	_columnRefs.refresh(contextFilterId, requestInfo(varInfoType::VariableNames).toStringList());
+}
+
 void RSyntaxHighlighter::highlightBlock(const QString &text)
 {
+	// Column-reference state is cached (per session, one workspace sweep per refresh - never
+	// per token or per line): refreshed on the VariableInfo signals, on setVarInfo, and here
+	// whenever the shown filter - the catalog's context - changed under us.
+	int contextFilterId = -1;
+	if(Workspace * ws = Workspace::singleton())
+		if(Filter * filter = ws->shownFilter())
+			contextFilterId = filter->id();
+	if(!_columnRefs.isValid() || contextFilterId != _columnRefs.contextFilterId())
+		refreshColumnRefState();
+
 	// Should apply all standard syntax rules first!
 	for (const HighlightingRule & rule : _highlightingRules)
 		applyRule(text, rule);
@@ -203,9 +231,9 @@ void RSyntaxHighlighter::highlightBlock(const QString &text)
 
 	// Match complete R symbols, skipping strings and comments. Column names are
 	// literal names, so regex metacharacters in them must not affect matching.
-	const QStringList names = requestInfo(varInfoType::VariableNames).toStringList();
+	// Classification goes through ColumnRefClassifier (the exact oracles the engine resolves
+	// references with), so a token only highlights when it actually resolves.
 	static const QRegularExpression tokens(R"(#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(`(?:\\.|[^`\\])*`(?:\.(?:scale|ordinal|nominal))?)|([\p{L}_.][\p{L}\p{N}_.]*))");
-	static const QRegularExpression typeSuffix(R"(\.(?:scale|ordinal|nominal)$)");
 	auto matches = tokens.globalMatch(text);
 	while (matches.hasNext())
 	{
@@ -214,20 +242,7 @@ void RSyntaxHighlighter::highlightBlock(const QString &text)
 		if (name.isEmpty())
 			continue;
 
-		auto columnName = [](QString symbol)
-		{
-			if (symbol.startsWith('`') && symbol.endsWith('`'))
-				symbol = symbol.mid(1, symbol.size() - 2);
-			return symbol;
-		};
-
-		bool isColumn = names.contains(columnName(name));
-		if (!isColumn)
-		{
-			name.remove(typeSuffix);
-			isColumn = names.contains(columnName(name));
-		}
-		if (isColumn)
+		if (_columnRefs.classify(name) != ColumnRefKind::None)
 			setFormat(match.capturedStart(), match.capturedLength(), _columnFormat);
 	}
 
@@ -277,6 +292,7 @@ void RSyntaxHighlighter::setVarInfo(VariableInfo *info)
 		connect(info, &VariableInfo::rowCountChanged,				this,	&RSyntaxHighlighter::handleRowCountChanged,	Qt::UniqueConnection);
 	}
   
+  refreshColumnRefState();	//the provider changed: its VariableNames and the shown-filter context too
   rehighlight();
   emit varInfoChanged();
 }
