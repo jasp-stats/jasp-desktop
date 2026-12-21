@@ -30,9 +30,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
             version: 6.11.*
-            # Qt 6.11 moved its Windows packages into per-compiler folders; only aqtinstall's master supports that
-            # (miurahr/aqtinstall#1000, not in any release up to 3.3.0). Switch back to aqtversion once a release has it.
-            aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
+            aqtversion: '==3.1.*'
             host: 'mac'
             target: 'desktop'
             arch: 'clang_64'

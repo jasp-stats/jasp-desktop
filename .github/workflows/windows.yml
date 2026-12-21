@@ -34,10 +34,11 @@ jobs:
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
         with:
-            version: 6.11.*
-            # Qt 6.11 moved its Windows packages into per-compiler folders; only aqtinstall's master supports that
-            # (miurahr/aqtinstall#1000, not in any release up to 3.3.0). Switch back to aqtversion once a release has it.
-            aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
+            # WARNING: Windows stays on Qt 6.10 for now: no released aqtinstall (up to 3.3.0) supports Qt 6.11 on Windows yet
+            # (6.11 moved the Windows packages into per-compiler folders; fixed in miurahr/aqtinstall#1000, unreleased).
+            # Bump to 6.11.* once an aqtinstall release includes that fix.
+            version: 6.10.*
+            aqtversion: '==3.1.*'
             host: 'windows'
             target: 'desktop'
             arch: 'win64_msvc2022_64'
@@ -161,10 +162,11 @@ jobs:
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
         with:
-            version: 6.11.*
-            # Qt 6.11 moved its Windows packages into per-compiler folders; only aqtinstall's master supports that
-            # (miurahr/aqtinstall#1000, not in any release up to 3.3.0). Switch back to aqtversion once a release has it.
-            aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
+            # WARNING: Windows stays on Qt 6.10 for now: no released aqtinstall (up to 3.3.0) supports Qt 6.11 on Windows yet
+            # (6.11 moved the Windows packages into per-compiler folders; fixed in miurahr/aqtinstall#1000, unreleased).
+            # Bump to 6.11.* once an aqtinstall release includes that fix.
+            version: 6.10.*
+            aqtversion: '==3.1.*'
             host: 'windows'
             target: 'desktop'
             arch: 'win64_msvc2022_64'
