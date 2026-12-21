@@ -48,6 +48,12 @@ public:
 	void				setTarget(const DropTarget & target);
 	const DropTarget &	target() const { return _target; }
 
+	///< Overrides the empty spot's default size (blockDim*3 x blockDim). Used by the view's
+	///  root drop spots, whose item spans the whole inter-row gap so the hit area is
+	///  contiguous with the rows around it (a vertical drag sweep never falls in a dead
+	///  band between two rows).
+	void				setDefaultSize(const QSizeF & size);
+
 	void				setFilledItem(ScriptNodeItem * item);
 	ScriptNodeItem	*	filledItem() const { return _filled; }
 	void				clearFilled();
@@ -81,6 +87,7 @@ private:
 	QPointer<QQuickItem>		_marker;
 	QPointer<QQuickItem>		_input;
 	QString						_defaultText	= "...";
+	QSizeF						_defaultSize;				///< invalid = the blockDim-based default
 	bool						_acceptsDrops	= true;
 	bool						_error			= false;
 	bool						_cancelEdit		= false;

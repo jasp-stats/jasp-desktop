@@ -418,7 +418,14 @@ void AsyncLoader::loadPackage(QString id)
 				_odm->deleteActionDataNode(id);
 
 			if (!isSync)
-				DataSetPackage::pkg()->deleteWorkspace(false); //Make sure we dont keep failed stuff in memory
+			{
+				if (!e.cancelled)
+					DataSetPackage::pkg()->deleteWorkspace(false); //Make sure we dont keep failed stuff in memory
+				else
+					//A cancelled load (dismissed csv preview or encryption question) leaves the workspace that was already there untouched;
+					//only the empty dataset DataSetLoader created for it was removed again, so let the GUI refresh its views of that.
+					emit dataSetsChanged();
+			}
 
 			_currentEvent->setComplete(false, e.what(), e.cancelled);
 

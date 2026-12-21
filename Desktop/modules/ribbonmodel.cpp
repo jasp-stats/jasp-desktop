@@ -198,16 +198,16 @@ void RibbonModel::addSpecialRibbonButtonsEarly()
 
 	_dataNewButton->setActive(true);
 	_dataInsertButton->setActive(true);
-	connect(this, &RibbonModel::dataLoadedChanged,							_dataSwitchButton,	[=](bool loaded)			{ _dataSwitchButton	->setEnabled(loaded);				});
-	connect(this, &RibbonModel::dataLoadedChanged,							_dataNewButton,		[=](bool loaded)			{ _dataNewButton	->setEnabled(!loaded);				});
-	connect(MainWindow::singleton(), &MainWindow::dataAvailableChanged,		_dataSwitchButton,	[=](bool dataAvailable)		{ _dataSwitchButton	->setActive(dataAvailable);			});
+	connect(this, &RibbonModel::dataLoadedChanged,							_dataSwitchButton,	[this](bool loaded)			{ _dataSwitchButton	->setEnabled(loaded);				});
+	connect(this, &RibbonModel::dataLoadedChanged,							_dataNewButton,		[this](bool loaded)			{ _dataNewButton	->setEnabled(!loaded);				});
+	connect(MainWindow::singleton(), &MainWindow::dataAvailableChanged,		_dataSwitchButton,	[this](bool dataAvailable)		{ _dataSwitchButton	->setActive(dataAvailable);			});
 
 	connect(this, &RibbonModel::dataLoadedChanged,		_insertButton,			&RibbonButton::setEnabled);
 	connect(this, &RibbonModel::dataLoadedChanged,		_removeButton,			&RibbonButton::setEnabled);
 	connect(this, &RibbonModel::dataLoadedChanged,		_dataResizeButton,		&RibbonButton::setEnabled);
 	
-	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOnButton,	[=](bool synching){ _synchroniseOnButton->setEnabled(!synching); });
-	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOffButton,	[=](bool synching){ _synchroniseOffButton->setEnabled(synching); });
+	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOnButton,	[this](bool synching){ _synchroniseOnButton->setEnabled(!synching); });
+	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOffButton,	[this](bool synching){ _synchroniseOffButton->setEnabled(synching); });
 
 	{
 		DataSetView * view = DataSetView::mainDataViewer();

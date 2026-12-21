@@ -277,7 +277,9 @@ VariablesFormBase
 	
 	function _isList(control)
 	{
-		return (control.controlType === JASPControl.VariablesListView) || (control.controlType === JASPControl.FactorLevelList) || (control.controlType === JASPControl.InputListView)
+		// control is null while its controlLayout is between removal from and re-addition to the layout:
+		// a null control is not a list.
+		return control && ((control.controlType === JASPControl.VariablesListView) || (control.controlType === JASPControl.FactorLevelList) || (control.controlType === JASPControl.InputListView))
 	}
 
 	// A debug control is visible only in the forms of the module loaded in developer mode (see AnalysisForm::showDebugControls):

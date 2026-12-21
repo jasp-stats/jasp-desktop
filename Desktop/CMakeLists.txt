@@ -78,6 +78,7 @@ set(HEADER_FILES
 	"data/importers/minitab/minitabimportcolumn.h"
 	"data/importers/minitab/mwx.h"
 	"data/importers/minitabimporter.h"
+	"data/importers/minitabold/minitaboldimportcolumn.h"
 	"data/importers/ods/odsimportcolumn.h"
 	"data/importers/ods/odsimportdataset.h"
 	"data/importers/ods/odssheetcell.h"
@@ -244,6 +245,8 @@ set(SOURCE_FILES
 	"data/importers/minitab/minitabimportcolumn.cpp"
 	"data/importers/minitab/mwx.cpp"
 	"data/importers/minitabimporter.cpp"
+	"data/importers/minitabold/minitaboldimportcolumn.cpp"
+	"data/importers/minitaboldimporter.cpp"
 	"data/importers/ods/odsimportcolumn.cpp"
 	"data/importers/ods/odsimportdataset.cpp"
 	"data/importers/ods/odssheetcell.cpp"
@@ -592,6 +595,8 @@ target_link_libraries(
     ${LIBRDATA_LIBRARIES}
     $<$<PLATFORM_ID:Windows>:${RTOOLS_LIBRDATA_DLL_A}>
     $<$<PLATFORM_ID:Darwin>:librdata::librdata>
+    # mtw-ffi (MinitabOldImporter) ----------------
+    mtw_ffi
     # JSONCPP
          #$<$<PLATFORM_ID:Linux>:${_PKGCONFIG_LIB_JSONCPP_LIBRARIES}>
          #$<$<PLATFORM_ID:Linux>:${_PKGCONFIG_LIB_JSONCPP_LINK_LIBRARIES}>

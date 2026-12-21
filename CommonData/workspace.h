@@ -58,6 +58,11 @@ struct WorkspacePaletteFilter
     QString	name;					///< Filter::name - what the surface grammar's filter segment carries
     QString	title;					///< display title ("Default filter" for the default filter)
     bool	isDefault	= false;
+    ///< Every slice offers its 1-based row numbers as data (the "Row" pseudo-column, chain
+    ///  "DS.F.Row" / bare "Row"). The numbers are static per slice - the mask delivery
+    ///  already applies the filter - so even the CONTEXT filter's entry is draggable (no
+    ///  circularity, unlike the context filter itself).
+    bool	hasRow		= true;
 };
 
 struct WorkspacePaletteColumn
@@ -365,7 +370,11 @@ public slots:
 			///  dataset's default filter - the dropdown is authoritative for its own dataset;
 			///  other datasets fall back to their default filter. Also emits the bare "Row"
 			///  pseudo-column of the context slice.
-			std::vector<WorkspaceChainReference>	referenceChainCatalog(int contextFilterId = -1);
+			///  When `collisions` is given, it receives every chain text claimed by two
+			///  DIFFERENT columns (reachable through dots in dataset titles / filter names /
+			///  variant-shaped column names): the first claim still wins unchanged, but the
+			///  silent misresolution becomes visible to the caller.
+			std::vector<WorkspaceChainReference>	referenceChainCatalog(int contextFilterId = -1, std::vector<std::string> * collisions = nullptr);
 			///< The constructor accordion's catalog: every loaded dataset ONCE, in THE TAB
 			///< ORDER (ascending dataset id, exactly the order the tabs above the data use -
 			///< deliberately NO context-first pull-out: a browsing surface must never
@@ -392,6 +401,8 @@ public slots:
 			void					setShownDataSet(DataSet * dataSet);
 			void					setShownDataSet(int		  dataSetId);
 			void					deleteShownDataSet();
+			///Deletes any dataset of this workspace by id (shown or not), removing its rows and choosing a new shown dataset when needed.
+			void					deleteDataSet(int dataSetId);
 			void					showFilter(int id);
 			void					onShownFilterChanged(DataSet * data);
 			void					refreshAllCompCols(Filter * f);

@@ -692,6 +692,12 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 		//The "Row" pseudo-column: the referenced slice's 1-based row numbers as data, as the
 		//extended bare-name chain (the catalog resolves it; the read materializes the numbers
 		//from the frame's own delivery order - properly filtered and sorted).
+		//A node with no stamps is the CONTEXT slice's own Row: its bare form is the plain
+		//"Row" (referenceChainCatalog's context entry), which resolves in the editor's own
+		//namespace exactly like a bare column name does.
+		if(_dataSetName.empty())
+			return "Row";
+
 		const std::string filterSeg = _filterName.empty() ? DEFAULT_FILTER_NAME : _filterName;
 		return _dataSetName + "." + filterSeg + ".Row";
 	}

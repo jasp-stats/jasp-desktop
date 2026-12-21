@@ -496,7 +496,7 @@ VariablesListBase
 				
 				property string	varName:				model.name
 				property bool	clearOtherSelectedItemsWhenClicked: false
-				property bool	selected:				model.selected
+				property bool	selected:				typeof model.selected !== "undefined" ? model.selected : false
 				property bool	isDependency:			variablesList.dependencyMustContain.indexOf(colName.text) >= 0
 				property bool	dragging:				false
 				property int	offsetX:				0

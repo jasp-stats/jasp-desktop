@@ -21,7 +21,11 @@ QByteArray JASPControl::_mouseAreaDef = "\
 	import QtQuick.Controls\n\
 	MouseArea {\n\
 	z:					5\n\
-	anchors.fill:		parent.mouseAreaZone\n\
+	// Guard `parent`: the area is created (and, during reparenting, re-created) without a visual\n\
+	// parent now and then, and an unguarded `parent.mouseAreaZone` then evaluates this binding\n\
+	// with a null parent, producing the TypeError 'Cannot read property mouseAreaZone of null'.\n\
+	// With no parent there is nothing to fill yet; the binding re-evaluates once it has one.\n\
+	anchors.fill:		parent ? parent.mouseAreaZone : null\n\
 	acceptedButtons:	Qt.NoButton\n\
 	ToolTip.text:		parent ? parent.toolTip : ''\n\
 	ToolTip.visible:	ToolTip.text && containsMouse\n\

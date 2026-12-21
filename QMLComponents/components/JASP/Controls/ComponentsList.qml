@@ -153,7 +153,8 @@ ComponentsListBase
 
 	function rowAt(rowIndex)
 	{
-		return itemRepeater.itemAt(rowIndex).rowComponentItem
+		var item = itemRepeater.itemAt(rowIndex)
+		return item ? item.rowComponentItem : null
 	}
 
 	Text
@@ -340,7 +341,7 @@ ComponentsListBase
 			{
 				id						: removeIconID
 				source					: jaspTheme.iconPath + removeIcon
-				visible					: rowComponentItem.enabled && itemWrapperWithDelete.isDeletable && index >= componentsList.minimumItems
+				visible					: rowComponentItem && rowComponentItem.enabled && itemWrapperWithDelete.isDeletable && index >= componentsList.minimumItems
 				height					: jaspTheme.iconSize
 				width					: jaspTheme.iconSize
 				activeFocusOnTab		: visible

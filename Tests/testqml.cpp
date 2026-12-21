@@ -155,5 +155,6 @@ Workspace * QmlTestDataSetPackageStub::workspace() const
 }
 
 QUICK_TEST_MAIN_WITH_SETUP(qmltest, TestQml);
-
-#include "testqml.moc"
+// NB: no `#include "testqml.moc"` here: TestQml (and the other Q_OBJECT classes) live in
+// testqml.h, whose moc output AUTOMOC compiles separately. Including the (empty) source .moc
+// only made AutoMoc warn "includes the moc file, but does not contain a Q_OBJECT".

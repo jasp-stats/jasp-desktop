@@ -43,6 +43,9 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QMouseEvent>
+#include <QElapsedTimer>
+#include <fstream>
+#include <random>
 
 QTEST_MAIN(TestEditing)
 
@@ -96,6 +99,11 @@ void TestEditing::cleanupTestCase()
 
 void TestEditing::_loadDebugCsv()
 {
+	_loadCsv(_testLibrary().absoluteFilePath("csv/debug.csv"));
+}
+
+void TestEditing::_loadCsv(const QString & csvPath)
+{
 	//Load a dataset the way production does: into the package owned by MainWindow, mark it as the
 	//shown dataset and then notify the UI (newDataLoaded -> MainWindow::populateUIfromDataSet).
 	//The new dataset carries its own fresh (empty) undo stack, which setShownDataSet makes current,
@@ -111,7 +119,7 @@ void TestEditing::_loadDebugCsv()
 	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
 
 	CSVImporter importer;
-	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), dataSet, [](int){});
+	importer.loadDataSet(fq(csvPath), dataSet, [](int){});
 	DataSetPackage::pkg()->newDataLoaded();
 
 	_dataSet = dataSet;
@@ -1647,6 +1655,263 @@ void TestEditing::testEditModeShowsEditorHighlight()
 	QTest::keyClick(_view->window(), Qt::Key_Return);
 	QVERIFY(!_view->editing());
 	QTRY_VERIFY(!_view->findChild<QQuickItem*>("editHighlighter"));
+}
+
+//The perf annex: editing + find on a large loaded dataset, measured end to end. Not a regression
+//suite - the only hard assertion is a very loose total-runtime bound (a slow box must not fail
+//here); the value is in the "[timing] <phase> <ms>" qWarning lines, which a before/after run
+//compares phase by phase. The dataset is generated with a seeded RNG, so every run of this test
+//loads a byte-identical file and the phases are comparable.
+void TestEditing::testEditingPerfSynthetic100k()
+{
+	constexpr int rows		= 100000;
+	constexpr int nEdits	= 100;
+
+	QElapsedTimer totalTimer;
+	totalTimer.start();
+
+	//10 columns x 100k rows following the testLargeLoadViewSignalCounts mix: numbers, currency
+	//amounts, dates, datetimes and labels, so every load-path parser is represented.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("editingperf100k.csv");
+	{
+		std::ofstream out(csvPath.toStdString(), std::ios::binary);
+		QVERIFY(out.is_open());
+
+		std::mt19937						rng(6469);
+		std::uniform_real_distribution<double> uniform(-1e6, 1e6);
+
+		out << "num1,num2,num3,amount,amount2,when,stamp,when2,stamp2,label\n";
+		std::string line;
+		for(int row = 0; row < rows; row++)
+		{
+			const std::string day		= (1 + row % 28) < 10 ? "0" : "";	//zero-padded: the date parser requires it
+			const std::string dayNum	= std::to_string(1 + row % 28);
+
+			line.clear();
+			for(int col = 0; col < 3; col++)
+				line += std::to_string(uniform(rng)) + ",";
+			line += "\xE2\x82\xAC" + std::to_string(uniform(rng)) + ",\xC2\xA3" + std::to_string(uniform(rng)) + ",";
+			line += "2024-01-" + day + dayNum + (row % 2 ? "T10:30:00" : "") + ",";
+			line += "2024-02-" + day + dayNum + "T0" + std::to_string(row % 10) + ":00:00,";
+			line += "2024-03-" + day + dayNum + (row % 3 ? "T11:15:00" : "") + ",";
+			line += "label" + std::to_string(row % 7) + "\n";
+			out.write(line.data(), std::streamsize(line.size()));
+		}
+	}
+
+	//a) dataset load + ready for display (import, newDataLoaded, viewport built, populate settled)
+	QElapsedTimer timer;
+	timer.start();
+	_loadCsv(csvPath);
+	const qint64 loadMs = timer.elapsed();
+	qWarning() << "[timing]" << "load" << loadMs;
+
+	QCOMPARE(_dataSet->rowCount(), rows);
+	QCOMPARE(_dataSet->columnCount(), 10);
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded != nullptr);
+
+	//b) activate the editing mode: a real off -> on transition (initTestCase already put us in
+	//data mode, so toggle off first and let its rebuild drain before timing the switch back).
+	//The measured phase is the switch plus the settle wait: "mode is active and rebuilt for use".
+	RibbonModel * ribbon = _mainWindow->findChild<RibbonModel*>();
+	QVERIFY(ribbon != nullptr);
+	ribbon->setDataMode(false);
+	QTest::qWait(200);
+	timer.restart();
+	ribbon->setDataMode(true);
+	QTest::qWait(200);
+	const qint64 editModeMs = timer.elapsed();
+	qWarning() << "[timing]" << "edit_mode" << editModeMs;
+
+	//c) 100 cell edits spread over all 10 columns (10 per column, rows spread over the first
+	//120): the exact commit path the in-cell editor uses (setData -> SetDataCommand on the undo
+	//stack). Column-appropriate values: numbers into the scale/currency columns, ISO dates into
+	//the date columns, a datetime into the datetime columns, fresh labels into the label column.
+	const int	probeRow = 1, probeCol = 0;
+	const QString probeOrig = _dataSet->data(_dataSet->index(probeRow, probeCol)).toString();	//what the undo below must restore
+
+	QElapsedTimer editsTimer;
+	editsTimer.start();
+
+	for(int i = 0; i < nEdits; i++)
+	{
+		const int col = i % 10;
+		const int row = 1 + (i / 10) * 13;
+
+		QString value;
+		if(col <= 4)			value = QString::number(1000 + i);			//num1..num3, amount, amount2
+		else if(col == 5 || col == 7)	value = "2024-05-12";				//when, when2
+		else if(col == 6 || col == 8)	value = "2024-05-13 14:15:16";		//stamp, stamp2
+		else					value = "edit" + QString::number(i);		//label
+
+		QVERIFY2(expanded->setData(expanded->index(row, col), value, 0),
+				 qPrintable(QString("edit %1 at (%2,%3) was rejected").arg(value).arg(row).arg(col)));
+	}
+	const qint64 editsMs = editsTimer.elapsed();
+	qWarning() << "[timing]" << "edits_total" << editsMs;
+	qWarning() << "[timing]" << "edits_avg" << double(editsMs) / double(nEdits);
+
+	//the edits really landed
+	QCOMPARE(_dataSet->data(_dataSet->index(probeRow, probeCol)).toString(), QString("1000"));
+	QCOMPARE(_dataSet->data(_dataSet->index(1, 9)).toString(), QString("edit9"));
+
+	//d) add a column (the data view's "+" path) and rename it (the column editor's path)
+	timer.restart();
+	expanded->insertColumn(_dataSet->columnCount(), false, false);
+	const int addedCol = _dataSet->columnCount() - 1;
+	QCOMPARE(addedCol, 10);
+	Column * added = _dataSet->column(addedCol);
+	QVERIFY(added != nullptr);
+	_dataSet->undoStack()->push(new SetColumnPropertyCommand(added, "perfAdded", SetColumnPropertyCommand::ColumnProperty::Name));
+	QCOMPARE(_dataSet->column(addedCol)->nameQ(), QString("perfAdded"));
+	const qint64 columnMs = timer.elapsed();
+	qWarning() << "[timing]" << "column_add_rename" << columnMs;
+
+	//e) undo/redo of the 100 edits. First unwind the two structural commands (untimed) so the
+	//timed batch is exactly the edits, then time 100 undos and 100 redos of the single-cell
+	//commands the edits pushed.
+	expanded->undo();	//the rename
+	expanded->undo();	//the inserted column
+	QCOMPARE(_dataSet->columnCount(), 10);
+
+	timer.restart();
+	for(int i = 0; i < nEdits; i++)
+		expanded->undo();
+	const qint64 undoMs = timer.elapsed();
+	QCOMPARE(_dataSet->data(_dataSet->index(probeRow, probeCol)).toString(), probeOrig);	//the undos really undid
+	qWarning() << "[timing]" << "undo_total" << undoMs;
+
+	timer.restart();
+	for(int i = 0; i < nEdits; i++)
+		expanded->redo();
+	const qint64 redoMs = timer.elapsed();
+	QCOMPARE(_dataSet->data(_dataSet->index(probeRow, probeCol)).toString(), QString("1000"));	//...and the redos redid
+	qWarning() << "[timing]" << "redo_total" << redoMs;
+
+	//f) find through the QML funnel (DataTableViewFind.searchNow, what typing/F3 use): the label
+	//column holds label0..label6, so "label3" matches every 7th row (M > 0, a known count).
+	QQuickWindow	* window	= _view->window();
+	QQuickItem		* findBar	= findDataFindBar(window);
+	QVERIFY(window && findBar);
+
+	auto restoreFind = qScopeGuard([&]()
+	{
+		QMetaObject::invokeMethod(findBar, "closeFind");
+		_view->clearFindMatch();
+	});
+
+	QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+	QTRY_VERIFY(findBar->isVisible());
+
+	//The search text lives in the find input (searchNow reads it); find the input by its
+	//placeholder, the way the replace-input test finds its field.
+	QQuickItem * findInput = nullptr;
+	std::function<void(QQuickItem *)> walkForInput = [&](QQuickItem * item)
+	{
+		if(!findInput && item->property("placeholderText").toString() == "Find")
+			findInput = item;
+		for(QQuickItem * child : item->childItems())
+			walkForInput(child);
+	};
+	walkForInput(findBar);
+	QVERIFY2(findInput != nullptr, "the find bar's input field not found");
+
+	//The one search funnel lives on the DataTableViewFind content item hosted by the bar.
+	QQuickItem * findContent = nullptr;
+	std::function<void(QQuickItem *)> walkForContent = [&](QQuickItem * item)
+	{
+		if(!findContent && QString(item->metaObject()->className()).startsWith("DataTableViewFind"))
+			findContent = item;
+		for(QQuickItem * child : item->childItems())
+			walkForContent(child);
+	};
+	walkForContent(findBar);
+	QVERIFY2(findContent != nullptr, "the DataTableViewFind content item not found");
+
+	const QString searchTerm = "label3";
+	QVERIFY(findInput->setProperty("text", searchTerm));
+	_view->setCurrentCell(0, 0);	//deterministic scan start
+
+	timer.restart();
+	QVERIFY(QMetaObject::invokeMethod(findContent, "searchNow", Q_ARG(QVariant, true)));
+	const qint64 searchFirstMs = timer.elapsed();
+	qWarning() << "[timing]" << "search_first" << searchFirstMs;
+
+	//The match count the search produced (a count, not ms): it must be identical between before/
+	//after runs for the search timings to be comparable.
+	const QVariantMap info = _view->matchInfo(searchTerm, false, false);
+	QVERIFY2(info.value("total").toInt() > 0, qPrintable(QString("searching '%1' found nothing").arg(searchTerm)));
+	qWarning() << "[timing]" << "search_match_count" << info.value("total").toInt();
+
+	timer.restart();
+	QVERIFY(QMetaObject::invokeMethod(findContent, "searchNow", Q_ARG(QVariant, true)));
+	const qint64 searchRepeatMs = timer.elapsed();
+	qWarning() << "[timing]" << "search_repeat" << searchRepeatMs;
+
+	//The one loose bound: this whole annex must not run away (a wedge or an accidental O(n^2)
+	//shows up here long before any per-phase threshold could). No per-phase CI-sensitive limits:
+	//the logged timings are the deliverable.
+	const qint64 totalMs = totalTimer.elapsed();
+	qWarning() << "[timing]" << "total" << totalMs;
+	QVERIFY2(totalMs < 120000, qPrintable(QString("the annex ran away: %1 ms total").arg(totalMs)));
+}
+
+void TestEditing::testDeletingOnlyDataSetClearsTheView()
+{
+	//Start from an empty workspace so debug.csv is the only dataset: earlier tests leave their
+	//datasets behind, and deleting one dataset among several would simply switch to another.
+	if(Workspace * oldWorkspace = DataSetPackage::pkg()->workspace())
+		while(oldWorkspace->shownDataSet())
+			oldWorkspace->deleteShownDataSet();
+
+	_loadDebugCsv();
+
+	Workspace * workspace = DataSetPackage::pkg()->workspace();
+	QVERIFY(workspace != nullptr);
+	QCOMPARE(workspace->dataSets().size(), size_t(1));
+	QCOMPARE(workspace->shownDataSet(), _dataSet);
+	QVERIFY(_view->isVisible());
+	QVERIFY(_mainWindow->dataAvailable());
+	QVERIFY(!_mainWindow->welcomePageVisible());
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+	QCOMPARE(_view->shownText(0, colContNormal), QString("0.99122228"));
+	QVERIFY(_view->getColumnHeader(colContNormal) != nullptr);
+
+	DataSetTableModel * table = qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(table != nullptr);
+	QSignalSpy modelResetSpy(table, &QAbstractItemModel::modelReset);
+
+	//Exactly what the delete button in DataPanel.qml calls after its confirmation dialog.
+	workspace->deleteShownDataSet();
+	_dataSet = nullptr; //owned by the workspace, deleted with it
+
+	//The workspace is empty, the proxy lost its source dataset (its filter and sorted data are
+	//gone), and must still announce a reset: otherwise the view keeps its stale text items.
+	QCOMPARE(workspace->dataSets().size(), size_t(0));
+	QVERIFY(workspace->shownDataSet() == nullptr);
+	QVERIFY(table->sourceModel() == nullptr);
+	QCOMPARE(table->rowCount(), 0);
+	QCOMPARE(table->columnCount(), 0);
+	QVERIFY2(modelResetSpy.count() >= 1, "deleting the dataset must reset the table model");
+	QCOMPARE(_view->shownText(0, colContNormal), QString(""));
+
+	//No dataset and no analyses: the data panel goes away and the welcome page returns.
+	QVERIFY(!_mainWindow->dataAvailable());
+	QVERIFY(_mainWindow->welcomePageVisible());
+	QTRY_VERIFY(!_view->isVisible());
+
+	//Opening a new dataset afterwards restores the data state and the grid.
+	_loadDebugCsv();
+	QVERIFY(_mainWindow->dataAvailable());
+	QVERIFY(!_mainWindow->welcomePageVisible());
+	QCOMPARE(_view->shownText(0, _dataSet->getColumnIndex("contNormal")), QString("0.99122228"));
 }
 
 void TestEditing::testRapidMultiSyncInDataModeNoCrash()

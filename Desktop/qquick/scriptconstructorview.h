@@ -131,6 +131,11 @@ public:
 	qreal				fontPixelSize() const;
 	qreal				spacing() const;
 
+	///< The constructor's text font: the theme's interface font at this view's own (rounded)
+	///  pixel size. The one font factory for the chrome and, through ScriptNodeItem's
+	///  viewFont(), for every node item leaf - so a rescale cannot produce two conventions.
+	QFont				constructorFont(bool bold = false) const;
+
 	QQuickItem		*	scriptArea() const { return _scriptArea; }
 
 	void				nodeEdited();
@@ -158,9 +163,12 @@ public:
 	ScriptDropSpot	*	dropSpotAt(const QPointF & scenePos, ScriptNodeItem * dragged = nullptr) const;
 
 	/// Resolves the "best" drop spot for a node at a scene position: a precise hit on an
-	/// accepting spot wins; otherwise the leftmost accepting empty slot of the formula under
-	/// the cursor; otherwise the topmost-then-leftmost accepting empty slot of the whole
-	/// constructor; otherwise nullptr (caller falls back to root insertion / gobble-left).
+	/// accepting spot wins (the per-row ROOT spots included - they are the only way to
+	/// place a node as its own row); otherwise the leftmost accepting empty slot of the
+	/// formula under the cursor; otherwise the topmost-then-leftmost accepting empty slot
+	/// of the whole constructor; otherwise nullptr (caller falls back to root insertion /
+	/// gobble-left). The root spots never take part in those fallbacks: a drop that misses
+	/// them keeps the absorb-into-formula behavior.
 	ScriptDropSpot	*	bestDropSpotFor(ScriptNode * node, const QPointF & scenePos, ScriptNodeItem * dragged) const;
 
 	void				collectDropSpots(QList<ScriptDropSpot*> & out) const;
@@ -204,6 +212,17 @@ private:
 	void				refreshHint();
 	void				setHintText(const QString & text);
 	QString				defaultHintText() const;
+
+	///< Live rescaling: the metrics all derive from JaspTheme::uiScale(), which follows the
+	///  preferences' zoom. scheduleUiScaleRefresh() is the queued slot the preferences'
+	///  uiScaleChanged lands on (the DataSetViewBase::resetItems pattern: queued, so the
+	///  theme handlers that refresh uiScale() run first); refreshUiScaleMetrics() then
+	///  rebuilds everything that baked the old metrics - guarded on a real change, so an
+	///  unchanged scale never relayouts.
+	void				scheduleUiScaleRefresh();
+	void				refreshUiScaleMetrics();
+	void				applyChromeMetrics();
+	qreal				currentUiScale() const;
 
 	/// Accordion fold toggles (called from the palette items' click callbacks): view-local
 	/// state only - folding never touches Workspace::setShownDataSet. Both defer the rebuild
@@ -259,6 +278,11 @@ private:
 											_functionPalette;
 	std::map<ScriptNode*, ScriptNodeItem*>	_nodeItems;
 	QList<ScriptNodeItem*>					_rootItems;
+	///< The per-row "own row" drop spots (view-owned, no model node): one below each
+	///  formula row ("insert after this row"), a single default one when there are no
+	///  formulas. They only ever match a PRECISE drop hit - never the bestDropSpotFor
+	///  fallbacks - so a drop that misses them keeps the absorb-into-formula behavior.
+	QList<ScriptDropSpot*>					_rootDropSpots;
 	qreal									_columnPaletteContentWidth	= 0,
 											_functionPaletteContentWidth = 0;
 	QString									_columnSearchQuery,
@@ -281,7 +305,12 @@ private:
 	int										_nameRole	= -1,
 											_typeRole	= -1;
 	bool									_paletteRebuildScheduled = false,
-											_hintRelayoutScheduled	 = false;
+											_hintRelayoutScheduled	 = false,
+											_uiScaleRefreshScheduled = false;
+
+	// The ui scale the current layout was built with; refreshUiScaleMetrics() only rebuilds
+	// on a real change (no relayout storm). -1 = the chrome was never built.
+	qreal									_appliedUiScale = -1;
 
 	QAbstractItemModel				*		_columnsModel = nullptr;
 

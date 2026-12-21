@@ -30,6 +30,7 @@ set(HEADER_FILES
 	"base64.h"
 	"batchAnalysis.h"
 	"column.h"
+	"columnrefclassifier.h"
 	"columnutils.h"
 	"createIndexes.h"
 	"databaseconnectioninfo.h"
@@ -77,6 +78,7 @@ set(HEADER_FILES
 set(SOURCE_FILES
 	"archivereader.cpp"
 	"column.cpp"
+	"columnrefclassifier.cpp"
 	"columnutils.cpp"
 	"databaseconnectioninfo.cpp"
 	"databaseinterface.cpp"
@@ -139,7 +141,7 @@ target_include_directories(
 	${RCPP_PATH}/include
 	${Boost_INCLUDE_DIRS}
 	PRIVATE
-	SQLite::SQLite3
+	SQLite3::SQLite3
 	)
 
 target_link_libraries(
@@ -151,7 +153,7 @@ target_link_libraries(
     Qt::Sql
     Qt::Quick
     LibArchive::LibArchive
-    SQLite::SQLite3
+    SQLite3::SQLite3
 	PRIVATE
 	$<$<PLATFORM_ID:Windows>:${_LIB_R_INTERFACE_STATIC_DLL_A}>
 	$<$<NOT:$<PLATFORM_ID:Windows>>:R-Interface>

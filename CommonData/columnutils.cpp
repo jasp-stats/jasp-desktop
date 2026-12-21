@@ -24,7 +24,7 @@
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/lexical_cast/try_lexical_convert.hpp>
 #endif
-#include <codecvt>
+#include <stdexcept>
 #include <regex>
 #include <QLocale>
 #include <cmath>
@@ -513,13 +513,30 @@ std::string ColumnUtils::_convertEscapedUnicodeToUTF8(std::string hex)
 	std::istringstream iss(hex);
 
 	uint32_t bytes;
-#ifdef _WIN32
-	static std::wstring_convert<std::codecvt_utf8<unsigned int>, unsigned int> conv;
-#else
-	static std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> conv;
-#endif
 	// Read the 4 hexadecimals as bytes, and convert these bytes into UTF8.
-	if (iss >> std::hex >> bytes) hex = conv.to_bytes(char32_t(bytes));
+	if (iss >> std::hex >> bytes)
+	{
+		// std::codecvt_utf8 is deprecated (C++17) without a replacement in the standard library,
+		// so the encoding is done manually. This reproduces the previous
+		// std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> behaviour exactly: code
+		// points up to U+FFFF (the caller's regex only matches 4 hex digits) are encoded as 1-3
+		// UTF-8 bytes, and surrogate values throw std::range_error, exactly like
+		// wstring_convert::to_bytes did. (This also removes the _WIN32 codecvt_utf8<unsigned int>
+		// special case: the manual encoding is identical on every platform.)
+		const char32_t c = char32_t(bytes);
+
+		if (c >= 0xD800 && c <= 0xDFFF)
+			throw std::range_error("ColumnUtils::_convertEscapedUnicodeToUTF8: <U+" + hex + "> is a surrogate, which is not a valid unicode code point");
+		if (c <= 0x7F)
+			return std::string(1, char(c));
+		if (c <= 0x7FF)
+			return std::string{ char(0xC0 | (c >> 6)),	char(0x80 | (c        & 0x3F)) };
+		if (c <= 0xFFFF)
+			return std::string{ char(0xE0 | (c >> 12)),	char(0x80 | ((c >> 6)  & 0x3F)),	char(0x80 | (c & 0x3F)) };
+		if (c <= 0x10FFFF)
+			return std::string{ char(0xF0 | (c >> 18)),	char(0x80 | ((c >> 12) & 0x3F)),	char(0x80 | ((c >> 6) & 0x3F)),	char(0x80 | (c & 0x3F)) };
+		throw std::range_error("ColumnUtils::_convertEscapedUnicodeToUTF8: <U+" + hex + "> is above U+10FFFF"); // unreachable via the 4-hex-digit regex, kept for exactness
+	}
 
 	return hex;
 }
