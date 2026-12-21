@@ -224,7 +224,7 @@ QString DataSet::name() const
 
 QString DataSet::title() const
 {
-	return _title.empty() ? name().replace("_", " ") : tq(_title);
+	return _title.empty() ? tr("Untitled Dataset %1").arg(id()) : tq(_title);
 }
 
 
