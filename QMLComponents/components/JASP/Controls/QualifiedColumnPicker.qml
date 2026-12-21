@@ -19,6 +19,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import JASP
+import JASP.Controls as JC
 
 /*!
 	\qmltype QualifiedColumnPicker
@@ -56,16 +57,16 @@ Popup
 
 	width:				420 * jaspTheme.uiScale
 	height:				340 * jaspTheme.uiScale
-	padding:			1 * jaspTheme.uiScale
+	padding:			10 * jaspTheme.uiScale
 	modal:				false
-	closePolicy:		Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+	closePolicy:		Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
 	background: Rectangle
 	{
-		color:			jaspTheme.uiBackground
-		border.color:	jaspTheme.uiBorder
+		color:			jaspTheme.fileMenuColorBackground
+		border.color:	jaspTheme.borderColor
 		border.width:	1
-		radius:			4
+		radius:			jaspTheme.borderRadius
 	}
 
 	property var visibleCandidates:
@@ -83,6 +84,11 @@ Popup
 	}
 
 	onAboutToShow:	rebuildCandidates()
+	onOpened:
+	{
+		listView.currentIndex = 0
+		searchField.forceActiveFocus()
+	}
 	onClosed:		if(target) target.forceActiveFocus()
 
 	///Rebuild the candidate list from the workspace (fresh every open: datasets, filters and
@@ -111,35 +117,62 @@ Popup
 	///Open the picker near the target's cursor (the autocomplete position).
 	function openForInsertion()
 	{
-		rebuildCandidates()
 		searchField.text = ""
+		rebuildCandidates()
 
 		if(target && target.visible)
 		{
-			//Just above the cursor rectangle, like a normal autocomplete popup; clamped into
-			//the window so a cursor at the screen edge cannot push the popup outside.
-			const cursorGlobal = target.mapToItem(null, 0, target.cursorRectangle.y)
-			const windowWidth  = target.Window ? target.Window.width : 800
+			//Opens next to the cursor, like a normal autocomplete popup: above the cursor when
+			//there is room, below it otherwise, and clamped into the window either way. x/y are
+			//relative to the popup's parent item (the item it is declared in), not the window.
+			const referenceItem = qualifiedColumnPicker.parent
+			const cursorPoint   = referenceItem ? target.mapToItem(referenceItem, 0, target.cursorRectangle.y)
+												 : target.mapToItem(null, 0, target.cursorRectangle.y)
+			const windowWidth   = target.Window ? target.Window.width  : 800
+			const windowHeight  = target.Window ? target.Window.height : 600
+			const gap           = 4 * jaspTheme.uiScale
 
-			x = Math.max(0, Math.min(cursorGlobal.x, windowWidth - width))
-			y = Math.max(0, cursorGlobal.y - height - 4 * jaspTheme.uiScale)
+			let posY = cursorPoint.y - height - gap
+			if(posY < 0)
+				posY = cursorPoint.y + target.cursorRectangle.height + gap
+
+			x = Math.max(0, Math.min(cursorPoint.x, windowWidth - width))
+			y = Math.max(0, Math.min(posY, windowHeight - height))
 		}
 
 		open()
 		searchField.forceActiveFocus()
+		listView.currentIndex = 0
 	}
 
 	contentItem: ColumnLayout
 	{
-		spacing: 4 * jaspTheme.uiScale
+		spacing: 8 * jaspTheme.uiScale
 
-		Text
+		RowLayout
 		{
-			Layout.fillWidth:		true
-			text:					qsTr("Insert a column reference")
-			font:					jaspTheme.fontGroupTitle
-			color:					jaspTheme.textEnabled
-			elide:					Text.ElideRight
+			Layout.fillWidth:	true
+			spacing:			6 * jaspTheme.uiScale
+
+			Text
+			{
+				Layout.fillWidth:		true
+				text:					qsTr("Insert a column reference")
+				font:					jaspTheme.fontGroupTitle
+				color:					jaspTheme.textEnabled
+				elide:					Text.ElideRight
+			}
+
+			JC.MenuButton
+			{
+				objectName:		"qualifiedColumnPickerCloseButton"
+				width:			24 * jaspTheme.uiScale
+				height:			width
+				radius:			height
+				iconSource:		jaspTheme.iconPath + "close-button.png"
+				toolTip:		qsTr("Close")
+				onClicked:		qualifiedColumnPicker.close()
+			}
 		}
 
 		TextField
@@ -147,10 +180,28 @@ Popup
 			id:						searchField
 			objectName:				"qualifiedColumnPickerSearchField"
 			Layout.fillWidth:		true
-			placeholderText:		qsTr("Type to filter, Enter inserts the selected reference")
+			Layout.preferredHeight:	26 * jaspTheme.uiScale
+			placeholderText:		qsTr("Search columns…")
+			placeholderTextColor:	jaspTheme.textDisabled
 			font:					jaspTheme.font
 			color:					jaspTheme.textEnabled
+			selectionColor:			jaspTheme.itemSelectedColor
+			selectedTextColor:		jaspTheme.white
+			padding:				0
+			leftPadding:			6 * jaspTheme.uiScale
+			rightPadding:			6 * jaspTheme.uiScale
 			selectByMouse:			true
+			verticalAlignment:		TextInput.AlignVCenter
+
+			background: Rectangle
+			{
+				color:			jaspTheme.controlBackgroundColor
+				border.color:	searchField.activeFocus ? jaspTheme.focusBorderColor : jaspTheme.borderColor
+				border.width:	1
+				radius:			jaspTheme.borderRadius
+			}
+
+			onTextChanged:			listView.currentIndex = 0
 
 			function insertSelected()
 			{
@@ -169,70 +220,106 @@ Popup
 											event.accepted = true
 										}
 									}
+			Keys.onEscapePressed:	(event) => { qualifiedColumnPicker.close(); event.accepted = true }
 			Keys.onReturnPressed:	(event) => { searchField.insertSelected(); event.accepted = true }
 			Keys.onEnterPressed:	(event) => { searchField.insertSelected(); event.accepted = true }
 		}
 
-		ListView
+		//The reference list sits on a JASP control background with a border, like the
+		//variables lists and dropdown popups. Rows are themed rectangles rather than the
+		//platform ItemDelegate (whose default palette paints a black highlight with dark text).
+		Rectangle
 		{
-			id:						listView
-			objectName:				"qualifiedColumnRefsList"
-			Layout.fillWidth:		true
-			Layout.fillHeight:		true
-			clip:					true
-			model:					visibleCandidates
-			keyNavigationEnabled:	true
-			spacing:				2 * jaspTheme.uiScale
+			Layout.fillWidth:	true
+			Layout.fillHeight:	true
+			color:				jaspTheme.controlBackgroundColor
+			border.color:		jaspTheme.borderColor
+			border.width:		1
+			radius:				jaspTheme.borderRadius
+			clip:				true
 
-			//JASPScrollBar is a plain Item driven by a Flickable, not a QQuickScrollBar, so it
-			//cannot attach through ScrollBar.vertical: overlay it next to the list, like
-			//ComponentsList does.
-			JASPScrollBar
+			ListView
 			{
-				flickable:		listView
-				vertical:		true
-				z:				2
-
+				id:						listView
+				objectName:				"qualifiedColumnRefsList"
 				anchors
 				{
-					top:		parent.top
-					right:		parent.right
-					bottom:		parent.bottom
-					margins:	2 * jaspTheme.uiScale
+					fill:			parent
+					leftMargin:		3 * jaspTheme.uiScale
+					topMargin:		3 * jaspTheme.uiScale
+					bottomMargin:	3 * jaspTheme.uiScale
+					rightMargin:	3 * jaspTheme.uiScale + jaspTheme.scrollbarBoxWidthBig
 				}
-			}
+				clip:					true
+				model:					visibleCandidates
+				keyNavigationEnabled:	true
+				spacing:				1 * jaspTheme.uiScale
 
-			delegate: ItemDelegate
-			{
-				width:				listView.width
-				highlighted:		ListView.isCurrentItem
-				focus:				false
+				Keys.onReturnPressed:	(event) => { searchField.insertSelected(); event.accepted = true }
+				Keys.onEnterPressed:	(event) => { searchField.insertSelected(); event.accepted = true }
+				Keys.onEscapePressed:	(event) => { qualifiedColumnPicker.close(); event.accepted = true }
 
-				onClicked:
+				delegate: Rectangle
 				{
-					qualifiedColumnPicker.insertCandidate(modelData)
-					qualifiedColumnPicker.close()
-				}
+					id:						delegateRectangle
+					required property var	modelData
 
-				contentItem: ColumnLayout
-				{
-					spacing: 0
+					//The column name once, with its dataset/filter provenance as subtitle -
+					//the old label+code pair repeated the same column on both lines.
+					readonly property string	contextLabel:
+						modelData.dataSetTitle + (modelData.filterName === "DEFAULT_FILTER" ? "" : " · " + modelData.filterTitle)
+
+					width:					listView.width
+					height:					38 * jaspTheme.uiScale
+					radius:					jaspTheme.borderRadius
+					color:					ListView.isCurrentItem ? jaspTheme.itemSelectedColor
+											: delegateMouse.containsMouse ? jaspTheme.itemHoverColor
+											: "transparent"
 
 					Text
 					{
-						Layout.fillWidth:	true
-						text:				modelData.label
-						font:				jaspTheme.font
-						color:				jaspTheme.textEnabled
-						elide:				Text.ElideRight
+						id:				labelText
+						anchors
+						{
+							left:		parent.left
+							right:		parent.right
+							top:		parent.top
+							leftMargin:	8 * jaspTheme.uiScale
+							rightMargin:8 * jaspTheme.uiScale
+							topMargin:	5 * jaspTheme.uiScale
+						}
+						text:			delegateRectangle.modelData.columnName
+						font:			jaspTheme.font
+						color:			ListView.isCurrentItem ? jaspTheme.white : jaspTheme.textEnabled
+						elide:			Text.ElideRight
 					}
+
 					Text
 					{
-						Layout.fillWidth:	true
-						text:				modelData.code
-						font:				jaspTheme.fontCode
-						color:				jaspTheme.textDisabled
-						elide:				Text.ElideRight
+						anchors
+						{
+							left:		labelText.left
+							right:		labelText.right
+							top:		labelText.bottom
+							topMargin:	1 * jaspTheme.uiScale
+						}
+						text:			delegateRectangle.contextLabel
+						font:			jaspTheme.fontCode
+						color:			ListView.isCurrentItem ? jaspTheme.white : jaspTheme.textDisabled
+						elide:			Text.ElideRight
+					}
+
+					MouseArea
+					{
+						id:				delegateMouse
+						anchors.fill:	parent
+						hoverEnabled:	true
+						cursorShape:	Qt.PointingHandCursor
+						onClicked:
+						{
+							qualifiedColumnPicker.insertCandidate(delegateRectangle.modelData)
+							qualifiedColumnPicker.close()
+						}
 					}
 				}
 			}
@@ -244,6 +331,25 @@ Popup
 				text:				qsTr("No matching column reference")
 				font:				jaspTheme.font
 				color:				jaspTheme.textDisabled
+			}
+
+			//JASPScrollBar is a plain Item driven by a Flickable, not a QQuickScrollBar, so it
+			//cannot attach through ScrollBar.vertical: overlay it next to the list, like
+			//ComponentsList does.
+			JASPScrollBar
+			{
+				flickable:		listView
+				manualAnchor:	true
+				vertical:		true
+				z:				2
+
+				anchors
+				{
+					top:		parent.top
+					right:		parent.right
+					bottom:		parent.bottom
+					margins:	2 * jaspTheme.uiScale
+				}
 			}
 		}
 	}
