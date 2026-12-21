@@ -214,6 +214,13 @@ void JASPControl::componentComplete()
 		_mouseAreaObj = qobject_cast<QQuickItem*>(comp->createWithInitialProperties(props, qmlContext(this)));
 		if (_mouseAreaObj)
 		{
+			//The MouseArea is a top-level object created from C++, so QQmlComponent made it
+			//CppOwnership ("indestructible", see QQmlComponentPrivate::beginCreate): the QV4
+			//GC will never collect it. setParentItem only makes it a *visual* child, and
+			//QQuickItem's destructor merely unparents its childItems without deleting them,
+			//so without a QObject parent this object leaked on every control destruction
+			//(~0.9 MB per analysis form create/remove cycle, C2 leak hunt 2026-12-21).
+			_mouseAreaObj->setParent(this);
 			_mouseAreaObj->setParentItem(this);
 			QQuickItem::connect(_mouseAreaObj, SIGNAL(hoveredChanged()), this,  SLOT(_hoveredChangedSlot()) );
 		}
