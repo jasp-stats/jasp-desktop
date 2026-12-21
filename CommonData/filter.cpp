@@ -138,6 +138,15 @@ void Filter::dropColumnView()
 
 Filter::~Filter()
 {
+	//Explicitly tear down our proxy chain here (not just via QObject child ownership):
+	//if Filter was constructed on a worker thread and destroyed before the queued setParent()
+	//ran on the GUI thread, these helpers share our thread affinity but have no parent yet.
+	delete _varInfo;            _varInfo            = nullptr;
+	delete _rowFilteredVarInfo; _rowFilteredVarInfo = nullptr;
+	delete _rowFilteredData;    _rowFilteredData    = nullptr;
+	delete _sortedData;         _sortedData         = nullptr;
+	delete _labelGen;           _labelGen           = nullptr;
+
 	//The namespace view is the only thing the global decode table knows about this filter; with the
 	//block erased its tokens go raw. The rest of the members keep their pre-Phase-1
 	//lifetimes (QObject-parented where applicable).

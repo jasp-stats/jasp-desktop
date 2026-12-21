@@ -3,11 +3,28 @@
 #include "dataset.h"
 #include "qutils.h"
 #include "log.h"
+#include <QPointer>
+#include <QThread>
 
 VarInfoModelProxy::VarInfoModelProxy(FilteredData * filteredData) 
-: QAbstractTableModel(filteredData), 
+: QAbstractTableModel(nullptr), 
   _filteredData(filteredData)
 {
+	if(_filteredData)
+	{
+		QThread * target = _filteredData->thread();
+		if(thread() != target)
+			moveToThread(target);
+		if(QThread::currentThread() == target)
+			setParent(_filteredData);
+		else
+		{
+			QPointer<VarInfoModelProxy> self(this);
+			QPointer<FilteredData> parent(_filteredData);
+			QMetaObject::invokeMethod(parent, [self, parent]() { if(self && parent) self->setParent(parent); }, Qt::QueuedConnection);
+		}
+	}
+
 	connect(_filteredData,	&FilteredData::modelReset,				this, &VarInfoModelProxy::refresh		);
 	connect(_filteredData,	&FilteredData::dataChanged,				this, &VarInfoModelProxy::refresh		);
 }
