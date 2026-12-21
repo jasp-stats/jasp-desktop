@@ -156,12 +156,28 @@ void AsyncLoader::saveTask(FileEvent *event)
 
 	try
 	{
+		// A queued save can be processed after the session was torn down (quitting JASP
+		// with a save in flight, a test suite cleaning up): DataSetPackage::pkg() is then
+		// nullptr and the loader thread would segfault at isReady(). Fail the event
+		// gracefully instead - nobody is left to receive the file anyway.
+		if (DataSetPackage::pkg() == nullptr)
+			throw LoaderException("The data set was closed before the save could start.");
+
 		int	maxSleepTime	= 2000,
 			sleepTime		= 100,
 			delay			= 0;
-		
-		while (DataSetPackage::pkg()->isReady() == false)
+
+		// The package can also die WHILE we are waiting for it to become ready, so
+		// re-check for null before dereferencing it each iteration.
+		while (true)
 		{
+			DataSetPackage * pkg = DataSetPackage::pkg();
+			if (pkg == nullptr)
+				throw LoaderException("The data set was closed before the save could start.");
+
+			if (pkg->isReady())
+				break;
+
 			if (delay > maxSleepTime)
 				break;
 
@@ -193,12 +209,21 @@ void AsyncLoader::saveTask(FileEvent *event)
 
 		
 		if (event->isOnlineNode())	// Not really sure why we would need to do the invokeMethod here?
+		{
+			//The save above (exporter->saveDataSet) can take seconds: the session can be torn
+			//down during it, exactly like the guards at the top of this function defend
+			//against. Re-check instead of dereferencing a destroyed singleton.
+			DataSetPackage * pkg = DataSetPackage::pkg();
+			if (!pkg)
+				throw LoaderException("The data set was closed before the upload could start.");
+
 			QMetaObject::invokeMethod(
 						_odm, "beginUploadFile", Qt::AutoConnection,
 						Q_ARG(QString, event->path()),
 						Q_ARG(QString, "asyncloader"),
-						Q_ARG(QString, tq(DataSetPackage::pkg()->id())),
-						Q_ARG(QString, tq(DataSetPackage::pkg()->initialMD5())));
+						Q_ARG(QString, tq(pkg->id())),
+						Q_ARG(QString, tq(pkg->initialMD5())));
+		}
 		else
 			event->setComplete();
 	}
@@ -261,7 +286,7 @@ void AsyncLoader::loadPackage(QString id)
 						dotPos		= qpath.lastIndexOf('.');
 
 				if (dotPos != -1 && dotPos > slashPos)
-					extension = qpath.mid(dotPos).toStdString();
+					extension = qpath.mid(dotPos).toLower().toStdString();
 
 				dataNode = _odm->getActionDataNode(id);
 
@@ -377,8 +402,12 @@ void AsyncLoader::loadPackage(QString id)
 				Log::log() << "[AsyncLoader::loadPackage] Emitting syncCompleted for datasetId=" << _currentEvent->dataSetId() << ", success=false (exception)" << std::endl;
 				emit syncCompleted(_currentEvent->dataSetId(), false);
 			}
-			else
+			else if (!e.cancelled)
 				DataSetPackage::pkg()->deleteWorkspace(false); //Make sure we dont keep failed stuff in memory
+			else
+				//A cancelled load (dismissed csv preview or encryption question) leaves the workspace that was already there untouched;
+				//only the empty dataset DataSetLoader created for it was removed again, so let the GUI refresh its views of that.
+				emit dataSetsChanged();
 
 			if (dataNode != nullptr)
 				_odm->deleteActionDataNode(id);

@@ -29,8 +29,9 @@
 #   - The install process configure a few Batch files for performing a few tasks, e.g.,
 #     creating WIX installer. Those files need to be configured using the NATIVE directory
 #     paths. Those `cmake_paths` are doing exactly that.
-#   - CMake doesn't copy JASP Modules, `jasp*`, into the install folder, and therefore there
-#     is no need to remove the junction inside the staged folder
+#   - CMake doesn't copy JASP Modules, `jasp*`, into the install folder. The Windows staged
+#     module tree contains no links at all: module_libs entries are real directory copies and
+#     everything else loads from binary_pkgs micro-libraries
 #
 # ------------------------------------------------------------------------------
 # Notes
@@ -44,14 +45,25 @@ list(APPEND CMAKE_MESSAGE_CONTEXT Install)
 #   - On macOS, gfortran is being installed by CMake, and it's being used during the build,
 #     and here we exclude it.
 set(FILES_EXCLUDE_PATTERN
-    ".*(\\.bib|\\.Rnw|\\.cpp|\\.c|\\.pdf|\\.html|\\.f|\\.dSYM|\\.log|\\.bak|\\.deb|\\.DS_Store|\\.Rhistory|\\.pdb)$"
+    ".*(\\.bib|\\.Rnw|\\.cpp|\\.c|\\.pdf|\\.html|\\.f|\\.dSYM|\\.log|\\.bak|\\.deb|\\.DS_Store|\\.Rhistory|\\.pdb|/MD5)$"
 )
 # Header-only include/ dirs of the binary_pkgs are dead weight in installs:
 # nothing compiles against them at runtime (jaspBase sets
 # install.packages.compile.from.source = "never" and no sourceCpp is used).
 set(FOLDERS_EXCLUDE_PATTERN
- ".*(/doc|/examples|/man|/html|/demo|/i386|/bib|/gfortran|/BH|/announce|/test|/tinytest|/tests)$|binary_pkgs/[^/]*/include$"
+ ".*(/doc|/examples|/man|/html|/demo|/i386|/bib|/gfortran|/BH|/announce|/test|/tinytest|/tests)$|binary_pkgs/[^/]*/include$|binary_pkgs/[^/]*/[^/]*/include$|module_libs/[^/]*/include$|module_libs/[^/]*/[^/]*/include$|binary_pkgs/[^/]*/[^/]*/help$|module_libs/[^/]*/[^/]*/help$"
 )
+
+# The module install rules drop every `examples` folder (FOLDERS_EXCLUDE_PATTERN): this puts back those of
+# the JASP module packages (their inst/examples, used by their DataLibrary.qml). Call it right after the
+# module install rule, so it runs after it and before any cleaning or signing of the install tree.
+function(jasp_install_module_examples)
+  install(CODE "
+    set(JASP_MODULES_SOURCE_DIR \"${MODULES_BINARY_PATH}\")
+    set(JASP_MODULES_INSTALL_DIR \"${JASP_INSTALL_MODULEDIR}\")
+    include(\"${CMAKE_SOURCE_DIR}/Tools/CMake/InstallModuleExamples.cmake\")
+  ")
+endfunction()
 
 # See here, http://cmake.org/cmake/help/v3.22/variable/CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT.html
 # I'm still experimenting with the install sequence, I would like to have a
@@ -183,6 +195,7 @@ if(APPLE)
     DESTINATION ${JASP_INSTALL_MODULEDIR}
     REGEX ${FILES_EXCLUDE_PATTERN} EXCLUDE
     REGEX ${FOLDERS_EXCLUDE_PATTERN} EXCLUDE)
+  jasp_install_module_examples()
 
   install(
     FILES ${MODULES_BINARY_PATH}/modules-settings.json
@@ -237,6 +250,7 @@ if(LINUX)
     DESTINATION ${JASP_INSTALL_MODULEDIR}
     REGEX ${FILES_EXCLUDE_PATTERN} EXCLUDE
     REGEX ${FOLDERS_EXCLUDE_PATTERN} EXCLUDE)
+  jasp_install_module_examples()
 
   install(
     FILES ${MODULES_BINARY_PATH}/modules-settings.json
@@ -314,7 +328,7 @@ if(WIN32)
   # include(InstallRequiredSystemLibraries)
   # install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION .)
 
-  install(TARGETS JASP JASPEngine ContainerFilePermissionChecker JunctionTool RUNTIME DESTINATION .)
+  install(TARGETS JASP JASPEngine ContainerFilePermissionChecker RUNTIME DESTINATION .)
 
   set(JASP_QML_FILES "${CMAKE_SOURCE_DIR}/Desktop")
   if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -363,6 +377,11 @@ if(WIN32)
     R_BIN_PATH
     NORMALIZE
     R_BIN_PATH_NATIVE)
+
+  #Guard rails for the zip pack: fail the `zip` target when the shipped tree explodes
+  #(e.g. junctions dereferenced into real copies while packing, jasp-issues #4586).
+  set(ZIP_MAX_ENTRIES 100000 CACHE STRING "Max number of entries allowed in the packed JASP zip")
+  set(ZIP_MAX_SIZE_GB 4 CACHE STRING "Max size in GB allowed for the packed JASP zip")
 
   configure_file(${CMAKE_SOURCE_DIR}/Tools/windows/zip/ZIP.cmd.in
                  ${CMAKE_BINARY_DIR}/ZIP.cmd @ONLY)
@@ -413,11 +432,15 @@ if(WIN32)
 
 
   #modules
+  #module_libs ships real directory copies on Windows now (module package + JASP-module deps for
+  #positional QML imports, written by jaspModuleBundleManager at build time); the engine reads the
+  #install tree directly and nothing recreates entries in appData anymore (jasp-issues #4586).
   install(
-  DIRECTORY ${MODULES_BINARY_PATH}/binary_pkgs ${MODULES_BINARY_PATH}/manifests ${MODULES_BINARY_PATH}/Tools
+  DIRECTORY ${MODULES_BINARY_PATH}/binary_pkgs ${MODULES_BINARY_PATH}/manifests ${MODULES_BINARY_PATH}/module_libs ${MODULES_BINARY_PATH}/Tools
   DESTINATION ${JASP_INSTALL_MODULEDIR}
   REGEX ${FILES_EXCLUDE_PATTERN} EXCLUDE
   REGEX ${FOLDERS_EXCLUDE_PATTERN} EXCLUDE)
+  jasp_install_module_examples()
 
   install(
   FILES ${MODULES_BINARY_PATH}/modules-settings.json

@@ -1,5 +1,4 @@
 #include "preferencesmodel.h"
-#include "utilities/secretstore.h"
 #include "qutils.h"
 #include "utilities/settings.h"
 #include "utilities/messageforwarder.h"
@@ -38,6 +37,8 @@ PreferencesModel::PreferencesModel(QObject *parent) :
 	connect(this,					&PreferencesModel::developerModeChanged,		this, [&](){ this->setEngineSandbox(!this->developerMode()); } );
 	
 	connect(LanguageModel::lang(),	&LanguageModel::currentLanguageChanged,			this, &PreferencesModel::languageCodeChanged			);
+	connect(LanguageModel::lang(),	&LanguageModel::currencyChanged,				this, &PreferencesModel::currencyChanged				);
+	connect(LanguageModel::lang(),	&LanguageModel::currencyOverrideChanged,		this, &PreferencesModel::currencyOverrideChanged		);
 	
 	_loadDatabaseFont();
 	
@@ -61,6 +62,11 @@ AIPersonaModel* PreferencesModel::aiPersonaModel() const { return _aiPersonaMode
 
 AIConfigModel* PreferencesModel::aiConfigModel() const { return AIConfigModel::config(); }
 
+bool PreferencesModel::settingIsForced(const QString& settingName) const
+{
+	return Settings::isForced(settingName);
+}
+
 void PreferencesModel::browseSpreadsheetEditor()
 {
 	
@@ -81,25 +87,6 @@ void PreferencesModel::browseSpreadsheetEditor()
 		setCustomEditor(filename);
 	
 }
-
-void PreferencesModel::browseDeveloperFolder()
-{
-	QString defaultfolder = developerFolder();
-	if (defaultfolder.isEmpty())
-	{
-#ifdef _WIN32
-		defaultfolder = "c:\\";
-#else
-		defaultfolder = "~";
-#endif
-	}
-	
-	QString folder = MessageForwarder::browseOpenFolder(tr("Select a folder..."), defaultfolder);
-	
-	if (!folder.isEmpty())
-		setDeveloperFolder(folder);	
-}
-
 
 void PreferencesModel::browseDeveloperLibPathFolder()
 {
@@ -170,7 +157,6 @@ GET_PREF_FUNC_BOOL(	normalizedNotation,				Settings::NORMALIZED_NOTATION						)
 GET_PREF_FUNC_FLT(	ribbonBarHeightScale,			Settings::RIBBON_BAR_HEIGHT_SCALE					)
 GET_PREF_FUNC_BOOL(	useDefaultEditor,				Settings::USE_DEFAULT_SPREADSHEET_EDITOR			)
 GET_PREF_FUNC_STR(	customEditor,					Settings::SPREADSHEET_EDITOR_NAME					)
-GET_PREF_FUNC_STR(	developerFolder,				Settings::DEVELOPER_FOLDER							)
 GET_PREF_FUNC_BOOL(	useDefaultPPI,					Settings::PPI_USE_DEFAULT							)
 GET_PREF_FUNC_INT(	customPPI,						Settings::PPI_CUSTOM_VALUE							)
 GET_PREF_FUNC_WHT(	whiteBackground,				Settings::IMAGE_BACKGROUND							)
@@ -194,6 +180,7 @@ GET_PREF_FUNC_INT(	maxEnginesAdmin,				Settings::MAX_ENGINE_COUNT_ADMIN         
 GET_PREF_FUNC_BOOL( windowsNoBomNative,				Settings::WINDOWS_NO_BOM_NATIVE						)
 GET_PREF_FUNC_INT(	windowsChosenCodePage,			Settings::WINDOWS_CHOSEN_CODEPAGE                   )
 GET_PREF_FUNC_BOOL( dbShowWarning,					Settings::DB_SHOW_WARNING							)
+GET_PREF_FUNC_BOOL( askRecoveryFiles,				Settings::ASK_RECOVERY_FILES						)
 GET_PREF_FUNC_STR(  dataLabelNA,					Settings::DATA_LABEL_NA								)
 GET_PREF_FUNC_BOOL( guiQtTextRender,				Settings::GUI_USE_QT_TEXTRENDER						)
 GET_PREF_FUNC_BOOL( reportingMode,					Settings::REPORT_SHOW								)
@@ -204,10 +191,10 @@ GET_PREF_FUNC_BOOL( ALTNavModeActive,				Settings::ALTNAVMODE_ACTIVE							)
 GET_PREF_FUNC_BOOL( orderByValueByDefault,			Settings::ORDER_BY_VALUE_BY_DEFAULT					)
 GET_PREF_FUNC_BOOL( checkUpdatesAskUser,			Settings::CHECK_UPDATES_ASK_USER					)
 GET_PREF_FUNC_BOOL( checkUpdates,					Settings::CHECK_UPDATES								)
+GET_PREF_FUNC_BOOL( moduleStoreEnabled,				Settings::MODULE_STORE_ENABLED						)
 GET_PREF_FUNC_INT(	maxScaleLevels,					Settings::MAX_SCALE_LEVELS							)
 GET_PREF_FUNC_BOOL(	pdfLandscape,					Settings::PDF_LANDSCAPE								)
 GET_PREF_FUNC_INT(	pdfPageSize,					Settings::PDF_PAGESIZE								)
-GET_PREF_FUNC_BOOL( directLibpathEnabled,			Settings::DIRECT_LIBPATH_ENABLED					)
 GET_PREF_FUNC_STR(	directLibpathFolder,			Settings::DIRECT_LIBPATH_FOLDER						)
 GET_PREF_FUNC_STR(	directDevModName,				Settings::DIRECT_DEVMOD_NAME						)
 GET_PREF_FUNC_STR(	localConfigurationPATH,			Settings::LOCAL_CONFIGURATION_PATH              	)
@@ -225,7 +212,9 @@ GET_PREF_FUNC_BOOL(	aiAnnotationUseCustom,			Settings::AI_ANNOTATION_USE_CUSTOM	
 GET_PREF_FUNC_STR(	aiAnnotationPrompt,				Settings::AI_ANNOTATION_PROMPT						)
 GET_PREF_FUNC_STR(	aiUserAvatar,					Settings::AI_USER_AVATAR							)
 GET_PREF_FUNC_BOOL(	aiEnabled,						Settings::AI_ENABLED								)
+GET_PREF_FUNC_BOOL(	rpcServerAllowBrowsers,			Settings::RPC_SERVER_ALLOW_BROWSERS					)
 GET_PREF_FUNC_BOOL(	syncDroppedDatafile,			Settings::SYNC_DROPPED_DATAFILE						)
+GET_PREF_FUNC_BOOL(	autostatReportEnabled,			Settings::AUTOSTAT_REPORT_ENABLED					)
 GET_PREF_FUNC_BOOL(	onboardingCompleted,			Settings::ONBOARDING_COMPLETED						)
 GET_PREF_FUNC_INT(	onboardingStep,					Settings::ONBOARDING_STEP							)
 
@@ -251,16 +240,35 @@ int PreferencesModel::rpcServerPort() const
 
 bool PreferencesModel::engineSandbox() const
 {
-#ifdef _WIN32
 	return Settings::value(Settings::ENGINE_SANDBOX).toBool();
-#else
-	return false;
-#endif
 }
 
 QString PreferencesModel::engineSandboxDir() const
 {
 	return Settings::value(Settings::ENGINE_SANDBOX_DIR).toString();
+}
+
+QString PreferencesModel::sandboxStatusSummary() const
+{
+	if (_sandboxState == QStringLiteral("active"))
+		return tr("Sandbox status: Active (%1)").arg(_sandboxBackend);
+	if (_sandboxState == QStringLiteral("degraded"))
+	{
+		return _sandboxReason.isEmpty()
+			? tr("Sandbox status: Degraded (%1)").arg(_sandboxBackend)
+			: tr("Sandbox status: Degraded (%1) — %2").arg(_sandboxBackend, _sandboxReason);
+	}
+	return tr("Sandbox status: Disabled");
+}
+
+void PreferencesModel::setSandboxStatus(const QString & state, const QString & backend, const QString & reason)
+{
+	if (_sandboxState == state && _sandboxBackend == backend && _sandboxReason == reason)
+		return;
+	_sandboxState   = state;
+	_sandboxBackend = backend;
+	_sandboxReason  = reason;
+	emit sandboxStatusChanged();
 }
 
 
@@ -328,6 +336,21 @@ const QLocale & PreferencesModel::localeQt() const
 	return LanguageModel::lang()->currentLocale();
 }
 
+QString PreferencesModel::currencyCode() const
+{
+	return LanguageModel::lang()->currencyCode();
+}
+
+QString PreferencesModel::currencySymbol() const
+{
+	return LanguageModel::lang()->currencySymbol();
+}
+
+bool PreferencesModel::currencyOverride() const
+{
+	return LanguageModel::lang()->currencyOverride();
+}
+
 QString PreferencesModel::githubPatResolved() const
 {
 	if(githubPatUseDefault())
@@ -348,9 +371,9 @@ void PreferencesModel::setFixedDecimals(bool newFixedDecimals)
 {
 	if (fixedDecimals() == newFixedDecimals)
 		return;
-	
-	Settings::setValue(Settings::FIXED_DECIMALS, newFixedDecimals);
-	
+
+	if(!Settings::setValue(Settings::FIXED_DECIMALS, newFixedDecimals)) return;
+
 	emit fixedDecimalsChanged(newFixedDecimals);
 	emit fixedDecimalsChangedString(fixedDecimalsForJS());
 }
@@ -359,9 +382,9 @@ void PreferencesModel::setNumDecimals(int newNumDecimals)
 {
 	if (numDecimals() == newNumDecimals)
 		return;
-	
-	Settings::setValue(Settings::NUM_DECIMALS, newNumDecimals);
-	
+
+	if(!Settings::setValue(Settings::NUM_DECIMALS, newNumDecimals)) return;
+
 	emit numDecimalsChanged(newNumDecimals);
 	
 	if(fixedDecimals())
@@ -390,24 +413,24 @@ void PreferencesModel::onDefaultPPIChanged(int)
 #define SET_PREF_FUNCTION(TYPE, FUNC_NAME, GET_FUNC, NOTIFY, SETTING)	\
 void PreferencesModel::FUNC_NAME(TYPE newVal)							\
 {																		\
-		if(GET_FUNC() == newVal) return;									\
-		Settings::setValue(SETTING, newVal);								\
-		emit NOTIFY(newVal);												\
+	if(GET_FUNC() == newVal) return;									\
+	if(!Settings::setValue(SETTING, newVal)) return;			\
+	emit NOTIFY(newVal);												\
 }
 
 #define SET_PREF_FUNCTION_EMIT_NO_ARG(TYPE, FUNC_NAME, GET_FUNC, NOTIFY, SETTING)	\
 void PreferencesModel::FUNC_NAME(TYPE newVal)							\
 {																		\
-		if(GET_FUNC() == newVal) return;									\
-		Settings::setValue(SETTING, newVal);								\
-		emit NOTIFY();														\
+	if(GET_FUNC() == newVal) return;									\
+	if(!Settings::setValue(SETTING, newVal)) return;			\
+	emit NOTIFY();														\
 }
 
 void PreferencesModel::setCurrentThemeName(QString _currentThemeName)
 {
 	if (currentThemeName() == _currentThemeName) return;
-	
-	Settings::setValue(Settings::THEME_NAME, _currentThemeName);
+
+	if(!Settings::setValue(Settings::THEME_NAME, _currentThemeName)) return;
 	JaspTheme::setCurrentThemeFromName(_currentThemeName);
 	
 	emit currentThemeNameChanged(_currentThemeName);
@@ -419,7 +442,6 @@ SET_PREF_FUNCTION(				bool,		setUseDefaultEditor,		useDefaultEditor,			useDefaul
 SET_PREF_FUNCTION(				QString,	setCustomEditor,			customEditor,				customEditorChanged,			Settings::SPREADSHEET_EDITOR_NAME					)
 SET_PREF_FUNCTION(				bool,		setUseDefaultPPI,			useDefaultPPI,				useDefaultPPIChanged,			Settings::PPI_USE_DEFAULT							)
 SET_PREF_FUNCTION(				bool,		setDeveloperMode,			developerMode,				developerModeChanged,			Settings::DEVELOPER_MODE							)
-SET_PREF_FUNCTION(				QString,	setDeveloperFolder,			developerFolder,			developerFolderChanged,			Settings::DEVELOPER_FOLDER							)
 SET_PREF_FUNCTION(				int,		setCustomPPI,				customPPI,					customPPIChanged,				Settings::PPI_CUSTOM_VALUE							)
 SET_PREF_FUNCTION(				float,		setRibbonBarHeightScale,	ribbonBarHeightScale,		ribbonBarHeightScaleChanged,	Settings::RIBBON_BAR_HEIGHT_SCALE					)
 SET_PREF_FUNCTION(				bool,		setLogToFile,				logToFile,					logToFileChanged,				Settings::LOG_TO_FILE								)
@@ -440,6 +462,7 @@ SET_PREF_FUNCTION(				int,		setMaxEngines,				maxEngines,					maxEnginesChanged,
 SET_PREF_FUNCTION(				bool,		setWindowsNoBomNative,		windowsNoBomNative,			windowsNoBomNativeChanged,		Settings::WINDOWS_NO_BOM_NATIVE						)
 SET_PREF_FUNCTION(				int,		setWindowsChosenCodePage,	windowsChosenCodePage,		windowsChosenCodePageChanged,	Settings::WINDOWS_CHOSEN_CODEPAGE					)
 SET_PREF_FUNCTION(				bool,		setDbShowWarning,			dbShowWarning,				dbShowWarningChanged,			Settings::DB_SHOW_WARNING							)
+SET_PREF_FUNCTION(				bool,		setAskRecoveryFiles,		askRecoveryFiles,			askRecoveryFilesChanged,		Settings::ASK_RECOVERY_FILES						)
 SET_PREF_FUNCTION(				QString,	setDataLabelNA,				dataLabelNA,				dataLabelNAChanged,				Settings::DATA_LABEL_NA								)
 SET_PREF_FUNCTION(				bool,		setGuiQtTextRender,			guiQtTextRender,			guiQtTextRenderChanged,			Settings::GUI_USE_QT_TEXTRENDER						)
 SET_PREF_FUNCTION(				bool,		setReportingMode,			reportingMode,				reportingModeChanged,			Settings::REPORT_SHOW								)
@@ -450,10 +473,10 @@ SET_PREF_FUNCTION(				bool,		setALTNavModeActive,		ALTNavModeActive,			ALTNavMod
 SET_PREF_FUNCTION(				bool,		setOrderByValueByDefault,	orderByValueByDefault,		orderByValueByDefaultChanged,	Settings::ORDER_BY_VALUE_BY_DEFAULT					)
 SET_PREF_FUNCTION(				bool,		setCheckUpdatesAskUser,		checkUpdatesAskUser,		checkUpdatesAskUserChanged,		Settings::CHECK_UPDATES_ASK_USER					)
 SET_PREF_FUNCTION(				bool,		setCheckUpdates,			checkUpdates,				checkUpdatesChanged,			Settings::CHECK_UPDATES								)
+SET_PREF_FUNCTION(				bool,		setModuleStoreEnabled,		moduleStoreEnabled,			moduleStoreEnabledChanged,	Settings::MODULE_STORE_ENABLED					)
 SET_PREF_FUNCTION(				int,		setMaxScaleLevels,			maxScaleLevels,				maxScaleLevelsChanged,			Settings::MAX_SCALE_LEVELS							)
 SET_PREF_FUNCTION(				bool,		setPdfLandscape,			pdfLandscape,				pdfLandscapeChanged,			Settings::PDF_LANDSCAPE								)
 SET_PREF_FUNCTION(				int,		setPdfPageSize,				pdfPageSize,				pdfPageSizeChanged,				Settings::PDF_PAGESIZE								)
-SET_PREF_FUNCTION(				bool,		setDirectLibpathEnabled,	directLibpathEnabled,		directLibpathEnabledChanged,	Settings::DIRECT_LIBPATH_ENABLED					)
 SET_PREF_FUNCTION(				QString,	setDirectDevModName,		directDevModName,			directDevModNameChanged,		Settings::DIRECT_DEVMOD_NAME						)
 SET_PREF_FUNCTION(				QString,	setLocalConfigurationPATH,	localConfigurationPATH,		localConfigurationPATHChanged,	Settings::LOCAL_CONFIGURATION_PATH					)
 SET_PREF_FUNCTION(				bool,   	setRemoteConfiguration, 	remoteConfiguration,		remoteConfigurationChanged,     Settings::REMOTE_CONFIGURATION  					)
@@ -473,6 +496,8 @@ SET_PREF_FUNCTION(				bool,		setAiEnabled,				aiEnabled,					aiEnabledChanged,		
 SET_PREF_FUNCTION(				bool,		setRpcServerEnabled,		rpcServerEnabled,			rpcServerEnabledChanged,		Settings::RPC_SERVER_ENABLED						)
 SET_PREF_FUNCTION(				QString,	setRpcServerIp,				rpcServerIp,				rpcServerIpChanged,				Settings::RPC_SERVER_IP								)
 SET_PREF_FUNCTION(				int,		setRpcServerPort,			rpcServerPort,				rpcServerPortChanged,			Settings::RPC_SERVER_PORT							)
+SET_PREF_FUNCTION(				bool,		setRpcServerAllowBrowsers,	rpcServerAllowBrowsers,		rpcServerAllowBrowsersChanged,	Settings::RPC_SERVER_ALLOW_BROWSERS					)
+SET_PREF_FUNCTION(				bool,		setAutostatReportEnabled,	autostatReportEnabled,		autostatReportEnabledChanged,	Settings::AUTOSTAT_REPORT_ENABLED					)
 SET_PREF_FUNCTION(				bool,		setSyncDroppedDatafile,		syncDroppedDatafile,		syncDroppedDatafileChanged,		Settings::SYNC_DROPPED_DATAFILE						)
 SET_PREF_FUNCTION(	      bool,	setOnboardingCompleted,	onboardingCompleted,	onboardingCompletedChanged,	Settings::ONBOARDING_COMPLETED	)
 SET_PREF_FUNCTION(	      int,	setOnboardingStep,			onboardingStep,			onboardingStepChanged,			Settings::ONBOARDING_STEP		)
@@ -487,6 +512,7 @@ void PreferencesModel::resetAiDefaults()
 	setAiAnnotationPrompt(	Settings::defaultValue(Settings::AI_ANNOTATION_PROMPT).toString());
 	setAiUserAvatar(	Settings::defaultValue(Settings::AI_USER_AVATAR).toString());
 	setRpcServerEnabled(Settings::defaultValue(Settings::RPC_SERVER_ENABLED).toBool());
+	setRpcServerAllowBrowsers(Settings::defaultValue(Settings::RPC_SERVER_ALLOW_BROWSERS).toBool());
 	setAiEnabled(		Settings::defaultValue(Settings::AI_ENABLED).toBool());
 }
 
@@ -494,9 +520,9 @@ void PreferencesModel::setGithubPatCustom(QString newPat)
 {
 	if (githubPatCustom() == newPat)
 		return;
-	
-	Settings::setValue(Settings::GITHUB_PAT_CUSTOM, encrypt(newPat));
-	
+
+	if(!Settings::setValue(Settings::GITHUB_PAT_CUSTOM, encrypt(newPat))) return;
+
 	emit githubPatCustomChanged();
 }
 
@@ -523,8 +549,8 @@ void PreferencesModel::setUiScale(double newUiScale)
 	
 	if (std::abs(uiScale() - newUiScale) < 0.001)
 		return;
-	
-	Settings::setValue(Settings::UI_SCALE, newUiScale);
+
+	if(!Settings::setValue(Settings::UI_SCALE, newUiScale)) return;
 	_uiScale = newUiScale;
 	
 	emit uiScaleChanged();
@@ -534,8 +560,8 @@ void PreferencesModel::setModulesRemembered(QStringList newModulesRemembered)
 {
 	if (modulesRemembered() == newModulesRemembered)
 		return;
-	
-	Settings::setValue(Settings::MODULES_REMEMBERED, newModulesRemembered.join('|'));
+
+	if(!Settings::setValue(Settings::MODULES_REMEMBERED, newModulesRemembered.join('|'))) return;
 	emit modulesRememberedChanged();
 }
 
@@ -543,8 +569,8 @@ void PreferencesModel::setSafeGraphics(bool newSafeGraphics)
 {
 	if (safeGraphics() == newSafeGraphics)
 		return;
-	
-	Settings::setValue(Settings::SAFE_GRAPHICS_MODE, newSafeGraphics);
+
+	if(!Settings::setValue(Settings::SAFE_GRAPHICS_MODE, newSafeGraphics)) return;
 	emit modulesRememberChanged(newSafeGraphics);
 	
 	MessageForwarder::showWarning(tr("Safe Graphics mode changed"), tr("You've changed the Safe Graphics mode of JASP, for this option to take effect you need to restart JASP"));
@@ -598,8 +624,8 @@ void PreferencesModel::setThresholdScale(int newThresholdScale)
 {
 	if (thresholdScale() == newThresholdScale)
 		return;
-	
-	Settings::setValue(Settings::THRESHOLD_SCALE, newThresholdScale);
+
+	if(!Settings::setValue(Settings::THRESHOLD_SCALE, newThresholdScale)) return;
 	emit thresholdScaleChanged(newThresholdScale);
 	
 }
@@ -711,7 +737,7 @@ void PreferencesModel::_setEmptyValues(const QStringList& values)
 {
 	if (values != emptyValues())
 	{
-		Settings::setValue(Settings::EMPTY_VALUES_LIST, values.join("|"));
+		if(!Settings::setValue(Settings::EMPTY_VALUES_LIST, values.join("|"))) return;
 		emit emptyValuesChanged();
 	}
 }
@@ -731,18 +757,16 @@ void PreferencesModel::setDirectLibpathFolder(QString libpath)
 {
 	if (libpath != "")
 	{
-		Settings::setValue(Settings::DIRECT_LIBPATH_FOLDER, libpath);
+		if(!Settings::setValue(Settings::DIRECT_LIBPATH_FOLDER, libpath)) return;
 		emit directLibpathFolderChanged();
 	}
 }
 
 void PreferencesModel::setEngineSandbox(bool engineSandbox) {
 	if(engineSandbox != PreferencesModel::engineSandbox()) {
-		Settings::setValue(Settings::ENGINE_SANDBOX, engineSandbox);
+		if(!Settings::setValue(Settings::ENGINE_SANDBOX, engineSandbox)) return;
 
-#ifdef _WIN32
 		MessageForwarder::showWarning(tr("Engine Sandbox setting changed"), tr("The Engine Sandbox setting has been changed, this will only take full effect after JASP is restarted."));
-#endif
 		emit engineSandboxChanged(engineSandbox);
 	}
 }
@@ -755,8 +779,6 @@ void PreferencesModel::setEngineSandboxDir(QString dir)
 	Settings::setValue(Settings::ENGINE_SANDBOX_DIR, dir);
 	AppDirs::setSandboxDirOverride(dir); //Apply it right away so that for example newly started engines and file-dialogs use the new location, a restart is needed for the rest.
 
-#ifdef _WIN32
 	MessageForwarder::showWarning(tr("Engine Sandbox directory changed"), tr("The directory used by the Engine Sandbox has been changed, this will only take full effect after JASP is restarted."));
-#endif
 	emit engineSandboxDirChanged(dir);
 }

@@ -15,6 +15,33 @@ JASPWidgets.md_textView = JASPWidgets.objectView.extend({
 
   events: {
     dblclick: "_startEdit",
+    keydown: "_a11yKeydown",
+  },
+
+  // Accessibility: markdown blocks were editable via dblclick only, so
+  // keyboard users could never edit them. Make the block a button-like
+  // activator (Enter/Space starts editing, Escape cancels).
+  _a11yKeydown: function (ev) {
+    if (this.editing) return;
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      this._startEdit(ev);
+    }
+  },
+
+  _a11yRefreshLabel: function () {
+    var raw = this.model.get("content") || "";
+    var preview = raw.replace(/\s+/g, " ").trim();
+    if (preview.length > 120) preview = preview.slice(0, 119) + "…";
+    this.$el
+      .attr("tabindex", 0)
+      .attr("role", "button")
+      .attr(
+        "aria-label",
+        (preview
+          ? "Markdown text: " + preview + ". "
+          : "Empty markdown text. ") + "Press Enter to edit."
+      );
   },
 
   _startEdit: function (e) {
@@ -26,14 +53,15 @@ JASPWidgets.md_textView = JASPWidgets.objectView.extend({
 
     // Build editing surface — textarea styled like Quill's Snow theme
     var wrapper = document.createElement("div");
-    wrapper.style.cssText = "border:1px solid #ccc; border-radius:3px;";
+    wrapper.style.cssText =
+      "border:1px solid #ccc; border-radius:3px; width:min(70em, calc(100vw - 8em)); max-width:100%;";
 
     var toolbar = document.createElement("div");
     toolbar.style.cssText =
       "padding:4px 8px; background:#f5f6f6; border-bottom:1px solid #ccc; " +
       "font-size:11px; color:#888; font-family:sans-serif;";
     toolbar.textContent =
-      "Markdown \u2022 click away or Ctrl+Enter to save \u2022 Esc to cancel";
+      i18n("Markdown \u2022 click away or Ctrl+Enter to save \u2022 Esc to cancel");
 
     var textarea = document.createElement("textarea");
     textarea.className = "jasp-md-text-editor";
@@ -47,6 +75,7 @@ JASPWidgets.md_textView = JASPWidgets.objectView.extend({
     wrapper.appendChild(textarea);
     this.$el.empty().append(wrapper);
     textarea.focus();
+    textarea.setAttribute("aria-label", "Markdown text editor");
 
     var save = function () {
       if (!self.editing) return;
@@ -62,6 +91,7 @@ JASPWidgets.md_textView = JASPWidgets.objectView.extend({
       if (ev.key === "Escape") {
         self.editing = false;
         self.render();
+        self.$el.focus();
       }
       if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
         ev.preventDefault();
@@ -82,6 +112,19 @@ JASPWidgets.md_textView = JASPWidgets.objectView.extend({
     if (typeof enhanceMarkdownTables === "function") {
       enhanceMarkdownTables(this.$el[0]);
     }
+
+    // fix:https://github.com/jasp-stats/INTERNAL-jasp/issues/3294
+    if (typeof MathJax !== "undefined" && MathJax.typesetPromise) {
+      var el = this.el;
+      MathJax.typesetClear([el]);
+      setTimeout(function () {
+          MathJax.typesetPromise([el]).catch(function (err) {
+              console.warn("MathJax typeset notice:", err);
+          });
+      }, 0);
+    }
+
+    this._a11yRefreshLabel();
 
     return this;
   },

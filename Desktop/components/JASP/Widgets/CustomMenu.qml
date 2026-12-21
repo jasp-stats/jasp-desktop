@@ -26,7 +26,10 @@ FocusScope
 	id							: menu
 	width						: menuRectangle.width
 	height						: menuRectangle.height
-	visible						: showMe && (activeFocus || (hasSubMenus && customSubMenu.activeFocus))
+	visible						: showMe
+	Accessible.role				: Accessible.PopupMenu
+	Accessible.name				: menuTitle
+	Accessible.ignored			: !showMe
 	x							: Math.min(sourcePos.x + realOffsetX, sceneWidth - (width  + 2) ) // Move the custom menu to the right if there is not enough space
 	y							: sourcePos.y + realOffsetY
 	property var	props		: undefined
@@ -44,10 +47,24 @@ FocusScope
 	property bool	menuMinIsMin: false // If set to true, this prevents the CustomMenu from going out of the scene by having a negative offset
 	property point	scrollOri	: "0,0" //Just for other qmls to use as a general storage of the origin of their scrolling
 	property bool	isSubMenu	: false
+	property string menuTitle	: "Analysis menu"
 
 	property int	currentIndex: -1
 
+	property bool _hadFocus: false
+
 	onSourceItemChanged: { menu.currentIndex = -1; }
+
+	onActiveFocusChanged:
+	{
+		if (activeFocus)
+			_hadFocus = true
+		else if (_hadFocus && showMe && !isSubMenu)
+		{
+			_hadFocus = false
+			closeMenu()
+		}
+	}
 
 	Connections
 	{
@@ -88,7 +105,12 @@ FocusScope
 		case Qt.Key_Return:
 		case Qt.Key_Space:
 			if (currentIndex > -1)
-				callMenuAction(currentIndex)
+			{
+				//Keyboard activation must respect the itemEnabled guard just like the mouse path does.
+				var currentItem = repeater.itemAt(currentIndex)
+				if (currentItem && currentItem.item && currentItem.item.itemEnabled)
+					callMenuAction(currentIndex)
+			}
 			break;
 		case Qt.Key_Escape:
 			menu.currentIndex = -1;
@@ -103,6 +125,7 @@ FocusScope
 	{
 		hasIcons	= (menu.props === undefined || "undefined" === typeof(menu.props["hasIcons"]))		? true	: menu.props["hasIcons"]
 		hasSubMenus = (menu.props === undefined || "undefined" === typeof(menu.props["hasSubMenus"]))	? false : menu.props["hasSubMenus"]
+		menuTitle	= (menu.props === undefined || "undefined" === typeof(menu.props["menuTitle"]))		? "Analysis menu" : menu.props["menuTitle"]
 
 		if (menu.props === undefined || menu.props["model"] !== resultMenuModel)
 			resultsJsInterface.runJavaScript("window.setSelection(false);")
@@ -131,12 +154,20 @@ FocusScope
 		menu.menuOffset.x	= x_offset !== 0 ? x_offset : (menu.isSubMenu ? Qt.binding(function() { return item.width; }) : 0)
 		menu.menuOffset.y	= y_offset !== 0 ? y_offset : (menu.isSubMenu ? 0 : Qt.binding(function() { return item.height; }))
 		menu.menuScroll		= "0,0";
-		menu.showMe			= true;
 		menu.sceneWidth		= Qt.binding(function() { return mainWindowRoot.width })
 		menu.sceneHeight	= Qt.binding(function() { return mainWindowRoot.height })
 
-		menu.forceActiveFocus();
-		navigate(1)
+		// Defer the visibility flip: when the request arrives through the
+		// macOS accessibility bridge (AXPress), instantiating the menu
+		// delegates synchronously inside the AX callback wedges Qt's entire
+		// AX connection (kAXErrorNotImplemented forever). One event-loop hop
+		// takes this out of the AX callback's call stack.
+		Qt.callLater(function()
+		{
+			menu.showMe			= true;
+			menu.forceActiveFocus();
+			navigate(1)
+		})
 	}
 
 	function hide()
@@ -154,7 +185,23 @@ FocusScope
 	function navigate(direction)
 	{
 		if (menu.props["navigateFunc"] === undefined || typeof(menu.props["navigateFunc"]) === "undefined")
-			menu.currentIndex = mod(menu.currentIndex + direction, repeater.count)
+		{
+			//Without a custom navigateFunc, skip disabled entries so keyboard navigation
+			//stays consistent with the menus that provide their own navigateFunc.
+			var step	= direction > 0 ? 1 : -1
+			var idx		= currentIndex
+			for (var i = 0; i < repeater.count; ++i)
+			{
+				idx = mod(idx + step, repeater.count)
+				var navItem = repeater.itemAt(idx)
+				if (!navItem || !navItem.item || navItem.item.itemEnabled !== false)
+				{
+					menu.currentIndex = idx
+					return
+				}
+			}
+			menu.currentIndex = mod(currentIndex + step, repeater.count) //Everything disabled: fall back to the plain step
+		}
 		else
 			menu.currentIndex = menu.props["navigateFunc"](currentIndex, direction);
 	}
@@ -179,9 +226,9 @@ FocusScope
 
 	function callMenuAction(index)
 	{
+		menu.props['functionCall'](index)
 		if (menu.sourceItem !== null)
 			menu.sourceItem.forceActiveFocus()
-		menu.props['functionCall'](index)
 	}
 
 	function currentMenuItem(index)
@@ -298,6 +345,15 @@ FocusScope
 
 						delegate: Loader
 						{
+							// Instantiate menu entries across several event loop
+							// passes instead of one synchronous burst: a long
+							// main-thread block right after an accessibility
+							// action makes the macOS AX host time out and drop
+							// the connection (kAXErrorNotImplemented forever).
+							asynchronous		: true
+
+							onLoaded: column.columnWidth = Math.max(column.columnWidth, item?.implicitWidth ?? 0)
+
 							sourceComponent :
 							{
 								if(model.modelData !== undefined)
@@ -325,13 +381,20 @@ FocusScope
 									id:		menuItem
 									width:	column.columnWidth
 									height: jaspTheme.menuItemHeight
+
+									//A real selected state, like DropDown: the chosen entry keeps itemSelectedColor with white
+									//text and wins over hover and the keyboard highlight (the selected row IS the current choice).
+									readonly property bool itemSelected	: menu.props !== undefined && menu.props.hasOwnProperty("selected") && menu.props["selected"][index]
+
 									color:	(model.modelData === undefined) && !menuItem.itemEnabled
 													? "transparent"
-													: mouseArea.pressed || index == currentIndex
-														? jaspTheme.buttonColorPressed
-														: mouseArea.containsMouse
-															? jaspTheme.buttonColorHovered
-															: "transparent"
+													: menuItem.itemSelected
+														? jaspTheme.itemSelectedColor
+														: mouseArea.pressed || index == currentIndex
+															? jaspTheme.buttonColorPressed
+															: mouseArea.containsMouse
+																? jaspTheme.buttonColorHovered
+																: "transparent"
 
 									// The menuItemImage and menuItemText are anchored from the left, and menuItemShortcut from the right
 									// The implicitWidth takes care for an itemPadding at the left side (set in menuItemImage or menuItemText) and an itemPadding at the right side
@@ -340,6 +403,10 @@ FocusScope
 									onImplicitWidthChanged	: column.computeColumnWidth()
 
 									property bool itemEnabled	: menu.props.hasOwnProperty("enabled") ? menu.props["enabled"][index] : (model.modelData !== undefined || model.isEnabled)
+
+									Accessible.role		: Accessible.MenuItem
+									Accessible.name		: (model.modelData !== undefined ? model.modelData : displayText)
+									Accessible.onPressAction: { if (menuItem.itemEnabled) callMenuAction(index) }
 
 									Image
 									{
@@ -365,7 +432,7 @@ FocusScope
 										id						: menuItemText
 										text					: model.modelData !== undefined ? model.modelData : displayText
 										font					: jaspTheme.font
-										color					: menuItem.itemEnabled ? jaspTheme.black : jaspTheme.gray
+										color					: menuItem.itemSelected ? jaspTheme.white : menuItem.itemEnabled ? jaspTheme.black : jaspTheme.gray
 
 										anchors
 										{
@@ -423,6 +490,10 @@ FocusScope
 									onImplicitWidthChanged	: column.computeColumnWidth()
 
 									property bool itemEnabled :	menu.props.hasOwnProperty("enabled") ? menu.props["enabled"][index] : (model.modelData !== undefined || model.isEnabled)
+
+									Accessible.role		: Accessible.MenuItem
+									Accessible.name		: (model.modelData !== undefined ? model.modelData.substring(3) : displayText)
+									Accessible.onPressAction: { if (menuItem.itemEnabled) callMenuAction(index) }
 
 									Image
 									{
@@ -496,7 +567,12 @@ FocusScope
 							Component
 							{
 								id	: menuSeparator
-								ToolSeparator { orientation	: Qt.Horizontal; width: column.columnWidth }
+								ToolSeparator { 
+									orientation	: Qt.Horizontal; 
+									width: column.columnWidth
+									Accessible.role		: Accessible.Separator
+									Accessible.name		: "Separator"
+								}
 							}
 						}
 					}

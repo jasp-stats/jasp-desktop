@@ -27,9 +27,11 @@
 #endif
 
 #include "qutils.h"
+#include "stringutils.h"
 #include "gui/aboutmodel.h"
 #include "tempfiles.h"
 #include "utilities/appdirs.h"
+#include "utilities/schemehandlerutils.h"
 #include "data/datasetpackage.h"
 #include "utilities/settings.h"
 #include <QMimeData>
@@ -148,14 +150,28 @@ void ResultsJsInterface::setGlobalJsValues()
 	js +=			"; window.globSet.decimals = "					+ PreferencesModel::prefs()->fixedDecimalsForJS();
 	js +=			"; window.globSet.tempFolder = '"				+ tempFolder + "/'";
 	js +=			"; window.globSet.showInteractiveDefault = "	+ showInteractiveDefaultString;
+	
+	_currencyCode	= PreferencesModel::prefs()->currencyCode();
+	_currencySymbol	= PreferencesModel::prefs()->currencySymbol();
+	js +=			"; window.setCurrency('"						+ escapeJavascriptString(_currencyCode) + "', '" + escapeJavascriptString(_currencySymbol) + "')";
+	
 	runJavaScript(js);
 }
 
 void ResultsJsInterface::saveTempImage(int id, QString path, QByteArray data)
 {
+	//The results page renders untrusted content, so `path` may never escape the
+	//clipboard dir: resolve it and refuse anything that leaves the root (lexically
+	//via "../" or through a symlink), the same way saveTextToFile gates its filename.
+	const QString fullpath = SchemeHandlerUtils::containedPathUnderRoot(AppDirs::clipboardDir(), path);
+	if (fullpath.isEmpty())
+	{
+		Log::log() << "ResultsJsInterface: refusing saveTempImage for a path outside the clipboard dir: '" << path << "'" << std::endl;
+		return;
+	}
+
 	QByteArray byteArray = QByteArray::fromBase64(data);
 
-	QString fullpath = AppDirs::clipboardDir() + path;
 	QDir().mkpath(QFileInfo(fullpath).absolutePath());
 
 	QFile file(fullpath);
@@ -193,7 +209,15 @@ void ResultsJsInterface::menuHiding()
 
 void ResultsJsInterface::getImageInBase64(int id, const QString &path)
 {
-	QString fullPath = tq(TempFiles::sessionDirName()) + "/" + path;
+	//Same containment rule as saveTempImage: whatever the (untrusted) page asks
+	//for, only files inside this session's temp dir may be read back.
+	const QString fullPath = SchemeHandlerUtils::containedPathUnderRoot(tq(TempFiles::sessionDirName()), path);
+	if (fullPath.isEmpty())
+	{
+		Log::log() << "ResultsJsInterface: refusing getImageInBase64 for a path outside the session dir: '" << path << "'" << std::endl;
+		return;
+	}
+
 	QFile *file = new QFile(fullPath);
 	file->open(QIODevice::ReadOnly);
 	QByteArray image = file->readAll();
@@ -275,7 +299,10 @@ void ResultsJsInterface::setStatus(Analysis *analysis)
 void ResultsJsInterface::changeTitle(Analysis *analysis)
 {
     int id = analysis->id();
-	QString title = tq(analysis->title());
+	//The title is rendered as HTML by the toolbar and comes from the analysis (which
+	//echoes user data - column names flow into titles): sanitize it like the rest of
+	//the results content (see sanitizeResultsJsonForWebview).
+	QString title = tq(stringUtils::sanitizeResultsHtmlFragment(analysis->title()));
 	
 	Log::log() << " void ResultsJsInterface::changeTitle(Analysis *analysis)" << std::endl;
 
@@ -285,7 +312,10 @@ void ResultsJsInterface::changeTitle(Analysis *analysis)
 void ResultsJsInterface::changeDataSpec(Analysis *analysis)
 {
 	int		id			= analysis->id();
-	QString	dataSpec	= analysis->dataSpec();
+
+	//dataSpec is the dataset title + filter count, i.e. user data (the file name),
+	//and analysis.js/jaspwidgets.js interpolate it into the toolbar heading as HTML.
+	QString	dataSpec	= tq(stringUtils::sanitizeResultsHtmlFragment(fq(analysis->dataSpec())));
 
 	runJavaScript("window.changeDataSpec(" + QString::number(id) + ", '" + escapeJavascriptString(dataSpec) + "')");
 }
@@ -303,9 +333,24 @@ void ResultsJsInterface::showAnalysis(int id)
 	runJavaScript("window.select(" + QString::number(id) + ", true)");
 }
 
+void ResultsJsInterface::saveTextToFile(const QString &filename, const QString &data)
+{
+	//The page renders untrusted content: saveTextToFile is the one bridge primitive that
+	//writes files, so an unrestricted filename would turn any injection into arbitrary
+	//file overwrite. Only paths this session handed out (or the internal markers) pass.
+	if (filename != "%PREVIEW%" && filename != "%EXPORT%" && filename != _approvedSavePath)
+	{
+		Log::log() << "ResultsJsInterface: refusing saveTextToFile to a path that was not handed out by this session: '" << filename << "'" << std::endl;
+		return;
+	}
+
+	emit saveTextToFileRequested(filename, data);
+}
+
 void ResultsJsInterface::exportSelected(const QString &filename)
 {
-	runJavaScript("window.exportHTML('" + filename + "');");
+	_approvedSavePath = filename;
+	runJavaScript("window.exportHTML('" + escapeJavascriptString(filename) + "');");
 }
 
 void ResultsJsInterface::exportAnalysisHTML(int analysisId)
@@ -317,14 +362,119 @@ void ResultsJsInterface::exportAnalysisHTML(int analysisId)
 
 	if (filename.isEmpty()) return;
 
+	_approvedSavePath = filename;
 	runJavaScript(QString("window.exportAnalysisHTML(%1, '%2');")
 		.arg(analysisId)
 		.arg(escapeJavascriptString(filename)));
 }
 
+namespace
+{
+	///The results page interpolates specific parts of the analysis JSON as HTML (table
+	///cells, footnotes, error boxes, titles), and that content is user data: column
+	///names, factor levels, option values echoed in error messages. Sanitizing here, at
+	///the C++ boundary, keeps the SPA untouched and covers every current and future
+	///render path, plus the exported HTML (it re-renders from this same data).
+	///
+	///Footnote strings are interpolated as raw HTML by table.js wherever they
+	///appear: in data rows (".footnotes" maps column name -> entries) and on
+	///schema fields (plain entries). Numeric entries are indices into the
+	///table's own footnotes and are left alone.
+	void sanitizeFootnoteEntries(Json::Value & footnotes)
+	{
+		if (footnotes.isArray())
+		{
+			for (Json::Value & footnote : footnotes)
+				if (footnote.isString())
+					footnote = stringUtils::sanitizeResultsHtmlFragment(footnote.asString());
+		}
+		else if (footnotes.isObject())
+		{
+			for (const std::string & columnName : footnotes.getMemberNames())
+				if (footnotes[columnName].isArray())
+					for (Json::Value & footnote : footnotes[columnName])
+						if (footnote.isString())
+							footnote = stringUtils::sanitizeResultsHtmlFragment(footnote.asString());
+		}
+	}
+
+	///The walker keys off structure, not just key names - md_text's markdown also lives
+	///in a "content" key, and its (and htmlNode's) raw-ish channels are intentionally
+	///untouched: markdown/HTML from module authors is a documented capability. Table
+	///cells arrive in `data`: an array of row objects keyed by column name (special
+	///keys start with "."), where a cell is a plain value or, for mixed columns,
+	///{content: {value}} - table.js interpolates all of these as HTML. Error boxes
+	///and titles are unambiguous key names.
+	void sanitizeResultsJsonForWebview(Json::Value & node)
+	{
+		if (node.isArray())
+		{
+			for (Json::Value & child : node)
+				sanitizeResultsJsonForWebview(child);
+			return;
+		}
+
+		if (!node.isObject())
+			return;
+
+		//Table data: every row is an object keyed by column name and every cell
+		//value is interpolated as HTML by table.js. Keys starting with "." are
+		//special metadata (".rowLevel", ".isNewGroup", ...) except ".footnotes",
+		//whose string entries table.js also interpolates raw. Mixed columns carry
+		//the real value one level down in content.value.
+		const bool walkedTableData = node.isMember("data") && node["data"].isArray();
+
+		if (walkedTableData)
+			for (Json::Value & row : node["data"])
+			{
+				if (!row.isObject())
+					continue;
+
+				for (const std::string & columnName : row.getMemberNames())
+				{
+					if (columnName.empty() || columnName[0] != '.')
+					{
+						Json::Value & cell = row[columnName];
+
+						if (cell.isString())
+							cell = stringUtils::sanitizeResultsHtmlFragment(cell.asString());
+						else if (cell.isObject() && cell.isMember("content") && cell["content"].isObject()
+								&& cell["content"].isMember("value") && cell["content"]["value"].isString())
+							cell["content"]["value"] = stringUtils::sanitizeResultsHtmlFragment(cell["content"]["value"].asString());
+					}
+					else if (columnName == ".footnotes")
+						sanitizeFootnoteEntries(row[columnName]);
+				}
+			}
+
+		for (const std::string & key : node.getMemberNames())
+		{
+			//Rows were already walked cell by cell above; recursing again would
+			//sanitize a cell twice (a column named "title" would double-escape).
+			if (walkedTableData && key == "data")
+				continue;
+
+			Json::Value & child = node[key];
+
+			if (child.isString() && (key == "errorMessage" || key == "title"))
+				child = stringUtils::sanitizeResultsHtmlFragment(child.asString());
+			else if (key == ".footnotes")
+				sanitizeFootnoteEntries(child);
+			else
+				sanitizeResultsJsonForWebview(child);
+		}
+	}
+}
+
 void ResultsJsInterface::analysisChanged(Analysis *analysis)
 {
-	runJavaScript("window.analysisChanged(JSON.parse('" + escapeJavascriptString(tq(analysis->asJSON().toStyledString())) + "'));");
+	//Sanitize before the tree reaches the webview (see sanitizeResultsJsonForWebview):
+	//the stored .jasp keeps the original data, only what the page (and the exported
+	//HTML, which re-renders from this same call) receives is cleaned.
+	Json::Value analysisJson = analysis->asJSON();
+	sanitizeResultsJsonForWebview(analysisJson);
+
+	runJavaScript("window.analysisChanged(JSON.parse('" + escapeJavascriptString(tq(analysisJson.toStyledString())) + "'));");
 }
 
 void ResultsJsInterface::setResultsMeta(const QString & str)
@@ -473,6 +623,23 @@ void ResultsJsInterface::jsLog(QString msg)
 void ResultsJsInterface::setLocale(QString localeId, bool thousandSeps)
 {
 	runJavaScript("window.setLocale('" + escapeJavascriptString(localeId) + "', " + (thousandSeps ? "true" : "false") + ");");
+}
+
+void ResultsJsInterface::setCurrency(QString code, QString symbol)
+{
+	//Monetary columns are formatted by the results page itself, so when the currency really changed it has to re-render them
+	const bool changed = code != _currencyCode || symbol != _currencySymbol;
+
+	if(!changed && _resultsLoaded)
+		return;	//nothing new to tell the page, and the re-render would only burn CPU per analysis change
+
+	_currencyCode	= code;
+	_currencySymbol	= symbol;
+
+	runJavaScript("window.setCurrency('" + escapeJavascriptString(code) + "', '" + escapeJavascriptString(symbol) + "');");
+
+	if(changed && _resultsLoaded)
+		runJavaScript("window.reRenderAnalyses();");
 }
 
 void ResultsJsInterface::runJavaScript(const QString & js)

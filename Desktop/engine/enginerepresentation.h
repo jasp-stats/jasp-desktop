@@ -17,6 +17,8 @@ class DataSet;
 class EngineRepresentation : public QObject
 {
 	Q_OBJECT
+
+	friend class TestAll; ///< drives checkForComputedColumns (the results decode site) without a live engine
 	Q_PROPERTY(bool			runsAnalysis		READ runsAnalysis		WRITE setRunsAnalysis		NOTIFY runsAnalysisChanged		)
 	Q_PROPERTY(bool			runsUtility			READ runsUtility		WRITE setRunsUtility		NOTIFY runsUtilityChanged		)
 	Q_PROPERTY(bool			runsRCmd			READ runsRCmd			WRITE setRunsRCmd			NOTIFY runsRCmdChanged			)
@@ -41,7 +43,7 @@ public:
 	void			runAnalysisOnProcess(	Analysis			* analysis);
 	void			runScriptOnProcess(		RFilterStore		* filterStore);
 	void			runScriptOnProcess(		RScriptStore		* scriptStore);
-	void			runScriptOnProcess(		const QString		& rCmdCode);
+	void			runScriptOnProcess(		const QString		& rCmdCode, bool columnsByName = false);
 	void			runScriptOnProcess(		RFilterByNameStore	* filterStore);
 	void			runScriptOnProcess(		RComputeColumnStore * computeColumnStore);
 	void			runScriptOnProcess(		RComputeDataSetStore * computeDataSetStore);
@@ -100,6 +102,9 @@ void sendLogCfg();
 	int64_t			idleFor() const;
 
 	bool			jaspEngineStillRunning() { return  _slaveProcess != nullptr && !killed() && !stopped(); }
+
+	///Did the engine process exit? Works without the eventloop, unlike QProcess::finished, but the caller has to handle the exit itself.
+	bool			jaspEngineExited();
 
 	void			processReplies();
 	void			restartAbortedAnalysis();
@@ -167,7 +172,6 @@ signals:
 	void			moduleInstallationFailed(		const QString & moduleName, const QString & errorMessage);
 	void			moduleLoadingSucceeded(			const QString & moduleName, int channelID);
 	void			moduleLoadingFailed(			const QString & moduleName, const QString & errorMessage, int channelID);
-	void			moduleUnloadingFinished(		const QString & moduleName, int channelID);
 	void			moduleUninstallationSucceeded(	const QString & moduleName);
 	void			moduleUninstallationFailed(		const QString & moduleName, const QString & errorMessage);
 
@@ -216,6 +220,7 @@ private:
 				*	_analysisAborted	= nullptr;	///<To make sure we know that the response we got was from this aborted analysis or not
 	int64_t			_idRemovedAnalysis	= -1,		///<If the analysis was deleted we should ignore its results
 					_lastRequestId		= -1,		///<for R code requests from qml components, so that we can send it back to the right element
+					_idleCrashes		= 0,		///<how often this engine crashed while idle; see handleEngineCrash
 					_lastFilterByNameRequestId = -1,///<for named filter runs: replies for superseded requests are dropped (see processFilterByNameReply)
 													 ///<TODO: this gate is per engine channel: two superseded requests dispatched to two channels
 													 ///<each pass their own channel's gate (and engines write results to the shared DB unordered),

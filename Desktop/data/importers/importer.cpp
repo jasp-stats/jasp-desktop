@@ -61,6 +61,18 @@ public:
 		};
 
         _column->db().preloadInterfaceForThread();
+
+		//Data-fact metadata the import knows but the sniffing cannot derive. It goes in *before* the
+		//values: initFromLookups measures the column widths with the decided type applied (see
+		//Column::setType), and that measurement must render with the final metadata - a currency
+		//column with code SEK shows "kr", not the interface locale's own symbol.
+		//Only when the column has no opinion of its own, though: a sync must not clobber what the
+		//user gave the column in the data editor (the file decides for columns that have none), and
+		//a recycled column is cleared at recycle time so it reads as fresh (see the newColumns loop).
+		if(_column->currencyCode().empty() && !_importColumn->currencyCode().empty())
+			_column->setCurrencyCode(_importColumn->currencyCode());
+		if(_column->timezone().empty() && !_importColumn->timezone().empty())
+			_column->setTimezone(_importColumn->timezone());
 		
 		_column->initFromLookups(
 					_importColumn->name(),
@@ -72,8 +84,9 @@ public:
 					_importColumn->allEmptyValuesAsStrings(),
 					DataSetPackage::thresholdScale(),
 					DataSetPackage::orderByValueByDefault(),
-					_importColumn->valuesUseLocale());
-		
+					_importColumn->valuesUseLocale(),
+					_importColumn->readNumbersAs());
+
 		_importColumn->finish(!_progressCells);
 	}
 		
@@ -149,7 +162,7 @@ void Importer::loadDataSet(const std::string &locator, DataSet * dataSet, std::f
 		};
 		
 
-		dataSet->beginBatchedToDB();
+		dataSet->beginBatchedToDB(true);	//defer the model announcements: one reset at batch end instead of two per column
 		dataSet->setDescription(_importDataSet->description());
 		dataSet->setColumnCount(columnCount);
 		dataSet->setRowCount(rowCount);
@@ -250,7 +263,7 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 		processed += cells;
 	};
 	
-	dataSet->beginBatchedToDB();
+	dataSet->beginBatchedToDB(true);	//defer the model announcements: one reset at batch end instead of two per column
 
 	
 	dataSet->setRowCount(_importDataSet->rowCount());
@@ -276,8 +289,9 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 				importColumn->size(),
 				[&importColumn](size_t r){ return importColumn->valueLookupAsShown(r); },
 				[&importColumn](size_t r, double & number){ return ColumnUtils::getDoubleValue(importColumn->valueLookup(r), number, importColumn->valuesUseLocale()); }, //Just like Column::setValues reads it
-				[&importColumn](size_t r){ return importColumn->labelLookup(r); }, 
-				importColumn->allEmptyValuesAsStrings()
+				[&importColumn](size_t r){ return importColumn->labelLookup(r); },
+				importColumn->allEmptyValuesAsStrings(),
+				importColumn->readNumbersAs()
 				))
 			{				
 				InitColumnTask	* task			= new InitColumnTask(importColumn, dataSetColumn, totalCellsCallback);
@@ -317,6 +331,13 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 		if(!keepMissingColsWhenSyncing && oldColQ.size() > 0 && oldColQ.front() == dataSetColumn)
 		{
 			changeNameColumns[dataSetColumn->name()] = newColumn->name();
+
+			//A recycled column is a different column now: the metadata of the column it replaces
+			//must not bleed into the replacement (InitColumnTask fills the blanks from the file's
+			//own detection, and only then - see there).
+			dataSetColumn->setCurrencyCode("");
+			dataSetColumn->setTimezone("");
+
 			oldColQ.pop();
 		}
 

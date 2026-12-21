@@ -85,20 +85,46 @@ Json::Value BoundControlContrastsTableView::createJson() const
 	return result;
 }
 
+bool BoundControlContrastsTableView::isJsonValid(const Json::Value &value) const
+{
+	//A contrasts table needs object rows (with the isContrast flag): non-object entries
+	//(e.g. a [null] row from a fuzzed or corrupt options blob) are refused so the value
+	//resets to the default instead of ever reaching fillTableTerms.
+	if (!BoundControlTableView::isJsonValid(value))
+		return false;
+
+	for (const Json::Value & row : value)
+		if (!row.isObject())
+			return false;
+
+	return true;
+}
+
 void BoundControlContrastsTableView::fillTableTerms(const Json::Value &value, ListModelTableViewBase::TableTerms &tableTerms)
 {
 	BoundControlTableView::fillTableTerms(value, tableTerms);
 
+	//The base skips non-object rows (fuzzed or corrupt options, e.g. a [null] entry) and
+	//pushes one colName per *object* row. Our index must count those same rows: counting
+	//every element of `value` indexed past the end of colNames and took the desktop down
+	//with a qFatal QList-out-of-range (the MixedModels gate-test crashes). The guard is
+	//belt-and-braces on top of the isJsonValid rejection of non-object rows.
 	int index = 0;
 	for (const Json::Value& row : value)
 	{
+		if (!row.isObject())
+			continue;
+
 		if (!row["isContrast"].asBool())
-			tableTerms.variables.add(tableTerms.colNames[index]);
+		{
+			if (index < int(tableTerms.colNames.size()))
+				tableTerms.variables.add(tableTerms.colNames[index]);
+		}
 		index++;
 	}
 }
 
-void BoundControlContrastsTableView::fillBoundValue(Json::Value& value, const ListModelTableViewBase::TableTerms& tableTerms)
+void BoundControlContrastsTableView::fillBoundValue(Json::Value& value, const ListModelTableViewBase::TableTerms& tableTerms) const
 {
 	BoundControlTableView::fillBoundValue(value, tableTerms);
 

@@ -1,440 +1,464 @@
 {
-	"Windows-x86_64": [
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAcceptanceSampling/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAcceptanceSampling_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "f2f02712a1f4fa2ce854a294d054eb93cf57903ef08b83d13b69b639ed317416"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAnova/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAnova_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "8804cffe400c177b2c7b2a6a7130df700df085a18bf84513aa2ac2a85eabb170"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAudit/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAudit_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "2d5d40d70504163c6c83638a78f882b8b0fb34a05dde9f5487bcfc1a1270a76b"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBFF/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBFF_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "7a5914868176acf5d12bd5658fbdb4c64807d0c6e6f8c0547369214017e6cf46"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBain/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBain_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "2095c9715e0b88cc2c6b49e956ba78837478a2defa93b95ce6c58206eef5e532"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBfpack/releases/download/0.97.2-release.0_R-4-5-2_Release/jaspBfpack_0.97.2-release.0_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "e5dff9609c0f08cd861b52a33bbdd751b186af9cd5c1a0f1129da101d39de453"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBsts/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBsts_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "27c30183d5ca6033e5f62e703352545db4ecd4a6fb62b748e4178d20f9f907e8"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspCircular/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspCircular_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "6c74271d4443207c209f21d45cf2978f9f241a73a86f11f7fce51463835f1675"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspCochrane/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspCochrane_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "742fb44e0c7aa365d09e7041b0a8519b1bd58dc585ae175d6c32a875e9e128ea"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspDescriptives/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspDescriptives_0.96.5-release.0_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "352bb4b29524823f351aeaf354b23822710812ff812cd02b254a9b2a1d1356d1"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspDistributions/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspDistributions_0.96.5-release.0_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "7e93238d2906ec37986cb78b8df6e650a17f0ab218d45e087f476aa00a7cdee7"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspEquivalenceTTests/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspEquivalenceTTests_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "ccab1975d3d308d7ac9f52de40026dbaf4b7f44841e6e926805db80e3b469b17"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspEsci/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspEsci_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "e9012ddf1b5fcdda5dd24513f3297318f10e2bc9ebc2b1d52e7a6de42889ac1d"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspFactor/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspFactor_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "2170229e173313d39543ba998a6a3e5537fe42ae183d44af8c0e870bde37e253"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspFrequencies/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspFrequencies_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "0fee382e13dc96d28e2c052bf8f2d8fbe1334dc6c1c00968b5632002e7bd8a4f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspJags/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspJags_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "f21707cf04402c4bab202c62e7a97e4845a36db4be2c321a83b607ffff973172"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspLearnBayes/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspLearnBayes_0.96.5-release.0_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "44b60ad0d7471e960b4a4aea5f09c755d77d682ded1896a70464c1532331f891"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspLearnStats/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspLearnStats_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "1c258f2746d3bdf985ded7cd266891a75473a14696091a425e042104f6b51bac"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMachineLearning/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMachineLearning_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "6fe3f62e5cac6d16c8a6cf67e6ac62088d86d7acceedff799d8d9b44c7074543"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMetaAnalysis/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMetaAnalysis_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "c45550d0350f50f531d4bffbc9f4c48806128859c52fae11888b8a61edee5862"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMixedModels/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMixedModels_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "9800a43c09543003e21355076a11d84638ebcc8acfc2ffe0a750654884585180"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspNetwork/releases/download/0.96.3-release.0_R-4-5-2_Release/jaspNetwork_0.96.3-release.0_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "9d6fc2cc45d8f1857c6542bea2ea6ce995eb1c71aa598dffb8ab01f55cfa1200"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspPower/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspPower_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "46da689c5460056c3e0c191e48811344a7e31b995d662d7e81c273c4a74540e0"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspPredictiveAnalytics/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspPredictiveAnalytics_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "e64fa567713bb75e546f79eb8b1db84f0e8060e186c706958ec6f6e3788e5c2f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspProcess/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspProcess_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "46f65a096447560efec045b6f1c48772bdc51d9d0b5f4bcea4f6d42965343aa0"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspProphet/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspProphet_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "c6f12440685d3d562ba2c6d966216fbb6f3a0c2ed4e8ad117c09c062f2239a6b"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspQualityControl/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspQualityControl_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "5f7fa019fbaf1bdfbe8cb284d1edfc0c92921eaaab5e72bcb7d14452397e7220"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspRegression/releases/download/0.95.5-release.13_R-4-5-2_Release/jaspRegression_0.95.5-release.13_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "8c7cd574146c9744093a015255336a72789b747f17b96c7c3b7e24e3b42b0628"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspReliability/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspReliability_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "6bea21eb8a68771775c34b3cf384f09073676d63cac41376ba6144fc32a723a1"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspRobustTTests/releases/download/0.95.0-release.12_R-4-5-2_Release/jaspRobustTTests_0.95.0-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "724a923709282acbed193cf9f3e1d52a7378f1fe025a507f69562f3ed3bdd9fe"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSem/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSem_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "164ed30366407582339924871a04d568313b5edf459333bddc9f74e99dd9ff61"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSummaryStatistics/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSummaryStatistics_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "c130f0eb58eacb1d7b340b7c7e4c1a25c01ee56e7e583cc0859b89e7a04d7c93"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSurvival_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "133f617ceb65314babc6b429751d601a8c0cbb520ae3a7876f4ce467c9e97d56"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.95.5-release.13_R-4-5-2_Release/jaspTTests_0.95.5-release.13_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "463efc112f77844b91f7dc7be3878f0e9a123768b7d077b4189c8d8477a2d554"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspTimeSeries/releases/download/0.95.0-release.12_R-4-5-2_Release/jaspTimeSeries_0.95.0-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "b20e3db034489701f4f5de1d38e0ecf1ea8eab4dd3e67f22b8605ce760c2ef64"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspVisualModeling/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspVisualModeling_0.95.5-release.12_Windows_x86-64_R-4-5-2.JASPModule",
-			"checksum": "3583c05f99369ce649b44bd3df44508b2ad4ce433ff2e6db1c62759cba949ae8"
-		}
-	],
-	"MacOS-arm64": [
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAcceptanceSampling/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAcceptanceSampling_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "22135b412c11391665128f534cd7fa386deb02a26d03300c39bb5c90f84f705b"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAnova/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAnova_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "6144bc5dc49f5c8ffc3e952b3d8cef2a907dac27ec25de7b12092ef177dc1721"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAudit/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAudit_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "d6927719c1174161e64a507919beec5cbb435139640a80b45976b26e7fcc1836"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBFF/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBFF_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "db6e029508d5523772cbeae94fa7af47aea71cecbdb888e7a9d0671d25fa4036"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBain/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBain_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "a38c9660dfba6b9b50f4462b967a873ad2262a3844b476f905eed548b3b3f21b"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBfpack/releases/download/0.97.2-release.0_R-4-5-2_Release/jaspBfpack_0.97.2-release.0_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "914852bc396db781d0a186cf4e09bd336cb899b0b1684c18687e393733d4c688"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBsts/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBsts_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "d7fc3712f381820bf9c346508369eb1989cbb7f1ead84e82ef1e70ae510c5598"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspCircular/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspCircular_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "b8359a473d8b74f9cb17e10390d9573c22b7d9a860b983956df4ee866fc14a5f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspCochrane/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspCochrane_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "ea5e7fe9cabe62fabb820c5a766245c6cdb91a45ecc36b6ab6a5a737a3b6f766"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspDescriptives/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspDescriptives_0.96.5-release.0_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "f640acc66b132683f9f2c8723afddbf91f2319c909a055805ccef79421bc5a40"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspDistributions/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspDistributions_0.96.5-release.0_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "e4f655af71dcbcab71aced19c3c67c5716c9ee26af4f5feba9a8955ffddb22c0"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspEquivalenceTTests/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspEquivalenceTTests_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "b0813f9a9b5be0c9c7b163bd4d57a51f14c2bc99255276b8476718ff41908238"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspEsci/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspEsci_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "b8be9df77a0f68f6a40839192b7b8b6685c0b1c04e7adfa285a64f0504cd6fa8"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspFactor/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspFactor_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "9ad5e787aee8f25088b53c175270e62df8274dc8c4011add82e93eefef732aa5"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspFrequencies/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspFrequencies_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "d41d63bdea851bfac2a3a8a0bfb73913365bfcc6da37501a7540eb98d81f5b1c"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspJags/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspJags_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "263fffa60dcd46118513e7308bf1fc17630e3d884e3f6f2ef796791b9495fb5f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspLearnBayes/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspLearnBayes_0.96.5-release.0_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "08f6f15aae2c04ae05cd8b0ed58c108f23945691ba10761dffe7cec4f1c42d6a"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspLearnStats/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspLearnStats_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "943651023f738f1d5da63926536ecfc4562b763a272dea2940846422c0d3aa94"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMachineLearning/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMachineLearning_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "c5b62ea9d571d5e348982953eb202d8a19d75e31407bedeec67f8e10be01d2b0"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMetaAnalysis/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMetaAnalysis_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "eef700bbe77027df0edf29e6dcf85439af527f3214666a824b1c6eb3eaf7a476"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMixedModels/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMixedModels_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "95535615ff69a8d5f4f28386383628ce0968c06466223b6392801f13d955a3ff"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspNetwork/releases/download/0.96.3-release.0_R-4-5-2_Release/jaspNetwork_0.96.3-release.0_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "51fef6eb4785ed0a0c946ffada705318967f5bd11cc81e4cd2ce1c75d9b50559"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspPower/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspPower_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "642f9593d09cbc4789e7fb228ffbb1188e727d25496d6be9b15b84fdba042a54"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspPredictiveAnalytics/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspPredictiveAnalytics_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "5fa10b15b083ba7dc3bf0e515747605b849e45c95c5f5b9ad3b486f9f48a7798"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspProcess/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspProcess_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "f22c377954bee181c8d6cd60f46f814f7a6b11d497dcfb61f27bc6ac53d18e35"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspProphet/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspProphet_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "3676ae59a68c9ca454b06d844cafb2acfa3fd385875b0f120dd96b99ccc8f3ba"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspQualityControl/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspQualityControl_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "9cb3b0e16f1b42189f71efe97633a2eb573217347806eeb74ccfa282aa37f52f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspRegression/releases/download/0.95.5-release.13_R-4-5-2_Release/jaspRegression_0.95.5-release.13_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "bf6e276a51b33f85e3def97d185edf84fafcbc0e2b72fe90001b659cb294c826"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspReliability/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspReliability_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "a7c69703381b82f11176ef58337705d48bda74061fd1cd7937bac4aa6f1da3b9"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspRobustTTests/releases/download/0.95.0-release.12_R-4-5-2_Release/jaspRobustTTests_0.95.0-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "78c76ecf650e2403797d61d83be01e1350098d864b167fbfd702473596e30f41"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSem/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSem_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "847fb24d83422832b41fe5ca97de955492049606993ab0aafda844e2f2cce144"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSummaryStatistics/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSummaryStatistics_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "f0debc9a3e8aaba6639837068a741fffe1f4f122815446790a141f4d6f5f8237"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSurvival_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "fe4b93c6f0eed30f773def28ef5e2217f7a7a423388d03e6c7004f484238cc86"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.95.5-release.13_R-4-5-2_Release/jaspTTests_0.95.5-release.13_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "33497a93825dd7901bc0a70e773163c39201c8fc4e8e7c6e3e1c7a3caff0a81c"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspTimeSeries/releases/download/0.95.0-release.12_R-4-5-2_Release/jaspTimeSeries_0.95.0-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "d6033d6adef93fa06f5e696cd716894108a362692aa2b3108ae6be885f10171b"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspVisualModeling/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspVisualModeling_0.95.5-release.12_MacOS_arm64_R-4-5-2.JASPModule",
-			"checksum": "9f0babd9d7e6116e3e4731a3d0fa134249f263aefac64fe307519c3310e3069b"
-		}
-	],
-	"MacOS-x86_64": [
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAcceptanceSampling/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAcceptanceSampling_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "eedd5f96ef77cf64466e82c22cb73dac560f46e29e65bb9d084fc23b11643b5f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAnova/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAnova_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "a7c21b99adf354e8f1ae5369bdeb20ad933f3a730442c7053d583529670eb9d5"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspAudit/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspAudit_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "b595db03b572f2034e064ebacb2b48430c117ae3d1afa5ae85918c46911c8de4"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBFF/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBFF_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "24703670edd5a2eeabeecd59b6c1341425af24f97d464dc7f483abd0060a60fc"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBain/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBain_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "541276c108a7822b12537c31943fdf7207aab9275f35c9d78fd4fe6e6e162c6b"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBfpack/releases/download/0.97.2-release.0_R-4-5-2_Release/jaspBfpack_0.97.2-release.0_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "f1a6aa16947da63c21b18e57783b0ce2e20eb7804132a8cc4d96868e1dd85420"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspBsts/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspBsts_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "4ebd9c1d9ece140e74b534b3bfeef053372227a9cf378212a31db82105dd2de1"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspCircular/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspCircular_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "57103f9b2e7acc52c64d9c36073ec8971c71e8f6fb391fea6539569c13602133"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspCochrane/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspCochrane_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "4e5c5ba1fcc692b27e4aea3d5bec6a3b244c54e0f01b5aec427d7ec83506c7b8"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspDescriptives/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspDescriptives_0.96.5-release.0_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "99f47ac5ea7c7ca7e6ab0ca05c101a6db58449226f229534a7ff00cd4107469c"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspDistributions/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspDistributions_0.96.5-release.0_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "eeaced5cbfc6f80e2467966bcdba50bf712e05fda838ece10b0e74a4c7eb94d1"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspEquivalenceTTests/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspEquivalenceTTests_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "adb49e14739dc9f84809ac4201ff6a3a4ad1c371679359e1114799ca92e759b5"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspEsci/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspEsci_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "915790988e24487d4e0f773c55138958cb8eea0d3621ff42aeb41322d302169f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspFactor/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspFactor_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "0bfc49061799f1430a387b024958c04d2dec5d9fea3358a3f39be067073ae15d"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspFrequencies/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspFrequencies_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "9310336eeb4c8cb98463ea4137816323fd3a67fd7ffeb1369aeb76e18f5dcda7"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspJags/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspJags_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "48ce3d9ae5c74896fb9544cf642ef32ff8403451098425a3a44ecbf68ce03a18"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspLearnBayes/releases/download/0.96.5-release.0_R-4-5-2_Release/jaspLearnBayes_0.96.5-release.0_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "eb787507c10ff5e6ff02689fe3098308f622a0a0468ed3dc8b54ac8fb6d47ff6"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspLearnStats/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspLearnStats_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "ef52525ec9f06a75c2bc570e2f776c5e9b68c288c9a2b50f5c281b5ce0cfa27c"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMachineLearning/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMachineLearning_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "9fd8d3d0661e0ddc4a477af187d8f1bae71128532685d3da2018dfb194a68e3c"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMetaAnalysis/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMetaAnalysis_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "45ebc2bd9b920a22233f58ecb6d3f77cf91607186ceb45ef9bcb872f85d2bb44"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspMixedModels/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspMixedModels_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "3d8f5aaeeef251a49d3ec685f542a7026ec7baa41417598c98ad54ba296623c4"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspNetwork/releases/download/0.96.3-release.0_R-4-5-2_Release/jaspNetwork_0.96.3-release.0_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "fa0ab72a85bc1ac7b6757fcd4f5ba1b33455a0c22b58b96ebec2b5a380ce5a7e"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspPower/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspPower_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "e8609bc04e0af59a7c0769c1d35052f299b317c7a8a08070718b6aa7396f1ec1"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspPredictiveAnalytics/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspPredictiveAnalytics_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "f610374c85c85c27cdcccbd28b9efbe33f6e85592e06a37792dfbf39105fb496"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspProcess/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspProcess_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "519932f2edb20fd6a20553b4ff7093692e01a617bb64849cba6d345d12406b5f"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspProphet/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspProphet_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "4cd9cf57a814b54a3840777a2190e033fbac4c68a1b8ce06f2cee0379509d4f6"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspQualityControl/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspQualityControl_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "5f638dad047e0f5b74118f5d430959f3518a90701de1ec4c79220c7529336670"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspRegression/releases/download/0.95.5-release.13_R-4-5-2_Release/jaspRegression_0.95.5-release.13_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "efb69803ce3070405a33cdcf19bd9a58ed10d22346a698e82346340131fd0cf0"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspReliability/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspReliability_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "22edd48b0729dd3273afc957072f16874b74765754b3c13aa96cf3c2904e9ac0"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspRobustTTests/releases/download/0.95.0-release.12_R-4-5-2_Release/jaspRobustTTests_0.95.0-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "9b18a3f61d90c3946edcedfed815b47ac445905c42cea28e43754045566498eb"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSem/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSem_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "49d7c93356b35d1936c2c2e4307dc9fff42383811311ae407cbc010f450a921d"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSummaryStatistics/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSummaryStatistics_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "08356b1a6805e56b4b2721d98ab6ec2de9897ab09a669fc2f29d12dfa201cd10"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspSurvival_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "fe3672e85e453b0fe715fa1c8d391df67e20108142f87d9371872fca29eabbb2"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.95.5-release.13_R-4-5-2_Release/jaspTTests_0.95.5-release.13_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "3cb2831ec87697d2e2d1c60778d2710d3468bfb2f43fdaf08020e8255f93d918"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspTimeSeries/releases/download/0.95.0-release.12_R-4-5-2_Release/jaspTimeSeries_0.95.0-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "1dde0f8ec61452e5238e63d249e19c89feec5ae40ad88d4ffd31a8bd6ff83cd4"
-		},
-		{
-			"url": "https://github.com/jasp-stats-modules/jaspVisualModeling/releases/download/0.95.5-release.12_R-4-5-2_Release/jaspVisualModeling_0.95.5-release.12_MacOS_x86_64_R-4-5-2.JASPModule",
-			"checksum": "abda2f01edbdc87cc5a17e1ae121c9129caaf45109d2cb05351b5c96ef697d59"
-		}
-	]
+    "Windows-x86_64": [
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAcceptanceSampling/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspAcceptanceSampling_0.96.5-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "c2cff7e2afa50e9af7292e55ea5dcdca9090ee1e10fbf90d25cdb33e69cc8c43"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAnova/releases/download/0.96.9-beta.1_R-4-6-2_Beta/jaspAnova_0.96.9-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "b8529efaafdeda7e4a81eb536d5785bcaad54f2aa41ddd0f4ca36885229b2d4f"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAudit/releases/download/0.99.0-beta.1_R-4-6-2_Beta/jaspAudit_0.99.0-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "7bcf19410cce4f5531b32b899747e748ea1a5fbac0c04b878db2e9b66e4f9b07"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBFF/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBFF_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "613b9a91ab033fd7936f8851619be2d2e27aafca2ce86fa714e669a7ed27405a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBain/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBain_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "2daa7a930527990e103160bee76b35023d6303b89c74a68af11d2edd94f6c895"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBfpack/releases/download/0.97.2-beta.1_R-4-6-2_Beta/jaspBfpack_0.97.2-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "3d554976148e1d430bcc87864a28b2c1f5459da0eb2d5a653f003e13613e3b6e"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBsts/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBsts_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "37fb224c99cbe374a94d3315abbdc786a19cf72e32670cfc1d8e220504337aff"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspCircular/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspCircular_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "f7e56f7bf3244979c90e2cf03122f46257ff57123ef84b95a5cb63694fc4beaa"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspClassicalTests/releases/download/0.1.1-beta.1_R-4-6-2_Beta/jaspClassicalTests_0.1.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "b3b6a60b76118efdedf9923b4ae4221e1d3844377b99e197d526331b50f4acc8"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspCochrane/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspCochrane_0.96.4-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "e0dc8cbbc3395f2aae91dee1a69009a3822729d069e1355ed9cc600c6edb23a8"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspDescriptives/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspDescriptives_0.98.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "f2877397fcc4c3d6cf7ad23688d14d8aac5592f9158b1fda7adbd67e888cf2d8"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspDistributions/releases/download/0.97.3-beta.1_R-4-6-2_Beta/jaspDistributions_0.97.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "0b3780499230c6c8392f1d5e48528638678189ffdd9200bef0127b8693cbbbce"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspEquivalenceTTests/releases/download/0.98.0-beta.1_R-4-6-2_Beta/jaspEquivalenceTTests_0.98.0-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "8b23161532f24b21db80d835b3ab195fefc6186a3a4ce96a80fa013ae2deb9f9"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspEsci/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspEsci_0.96.2-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "91611278106e25618a9734820c2d00e539238b9ed2ab2ed665f30bf3cb8c9971"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspFactor/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspFactor_0.98.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "805673f5ccfbdb1a3dbdca9ad4fc7415e15e8352463e45fe87670f23d32176dc"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspFrequencies/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspFrequencies_0.96.5-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "457fe561fd1e9b66674ab8ce832e201db04e8d698fdec4fba2bb7cfe591fcb90"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspJags/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspJags_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "fd7ef2d81e2ac58cf67a2f8c06f598d814357c6cb69650a07ded0e03ed070e0b"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspLearnBayes/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspLearnBayes_0.96.5-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "ae20cf0080ff170453e9d555c2daa596484dec3c74021db07fbb4c5c930ef6b5"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspLearnStats/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspLearnStats_0.96.4-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "4a466d6f3bebf63fa4ae83debb21b81b401657131b1c23256daf0d812c87d55a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMachineLearning/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspMachineLearning_0.96.5-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "226f0026067b598c09ddc71b2dcc4d4e42e205517379d5cf7dd65674cb932dd6"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMetaAnalysis/releases/download/0.99.1-beta.1_R-4-6-2_Beta/jaspMetaAnalysis_0.99.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "dbac74224dc0881db9783c79ada6037dabc6d72660735ec2be9a4ce61f15dc01"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMixedModels/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspMixedModels_0.96.4-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "2f5aee79bf1a409283e04730ed90cd88dbbb96e0100c3227a073442c81195109"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspNetwork/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspNetwork_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "a4ce25a4c3b226e624511feba16a7450f3bf0a2e23531473772e01c8cc6f8035"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspPower/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspPower_0.98.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "9460d7453d7cf3ba063dc030beb61b08c70608113b44b71e86643c666da94a72"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspPredictiveAnalytics/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspPredictiveAnalytics_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "90412c86efc7f35f8de0e4685f37d340d988105e2b3e80ebfb8aca7a94cae49d"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspProcess/releases/download/0.97.1-beta.1_R-4-6-2_Beta/jaspProcess_0.97.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "3d01c4511f579c422c3528cb41ada98d767feca9eda684744750d0b35666e5d6"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspProphet/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspProphet_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "2e633b896ba5ee1ae311f27fe73fdb85d431e6ececb223fa3274cc1c047391ed"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspQualityControl/releases/download/0.98.6-beta.1_R-4-6-2_Beta/jaspQualityControl_0.98.6-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "0e26246eaf8be144b2165cbccd5313ed6422475d260a5a56f5b61991abdc94ac"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRegression/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspRegression_0.96.5-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "98fb6cff409c48da6d60f031d2f8c35344e6211a13503097cbb05db3ed5606ef"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspReliability/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspReliability_0.98.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "dd6e3b5f8a566d431bcae033f1c02543836973bcaa136efc809110f0fb1a0cbe"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRobust/releases/download/0.97.0-beta.1_R-4-6-2_Beta/jaspRobust_0.97.0-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "1dad53f8aa5f5bd2471e8828f66e9fb13c310d7cea47453b5c7539ea16d978d7"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRobustTTests/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspRobustTTests_0.96.2-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "34e62cf392644b3924b1203510a7176d3e9de7c6826546f21536e7b87494670c"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSem/releases/download/0.97.1-beta.1_R-4-6-2_Beta/jaspSem_0.97.1-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "09a5df9f617c116d0d7bd7338041b507aee3e6b101492b212b09fe3458a10a26"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSummaryStatistics/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspSummaryStatistics_0.96.4-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "8d207195e66723253313dce15153c6e830ee0325fd88bd78d32372e1a7e8acd3"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-beta.1_R-4-6-2_Beta/jaspSurvival_0.98.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "f643edc885165d8e8f786f985ffbf738baa484163a7e41a68189da2ff7b90cbb"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspTTests_0.96.5-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "1c9fe0fd254234c20b7bd5d39606309428a332844dbc7498ac3cfcc6c4a4d11f"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspTimeSeries/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspTimeSeries_0.96.3-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "0ca3357a465653acc03879ece8ea16c57084a6112212b7cb142e18734d5d6e7e"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspVisualModeling/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspVisualModeling_0.96.2-beta.1_Windows_x86-64_R-4-6-2.JASPModule",
+            "checksum": "277e24a382b41d0e66b95592f4eac1395f1ec47a9f27e0f01b0cf5bb67c5902f"
+        }
+    ],
+    "MacOS-arm64": [
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAcceptanceSampling/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspAcceptanceSampling_0.96.5-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "df8b84bfb1745b882e03f48cc968015bfa9c809500d081bead775465b642b525"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAnova/releases/download/0.96.9-beta.1_R-4-6-2_Beta/jaspAnova_0.96.9-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "fe860f927a772103c4a16f4482f15d45c61a4064c3d237dbd147c78ed19d68f1"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAudit/releases/download/0.99.0-beta.1_R-4-6-2_Beta/jaspAudit_0.99.0-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "a06d59a9ddedf07fb76669279ee4e6cd986850fdc51038517686f4a8a3c69a85"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBFF/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBFF_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "52efb9ef534e8ab467fc8a9ad1f615772fd7f6274c5ea7cb4b91dc75740355c7"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBain/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBain_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "45817c67fbb67991351b945a47ef030ef50804970fe77683eebdfe246cc6adba"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBfpack/releases/download/0.97.2-beta.1_R-4-6-2_Beta/jaspBfpack_0.97.2-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "85b03fc1ff85c188a0569d37e87611738462395b5c83dd27498152a804fb39b1"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBsts/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBsts_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "28e17a151f3159d2601c7017a867ac6b43894485ae1f756c0c1d144553ce4af6"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspCircular/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspCircular_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "e008f6561bc85f23b0f5868907da3f2c6d8c9a662da096cfe4fd48992ba8533a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspClassicalTests/releases/download/0.1.1-beta.1_R-4-6-2_Beta/jaspClassicalTests_0.1.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "49aa457e19b023ef3b8357ca4ef2299eb36ad99ad74030f0890529c255e148e9"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspCochrane/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspCochrane_0.96.4-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "35e0e13e0faef48caf9374ce67029c0fc7a0beb58cb360886582edd5f6a54973"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspDescriptives/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspDescriptives_0.98.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "873a7eae24e213165ce7790f25a16d29203c94b8dd34ffe87da210c41801314a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspDistributions/releases/download/0.97.3-beta.1_R-4-6-2_Beta/jaspDistributions_0.97.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "56be59602ca99773b52ac68ad21c0d9497ecb41966b8e5452c101454f24141e7"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspEquivalenceTTests/releases/download/0.98.0-beta.1_R-4-6-2_Beta/jaspEquivalenceTTests_0.98.0-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "935278c457b5301b0e608bd4493b5f86dff6d73397e90db09391af4a68a1486e"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspEsci/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspEsci_0.96.2-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "a837871ae3870960e996fc0f2f163db63d2908d20494c92618e5dda4c541291a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspFactor/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspFactor_0.98.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "049828a291b78c61d73defdbb917fd51619d0ba4c6ffc939dd41fa5ab1a08860"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspFrequencies/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspFrequencies_0.96.5-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "ccf5bb0e5747c4e971b566b7cdf39a4f7c57d7b8038b7f3f07396ccc80e948af"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspJags/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspJags_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "47c5ca4c463e256d81c80db8523e2660cec5d8839164f7a2d9acb2e51dbaa968"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspLearnBayes/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspLearnBayes_0.96.5-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "d1bb966b13e8a7fd47be813e5f3f70829d7869bef369dea03d0b871e60002c27"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspLearnStats/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspLearnStats_0.96.4-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "1067fee3b1befe9f8bf774578272de4cca1a607b16da3cf71e2598bfeac8bdb8"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMachineLearning/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspMachineLearning_0.96.5-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "9ad7fd7f1cdd306c0d049cb65d9ed9aad507670319f24122092068886ba4faa2"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMetaAnalysis/releases/download/0.99.1-beta.1_R-4-6-2_Beta/jaspMetaAnalysis_0.99.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "e5786b236c48a62ee5067eecc48aef0fbad31a241ad064bf9ce5ba42b6329800"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMixedModels/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspMixedModels_0.96.4-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "d1bbbdd8b694b8d08b3a9d8513f89cda3f14af8f5c02ab8827bfe8be5d7ffeaa"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspNetwork/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspNetwork_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "556af883a608b98e40fbfe09c30c6c747693aba18b8e61cad1a014f50ba77bfa"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspPower/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspPower_0.98.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "436cae37928f7c538a5d9ad832cbe38a0f96984507f82c06f9e321ab59271daa"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspPredictiveAnalytics/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspPredictiveAnalytics_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "a59b175a972437fb2b09dfb9f71d0bf573c70c972f0d0665ffcedb7e0c021d05"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspProcess/releases/download/0.97.1-beta.1_R-4-6-2_Beta/jaspProcess_0.97.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "5757822595445365f7d5add06a84439fe93c012f69b2ed307efc2062b9f65db1"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspProphet/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspProphet_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "f19ba202c2a9d189064595b5f5beac7930faf08100fa2035a23eaa165da8b553"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspQualityControl/releases/download/0.98.6-beta.1_R-4-6-2_Beta/jaspQualityControl_0.98.6-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "6e08397f909ab42a6f03d01ac79fc2090644df9309c14f98c113845a7f93e48b"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRegression/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspRegression_0.96.5-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "6cba24ac426f6e0a1b6758013b8e422b85616d5f894749199bfbf47b1ab34993"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspReliability/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspReliability_0.98.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "0133b4e1a1eafd60fdca2292dde47e877c67385319a05eb8e72e960fe901d89f"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRobust/releases/download/0.97.0-beta.1_R-4-6-2_Beta/jaspRobust_0.97.0-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "b47551b49cc1adb4474c4ee4c5fa0726fd795a54075d57393959b60e4c6de92f"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRobustTTests/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspRobustTTests_0.96.2-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "be62d7d5c4b9c0556913f2a34cd18f67b0cb23ce1470feed11672cb592b93530"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSem/releases/download/0.97.1-beta.1_R-4-6-2_Beta/jaspSem_0.97.1-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "8395fba71cd6a57d9c33f27d5e715bad809df34fcb980342561748444504e316"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSummaryStatistics/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspSummaryStatistics_0.96.4-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "c51fa4b906cef644a0bef0198815cce3d637f638780d7529e76d46ff100fb7e6"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-beta.1_R-4-6-2_Beta/jaspSurvival_0.98.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "c21807a7cef8c99fc9375ccd65179a1b9c8e5f6a85387c10a84bde7c1d61cd5a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspTTests_0.96.5-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "e0d0cf59c70ceddac4e920a10b1347d5f55630295f58022bb1dd5c66c653e327"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspTimeSeries/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspTimeSeries_0.96.3-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "9b82195ea0cf2b4741f1a03595a9ad56d1e3857a3e909f2560ab5424701e97db"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspVisualModeling/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspVisualModeling_0.96.2-beta.1_MacOS_arm64_R-4-6-2.JASPModule",
+            "checksum": "810962b490395bc7aee6457bc26d7087ce93533dab77d440786283ebf8eaefbe"
+        }
+    ],
+    "MacOS-x86_64": [
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAcceptanceSampling/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspAcceptanceSampling_0.96.5-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "3307f8c21eb268b185b845cd8372c0b51c083827838f1a4a6a7179fbd2e15a83"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAnova/releases/download/0.96.9-beta.1_R-4-6-2_Beta/jaspAnova_0.96.9-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "7495308833514b2e2111c271cb9b77a2d3744c3140618cabc6d2b43ee56e6bab"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspAudit/releases/download/0.99.0-beta.1_R-4-6-2_Beta/jaspAudit_0.99.0-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "54fdb90b9a48cfbdf6b33dc8df843a5f05163f45fcfa88eb87a2bf2b7b693c55"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBFF/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBFF_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "24a1240506e254210f4ffc01e30edea3abcbd7cf462d24fc68c48473369e59ee"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBain/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBain_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "e25dc96873af4c8123e0fc8ed78ed6656c213d23a63a614cc0d84fda7b9cdc44"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBfpack/releases/download/0.97.2-beta.1_R-4-6-2_Beta/jaspBfpack_0.97.2-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "5ed922068be4aecd4dff4d52dd9f9b7a983382c59942e6340a85444dca0bd15f"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspBsts/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspBsts_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "25c9f15cd0475e80c05627e110f79b3cd3a329c4f6b2ee939659ee9c0b5b9c55"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspCircular/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspCircular_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "fc606d9ca2d7e9624a16cf7a2f77bcbba09bba194e77d6ee3cae1666f2ac957e"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspClassicalTests/releases/download/0.1.1-beta.1_R-4-6-2_Beta/jaspClassicalTests_0.1.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "dbfab1f95a9ab0e4fa5a8243beddbac19f607f014feaf3ca7c38c9b8d897d997"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspCochrane/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspCochrane_0.96.4-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "b269034f6b26856a59cd9986e80346ef690495b71018670156b401a67f8da849"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspDescriptives/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspDescriptives_0.98.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "b92389fe743cd2c28e41db3450002545235279823ee8920d69604e09750f2b3a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspDistributions/releases/download/0.97.3-beta.1_R-4-6-2_Beta/jaspDistributions_0.97.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "6985e56dfa4bcf075de3d9393d01f61871f87350083ba9c0ec851353edbbb9ee"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspEquivalenceTTests/releases/download/0.98.0-beta.1_R-4-6-2_Beta/jaspEquivalenceTTests_0.98.0-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "1e63dbc8cbbda4e215b30982f496bf992a43e64e9ad24c7b82a918a7fd087d0a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspEsci/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspEsci_0.96.2-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "427b2eb07f8893a700a78eb2d77721d624a3449362cb8c9a39ca08666d047337"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspFactor/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspFactor_0.98.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "e2b8254d2a1b6aa719acfada82f38727e596b7eb7f758e5f7d03dc55ee67fe31"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspFrequencies/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspFrequencies_0.96.5-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "53eb3c60322a3a09dc93957c6617fb9b000bb151b60e9fe65f4a6f07e84f3b9f"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspJags/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspJags_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "d8c3f88e83a77bed6418c7a25b1049cf41d2ec4d67c9d426412fe0c5e8c2dc4a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspLearnBayes/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspLearnBayes_0.96.5-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "ed9a4dae07afab9224d01144814f1230e8541357504dabcdd2b9b85d407bcc4c"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspLearnStats/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspLearnStats_0.96.4-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "6832ce7dae311bcff122d4838900ae2ea48dcf87bd3971c7af140e40b22f946b"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMachineLearning/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspMachineLearning_0.96.5-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "85dbae27220bc728505cd86857e973cc671bc76135a44c54f9a476d083825ef9"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMetaAnalysis/releases/download/0.99.1-beta.1_R-4-6-2_Beta/jaspMetaAnalysis_0.99.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "65f8eece655d053c3b3ead26b933108cea631bc5c1a2e1f02179e4e9cbf4302c"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspMixedModels/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspMixedModels_0.96.4-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "8930db954011584209890a3e7921658059ea78b9c1c9734abe2be16bf070509a"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspNetwork/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspNetwork_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "d39859a41fb79ae7db6f9fbe4a0b40373000da1342152589ff02a338716f6b77"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspPower/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspPower_0.98.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "969cd12e0f65a0286627319b1780aa0472e607c0818c118e66251014b8defa47"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspPredictiveAnalytics/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspPredictiveAnalytics_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "2cb5ecef096ef7774d2a93e01c6d97041ddd97acebd294e6ad2b0ea8e24426f4"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspProcess/releases/download/0.97.1-beta.1_R-4-6-2_Beta/jaspProcess_0.97.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "5138e92aff5c8d68f4fc9a3994267ef865aad741071a7699f7a015124fa9758f"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspProphet/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspProphet_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "1e1d0ade10ded782df916ab6b6ac91ca601f6ceb1e83605cb5306414151b2af9"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspQualityControl/releases/download/0.98.6-beta.1_R-4-6-2_Beta/jaspQualityControl_0.98.6-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "30cc55a81401d06478e5349d07bdba53042fafc3cd70cb904d74475a3a8ecd95"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRegression/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspRegression_0.96.5-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "ab1a3f0566702945c335fa6b5fec3a9b0b74ca49e6a623714cae46c1e5140a29"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspReliability/releases/download/0.98.1-beta.1_R-4-6-2_Beta/jaspReliability_0.98.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "0dac050aea15472b465c287cb9e8b9310a13f5b4a10be777edd8c039ec5bdc24"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRobust/releases/download/0.97.0-beta.1_R-4-6-2_Beta/jaspRobust_0.97.0-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "3abcd32166e83e8170a8265dc649a4cefd150234753e314d2cc757c4c990916c"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspRobustTTests/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspRobustTTests_0.96.2-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "6c949941c0968946f0c8776da3616dd48fe8abc38dcde3745d3ab64607f26ae2"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSem/releases/download/0.97.1-beta.1_R-4-6-2_Beta/jaspSem_0.97.1-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "fe6e35c9ccbb7b08c105e7dec666a9e83f2655c8526f587441c66bbf8b225186"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSummaryStatistics/releases/download/0.96.4-beta.1_R-4-6-2_Beta/jaspSummaryStatistics_0.96.4-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "020d7d8065574f3e36cee0a29fdaea70f8530961305717a328cecc9941db18e6"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspSurvival/releases/download/0.98.3-beta.1_R-4-6-2_Beta/jaspSurvival_0.98.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "24d7873894a3b889e7b15a156a69d578494ff130656f3638215477246624b28b"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspTTests/releases/download/0.96.5-beta.1_R-4-6-2_Beta/jaspTTests_0.96.5-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "0b9ee337014a1e87b6944a05ca609c3c5ae8da70700b687d96ce295e4a590e18"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspTimeSeries/releases/download/0.96.3-beta.1_R-4-6-2_Beta/jaspTimeSeries_0.96.3-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "8fc935e62c57868ab8a4358b44260033559c15cf148154cf344cb6df8fef9998"
+        },
+        {
+            "url": "https://github.com/jasp-stats-modules/jaspVisualModeling/releases/download/0.96.2-beta.1_R-4-6-2_Beta/jaspVisualModeling_0.96.2-beta.1_MacOS_x86_64_R-4-6-2.JASPModule",
+            "checksum": "009977f11e9e4d6e9324a901a9553a3710c4f60cc942f55b6d5c54246ac38a15"
+        }
+    ]
 }

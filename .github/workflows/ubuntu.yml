@@ -1,9 +1,16 @@
 name: 'Ubuntu'
 
 on:
-   pull_request:
+   push:
+     branches: [development]
      paths: ['**.cpp', '**.h', '**.R', '**.cmake', '**.txt', '**.in', '**.yml']
+   schedule:
+     - cron: '0 3 * * 0'   # every Sunday 03:00 UTC, on the default branch
    workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
 
 jobs:
    # to run locally install https://github.com/nektos/act and run `act --reuse -j build-jasp --env DISPLAY=$DISPLAY `
@@ -17,11 +24,17 @@ jobs:
     runs-on: ubuntu-latest
     env:
        GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-       JASP_R_VERSION: '4.5.3'
+       JASP_R_VERSION: '4.6.2'
   
     steps:
       - uses: actions/checkout@v3
-      
+
+      - name: Release consistency check
+        run: python3 Tools/check-release-consistency.py
+
+      - name: Install Rust toolchain (builds the Libraries/MTW-FFI submodule)
+        uses: dtolnay/rust-toolchain@stable
+
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ env.JASP_R_VERSION }}
@@ -37,7 +50,7 @@ jobs:
             target: 'desktop'
             arch: 'linux_gcc_64'
             cache: 'true'
-            modules: 'qtpositioning qtwebchannel qtwebengine qtwebsockets qtwebview debug_info qt5compat qtshadertools qthttpserver qtwaylandcompositor'
+            modules: 'qtpositioning qtwebchannel qtwebengine qtwebsockets qtwebview debug_info qt5compat qtshadertools qthttpserver qtwaylandcompositor qtnetworkauth'
             tools: 'tools_qtcreator,qt.tools.qtcreator tools_cmake tools_ninja'
             # act can not use ../ (the default) as dir, so be explicit
             dir: '${{ github.workspace }}/qtinstall'
@@ -45,21 +58,28 @@ jobs:
       - name: Install dependencies of build system
         run: |
             # act -j build-jasp was stuck on typing y to continue
-            sudo apt install -y libboost-dev libjsoncpp25 libjsoncpp-dev libarchive13 libarchive-dev
+            sudo apt install -y libboost-dev libjsoncpp26 libjsoncpp-dev libarchive13t64 libarchive-dev
             sudo apt install -y libxcb-xkb-dev libxcb-xkb1 libxcb-xinerama0 libxkbcommon-dev libxkbcommon-x11-dev autoconf zlib1g zlib1g-dev cmake
             sudo apt install -y gfortran build-essential flex libssl-dev libgl1-mesa-dev libsqlite3-dev
-            sudo apt install -y libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev #required by some r packgaes
+            sudo apt install -y libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff-dev libjpeg-dev #required by some r packgaes
             sudo apt install -y libglpk-dev libcurl4-openssl-dev libmpfr-dev libfontconfig1-dev libcairo2-dev netcdf-bin #required by some r packages
-            sudo apt install -y jags
+            sudo apt install -y bison libblas-dev liblapack-dev
+            curl -fsSL https://static.jasp-stats.org/development/JAGS-5.0.3.tar.gz -o /tmp/JAGS-5.0.3.tar.gz
+            tar -xzf /tmp/JAGS-5.0.3.tar.gz -C /tmp
+            (cd /tmp/JAGS-5.0.3 && ./configure && make -j$(nproc) && sudo make install && sudo ldconfig)
+            rm -rf /tmp/JAGS-5.0.3 /tmp/JAGS-5.0.3.tar.gz
             sudo apt install -y libminizip-dev # required by freexl
-            sudo apt install -y librdata-dev
+            sudo apt install -y automake libtool # to build librdata
             # to solve qt missing so files.
             sudo apt install -y libnss3-dev libnspr4-dev
             sudo apt install -y libxcomposite-dev libxdamage-dev libxrandr-dev libxtst-dev libxi-dev
             sudo apt install -y libasound2-dev libxkbfile-dev
             sudo apt install -y libsodium-dev
             git clone https://github.com/jasp-stats/freexl.git
-            cd freexl && ./configure && make && sudo make install
+            #Pinned to the commit the conan pin (freexl/2.0.99.cci.20261210) names: an
+            #unpinned clone drifts, and freexl silently drops inlineStr cells when wrong -
+            #the xlsx-import test signal must not float with master.
+            cd freexl && git -c advice.detachedHead=false checkout 0c1f159 && ./configure && make && sudo make install
         env:
           DEBIAN_FRONTEND: noninteractive
             
@@ -73,6 +93,19 @@ jobs:
             boost_version: 1.83.0
             platform_version: 22.04
 
+      - name: Install librdata
+        # The same librdata commit as the Windows build: Ubuntu's librdata-dev is older and cannot read
+        # every .rds file JASP's tests import (Tests/TestLibrary/rdata/debug.rds).
+        run: |
+            git clone https://github.com/WizardMac/librdata.git
+            cd librdata
+            git -c advice.detachedHead=false checkout 33bd276ecb0bbcd8997ccc71a544149b3da0d940
+            ./autogen.sh
+            ./configure --disable-dependency-tracking
+            make -j4
+            sudo make install
+            sudo ldconfig
+
       - name: Install Readstat
         run: |
             wget https://github.com/WizardMac/ReadStat/releases/download/v1.1.9/readstat-1.1.9.tar.gz
@@ -84,7 +117,7 @@ jobs:
       - name: Configure JASP desktop
         run: |
             git submodule update --init
-            cmake -S . -B jasp-build -DJASP_TEST_BUILD=ON
+            cmake -S . -B jasp-build -DBUILD_TESTS=ON
         env:
             BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
             Boost_INCLUDE_DIR: "${{steps.install-boost.outputs.BOOST_ROOT}}/include"
@@ -95,3 +128,91 @@ jobs:
         run: |
             # speed up build with -j
             cmake --build jasp-build --target all -j6
+
+      - name: Install test dependencies
+        run: sudo apt install -y xvfb xauth
+        env:
+          DEBIAN_FRONTEND: noninteractive
+
+      - name: Run Tests
+        working-directory: jasp-build/Tests
+        run: |
+            # JASPTest runs one process per test function: a test that aborts the program
+            # (e.g. an uncaught exception) would otherwise take all the later tests down with it.
+            export QT_QPA_PLATFORM=offscreen
+            timeoutSec=900
+            mkdir -p test-logs
+            failed=()
+            summary="test-logs/summary.md"
+            printf '## Unit tests (Ubuntu)\n\n| Test | Result | Exit code | Duration |\n|---|---|---|---|\n' > "$summary"
+
+            run_one() { # $1 = label, $2 = executable, $3 = optional test function
+                local label="$1" exe="$2" fn="$3" safe="${1//[^A-Za-z0-9_.-]/_}"
+                local log="test-logs/$safe.log" res="test-logs/$safe.results.txt"
+                local start=$SECONDS code
+                echo "::group::$label output"
+                code=0 # the step runs under `bash -e`, so catch the failure instead of letting it end the step
+                xvfb-run -a timeout -k 30 "$timeoutSec" "./$exe" -o "$res,txt" ${fn:+"$fn"} > "$log" 2>&1 || code=$?
+                cat "$log"
+                echo "::endgroup::"
+                local duration=$((SECONDS - start))
+                if [ "$code" -eq 0 ]; then
+                    echo "| $label | :white_check_mark: passed | 0 | ${duration}s |" >> "$summary"
+                    return
+                fi
+                echo "===== $label QtTest results ====="
+                if [ -s "$res" ]; then cat "$res"; else echo "(no QtTest results written; last log lines:)"; tail -n 50 "$log"; fi
+                failed+=("$label")
+                if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+                    echo "::error::$label timed out after ${timeoutSec}s"
+                    echo "| $label | :x: timeout | $code | ${duration}s |" >> "$summary"
+                else
+                    echo "::error::$label failed with exit code $code"
+                    echo "| $label | :x: failed | $code | ${duration}s |" >> "$summary"
+                fi
+            }
+
+            # List JASPTest's test functions (QtTest prints them as `name()`).
+            mapfile -t jaspTestFunctions < <(xvfb-run -a ./JASPTest -functions 2>/dev/null | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)()$/\1/p')
+            if [ "${#jaspTestFunctions[@]}" -eq 0 ]; then
+                echo "::error::JASPTest -functions listed no tests"
+                failed+=("JASPTest -functions")
+                echo "| JASPTest -functions | :x: listed no tests | | |" >> "$summary"
+            fi
+            for fn in "${jaspTestFunctions[@]}"; do
+                run_one "JASPTest $fn" JASPTest "$fn"
+            done
+
+            for exe in JASPTestEditing JASPTestParsedArgs JASPTestCsvPrev JASPTestDbMigration JASPTestDebugData JASPTestEngine \
+                       JASPTestEngineImages JASPQuickTest JASPTestColumnEncoderContext JASPTestJsonDiff \
+                       JASPTestBatchResult JASPTestBatchInputsModel; do
+                if [ ! -x "$exe" ]; then
+                    echo "::error::$exe was not built"
+                    failed+=("$exe")
+                    echo "| $exe | :x: not built | | |" >> "$summary"
+                    continue
+                fi
+                run_one "$exe" "$exe"
+            done
+
+            cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            if [ "${#failed[@]}" -gt 0 ]; then
+                echo "Failing tests:"
+                printf '  %s\n' "${failed[@]}"
+                exit 1
+            fi
+
+      - name: Run R logic tests
+        # Needs only R and the jaspBase submodule, so run it even when the unit tests failed.
+        if: ${{ !cancelled() }}
+        env:
+          JASP_SOURCE_DIR: ${{ github.workspace }}
+        run: Rscript Tests/R/test_multidataset_rlogic.R
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-test-logs
+          path: jasp-build/Tests/test-logs
+          if-no-files-found: ignore

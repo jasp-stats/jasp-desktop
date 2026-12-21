@@ -28,6 +28,7 @@
 #include <QVector>
 #include <QRegularExpression>
 #include <QMap>
+#include <QTimeZone>
 #include <QDir>
 #include <map>
 #include <set>
@@ -71,6 +72,14 @@ inline	QList<int>							tql(const std::set<int>						 & from)	{ return QList<int
 		QPoint								maxQModelIndex(const QItemSelection			 & list);
 		QVariant							jsonToQVariant(const Json::Value & jsonValue);
 		Json::Value							qvariantToJson(const QVariant & varValue);
+
+		//Whole-word matching: an occurrence of searchText is "whole" when it is delimited by
+		//whitespace or the string's edges. Word borders are WHITESPACE ONLY, so "12.3" is one word
+		//("3" is not found inside it - this is a statistics program), and "app" matches neither
+		//"apple" nor "app.banana". The find machinery shares this one definition (the data layer's
+		//Column::matchingRows and the view's whole-word replace).
+		bool								isWholeWordOccurrence(const QString & cell, int pos, int length);
+		bool								containsWholeWordOccurrence(const QString & cell, const QString & searchText, Qt::CaseSensitivity caseSensitivity);
 
 template<typename T> inline		std::vector<T>	fq(QVector<T>		in) { return in.toStdVector();				}
 template<typename T> inline		QVector<T>		tq(std::vector<T>	in) { return QVector<T>::fromStdVector(in); }
@@ -127,9 +136,18 @@ public:
 	static QString				doubleToStringMaxPrec(	double dbl, bool sepas = true);
 	static QString				currencyString(			double money, const QString &symbol = QString());
 	static QString				getTypeFriendly(columnType colType);
+
+	/// The one QTimeZone resolver (S5): empty (zone-less) ids and unknown ids read as UTC -
+	/// everywhere (display, parse, cross-unit interpretation), so an invalid id behaves the same
+	/// on every read path. Unknown ids log once.
+	static QTimeZone				timeZoneFor(const std::string & timezoneId);
+	/// The string-level twin of timeZoneFor: "" stays "" (zone-less = UTC), an unknown id becomes
+	/// "UTC" (what every consumer reads it as), a valid id passes through unchanged.
+	static std::string				timeZoneIdFor(const std::string & timezoneId);
 	
     static void					setOmitGroupSeparatorOnQLocale(QLocale & locale);
-	static void					setCallbacksAndDefaultLocale(const QLocale & locale, bool useThousandSeps);
+	///The defaultCurrencySymbol is what QColumnUtils::currencyString uses when the caller hands it no symbol, i.e. the currency chosen in the preferences
+	static void					setCallbacksAndDefaultLocale(const QLocale & locale, bool useThousandSeps, const QString & defaultCurrencySymbol = QString());
 	static std::function<bool(std::string, double &)>	stringToDoubleFor(const QLocale & locale);	///< A ColumnUtils::toDoubleF reading numbers written in locale, for a csv whose numbers are written in another locale than the interface, see CSVImportColumn::valueLookup
 	static bool					readNumber(const std::string & text, double & number, const std::function<bool(std::string, double &)> & readNumbersAs); ///< How such a csv reads a number: with readNumbersAs, else the way C writes numbers, never the way the interface does
 	

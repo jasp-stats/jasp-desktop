@@ -35,6 +35,7 @@ PrefsGroupRect
 	DropDown
 	{
 		id:							languages
+		enabled:					!preferencesModel.settingIsForced("preferredLanguage")
 		label:						qsTr("Choose language")
 		source:						languageModel
 		startValue: 				languageModel.currentLanguage
@@ -47,6 +48,7 @@ PrefsGroupRect
 	CheckBox
 	{
 		id:							useThousandsSeparator
+		enabled:					!preferencesModel.settingIsForced("useThousandSeparators")
 		label:						qsTr("Use thousands separators")
 		checked:					languageModel.useThousandSeps
 		onCheckedChanged:			languageModel.useThousandSeps = checked
@@ -58,10 +60,11 @@ PrefsGroupRect
 	CheckBox
 	{
 		id:							useAlternativeLocale
+		enabled:					!preferencesModel.settingIsForced("useAlternativeLocale")
 		label:						qsTr("Use an alternative language and territory dependent display for numbers")
 		checked:					languageModel.useAlternativeLocale
 		onCheckedChanged:			languageModel.useAlternativeLocale = checked
-		toolTip:					qsTr("Use the locale specified below for display of numbers and currency.") //dates and times will have to be added later
+		toolTip:					qsTr("Use the locale specified below for display of numbers, currency, dates and times.")
 
 		KeyNavigation.tab:			alternativeLocaleTerritory
 	}
@@ -77,6 +80,7 @@ PrefsGroupRect
 			DropDown
 			{
 				id:							alternativeLocaleLanguage
+				enabled:					!preferencesModel.settingIsForced("alternativeLocLanguage")
 				label:						qsTr("Alt. language")
 				values:		 				languageModel.altLanguages
 				startValue:				 	languageModel.currentAltLanguage
@@ -89,13 +93,14 @@ PrefsGroupRect
 			DropDown
 			{
 				id:							alternativeLocaleTerritory
+				enabled:					!preferencesModel.settingIsForced("alternativeLocRegion")
 				label:						qsTr("Alt. territory")
 				values:		 				languageModel.altTerritories
 				startValue:				 	languageModel.currentAltTerritory
 				value:						languageModel.currentAltTerritory
 				onValueChanged:				if(value != "") languageModel.currentAltTerritory = value
 				addEmptyValue:				false
-				KeyNavigation.tab:			nextTabItem ? nextTabItem : undefined
+				KeyNavigation.tab:			currencyCode
 				control.width:				Math.max(alternativeLocaleLanguage.control.implicitWidth, alternativeLocaleTerritory.control.implicitWidth)
 			}
 
@@ -127,6 +132,96 @@ PrefsGroupRect
 		}
 	}
 
+	RowLayout
+	{
+		spacing:		jaspTheme.generalAnchorMargin
+
+		Text
+		{
+			text:				qsTr("Currency:")
+			color:				jaspTheme.textEnabled
+			font.pixelSize:		Math.round(12 * preferencesModel.uiScale)
+			font.family:		preferencesModel.interfaceFont
+		}
+
+		PrefsTextInput
+		{
+			id:					currencyCode
+			objectName:			"currencyCodeField"
+			enabled:			languageModel.currencyOverride && !preferencesModel.settingIsForced("currencyCode")
+			text:				languageModel.currencyCode
+			toolTip:			qsTr("ISO 4217 currency code, e.g. EUR, USD or JPY")
+			nextEl:				currencySymbol
+			L.Layout.preferredWidth:	Math.round(90 * preferencesModel.uiScale)
+			L.Layout.minimumWidth:		Math.round(60 * preferencesModel.uiScale)
+
+			onEditingFinished:
+			{
+				invalid = false
+				if (!languageModel.setCurrencyCode(text))
+				{
+					text		= languageModel.currencyCode
+					invalid		= true
+					currencyInvalidTimer.restart()
+				}
+			}
+		}
+
+		PrefsTextInput
+		{
+			id:					currencySymbol
+			objectName:			"currencySymbolField"
+			enabled:			languageModel.currencyOverride && !preferencesModel.settingIsForced("currencySymbol")
+			text:				languageModel.currencySymbol
+			toolTip:			qsTr("Currency symbol, e.g. €, $ or ¥. When it belongs to a currency the code follows it.")
+			L.Layout.preferredWidth:	Math.round(70 * preferencesModel.uiScale)
+			L.Layout.minimumWidth:		Math.round(50 * preferencesModel.uiScale)
+			nextEl:				overrideCurrency
+
+			onEditingFinished:
+			{
+				invalid = false
+				if (!languageModel.setCurrencySymbol(text))
+				{
+					text		= languageModel.currencySymbol
+					invalid		= true
+					currencyInvalidTimer.restart()
+				}
+			}
+		}
+
+		CheckBox
+		{
+			id:					overrideCurrency
+			objectName:			"currencyOverrideCheckBox"
+			enabled:			!preferencesModel.settingIsForced("currencyOverride")
+			label:				qsTr("Override default currency")
+			checked:			languageModel.currencyOverride
+			onCheckedChanged:	{ languageModel.currencyOverride = checked; checked = languageModel.currencyOverride; } //the write can be silently ignored (results-test mode, forced key): the binding only re-fires when the model value changes, so re-assign checked from it to undo an ignored click
+			toolTip:			qsTr("Use a currency of your own choosing instead of the one that belongs to the language and territory selected above.")
+
+			KeyNavigation.tab:	nextTabItem ? nextTabItem : undefined
+		}
+
+		Timer
+		{
+			id:			currencyInvalidTimer
+			interval:	2000
+			onTriggered:	currencyCode.invalid = currencySymbol.invalid = false
+		}
+
+		Connections
+		{
+			target: languageModel
+
+			function onCurrencyChanged()
+			{
+				currencyCode.text	= languageModel.currencyCode
+				currencySymbol.text	= languageModel.currencySymbol
+			}
+		}
+	}
+
 
 	Text
 	{
@@ -135,9 +230,9 @@ PrefsGroupRect
 		text:				qsTr("Help us translate or improve JASP in your language")
 		color:				jaspTheme.blue
 		font.pixelSize:		Math.round(12 * preferencesModel.uiScale)
-		font.family:		preferencesModel.interfaceFont
+		font.family:			preferencesModel.interfaceFont
 		font.underline:		true
-		visible:			showHelpLink
+		visible:			showHelpLink && mainWindow.externalLinksEnabled
 
 		MouseArea
 		{

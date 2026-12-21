@@ -9,6 +9,9 @@ FocusScope
 {
 	id:							filterContainer
 
+	Accessible.role:			Accessible.Pane
+	Accessible.name:			qsTr("Filter Window")
+
 	function close()
 	{
 		filterModel.filterVisible = false
@@ -51,102 +54,6 @@ FocusScope
 		z:				-100
 	}
 	
-	Rectangle
-	{
-		id:				backgroundFiltersTabs
-		color:			jaspTheme.uiBackground
-		border.width:	1
-		border.color:	jaspTheme.buttonBorderColor
-		z:				1
-		height:			filtersTabs.height + jaspTheme.generalAnchorMargin + 1 //+1 for line on the bottom
-		anchors
-		{
-			top:		parent.top
-			left:		parent.left
-			right:		parent.right
-		}
-		clip:			true
-		
-		Flickable
-		{
-			id:				filtersScroller
-			anchors
-			{
-				top:			backgroundFiltersTabs.top
-				left:			backgroundFiltersTabs.left
-				right:			backgroundFiltersTabs.right
-				margins:		jaspTheme.generalAnchorMargin
-			}
-			
-			implicitHeight:		filtersTabs.height
-			height:				filtersTabs.height
-			
-			contentHeight:		filtersTabs.height
-			contentWidth:		filtersTabs.width
-		
-			RowLayout
-			{
-				id:		filtersTabs
-				z:		2
-				width:	Math.max(implicitWidth, filtersScroller.width)
-				
-				Repeater
-				{
-					model:	filterModel.filterDropDownList
-					
-					FilterWindowTabButton
-					{
-						property string labelText:	modelData["label"]
-						property string valueText:	modelData["value"]
-						
-						text:			doSeparator ? "" : labelText
-						
-						onClicked:		
-						{
-							if(!doSeparator)
-							{
-								filterContainer.askIfChanged(function() { filterModel.currentFilterId = valueText } )
-							}
-							else
-							{
-								filterContainer.askIfChanged(function() {  filterModel.addFilter(labelText) } )
-							}
-						}
-						
-						buttonActive:	!hideButtoness && filterModel.currentFilterId  == valueText
-						showTextField:	buttonActive && filterModel.currentFilter != "DEFAULT_FILTER"
-						doSeparator:	valueText == "---"
-						hideButtoness:	valueText == "-" || valueText == "*"
-						hideButtonCol:	valueText == "*" ? jaspTheme.textEnabled : jaspTheme.textDisabled
-						
-						theButton.color:		doSeparator ||  hideButtoness ? jaspTheme.uiBackground		: !buttonActive ? theButton.defaultColor : jaspTheme.white
-						theButton.border.width:	doSeparator ||  hideButtoness ? 0							: 1
-						theButton.border.color:	doSeparator ||  hideButtoness ? jaspTheme.buttonBorderColor	: theButton.defaultBorderColor
-						
-						//Component.onCompleted: {
-						//	messages.log("FilterWindowTabButton")
-						//	messages.log( JSON.stringify(modelData ))	
-						//}
-						
-					}
-				}
-				
-				//FilterWindowTabButton
-				//{
-				//	id:					addFilterButtonEasy
-				//	iconSource:			jaspTheme.iconPath + "/round_addition.png"
-				//	onClicked:			
-				//	theButton.width:	theButton.height
-				//}
-				
-				Item
-				{
-					Layout.fillWidth: true	
-				}
-			}
-		}
-	}
-	
 	Item
 	{
 		id:				minWidthCollector
@@ -155,7 +62,7 @@ FocusScope
 
 		anchors
 		{
-			top:			backgroundFiltersTabs.bottom
+			top:			parent.top
 			left:			parent.left
 			right:			parent.right
 			bottom:			parent.bottom
@@ -177,6 +84,15 @@ FocusScope
 				constructorJson:	filterModel.filter.constructorJson
 				filterErrorMsg:		filterModel.filter.filterErrorMsg
 				clip:				true
+
+				// the column palette gains outward column sourcing - the picker
+				//catalog joins the own dataset's columns with the OTHER FILTERS of the
+				//same dataset (the constructor is scoped to the edited filter's dataset;
+				//other datasets stay out); dropping one stamps the node with its source
+				//slice and the generated R carries the full qualified surface form. The
+				//context is the EDITED filter (the same bare-name fallback namespace the
+				//R editor's picker uses).
+				contextFilterId:	filterModel.currentFilterId
 
 				anchors
 				{
@@ -432,6 +348,37 @@ FocusScope
 							color:					jaspTheme.textEnabled
 							text:					filterModel.filter.rFilter
 
+							//Follow external changes to the filter (an undo, a reset, another window
+							//applying it): the initial binding on text died with the user's first
+							//keystroke, and the stale text would otherwise be offered for saving over
+							//the newer filter when the window closes. While the user is editing, their
+							//text wins.
+							Connections
+							{
+								target:					filterModel.filter
+								enabled:				!filterEdit.activeFocus
+								function onRFilterChanged() { filterEdit.text = filterModel.filter.rFilter }
+							}
+
+							//Follow a SHOWN FILTER switch too: the Connections above retargets with
+							//filterModel.filter and the new filter's rFilterChanged does not fire on a
+							//swap, so after the first keystroke the editor kept showing the PREVIOUS
+							//filter's code - and applying it would have written it into the newly shown
+							//filter. Unlike an rFilter change of the same filter (the user's text wins
+							//while they type), a SWITCH is never the user editing: the resync runs even
+							//when the editor holds focus (programmatic switches via shortcut/RPC/undo
+							//do not move focus first). (The generated-filter box above keeps its live
+							//binding: it is read-only, so the binding never dies.)
+							Connections
+							{
+								target:					filterModel
+								function onFilterChanged()
+								{
+									if(filterModel.filter)
+										filterEdit.text = filterModel.filter.rFilter
+								}
+							}
+
 							property bool changedSinceLastApply: text !== filterModel.filter.rFilter
 
 							Keys.onReturnPressed:	(keyEvent) => {
@@ -443,6 +390,7 @@ FocusScope
 														else
 															keyEvent.accepted = false
 													}
+
 
 							anchors
 							{
@@ -483,6 +431,15 @@ FocusScope
 					}
 				}
 			}
+
+			// the edited filter's own DataSet is the bare-name fallback BY
+			// DEFINITION - there is deliberately no fallback/dataset-selection UI here.
+			// What the R editor gains is the outward surface: insertion of qualified references
+			// from the other loaded slices (the picker; insertion = the verbatim
+			// renderQualifiedColumnRef output with context = the edited filter's id).
+			// The easy constructor below stays v1: its
+			// palette offers only the own dataset's columns (the v1 scope cut), so its JSON
+			// column references stay as today for own-dataset picks.
 
 			ScrollView
 			{
@@ -587,19 +544,36 @@ FocusScope
 
 				JaspControls.RectangularButton
 				{
+					id:			insertColumnRefButton
+					iconSource:	jaspTheme.iconPath + "round_addition.png"
+					width:		height
+					toolTip:	qsTr("Insert a column reference from another dataset or filter")
+					onClicked:	filterRefPicker.openForInsertion()
+
+					anchors
+					{
+						left:	clearRectangularButton.right
+						bottom:	parent.bottom
+						top:	closeRectangularButton.top
+					}
+				}
+
+				JaspControls.RectangularButton
+				{
 					id: applyFilter
 
-					property bool filterIsDefault: filterEdit.text === filterModel.filter.defaultRFilter
+					property bool showApplyNotApplied: filterEdit.changedSinceLastApply
 
-					text:			qsTr("Apply pass-through filter")
-					anchors.left:	clearRectangularButton.right
+					text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : qsTr("Filter applied")
+					enabled:		showApplyNotApplied
+					anchors.left:	insertColumnRefButton.right
 					anchors.right:	helpButton.left
 					anchors.bottom:	parent.bottom
 					anchors.top:	closeRectangularButton.top
 
 					onClicked:		{ forceActiveFocus(); filterWindow.applyAndSendFilter(filterEdit.text) }
 
-					toolTip:		qsTr("Click to apply filter")
+					toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : qsTr("Filter is already applied")
 				}
 
 				JaspControls.HelpButton
@@ -627,6 +601,16 @@ FocusScope
 					onClicked:		filterEditRectangle.askIfChanged(function (){ filterWindow.close() })
 					toolTip:		qsTr("Hide filter")
 				}
+			}
+
+			// outward-reference support for the R filter editor. The insertion
+
+			JaspControls.QualifiedColumnPicker
+			{
+				id:					filterRefPicker
+				target:				filterEdit
+				contextFilterId:	filterModel.currentFilterId
+				workspace:			dataSetPackage.workspace
 			}
 		}
 	}

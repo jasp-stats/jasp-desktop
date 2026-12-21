@@ -16,7 +16,7 @@ class MessageForwarder : public QQuickItem
 {
 	Q_OBJECT
 public:
-	enum class DialogResponse { Cancel, Yes, No, Save, Discard };
+	enum class DialogResponse { Cancel, Yes, No, Save, Discard, Never };
 	Q_ENUM(DialogResponse)
 
 
@@ -26,6 +26,12 @@ public:
 	static MessageForwarder * msgForwarder() { return _singleton; }
 	using WarningHandler = std::function<void(const QString &, const QString &, bool)>;
 	static void setWarningHandler(WarningHandler handler) { _warningHandler = std::move(handler); }
+	static WarningHandler warningHandler() { return _warningHandler; }
+	/// showWarning opens a QMessageBox, which a process without widgets (the syntax bridge) cannot do: after this call the warnings are written to the log instead.
+	static void sendWarningsToLog();
+
+	/// Logs a single clear line for every dialog about to be shown (kind, title, full message and its buttons), so headless runs reveal the modal content as well.
+	static void logDialog(const char * kind, const QString & title, const QString & message, const QString & buttons = "");
 
 	static QMessageBox* getInfoBox(const QString& title, const QString& message);
 
@@ -44,6 +50,7 @@ public:
 
 	static DialogResponse showSaveDiscardCancel(QString title, QString message, QString saveTxt = "",		QString discardText = "",	QString cancelText = "");
 	static DialogResponse showYesNoCancel(		QString title, QString message, QString YesButtonText = "", QString NoButtonText = "",	QString CancelButtonText = "",	QMessageBox::Icon icon = QMessageBox::Question);
+	static DialogResponse showYesNoNever(		QString title, QString message, QString yesText = "",		QString noText = "",		QString neverText = "",			QMessageBox::Icon icon = QMessageBox::Question);
 
 	static QString browseOpenFile(			QString caption, QString browsePath,	QString filter, bool multiple = false);
     static QString browseSaveFile(			QString caption, QString browsePath,	QString filter, QString * selectedExtension = nullptr);

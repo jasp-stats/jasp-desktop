@@ -273,6 +273,11 @@ AnalysisEntry *RibbonButton::getEntry(const std::string &name)
 std::vector<std::string> RibbonButton::getAllEntries() const
 {
 	std::vector<std::string> allAnalyses;
+
+	//Special buttons (data, R-console, ...) have no module and thus no menu
+	if (_module == nullptr)
+		return allAnalyses;
+
 	for (AnalysisEntry* menuEntry : _module->menu())
 		if (menuEntry->isAnalysis())
 			allAnalyses.push_back(menuEntry->function());

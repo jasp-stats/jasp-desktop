@@ -35,6 +35,18 @@
     return anyContent && allNumeric ? "number" : "text";
   }
 
+  function tableCaptionText(table) {
+    // Walk backwards through the markdown-derived HTML for the nearest
+    // heading to use as the table's programmatic title.
+    var node = table.previousElementSibling;
+    while (node) {
+      if (/^H[1-6]$/.test(node.tagName) && (node.textContent || "").trim() !== "")
+        return node.textContent.trim();
+      node = node.previousElementSibling;
+    }
+    return "Table";
+  }
+
   function enhanceTable(table) {
     // Skip tables that JASP already rendered (they have jasp-no-select class)
     if (
@@ -50,6 +62,18 @@
 
     var rows = tbody.querySelectorAll("tr");
     if (rows.length === 0) return;
+
+    // --- 0. Accessibility: make the table a narratable block ---
+    // Native JASP tables carry role="table" + a sr-only caption (see
+    // table.js); give enhanced markdown tables the same treatment so the
+    // a11y engine's block navigation picks them up too.
+    table.setAttribute("role", "table");
+    if (!table.querySelector("caption")) {
+      var caption = document.createElement("caption");
+      caption.className = "sr-only";
+      caption.textContent = tableCaptionText(table);
+      table.insertBefore(caption, table.firstChild);
+    }
 
     // --- 1. Column type detection ---
     var firstRow = rows[0];

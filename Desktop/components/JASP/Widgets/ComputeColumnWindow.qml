@@ -141,6 +141,10 @@ FocusScope
 						textDocument:		computeColumnEdit.textDocument
 					}
 					
+					Accessible.role:		Accessible.EditableText
+					Accessible.name:		qsTr("R code editor")
+					Accessible.description:	qsTr("Enter R code for the computed column")
+					
 
 					anchors.top:			parent.top
 					anchors.left:			parent.left
@@ -148,7 +152,7 @@ FocusScope
 					height:					Math.max(contentHeight + 30, parent.height - 10)
 					selectByMouse:			true
 					onActiveFocusChanged:	if(!activeFocus) deselect()
-					placeholderText:		"Enter your R code here"
+					placeholderText:		qsTr("Enter your R code here")
 					font:					jaspTheme.fontRCode
 					wrapMode:				TextArea.WrapAtWordBoundaryOrAnywhere
 					color:					jaspTheme.textEnabled
@@ -198,6 +202,16 @@ FocusScope
 
 				showGeneratedRCode:		false
 				KeyNavigation.tab:		applyComputedColumnButton
+
+				// the constructor palette gains outward column sourcing too (this
+				//supersedes the v1 own-dataset palette cut for the constructor only - the
+				//emitted code is visible R, so the full grammar applies). The context is the
+				//column's COMPUTE FILTER - the same filter the run encodes the output name and
+				//reads the slice through, and the same context the R editor's picker
+				//uses.
+				contextFilterId:		columnModel.column
+										? dataSetPackage.workspace.filterIdByName(dataSetPackage.workspace.shownDataSetId(), columnModel.column.computeFilter)
+										: -1
 			}
 
 		}
@@ -258,10 +272,26 @@ FocusScope
 		
 			JaspControls.RectangularButton
 			{
+				id:				insertColumnRefButton
+				visible:		isRCode
+				width:			visible ? height : 0
+
+				toolTip:		qsTr("Insert a column reference from another dataset or filter")
+				iconSource:		jaspTheme.iconPath + "round_addition.png"
+
+				anchors.left:	showGeneratedRCode.right
+				anchors.bottom:	parent.bottom
+				anchors.top:	helpButton.top
+
+				onClicked:		computeRefPicker.openForInsertion()
+			}
+
+			JaspControls.RectangularButton
+			{
 				id:					applyComputedColumnButton
 
 				text:				qsTr("Compute column") 
-				anchors.left:		showGeneratedRCode.right
+				anchors.left:		insertColumnRefButton.right
 				anchors.right:		computeFilterDropDown.left
 				centerTextParent:	true
 				anchors.bottom:		parent.bottom
@@ -270,6 +300,13 @@ FocusScope
 				toolTip:			qsTr("Click to compute column")
 			}
 			
+			// the computeFilterDropDown is THE fallback encoder selection for
+			// bare names in this editor (the "computed column | selected input filter" row):
+			// the picker/validator below resolve their context through it, and the
+			// run resolves the same way (EngineSync::computeColumn -> engine ->
+			// compCol->computeFilter()'s view). Switching it applies the CURRENT editor text
+			// first and then re-queues: both sends re-scan their code at queue time, so
+			// this can never run a stale referencedFilterIds sidecar.
 			JaspControls.DropDown
 			{
 				id:					computeFilterDropDown
@@ -298,6 +335,18 @@ FocusScope
 				width:			height
 				buttonPadding:  6 * preferencesModel.uiScale
 			}
+		}
+
+		// outward-reference support for the R code editor (the constructor keeps
+
+		JaspControls.QualifiedColumnPicker
+		{
+			id:					computeRefPicker
+			target:				computeColumnEdit
+			workspace:			dataSetPackage.workspace
+			contextFilterId:	columnModel.column
+								? dataSetPackage.workspace.filterIdByName(dataSetPackage.workspace.shownDataSetId(), columnModel.column.computeFilter)
+								: -1
 		}
 
 		SaveDiscardCancelDialog

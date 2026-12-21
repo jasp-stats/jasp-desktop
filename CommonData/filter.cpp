@@ -4,8 +4,10 @@
 #include "timers.h"
 #include "qutils.h"
 #include "dataset.h"
+#include "workspace.h"	// the Filter::nameChanged -> Workspace::filterNameChanged relay
 #include "dataenums.h"
 #include "filtereddata.h"
+#include "sorteddata.h"
 #include "columnencoder.h"
 #include "jsonutilities.h"
 #include "varinfomodelproxy.h"
@@ -60,6 +62,14 @@ void Filter::connectionCreation()
 	connect(this,	&Filter::refreshAllCompCols,	_data,	&DataSet::refreshAllCompCols);
 	connect(_data,	&DataSet::datasetChanged,		this,	&Filter::datasetChanged		);
 	connect(this,	&Filter::nameChanged,			_data,	[&](){_data->incRevision();});
+
+	// relay named-filter renames to the workspace so editors holding qualified
+	//references to this filter BY NAME can revalidate (the invalidation is loud, no edit
+	//needed on the editor side). The default filter's name never changes.
+	connect(this,	&Filter::nameChanged,			_data,	[this](){
+		if(_data->workspace() && _name != DEFAULT_FILTER_NAME)
+			emit _data->workspace()->filterNameChanged(_data->id());
+	});
 		
 	_data->registerFilter(this);
 	
@@ -88,7 +98,50 @@ void Filter::connectionCreation()
 void Filter::dbCreate()
 {
 	assert(_id == -1);
-	_id = db().filterInsert(_data->id(), _rFilter, _generatedFilter, _constructorJson, _constructorR, _name);
+	_id = db().filterInsert(_data->id(), _rFilter, _generatedFilter, _constructorJson, _constructorR, _name, _invalidated);
+	ensureColumnView();	//the rowid is final from here on, so the namespace view can be minted
+}
+
+void Filter::setId(int id)
+{
+	if(_id == id)
+		return;
+
+	_id = id;
+
+	if(_columnView)	//the (re)assigned rowid changes the namespace: reforge the view (DatabaseInterface::dataSetBatchedValuesLoad path)
+	{
+		dropColumnView();
+		ensureColumnView();
+	}
+}
+
+void Filter::ensureColumnView()
+{
+	if(_id == -1 || !_data)
+		return;
+
+	const std::string prefix = "JASPColumn_D" + std::to_string(_data->id()) + "_F" + std::to_string(_id) + "_";
+
+	if(_columnView && _columnView->encodePrefix() == prefix)
+		return;	//already live under this exact namespace (dbLoad re-entry)
+
+	dropColumnView();
+	_columnView = ColumnEncoder::createView(&_data->encoder(), prefix);
+}
+
+void Filter::dropColumnView()
+{
+	delete _columnView;	//~ColumnEncoder erases the block: this filter's tokens go raw
+	_columnView = nullptr;
+}
+
+Filter::~Filter()
+{
+	//The namespace view is the only thing the global decode table knows about this filter; with the
+	//block erased its tokens go raw. The rest of the members keep their pre-Phase-1
+	//lifetimes (QObject-parented where applicable).
+	dropColumnView();
 }
 
 void Filter::dbUpdate(bool writeFiltered)
@@ -135,14 +188,24 @@ bool Filter::dbLoad()
 	if(_id == -1)
 		return false;
 
+	ensureColumnView();	//rowid is final, mint/keep this filter's namespace view
+
 	db().transactionReadBegin();
 	
 	auto	oldRFilter			= _rFilter,
 			oldGeneratedFilter	= _generatedFilter,
 			oldConstructorJson	= _constructorJson,
-			oldConstructorR		= _constructorR;
+			oldConstructorR		= _constructorR,
+			oldSortColumn		= _sortColumn;
+	bool	oldSortAscending	= _sortAscending;
+	const bool	wasInvalidated	= _invalidated;
 
-	db().filterLoad(_id, _rFilter, _generatedFilter, _constructorJson, _constructorR, _revision, _name, _invalidated);
+
+	//the db stores the descending flag (like QSortFilterProxyModel does), we keep ascending
+	bool	sortDescending		= false;
+
+	db().filterLoad(_id, _rFilter, _generatedFilter, _constructorJson, _constructorR, _revision, _name, _invalidated, _sortColumn, sortDescending);
+	_sortAscending = !sortDescending;
 
 	rescanForColumns();
 
@@ -152,6 +215,7 @@ bool Filter::dbLoad()
 	if(oldGeneratedFilter	!= _generatedFilter){ emit generatedFilterChanged();	changed = true; }
 	if(oldConstructorJson	!= _constructorJson){ emit constructorJsonChanged();	changed = true; }
 	if(oldConstructorR		!= _constructorR)	{ emit constructorRChanged();		changed = true; }
+	if(oldSortColumn		!= _sortColumn || oldSortAscending != _sortAscending)	emit sortChanged(); //not folded into "changed": that is about filter results, a reloaded sort only moves rows
 	
 	//If the results (or their error) also changed, the filter genuinely changed.
 	//Syncing our own cache with a recompute we just triggered ourselves is NOT a
@@ -160,6 +224,18 @@ bool Filter::dbLoad()
 	changed = dbLoadResultAndError() || changed;
 
 	db().transactionReadEnd();
+
+	//Reconcile a loaded invalidated-flag transition through the same funnel
+	//Filter::setInvalidated uses. The db row is authoritative (another process wrote it, or
+	//it is the state the file was saved in), and the flag carries a promise: an invalidated
+	//filter gets its run queued, a validated one releases the consumers its dispatch gate
+	//held back. Silently flipping the flag here would leave chained consumers waiting on a
+	//filter nobody ever runs.
+	if(_data && _data->workspace() && wasInvalidated != _invalidated)
+	{
+		if(_invalidated)	_data->workspace()->propagateFilterInvalidation(this);
+		else				_data->workspace()->propagateFilterValidation(this, consumeResultsChanged());
+	}
 
 	return changed;
 }
@@ -230,8 +306,18 @@ bool Filter::dbLoadResultAndError()
 	
 	if(changed)
 		emit filteredChanged();
-	 
-	 calculateFilteredRowCount();
+
+	//Sticky for the reply path: checkForUpdates passes may have consumed this change before
+	//DataSet::filterByNameDone looks at the filter, and the validation walk still needs to
+	//know that the mask the consumers read actually changed. The FIRST materialization (the
+	//in-memory mask is empty and everything differs from it) is not a change: at file open
+	//every filter would otherwise poison the flag and its first reply would re-mark its
+	//whole consumer chain for a mask that is bit-identical to what was stored.
+	if(changed && _resultsMaterialized)
+		_resultsChanged = true;
+	_resultsMaterialized = true;
+
+	calculateFilteredRowCount();
 	 
 	 return changed;
 }
@@ -289,13 +375,25 @@ void Filter::setName(const std::string &name)
 	if(name == "---")
 		return;
 
+	const std::string oldName = _name;
 	bool	wasChange	=_name != name;
 			_name		= name;
 
 	dbUpdate();
 
 	if(wasChange)
+	{
 		emit nameChanged();
+
+		//stamped constructor nodes reference named filters BY NAME: rewrite them everywhere,
+		//and the consumers of the old name (chains in other filters' and computed code) get
+		//invalidated - their reference is dead now, and the re-run surfaces that loudly.
+		if(_data && _data->workspace() && _name != DEFAULT_FILTER_NAME)
+		{
+			_data->workspace()->patchConstructorJsonsForFilterRename(this, oldName);
+			_data->workspace()->propagateFilterRenameToConsumers(this, oldName);
+		}
+	}
 }
 
 void Filter::setRFilter(const std::string &rFilter)
@@ -379,6 +477,42 @@ void Filter::setConstructorR(const std::string &constructorR)
 	
 }
 
+//The row sort is part of the "a filter is a dataset view" state: it decides in which order the
+//rows this filter selects are shown in the data view AND delivered to R. So besides writing the
+//db the setter must invalidate the filter (analyses reading through it have to re-run to see the
+//new order) and tell the view to re-apply (sortChanged).
+void Filter::setSort(const std::string & sortColumn, bool sortAscending)
+{
+	bool	wasChange		= _sortColumn != sortColumn || _sortAscending != sortAscending;
+
+	if(!wasChange)
+		return;
+
+			_sortColumn		= sortColumn;
+			_sortAscending	= sortAscending;
+
+	if(!_data->writeBatchedToDB())
+	{
+		db().transactionWriteBegin();
+		db().filterSetSort(_id, _sortColumn, !_sortAscending); //the db stores the descending flag, like the QSortFilterProxyModel does
+		incRevision();
+		db().transactionWriteEnd();
+	}
+
+	setInvalidated(true);
+	emit sortChanged();
+
+	//A sort-only change leaves the filter results identical, so the re-run triggered by the
+	//invalidation would not refresh the analyses by itself (DataSet::filterByNameDone only refreshes
+	//when the values changed): announce the reorder directly.
+	emit refreshAllAnalyses(this);
+}
+
+void Filter::setSortQ(const QString & sortColumn, bool sortAscending)
+{
+	setSort(fq(sortColumn), sortAscending);
+}
+
 void Filter::setInvalidated(bool invalidated)
 {
 	bool	wasChange		=_invalidated != invalidated;
@@ -389,19 +523,30 @@ void Filter::setInvalidated(bool invalidated)
 	if(wasChange)
 		emit invalidatedChanged();
 
-	//Re-queue a run whenever a filter is (re)invalidated. Since DataSet::filterByNameDone
-	//now clears the flag when a reply for the latest request is consumed, this flag is
-	//truthful and this emit is no longer load-bearing-with-weird-semantics: it simply
-	//ensures a run gets queued for the current inputs. Gating this on wasChange is
-	//tempting but WRONG: an input change while a request is already in flight would be
-	//suppressed, and the in-flight reply (computed from the older inputs) would then
-	//mark the filter fresh with outdated results. Duplicates are harmless: the newer
-	//request computes the newer inputs and EngineRepresentation drops the older reply.
-	//The historical infinite loop came from feedback paths that re-invalidated a filter
-	//on every reply; those are closed now (Filter::checkForUpdates reports only actual
-	//changes, initTableTerms skips no-op rebinds, runFilters is column-aware and the
-	//empty-result retry is bounded).
-	if(_invalidated)
+	//Re-queue a run whenever a filter is (re)invalidated, and propagate to the consumers of
+	//this filter's mask/slice (chained filters, computed columns, computed datasets) - the
+	//workspace walk owns both. Gating this on wasChange is tempting but WRONG: an input change
+	//while a request is already in flight would be suppressed, and the in-flight reply
+	//(computed from the older inputs) would then mark the filter fresh with outdated results.
+	//Duplicates are harmless: the newer request computes the newer inputs and
+	//EngineRepresentation drops the older reply. The historical infinite loop came from
+	//feedback paths that re-invalidated a filter on every reply; those are closed now
+	//(Filter::checkForUpdates reports only actual changes, initTableTerms skips no-op rebinds,
+	//runFilters is column-aware and the empty-result retry is bounded).
+	//
+	//The walk queues the run only when this filter's own inputs are settled: a chained filter
+	//waiting for an input filter's fresh mask stays invalidated without a request until that
+	//input's reply lands (propagateFilterValidation), so it never computes against a stale
+	//mask. The validated branch hands it the sticky results-changed flag (set by
+	//dbLoadResultAndError whenever the mask the consumers read actually changed - a
+	//checkForUpdates pass may have consumed the visible change before this point). Without a
+	//workspace (never in production) the legacy direct emission keeps filters runnable.
+	if(_data && _data->workspace())
+	{
+		if(_invalidated)	_data->workspace()->propagateFilterInvalidation(this);
+		else				_data->workspace()->propagateFilterValidation(this, consumeResultsChanged());
+	}
+	else if(_invalidated)
 		emit _data->sendFilterByName(data()->id(), nameQ(), "*");
 }
 
@@ -447,14 +592,30 @@ void Filter::reset()
 DatabaseInterface		& Filter::db()			{ return *DatabaseInterface::singleton(); }
 const DatabaseInterface & Filter::db() const	{ return *DatabaseInterface::singleton(); }
 
+SortedData *Filter::sortedData()
+{
+	if(!_sortedData)
+	{
+		_sortedData = new SortedData(this);
+		_sortedData->setSourceModel(_data);
+	}
+
+	return _sortedData;
+}
+
+SortedData *Filter::sortedData() const
+{
+	return _sortedData;
+}
+
 FilteredData *Filter::rowFilteredData()
 {
 	if(!_rowFilteredData)
 	{
-		_rowFilteredData = new FilteredData(this);
-		_rowFilteredData->setSourceModel(_data);
+		_rowFilteredData = new FilteredData(this, this);
+		_rowFilteredData->setSourceModel(sortedData());	//DataSet -> SortedData -> FilteredData: the var-info sees the mask AND the sort
 	}
-	
+
 	return _rowFilteredData;
 }
 
@@ -494,6 +655,19 @@ QAbstractItemModel *Filter::providerModel()
 	return rowFilteredVarInfo();
 }
 
+ColumnEncoder *Filter::columnEncoder()
+{
+	//This filter is its own namespace: whoever en-/decodes through this provider
+	//(host dataset selection) uses this filter's view - canonical mint indices composed with this
+	//filter's prefix - never the process-global current one (which only means something inside an
+	//engine request). Lazy so a filter whose dbLoad attached no view yet still answers; nullptr
+	//only while no final rowid exists.
+	if(!_columnView)
+		ensureColumnView();
+
+	return _columnView;
+}
+
 
 
 QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) const
@@ -502,6 +676,10 @@ QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) 
 	{
 		switch(info)
 		{
+		//SourceItem::_resetModel asks exactly this on every model reset; every provider must ANSWER
+		//it (DataSetProvider answers false, ColumnsModel its synching flag). This used to throw,
+		//which escapes the endResetModel that triggered it uncaught and aborts the app.
+		case varInfoType::SignalsBlocked:			return	false;
 		case varInfoType::VariableNames:			return	tq(data()->getColumnNames());
 		case varInfoType::DataSetRowCount:			return  rowFilteredData()->rowCount();
 		case varInfoType::DataAvailable:			return	bool(data());
@@ -513,7 +691,10 @@ QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) 
 		if (colIndex < 0)
 			return QVariant();
 
-		QModelIndex qColIndex	= index(colIndex, 0),
+		//The column's row in the variable-info model (one row per column): an index of this Filter
+		//itself would be one of its DATA rows, invalid for every column at or past the row count
+		//(a dataset with fewer rows than columns then reported those columns as type unknown).
+		QModelIndex qColIndex	= rowFilteredVarInfo()->index(colIndex, 0),
 					tableCIndex	= rowFilteredData()->index(0, colIndex),
 					tableVIndex	= rowFilteredData()->index(row, colIndex);
 
@@ -533,8 +714,10 @@ QVariant Filter::provideInfo(varInfoType info, const QString& colName, int row) 
 		case varInfoType::PreviewScale:				return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewScale));
 		case varInfoType::PreviewOrdinal:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewOrdinal));
 		case varInfoType::PreviewNominal:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewNominal));
+		case varInfoType::PreviewCurrency:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewCurrency));
+		case varInfoType::PreviewDate:				return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewDate));
+		case varInfoType::PreviewDatetime:			return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::previewDatetime));
 		case varInfoType::ColumnDescription:		return	rowFilteredData()		->headerData(colIndex, Qt::Horizontal,	int(dataPkgRoles::description));
-		case varInfoType::SignalsBlocked:			throw std::runtime_error("????");
 		default:									break;
 		}
 	}
@@ -583,6 +766,21 @@ void Filter::rescanForColumns()
 
 void Filter::datasetChanged(int, QStringList changedColumns, QStringList missingColumns, QMap<QString, QString> changeNameColumns, bool rowCountChanged, bool hasNewColumns)
 {
+	//A nameless column row is a transient state (columns are inserted before they are named, by
+	//the importer and by manual column insertion): it is never a real change, removal or rename.
+	//Letting an empty name reach the rewriters below would corrupt the filter code (the rewrites
+	//go through ColumnEncoder, which cannot sensibly replace an empty name).
+	changedColumns.removeAll("");
+	missingColumns.removeAll("");
+	for(auto it = changeNameColumns.begin(); it != changeNameColumns.end();)
+		if(it.key().isEmpty() || it.value().isEmpty())	it = changeNameColumns.erase(it);
+		else											++it;
+
+	//The row sort is tracked by column NAME: follow a rename, otherwise the sort silently goes
+	//dormant and would come back on whichever column later takes the old name.
+	if(!_sortColumn.empty() && changeNameColumns.contains(tq(_sortColumn)))
+		setSort(fq(changeNameColumns.value(tq(_sortColumn))), _sortAscending);
+
 	bool invalidateMe = rowCountChanged;
 
 	if(!invalidateMe)
@@ -660,7 +858,7 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 				   {
 						   changedColumns.clear();
 						   for (int i = 0; i < rowFilteredVarInfo()->rowCount(); i++)
-								   changedColumns.push_back(rowFilteredVarInfo()->data(index(i, 0), VarInfoModelProxy::NameRole).toString());
+								   changedColumns.push_back(rowFilteredVarInfo()->data(rowFilteredVarInfo()->index(i, 0), VarInfoModelProxy::NameRole).toString());
 				   }
 				   emit infoSignaller()->variablesChanged(changedColumns);
 		   }
@@ -732,6 +930,11 @@ QString Filter::constructorJsonQ() const
 	return tq(constructorJson());
 }
 
+QString Filter::sortColumnNameQ() const
+{
+	return tq(sortColumn());
+}
+
 bool Filter::columnUsed(const QString &name) const
 {
 	if(_columnsInConstructorJson.count(fq(name)) || _columnsUsedInRFilter.count(fq(name)))
@@ -795,16 +998,3 @@ void Filter::setStatusBarText(const QString &newStatusBarText)
 	_statusBarText  = newStatusBarText;
 }
 
-void Filter::checkFilterResults()
-{
-	//Load new filter values from database
-	if(dbLoadResultAndError())
-	{
-		emit filterErrorMsgChanged();
-		emit refreshAllAnalyses(this);
-		emit refreshAllCompCols(this);
-		data()->resetFilterCounters(); //Should really be part of filter
-		updateStatusBar();
-		emit dataSetShouldRefresh();
-	}
-}

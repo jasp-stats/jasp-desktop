@@ -55,6 +55,9 @@ Rectangle
 	property int paddingHeight	: 6 * jaspTheme.uiScale
 	property string messageError: ""
 
+	Accessible.role				: Accessible.Alert
+	Accessible.name				: messageError
+
 	onContainerWidthChanged:	if (visible)				showMessage()
 	onControlChanged:			if (!control)				controlErrorMessage.opacity = 0
 	onVisibleChanged:			if (!visible && opacity === 0 && control)

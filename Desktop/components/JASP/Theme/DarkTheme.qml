@@ -26,6 +26,7 @@ Theme
 
 	green:								"#36CE4C"
 	yellowLight:						"#553"
+	findMatchColor:						"#806000"
 
 	rose:								"#AF707B"
 	roseLight:							"#AE919C"
@@ -40,7 +41,7 @@ Theme
 	controlErrorBackgroundColor:		"#800"
 	controlErrorTextColor:				redDarker
 	controlWarningBackgroundColor:		"#620"
-	controlWarningTextColor:			"#B80"
+	controlWarningTextColor:			"#FFD45C" //amber on dark brown (same family as the light theme's findMatchColor): ~8.7:1, the old "#B80" was ~3.7:1
 
 	textDisabled:						gray
 	buttonColorDisabled:				grayLighter

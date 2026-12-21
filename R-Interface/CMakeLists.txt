@@ -38,7 +38,14 @@
 
 list(APPEND CMAKE_MESSAGE_CONTEXT R-Interface)
 
-file(GLOB SOURCE_FILES    "${PROJECT_SOURCE_DIR}/Common/json/*.cpp")
+# enumerated explicitly; add new files by hand (no more globbing)
+# (CMAKE_CURRENT_LIST_DIR, not PROJECT_SOURCE_DIR: the Windows subbuild reaches
+# this file before its project() call, so PROJECT_SOURCE_DIR is still empty there)
+set(SOURCE_FILES
+	"${CMAKE_CURRENT_LIST_DIR}/../Common/json/json_reader.cpp"
+	"${CMAKE_CURRENT_LIST_DIR}/../Common/json/json_value.cpp"
+	"${CMAKE_CURRENT_LIST_DIR}/../Common/json/json_writer.cpp"
+)
 list(APPEND SOURCE_FILES  "${CMAKE_CURRENT_LIST_DIR}/jasprcpp.cpp")
 list(APPEND HEADER_FILES  "${CMAKE_CURRENT_LIST_DIR}/jasprcpp.h")
 list(APPEND HEADER_FILES  "${CMAKE_CURRENT_LIST_DIR}/jasprcpp_interface.h")
@@ -164,9 +171,9 @@ if(${R_VERSION} VERSION_GREATER_EQUAL "4.5.0")
   target_link_libraries(R-InterfaceNoRInside		PUBLIC ${R_INTERFACE_LIBS})
 
 
-  target_compile_definitions(R-Interface			PUBLIC JASP_R_INTERFACE_LIBRARY NOMINMAX RCPP_NO_SUGAR WIN32_LEAN_AND_MEAN
+  target_compile_definitions(R-Interface			PUBLIC JASP_R_INTERFACE_LIBRARY NOMINMAX RCPP_NO_SUGAR WIN32_LEAN_AND_MEAN ENABLE_LEGACY_NONAPI
 															$<$<BOOL:${PRINT_ENGINE_MESSAGES}>:PRINT_ENGINE_MESSAGES>)
-  target_compile_definitions(R-InterfaceNoRInside	PUBLIC JASP_R_INTERFACE_LIBRARY NOMINMAX RCPP_NO_SUGAR WIN32_LEAN_AND_MEAN
+  target_compile_definitions(R-InterfaceNoRInside	PUBLIC JASP_R_INTERFACE_LIBRARY NOMINMAX RCPP_NO_SUGAR WIN32_LEAN_AND_MEAN ENABLE_LEGACY_NONAPI
 															$<$<BOOL:${PRINT_ENGINE_MESSAGES}>:PRINT_ENGINE_MESSAGES>
 															JASP_NO_RINSIDE)
 

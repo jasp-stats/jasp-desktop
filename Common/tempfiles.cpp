@@ -209,6 +209,31 @@ string TempFiles::createSpecific(const string &dir, const string &filename)
 	if (!std::filesystem::exists(path, error) || error)
 		 std::filesystem::create_directories(path, error);
 
+	//Containment check. `dir` and `filename` can carry a path straight from inside an
+	//archive (.jasp is a zip: writeEntryToTempFiles passes the raw entry name) or from a
+	//remote file listing. Without this check an entry named
+	//"resources/../../../home/user/.bashrc" escapes the session directory - classic
+	//zip-slip, i.e. arbitrary file write as the user from opening a hostile file.
+	//weakly_canonical resolves any existing symlinks too, so a planted link at the target
+	//is caught as well. Everything that reaches here must stay under the session dir.
+	const std::filesystem::path target		= std::filesystem::weakly_canonical(std::filesystem::path(fullPath) / filename, error);
+	const std::filesystem::path sessionRoot	= std::filesystem::weakly_canonical(std::filesystem::path(_sessionDirName), error);
+	const std::string			sessionStr	= sessionRoot.string();
+
+	//weakly_canonical hands back the *native* separator (a backslash on Windows), so the
+	//prefix must be built with preferred_separator: a literal '/' never prefixes a Windows
+	//path, and every nested write would read as an escape attempt (no .jasp file could be
+	//opened at all). Roots that already end in a separator ("C:\") must not grow a second one.
+	const std::string	separator		(1, std::filesystem::path::preferred_separator);
+	const std::string	sessionPrefix	= sessionStr.size() && (sessionStr.back() == '/' || sessionStr.back() == '\\')
+										? sessionStr
+										: sessionStr + separator;
+
+	if(	error
+	||	target.string() != sessionStr
+	&&	target.string().rfind(sessionPrefix, 0) != 0)
+		throw std::runtime_error("Refusing to write outside the session directory: '" + dir + "/" + filename + "'");
+
 	return fullPath + "/" + filename;
 }
 
@@ -221,6 +246,26 @@ void TempFiles::createSpecific(const string &name, int id, string &root, string 
 	std::error_code error;
 	if (!std::filesystem::exists(path, error) || error)
 		 std::filesystem::create_directories(path, error);
+
+	//Containment check, mirroring the (dir, filename) overload above: `name` reaches here
+	//from rbridge_requestSpecificFileName, i.e. R-side module code, and a crafted name
+	//("resources/../../../...") would otherwise escape the session directory. The engine
+	//is sandboxed, but a write primitive pointing outside the session dir should not
+	//depend on the sandbox holding. The prefix uses preferred_separator for the same
+	//reason its twin overload does: weakly_canonical is native-separator on Windows.
+	const std::filesystem::path target		= std::filesystem::weakly_canonical(path / name, error);
+	const std::filesystem::path sessionRoot	= std::filesystem::weakly_canonical(std::filesystem::path(_sessionDirName), error);
+	const std::string			sessionStr	= sessionRoot.string();
+
+	const std::string	separator		(1, std::filesystem::path::preferred_separator);
+	const std::string	sessionPrefix	= sessionStr.size() && (sessionStr.back() == '/' || sessionStr.back() == '\\')
+										? sessionStr
+										: sessionStr + separator;
+
+	if(	error
+	||	target.string() != sessionStr
+	&&	target.string().rfind(sessionPrefix, 0) != 0)
+		throw std::runtime_error("Refusing to write outside the session directory: '" + relativePath + "/" + name + "'");
 
 	relativePath += "/" + name;
 }

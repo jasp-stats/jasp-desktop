@@ -25,6 +25,9 @@ FocusScope
 {
 	id:		welcomeRoot
 
+	Accessible.role:	Accessible.Client
+	Accessible.name:	qsTr("Welcome Page")
+
 	property real scaler: Math.max(0.85, Math.min(2, 0.85 * Math.min(welcomeRoot.width / info.baseWidth, welcomeRoot.height / info.baseHeight)))
 
 	Rectangle
@@ -179,7 +182,11 @@ FocusScope
 					renderType:				Text.QtRendering
 					textFormat:				Text.StyledText
 					onLinkActivated:		mainWindow.showCommunity()
-					
+
+					Accessible.role:			Accessible.Link
+					Accessible.name:			text
+					Accessible.onPressAction:	mainWindow.showCommunity()
+
 					MouseArea
 					{
 						anchors.fill:		parent
@@ -231,33 +238,29 @@ FocusScope
 
 			}
 
-			Text
+			// Company logo (enterprise branding) in the spot the "Get started"
+			// link used to occupy — that link is not needed on enterprise builds,
+			// the logo takes its place below the bullet points.
+			// `companyLogoPath` is resolved by MainWindow::companyLogoUrl(); empty
+			// or missing file hides it.
+			Image
 			{
-				id:						openADataFile
-				text:					(!PRO ? qsTr("So open a data file and take JASP for a spin!") : qsTr("Get started!")).replace(/, /g, ",&nbsp;")
-				color:					jaspTheme.blue
-				font.underline:			true
-				font.family:			jaspTheme.font.family
-				font.pixelSize:			freshAndFunky.font.pixelSize + (2 * welcomeRoot.scaler)
-				renderType:				Text.QtRendering
-				textFormat:				Text.StyledText
+				id:					companyLogo
+				visible:			mainWindow.companyLogoUrl !== ""
+				source:				mainWindow.companyLogoUrl
+				fillMode:			Image.PreserveAspectFit
+				horizontalAlignment:	Image.AlignHCenter
+				verticalAlignment:	Image.AlignVCenter
+				height:				mainWindow.companyLogoHeight * welcomeRoot.scaler
+				width:				Math.min(implicitHeight > 0 ? implicitWidth * height / implicitHeight : 0, 480 * welcomeRoot.scaler)
+				sourceSize.height:	2 * mainWindow.companyLogoHeight * welcomeRoot.scaler	// 2x for crispness
 
 				anchors
 				{
 					horizontalCenter:	parent.horizontalCenter
 					top:				bulletPoints.bottom
-					topMargin:			25 * welcomeRoot.scaler
+					topMargin:		35 * welcomeRoot.scaler
 				}
-
-				MouseArea
-				{
-					id:				openDataFileMouse
-					anchors.fill:	parent
-					hoverEnabled:	true
-					onClicked:		fileMenuModel.showFileOpenMenu()
-					cursorShape:	Qt.PointingHandCursor
-				}
-
 			}
 			
 			Rectangle
@@ -269,12 +272,23 @@ FocusScope
 				width:				downloadNewJASP.width  * 1.2
 				visible:			mainWindow.downloadNewJASPUrl !== "" && !PRO
 				z: 					1
+				activeFocusOnTab:	visible
+
+				Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(mainWindow.downloadNewJASPUrl)
+				Keys.onEnterPressed:		Qt.openUrlExternally(mainWindow.downloadNewJASPUrl)
+				Keys.onSpacePressed:		Qt.openUrlExternally(mainWindow.downloadNewJASPUrl)
+
+				Accessible.role:			Accessible.Button
+				Accessible.name:			downloadNewJASP.text
+				Accessible.onPressAction:	Qt.openUrlExternally(mainWindow.downloadNewJASPUrl)
 
 				anchors
 				{
-					top:					openADataFile.bottom
-					topMargin:				(openADataFile.height * 2) - (height)
-					horizontalCenter:		openADataFile.horizontalCenter
+					horizontalCenter:		parent.horizontalCenter
+					//The old "openADataFile" item these anchors referenced was deleted (17e9d6397);
+					//chain below the company logo when it is shown, else sit under the bullets.
+					top:					companyLogo.visible ? companyLogo.bottom : bulletPoints.bottom
+					topMargin:				(companyLogo.visible ? 12 : 35) * welcomeRoot.scaler
 				}
 
 				Text
@@ -283,7 +297,7 @@ FocusScope
 					anchors.centerIn:		parent
 					text:					qsTr("Click to get latest version").replace(/, /g, ",&nbsp;")
 					font.family:			jaspTheme.font.family
-					font.pixelSize:			openADataFile.font.pixelSize + (downloadMouseArea.containsMouse ? 4 * welcomeRoot.scaler : 0)
+					font.pixelSize:			14 * welcomeRoot.scaler + (downloadMouseArea.containsMouse ? 4 * welcomeRoot.scaler : 0)
 					font.weight:			Font.Bold
 					color:					jaspTheme.white
 					horizontalAlignment:	Text.AlignHCenter
@@ -308,7 +322,8 @@ FocusScope
 			Supporters
 			{
 				width:					parent.widthOverflowers
-				visible:				!PRO
+				// a configured company logo takes this spot instead
+				visible:				!PRO && mainWindow.companyLogoUrl === ""
 
 				anchors
 				{
@@ -380,12 +395,21 @@ FocusScope
 			width:			(190 / 40) * height
 			height:			info.height / 14
 			mipmap:			true
+			activeFocusOnTab:			logoMouse.visible
 			sourceSize
 			{
 				width:		jaspLogo.width  * 2
 				height:		jaspLogo.height * 2
 			}
 			scale:			logoMouse.containsMouse ? 1.05 : 1
+
+			Keys.onReturnPressed:		if (logoMouse.visible) Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
+			Keys.onEnterPressed:		if (logoMouse.visible) Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
+			Keys.onSpacePressed:		if (logoMouse.visible) Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
+
+			Accessible.role:			Accessible.Button
+			Accessible.name:			qsTr("Visit the JASP website")
+			Accessible.onPressAction:	if (logoMouse.visible) Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
 
 			anchors
 			{
@@ -398,6 +422,9 @@ FocusScope
 			{
 				id:						logoMouse
 				hoverEnabled:			true
+				// Only clickable in community builds when external links are enabled;
+				// PRO/enterprise builds keep the logo non-clickable.
+				visible:				!PRO && mainWindow.externalLinksEnabled
 				onClicked:				Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl);
 				anchors.fill:			parent
 				cursorShape:			Qt.PointingHandCursor
@@ -412,8 +439,17 @@ FocusScope
 			font.family:	jaspTheme.font.family
 			font.pixelSize: 14 * welcomeRoot.scaler
 			font.weight:	Font.Normal
-			font.underline: versionMouseArea.containsMouse
+			font.underline: versionMouseArea.containsMouse || activeFocus
 			renderType:		Text.QtRendering
+			activeFocusOnTab:			versionMouseArea.visible
+
+			Keys.onReturnPressed:		if (versionMouseArea.visible) Qt.openUrlExternally(aboutModel.commitUrl)
+			Keys.onEnterPressed:		if (versionMouseArea.visible) Qt.openUrlExternally(aboutModel.commitUrl)
+			Keys.onSpacePressed:		if (versionMouseArea.visible) Qt.openUrlExternally(aboutModel.commitUrl)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			text
+			Accessible.onPressAction:	if (versionMouseArea.visible) Qt.openUrlExternally(aboutModel.commitUrl)
 
 			anchors
 			{
@@ -426,6 +462,9 @@ FocusScope
 			{
 				id:						versionMouseArea
 				hoverEnabled:			true
+				// Only clickable in community builds when external links are enabled;
+				// PRO/enterprise builds show static version text, not a commit link.
+				visible:				!PRO && mainWindow.externalLinksEnabled
 				onClicked:				Qt.openUrlExternally(aboutModel.commitUrl);
 				anchors.fill:			parent
 				cursorShape:			Qt.PointingHandCursor
@@ -450,22 +489,34 @@ FocusScope
 		Text
 		{
 			id:						jaspUrlBug
+			visible:				(mainWindow.externalLinksEnabled || PRO) && mainWindow.contactUrlBugs !== ""
 			text:					qsTr("Report bugs")
 			color:					jaspTheme.white
 			font.family:			jaspTheme.font.family
 			font.pixelSize:			14 * welcomeRoot.scaler
 			font.weight:			Font.Normal
-			font.underline:			bugsMouseArea.containsMouse
+			font.underline:			bugsMouseArea.containsMouse || activeFocus
 			renderType:				Text.QtRendering
 			textFormat:				Text.StyledText
 			horizontalAlignment:	Text.AlignRight
+			activeFocusOnTab:		visible
+
+			Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(mainWindow.contactUrlBugs)
+			Keys.onEnterPressed:		Qt.openUrlExternally(mainWindow.contactUrlBugs)
+			Keys.onSpacePressed:		Qt.openUrlExternally(mainWindow.contactUrlBugs)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			text
+			Accessible.onPressAction:	Qt.openUrlExternally(mainWindow.contactUrlBugs)
 
 			anchors
 			{
-				bottom:				jaspUrlFeatures.top
 				left:				parent.left
+				// collapse onto the bottom edge when the link below is hidden
+				// (an invisible item still occupies its anchored geometry)
+				bottom:				jaspUrlFeatures.visible ? jaspUrlFeatures.top : parent.bottom
 				leftMargin:			10 * welcomeRoot.scaler
-				bottomMargin:		4 * welcomeRoot.scaler
+				bottomMargin:	(jaspUrlFeatures.visible ? 4 : 10) * welcomeRoot.scaler
 			}
 			
 			JASPMouseAreaToolTipped
@@ -484,14 +535,24 @@ FocusScope
 		{
 			id:						jaspUrlFeatures
 			text:					qsTr("Request features")
+			visible:				(mainWindow.externalLinksEnabled || PRO) && mainWindow.contactUrlFeatures !== ""
 			color:					jaspTheme.white
 			font.family:			jaspTheme.font.family
 			font.pixelSize:			jaspUrlBug.font.pixelSize
 			font.weight:			Font.Normal
-			font.underline:			featureMouseArea.containsMouse
+			font.underline:			featureMouseArea.containsMouse || activeFocus
 			renderType:				Text.QtRendering
 			textFormat:				Text.StyledText
 			horizontalAlignment:	Text.AlignRight
+			activeFocusOnTab:		visible
+
+			Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(mainWindow.contactUrlFeatures)
+			Keys.onEnterPressed:		Qt.openUrlExternally(mainWindow.contactUrlFeatures)
+			Keys.onSpacePressed:		Qt.openUrlExternally(mainWindow.contactUrlFeatures)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			text
+			Accessible.onPressAction:	Qt.openUrlExternally(mainWindow.contactUrlFeatures)
 
 			anchors
 			{
@@ -515,21 +576,36 @@ FocusScope
 		{
 			id:						jaspUrlQuestions
 			text:					qsTr("Ask a question")
+			visible:				(mainWindow.externalLinksEnabled || PRO) && mainWindow.questionsUrl !== ""
 			color:					jaspTheme.white
 			font.family:			jaspTheme.font.family
 			font.pixelSize:			jaspUrlBug.font.pixelSize
 			font.weight:			Font.Normal
-			font.underline:			jaspQuestionsMouseArea.containsMouse
+			font.underline:			jaspQuestionsMouseArea.containsMouse || activeFocus
 			renderType:				Text.QtRendering
 			textFormat:				Text.StyledText
 			horizontalAlignment:	Text.AlignRight
+			activeFocusOnTab:		visible
+
+			Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(mainWindow.questionsUrl)
+			Keys.onEnterPressed:		Qt.openUrlExternally(mainWindow.questionsUrl)
+			Keys.onSpacePressed:		Qt.openUrlExternally(mainWindow.questionsUrl)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			text
+			Accessible.onPressAction:	Qt.openUrlExternally(mainWindow.questionsUrl)
 
 			anchors
 			{
 				right:				parent.right
-				bottom:				jaspUrl.top
-				rightMargin:		10 * welcomeRoot.scaler
-				bottomMargin:		4 * welcomeRoot.scaler
+				// collapse past hidden rows — an invisible item still occupies its
+				// anchored geometry — and stack on the topmost visible one
+				bottom:				jaspUrl.visible ? jaspUrl.top
+								: jaspUrlHowToUse.visible ? jaspUrlHowToUse.top
+								: jaspUrlBv.visible ? jaspUrlBv.top
+								: parent.bottom
+				rightMargin:			10 * welcomeRoot.scaler
+				bottomMargin:		(jaspUrl.visible || jaspUrlHowToUse.visible || jaspUrlBv.visible ? 4 : 10) * welcomeRoot.scaler
 			}
 			
 			JASPMouseAreaToolTipped
@@ -547,28 +623,42 @@ FocusScope
 		{
 			id:						jaspUrl
 			text:					qsTr("Visit the website")
+			visible:				mainWindow.externalLinksEnabled
 			color:					jaspTheme.white
 			font.family:			jaspTheme.font.family
 			font.pixelSize:			jaspUrlBug.font.pixelSize
 			font.weight:			Font.Normal
-			font.underline:			jaspStatsMouseArea.containsMouse
+			font.underline:			jaspStatsMouseArea.containsMouse || activeFocus
 			renderType:				Text.QtRendering
 			textFormat:				Text.StyledText
 			horizontalAlignment:	Text.AlignRight
+			activeFocusOnTab:		visible
+
+			Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
+			Keys.onEnterPressed:		Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
+			Keys.onSpacePressed:		Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			text
+			Accessible.onPressAction:	Qt.openUrlExternally(jaspStatsMouseArea.websiteUrl)
 
 			anchors
 			{
 				right:				parent.right
-				bottom:				PRO ? parent.bottom : jaspUrlBv.top
+				// stack on the topmost visible footer row below us (How to Use
+				// and/or Enterprise Support); only pin to the page bottom when
+				// neither is visible
+				bottom:				jaspUrlHowToUse.visible ? jaspUrlHowToUse.top
+								: (jaspUrlBv.visible ? jaspUrlBv.top : parent.bottom)
 				margins:			10 * welcomeRoot.scaler
-				bottomMargin:		(PRO ? 10 : 4) * welcomeRoot.scaler
+				bottomMargin:		(jaspUrlHowToUse.visible || jaspUrlBv.visible ? 4 : 10) * welcomeRoot.scaler
 			}
 			
 			JASPMouseAreaToolTipped
 			{
 				id:							jaspStatsMouseArea
 				hoverEnabled:				true
-				property url websiteUrl:	!PRO ? "https://www.jasp-stats.org" : "https://www.jasp-services.com"
+				property url websiteUrl:	!PRO ? "https://www.jasp-stats.org" : "https://www.jasp-services.com/"
 				onClicked:					Qt.openUrlExternally(websiteUrl);
 				anchors.fill:				parent
 				cursorShape:				Qt.PointingHandCursor
@@ -584,11 +674,20 @@ FocusScope
 			font.family:			jaspTheme.font.family
 			font.pixelSize:			jaspUrlBug.font.pixelSize
 			font.weight:			Font.Normal
-			font.underline:			jaspStatsMouseArea2.containsMouse
+			font.underline:			jaspStatsMouseArea2.containsMouse || activeFocus
 			renderType:				Text.QtRendering
 			textFormat:				Text.StyledText
 			horizontalAlignment:	Text.AlignRight
-			visible:				!PRO	
+			visible:				mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== ""
+			activeFocusOnTab:		visible
+
+			Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(jaspStatsMouseArea2.websiteUrl)
+			Keys.onEnterPressed:		Qt.openUrlExternally(jaspStatsMouseArea2.websiteUrl)
+			Keys.onSpacePressed:		Qt.openUrlExternally(jaspStatsMouseArea2.websiteUrl)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			text
+			Accessible.onPressAction:	Qt.openUrlExternally(jaspStatsMouseArea2.websiteUrl)
 
 			anchors
 			{
@@ -599,14 +698,58 @@ FocusScope
 			
 			JASPMouseAreaToolTipped
 			{
-				id:							jaspStatsMouseArea2
-				hoverEnabled:				true
-				property url websiteUrl:	"https://www.jasp-services.com"
-				onClicked:					Qt.openUrlExternally(websiteUrl);
-				anchors.fill:				parent
-				cursorShape:				Qt.PointingHandCursor
-				toolTipText:				websiteUrl
-				visible:					!PRO
+				id:						jaspStatsMouseArea2
+				hoverEnabled:			true
+				property url websiteUrl:	mainWindow.enterpriseSupportUrl
+				onClicked:				Qt.openUrlExternally(websiteUrl);
+				anchors.fill:			parent
+				cursorShape:			Qt.PointingHandCursor
+				toolTipText:			websiteUrl
+				visible:			mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== ""
+			}
+		}
+		
+		Text
+		{
+			id:						jaspUrlHowToUse
+			text:					qsTr("How to Use")
+			color:					jaspTheme.white
+			font.family:			jaspTheme.font.family
+			font.pixelSize:			14 * welcomeRoot.scaler
+			font.weight:			Font.Normal
+			font.underline:			jaspHowToUseMouseArea.containsMouse || activeFocus
+			renderType:				Text.QtRendering
+			textFormat:				Text.StyledText
+			horizontalAlignment:	Text.AlignRight
+			visible:				mainWindow.howToUseUrl !== ""
+			activeFocusOnTab:		visible
+
+			Keys.onReturnPressed:		(event)=>	Qt.openUrlExternally(jaspHowToUseMouseArea.websiteUrl)
+			Keys.onEnterPressed:		Qt.openUrlExternally(jaspHowToUseMouseArea.websiteUrl)
+			Keys.onSpacePressed:		Qt.openUrlExternally(jaspHowToUseMouseArea.websiteUrl)
+
+			Accessible.role:			Accessible.Link
+			Accessible.name:			text
+			Accessible.onPressAction:	Qt.openUrlExternally(jaspHowToUseMouseArea.websiteUrl)
+
+			anchors
+			{
+				right:				parent.right
+				bottom:				jaspUrlBv.visible ? jaspUrlBv.top : parent.bottom
+				margins:			10 * welcomeRoot.scaler
+				bottomMargin:		(jaspUrlBv.visible ? 4 : 10) * welcomeRoot.scaler
+			}
+			
+			JASPMouseAreaToolTipped
+			{
+				id:						jaspHowToUseMouseArea
+				hoverEnabled:			true
+				property url websiteUrl:	mainWindow.howToUseUrl
+				onClicked:				Qt.openUrlExternally(websiteUrl);
+				anchors.fill:			parent
+				cursorShape:			Qt.PointingHandCursor
+				toolTipText:			websiteUrl
+				visible:			mainWindow.howToUseUrl !== ""
 			}
 		}
 		

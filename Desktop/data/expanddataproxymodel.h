@@ -20,6 +20,8 @@ public:
 	Qt::ItemFlags				flags(				const QModelIndex &index)														const	override;
 	QModelIndex					index(				int row, int column, const QModelIndex &parent = QModelIndex())					const	override;
 	QModelIndex					parent(				const QModelIndex &index)														const	override;
+
+	void						setSourceModel(		QAbstractItemModel * sourceModel)														override;
 	
 	DataSet					*	dataSetSourceModel() const;
 
@@ -35,12 +37,17 @@ public:
 	void						insertRows(			int row, int count = 1);
 	void						insertColumns(		int col, int count = 1);
 	void						insertColumn(		int col, bool computed, bool R);
+	///Keep at least marginRows/marginCols of virtual cells available past the given shown row/col,
+	///so the grid behaves endless-ish while scrolling or navigating (growth is chunked).
+	void						ensureVirtualAreaAround(int row, int col, int marginRows = 20, int marginCols = 7);
 	void						pasteSpreadsheet(	int row, int col, const std::vector<std::vector<QString>> & values, const std::vector<std::vector<QString>> & labels, const QStringList& colNames = {}, const std::vector<boolvec> & selected = {});
 	int							setColumnType(		intset columnIndex, int columnType);
 	void						columnReverseValues(intset columnIndexes);
 	void						columnautoSortByValues(intset columnIndexes);
 	void						copyColumns(		int startCol, const std::vector<Json::Value>& copiedColumns);
 	Json::Value					serializedColumn(	int col);
+	///The raw Column a shown (filtered/compacted) column index belongs to, nullptr for virtual columns.
+	Column *					columnShownAt(		int col) const;
 
 	UndoStack				*	undoStack()			{ return UndoStack::singleton(); }
 	void						undo()				{ if (undoStack()) undoStack()->undo(); }
@@ -63,6 +70,11 @@ protected:
 	const int	EXTRA_COLS				= 7;
 	const int	EXTRA_ROWS				= 20;
 
+	//How many blank rows/columns the expanded area offers past the shown region. Fixed constants
+	//before; now a floor that grows in chunks so the grid behaves endless-ish while scrolling.
+	int							_extraRows				= EXTRA_ROWS;
+	int							_extraCols				= EXTRA_COLS;
+
 private:
 	void						connectUndoStack();
 
@@ -75,6 +87,11 @@ private:
 	void						removeRuns(bool isRows, const std::vector<std::pair<int,int>>& shownGroups);
 
 	QMetaObject::Connection		_undoChangedCon;
+
+	//The layout-signal forwarding set up in setSourceModel: stored and disconnected on the next
+	//call, so a source swap never leaves lambdas firing on (or duplicating for) the old source -
+	//the same discipline SortedData::_sourceConnections and DataSetTableModel::_connections follow.
+	std::vector<QMetaObject::Connection>	_sourceConnections;
 };
 
 #endif // EXPANDDATAPROXYMODEL_H

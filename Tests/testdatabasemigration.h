@@ -25,6 +25,12 @@ class TestDatabaseMigration : public QObject
 {
 	Q_OBJECT
 private slots:
+	void initTestCase();
 	void migratePre099_movesShowRSyntaxAndAddsColumns();
 	void migratePre099_isIdempotent();
+
+	// Storage v2: the cell migration that quotes bare string cells and marks the REAL
+	// cells of date/datetime columns (##days## / #seconds#), leaving everything else untouched.
+	void migrateCellsToSelfDescribing_quotesStringsAndMarksDates();
+	void migrateCellsToSelfDescribing_isIdempotent();
 };

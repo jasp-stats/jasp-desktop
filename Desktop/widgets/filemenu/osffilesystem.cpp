@@ -79,7 +79,7 @@ void OSFFileSystem::attemptToConnect()
 	{
 		emit processingEntries();
 
-		OnlineUserNodeOSF *userNode = (OnlineUserNodeOSF *)_dataManager->getOnlineUserData("https://staging2-api.osf.io/v2/users/me/", "fsbmosf");
+		OnlineUserNodeOSF *userNode = (OnlineUserNodeOSF *)_dataManager->getOnlineUserData("https://api.osf.io/v2/users/me/", "fsbmosf");
 		userNode->login();
 		connect(userNode, &OnlineUserNodeOSF::authenticationResult, this, &OSFFileSystem::handleAuthenticationResult);
 	}

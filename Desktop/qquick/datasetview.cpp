@@ -11,6 +11,11 @@
 #include <QClipboard>
 #include "utils.h"
 #include "dataenums.h"
+#include <QFile>
+#include <QStandardPaths>
+#include "column.h"
+#include <algorithm>
+#include "qutils.h"
 
 DataSetView * DataSetView::_mainDataSetView = nullptr;
 
@@ -23,6 +28,22 @@ DataSetView::DataSetView(QQuickItem *parent)
 	connect(_expandedModel,				&ExpandDataProxyModel::undoChanged,				this, &DataSetView::undoChanged);
 	connect(_selectionModel,			&QItemSelectionModel::currentColumnChanged,		this, &DataSetView::currentSelectedColumnHandler);
 	connect(DataSetPackage::pkg(),		&DataSetPackage::workspaceChanged,				this, &DataSetViewBase::resetItems);
+
+	//A dataset swap invalidates the selection: it is position-based, and positions of the old
+	//dataset are meaningless in the new one - worse, a selection made in the virtual area (data
+	//mode) becomes an INVALID index once the analysis mode shows (no virtual rows there), where
+	//it then poisons every later select. NB: a plain refresh() also resets the model but must
+	//KEEP the selection - the mode switch runs inside an action that is about to use it
+	//(dataModeRequested), so the clear belongs on the swap only, not on the reset.
+	connect(DataSetPackage::pkg(),		&DataSetPackage::shownDataSetChanged,			this, &DataSetViewBase::selectionClear);
+
+	//Keep the blank (virtual) area around whatever the user looks at or navigates to, so the grid
+	//behaves endless-ish. Queued so a scroll storm coalesces into at most one growth per loop pass.
+	connect(this,						&DataSetViewBase::currentCellChanged,			this, &DataSetView::ensureVirtualAreaForCurrentCell);
+	connect(this,						&DataSetViewBase::viewportXChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
+	connect(this,						&DataSetViewBase::viewportYChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
+	connect(this,						&DataSetViewBase::viewportWChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
+	connect(this,						&DataSetViewBase::viewportHChanged,				this, &DataSetView::ensureVirtualAreaForViewport,	Qt::QueuedConnection);
 }
 
 void DataSetView::setModel(QAbstractItemModel * model)
@@ -78,8 +99,21 @@ void DataSetView::setRolenames()
 	
 }
 
+void DataSetView::requestEditMode()
+{
+	//Only when the mode is actually off: the edit actions run per action, so this fires exactly
+	//once per action-invoked switch (and never when the data mode already shows).
+	if(!DataSetPackage::pkg()->dataMode())
+		emit dataModeRequested();
+}
+
 void DataSetView::_copy(QPoint where, bool clear)
 {
+	//A cut mutates (it clears after copying): while the analyses mode shows, switch to the data
+	//(editing) mode first - per action, not when the menu opens. A plain copy never switches.
+	if(clear)
+		requestEditMode();
+
 	if (!_selectionModel->hasSelection())
 		return;
 
@@ -187,6 +221,8 @@ void DataSetView::_copy(QPoint where, bool clear)
 	{
 		if(allSelected)
 		{
+			//One undo step for the whole cut: the removals/insertions below open their own macros,
+			//which UndoStack folds into this outer one instead of destroying it.
 			UndoStack::singleton()->startMacro(tr("Cutting all data"));
 			_expandedModel->removeColumns(	minIdx.x(), 1+(maxIdx.x() - minIdx.x()));
 			_expandedModel->removeRows(		minIdx.y(), rowsSelected);
@@ -216,6 +252,8 @@ void DataSetView::_copy(QPoint where, bool clear)
 
 void DataSetView::paste(QPoint where)
 {
+	requestEditMode();
+
 	if (where == QPoint(-1, -1))
 		where = selectionMin();
 
@@ -237,23 +275,10 @@ void DataSetView::paste(QPoint where)
 		if(!isColumnHeader(where))
 			_expandedModel->pasteSpreadsheet(where.y(), where.x(), _lastJaspCopyValues, _lastJaspCopyLabels, {}, _lastJaspCopySelect);
 		else
-		{
-			QStringList	colNames;
-			auto		vals = _lastJaspCopyValues,
-				labs = _lastJaspCopyLabels;
-			auto		sels = _lastJaspCopySelect;
-
-			for(size_t c=0; c<vals.size(); c++)
-			{
-				colNames.push_back(vals[c][0]);
-
-				vals[c].erase(vals[c].begin());
-				labs[c].erase(labs[c].begin());
-				sels[c].erase(sels[c].begin());
-			}
-
-			_expandedModel->pasteSpreadsheet(0, where.x(), vals, labs, colNames, sels);
-		}
+			//A copy of CELLS pasted onto a column header is plain data: its first row must stay
+			//data, it is not a set of column names (a copy that includes headers goes through
+			//copyColumns above). Columns pasted past the end get default names.
+			_expandedModel->pasteSpreadsheet(0, where.x(), _lastJaspCopyValues, _lastJaspCopyLabels, {}, _lastJaspCopySelect);
 
 	}
 	else //its external data:
@@ -261,6 +286,12 @@ void DataSetView::paste(QPoint where)
 		std::vector<qstringvec> newData;
 		QStringList				colNames,
 			rows = clipboardStr.contains("\r\n") ? clipboardStr.split("\r\n") : clipboardStr.split("\n");
+
+		//An empty clipboard (or one holding only newlines) must paste nothing: splitting "" gives
+		//one empty row, which used to land as a single cleared cell at the target. Trailing empty
+		//rows are the "empty line some editors throw onto the end" the row loop already skips.
+		while(!rows.isEmpty() && rows.last().isEmpty())
+			rows.removeLast();
 
 		if (rows.isEmpty()) return;
 
@@ -318,16 +349,22 @@ bool DataSetView::isFiltered(int row, int col)
 
 void DataSetView::columnReverseValues(int columnIndex)
 {
+	requestEditMode();
+
 	columnIndexSelectedApply(columnIndex, [&](intset col) { _expandedModel->columnReverseValues(col);  });
 }
 
 void DataSetView::columnautoSortByValues(int columnIndex)
 {
+	requestEditMode();
+
 	columnIndexSelectedApply(columnIndex, [&](intset col) { _expandedModel->columnautoSortByValues(col);  });
 }
 
 QString DataSetView::columnInsertBefore(int col, bool computed, bool R)
 {
+	requestEditMode();
+
 	destroyEditItem(false);
 
 	if(col == -1)
@@ -361,6 +398,8 @@ void DataSetView::columnsDeleteSelected()
 
 void DataSetView::columnsDelete(int col)
 {
+	requestEditMode();
+
 	if(_expandedModel->sourceModel()->columnCount() <= 1 || (selectionMin().x() == -1 && col == -1))
 		return;
 
@@ -409,6 +448,8 @@ void DataSetView::columnsDelete(int col)
 
 void DataSetView::rowInsertBefore(int row)
 {
+	requestEditMode();
+
 	destroyEditItem(false);
 
 	if(row == -1)
@@ -432,6 +473,8 @@ void DataSetView::rowsDeleteSelected()
 
 void DataSetView::rowsDelete(int row)
 {
+	requestEditMode();
+
 	if(_expandedModel->sourceModel()->rowCount() <= 1 || (selectionMin().y() == -1 && row == -1))
 		return;
 
@@ -476,10 +519,16 @@ void DataSetView::rowsDelete(int row)
 	_selectionModel->clear();
 }
 
-void DataSetView::cellsClear()
+void DataSetView::cellsClear(QPoint where)
 {
-	QPoint	selMin(selectionMin()),
-		selMax(selectionMax());
+	requestEditMode();
+
+	//An explicit point (the context-menu's clicked cell) survives the mode switch the action
+	//itself requested: the switch refreshes the model, and a refresh wipes the selection - so a
+	//selection-driven clear could never act on the right-clicked cell. Without a point, clear
+	//the selection (the Delete key's path, where no switch intervenes).
+	QPoint	selMin = where == QPoint(-1, -1) ? selectionMin() : where,
+			selMax = where == QPoint(-1, -1) ? selectionMax() : where;
 
 	if(selMin.x() == -1 || selMin.y() == -1)
 		return;
@@ -503,7 +552,113 @@ void DataSetView::currentSelectedColumnHandler(const QModelIndex &current, const
 
 void DataSetView::setColumnType(int columnIndex, int newColumnType)
 {
-	columnIndexSelectedApply(columnIndex, [&](intset col) { _expandedModel->setColumnType(col, newColumnType);  });
+	intset cols;
+	columnIndexSelectedApply(columnIndex, [&](intset col) { cols = col; });
+
+	if(cols.empty())
+		return;
+
+	//Storage design v2: a type change is a pure metadata flip - no values are rewritten and
+	//everything is interpreted at read, so no conversion ever needs a confirmation (a type change
+	//is undoable, exactly like scale <-> nominal always was).
+	_expandedModel->setColumnType(cols, newColumnType);
+}
+
+bool DataSetView::_gatherFill(QPoint & topLeft, QPoint & bottomRight, int & valueRole, int & labelRole, bool fillByColumn)
+{
+	QPoint	selMin(selectionMin()),
+			selMax(selectionMax());
+
+	if(selMin.x() < 0 || selMin.y() < 0)
+		return false;
+
+	//Clip to the real (non-virtual) data so filling never silently grows the dataset. The selection
+	//corner cases (a min corner past the end) all end up in one of the degenerate comparisons below.
+	const int lastRow = _expandedModel->sourceModel()->rowCount()	- 1,
+			  lastCol = _expandedModel->sourceModel()->columnCount()	- 1;
+
+	topLeft		= QPoint(std::min(selMin.x(), lastCol), std::min(selMin.y(), lastRow));
+	bottomRight	= QPoint(std::min(selMax.x(), lastCol), std::min(selMax.y(), lastRow));
+
+	if(fillByColumn)
+	{
+		if(bottomRight.y() <= topLeft.y() || bottomRight.x() < topLeft.x() || topLeft.y() > lastRow)
+			return false;
+	}
+	else
+	{
+		if(bottomRight.x() <= topLeft.x() || bottomRight.y() < topLeft.y() || topLeft.x() > lastCol)
+			return false;
+	}
+
+	valueRole = getRole("value");
+	labelRole = getRole("label");
+
+	return true;
+}
+
+void DataSetView::fillDown()
+{
+	requestEditMode();
+
+	QPoint	topLeft, bottomRight;
+	int		valueRole = -1, labelRole = -1;
+
+	if(!_gatherFill(topLeft, bottomRight, valueRole, labelRole, true))
+		return;
+
+	const int	nCols = bottomRight.x() - topLeft.x() + 1,
+				nRows = bottomRight.y() - topLeft.y() + 1;
+
+	std::vector<std::vector<QString>>	values(nCols, std::vector<QString>(nRows)),		//[col][row]
+										labels(nCols, std::vector<QString>(nRows));
+	std::vector<boolvec>				selected(nCols, boolvec(nRows, true));
+
+	for(int c = topLeft.x(); c <= bottomRight.x(); c++)
+	{
+		const QString	topValue = _expandedModel->data(_expandedModel->index(topLeft.y(), c), valueRole).toString(),
+						topLabel = _expandedModel->data(_expandedModel->index(topLeft.y(), c), labelRole).toString();
+
+		for(int r = topLeft.y(); r <= bottomRight.y(); r++)
+		{
+			values	[c - topLeft.x()][r - topLeft.y()] = topValue;
+			labels	[c - topLeft.x()][r - topLeft.y()] = topLabel;
+		}
+	}
+
+	_expandedModel->pasteSpreadsheet(topLeft.y(), topLeft.x(), values, labels, {}, selected);
+}
+
+void DataSetView::fillRight()
+{
+	requestEditMode();
+
+	QPoint	topLeft, bottomRight;
+	int		valueRole = -1, labelRole = -1;
+
+	if(!_gatherFill(topLeft, bottomRight, valueRole, labelRole, false))
+		return;
+
+	const int	nCols = bottomRight.x() - topLeft.x() + 1,
+				nRows = bottomRight.y() - topLeft.y() + 1;
+
+	std::vector<std::vector<QString>>	values(nCols, std::vector<QString>(nRows)),		//[col][row]
+										labels(nCols, std::vector<QString>(nRows));
+	std::vector<boolvec>				selected(nCols, boolvec(nRows, true));
+
+	for(int r = topLeft.y(); r <= bottomRight.y(); r++)
+	{
+		const QString	leftValue = _expandedModel->data(_expandedModel->index(r, topLeft.x()), valueRole).toString(),
+						leftLabel = _expandedModel->data(_expandedModel->index(r, topLeft.x()), labelRole).toString();
+
+		for(int c = topLeft.x(); c <= bottomRight.x(); c++)
+		{
+			values	[c - topLeft.x()][r - topLeft.y()] = leftValue;
+			labels	[c - topLeft.x()][r - topLeft.y()] = leftLabel;
+		}
+	}
+
+	_expandedModel->pasteSpreadsheet(topLeft.y(), topLeft.x(), values, labels, {}, selected);
 }
 
 void DataSetView::resizeData(int rows, int columns)
@@ -511,3 +666,34 @@ void DataSetView::resizeData(int rows, int columns)
 	// Argument row and column of the resize method are indices
 	_expandedModel->resize(rows - 1, columns - 1, false, tr("Resize data to %1 rows and %2 columns").arg(rows).arg(columns));
 }
+
+void DataSetView::persistColumnWidth(int column, int width)
+{
+	Column * col = _expandedModel->columnShownAt(column);
+	if(col)
+		col->setDisplayWidth(width);
+}
+
+void DataSetView::ensureVirtualAreaForCurrentCell()
+{
+	_expandedModel->ensureVirtualAreaAround(currentRow(), currentCol());
+}
+
+void DataSetView::ensureVirtualAreaForViewport()
+{
+	if(!expandDataSet() || _dataRowsMaxHeight <= 0 || _dataColsMaxWidth.empty() || _colXPositions.empty())
+		return;
+
+	//The last row/column the viewport reaches: growing the blank area here is what makes
+	//scrolling past the end of the data feel endless.
+	const int lastRow = int((_viewportY + _viewportH) / _dataRowsMaxHeight) - 1;
+
+	int lastCol = 0;
+	const double viewportRight = _viewportX + _viewportW;
+	for(size_t col = 0; col < _dataColsMaxWidth.size(); col++)
+		if(_colXPositions[col] <= viewportRight)
+			lastCol = int(col);
+
+	_expandedModel->ensureVirtualAreaAround(std::max(0, lastRow), lastCol);
+}
+

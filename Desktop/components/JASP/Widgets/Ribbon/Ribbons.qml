@@ -24,6 +24,10 @@ import JASP
 Item
 {
 	id:				jaspRibbons
+
+	Accessible.role:	Accessible.List
+	Accessible.name:	qsTr("Ribbonbar")
+
 	objectName:		"jaspRibbon"
 	width:			500
 	height:			jaspTheme.ribbonButtonHeight * preferencesModel.ribbonBarHeightScale
@@ -149,22 +153,38 @@ Item
 
 	function setCurrentIndex(which, _index=null)
 	{
-		if      (which === 'last')
-		{
-			buttonList.currentIndex = buttonList.count - 1;
-			if (!buttonList.itemAtIndex(buttonList.currentIndex))
-				navigateFunction(-1);
-		}
-		else if (which === 'first')
-		{
-			buttonList.currentIndex = 0;
-			if (!buttonList.itemAtIndex(0).enabled)
-				navigateFunction(1);
-		}
-		else if (which === 'other')
-		{
+		//Only 'other' is ever used (RibbonBar.goToRibbonIndex): keyboard navigation goes
+		//through focusRibbonButton, and the removed 'first'/'last' branches would have
+		//dereferenced delegates that can be gone after a model reset.
+		if (which === 'other')
 			buttonList.currentIndex = _index;
+	}
+
+	// Move keyboard focus to the closest interactive ribbon button, starting at
+	// startIndex and stepping in `direction` (wrapping). Separators and disabled
+	// (grayed-out, module still loading) buttons are skipped - there is no point
+	// in focusing something that cannot be used. The start button itself is
+	// never revisited: when nothing else is eligible the caller gets null and
+	// applies its own fallback (e.g. jumping to the anchor button). Returns the
+	// focused delegate or null.
+	function focusRibbonButton(startIndex, direction)
+	{
+		const count = buttonList.count;
+		if (count === 0) return null;
+
+		let idx = ((startIndex % count) + count) % count;
+		for (let step = 0; step < count - 1; ++step)
+		{
+			const item = buttonList.itemAtIndex(idx);
+			if (item && item.ribbonEnabled && !item.separator)
+			{
+				buttonList.currentIndex = idx;
+				item.forceActiveFocus();
+				return item;
+			}
+			idx = (idx + direction + count) % count;
 		}
+		return null;
 	}
 
 	function focusOut()
@@ -187,7 +207,7 @@ Item
 			if  (nextIndex === -1) {
 				buttonList.currentItem.focus      = false;
 				buttonList.currentItem.myMenuOpen = false;
-				showFileMenuPressed();
+				ribbon.focusFileMenuButton();
 				return;
 			}
 			else if (nextIndex === buttonList.count)
@@ -195,11 +215,11 @@ Item
 				buttonList.currentItem.focus      = false;
 				buttonList.currentItem.myMenuOpen = false;
 				buttonList.currentIndex           = -1;
-				showModulesMenuPressed();
+				ribbon.focusModulesMenuButton();
 				return;
 			}
 
-			if (buttonList.itemAtIndex(nextIndex).enabled && !buttonList.itemAtIndex(nextIndex).separator)
+			if (buttonList.itemAtIndex(nextIndex).ribbonEnabled && !buttonList.itemAtIndex(nextIndex).separator)
 				break;
 
 			nextIndex = nextIndex + direction;
@@ -259,7 +279,7 @@ Item
 			if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab)
 			{
 				if (currentIndex === 0)
-					showFileMenuPressed();
+					ribbon.focusFileMenuButton();
 				else
 					navigateFunction(-1);
 				event.accepted  = true;
@@ -270,7 +290,7 @@ Item
 				{
 					buttonList.currentItem.focus = false;
 					buttonList.currentIndex      = -1;
-					showModulesMenuPressed();
+					ribbon.focusModulesMenuButton();
 				}
 				else
 					navigateFunction(1);
@@ -298,12 +318,26 @@ Item
 			source:			!model.ribbonButton || model.ribbonButton.iconSource === "" ? ""		: (!model.ribbonButton.special ? "file:" :  jaspTheme.iconPath ) + model.ribbonButton.iconSource
 			menu:			!model.ribbonButton ? undefined : model.ribbonButton.menu
 			toolTip:		!model.ribbonButton ? undefined : model.ribbonButton.toolTip
-			enabled:		 model.ribbonButton && model.active
+			ribbonEnabled:	 model.ribbonButton && model.active
 			visible:		 model.ribbonButton
 			ready:			 model.ribbonButton && (model.ribbonButton.ready || model.ribbonButton.special || model.ribbonButton.error)
 			separator:		 model.ribbonButton && model.ribbonButton.separator
 			isModule:		!!model.dynamicModule //Data, the R-console and the separators carry no module and stay where they are
-			
+
+			// Keyboard: the ribbon strip is one linear surface
+			// [Main menu] <-> ribbon buttons <-> [Modules menu]. Left/Right step
+			// through it (skipping separators, wrapping through the anchors),
+			// Return/Enter/Space/Down activate, Escape retreats to the Main menu
+			// button. These handlers live on the delegate so they fire no matter
+			// whether the list or the button itself holds focus (e.g. when a
+			// screen reader syncs focus onto the button).
+			Keys.onLeftPressed:		(event) => { event.accepted = true; if (listIndex === 0) ribbon.focusFileMenuButton(); else if (!jaspRibbons.focusRibbonButton(listIndex - 1, -1)) ribbon.focusFileMenuButton(); }
+			Keys.onRightPressed:	(event) => { event.accepted = true; if (listIndex === buttonList.count - 1) ribbon.focusModulesMenuButton(); else if (!jaspRibbons.focusRibbonButton(listIndex + 1, 1)) ribbon.focusModulesMenuButton(); }
+			Keys.onReturnPressed:	(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
+			Keys.onEnterPressed:	(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
+			Keys.onSpacePressed:	(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
+			Keys.onDownPressed:		(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
+			Keys.onEscapePressed:	(event) => { event.accepted = true; ribbon.focusFileMenuButton(); }
 
 			ALTNavigation.enabled:		!separator
 //			ALTNavigation.y: 10
@@ -311,7 +345,7 @@ Item
 			ALTNavigation.onTagMatch:
 			{
 				ribbon.focusOnRibbonMenu();
-				if(enabled && ready)
+				if(ribbonEnabled && ready)
 				{
 					ribbon.goToRibbonIndex(listIndex);
 					startOrShowMenu();

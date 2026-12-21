@@ -65,6 +65,7 @@ public:
 	Q_INVOKABLE QString						getAnalysisTitle(	int index)								const			{	return QString::fromStdString(analysisEntries().at(index)->title());	}
 	Q_INVOKABLE QString						getAnalysisQML(		int index)								const			{	return QString::fromStdString(analysisEntries().at(index)->qml());	}
 	Q_INVOKABLE QVariant					getSubMenu(			int index)								const;
+	Q_INVOKABLE bool						isGroupTitle(		int index)								const			{	return analysisEntries().at(index)->isGroupTitle();	}
 	Q_INVOKABLE bool						iconSmall(			int index)								const			{	return analysisEntries().at(index)->smallIcon();	}
 	Q_INVOKABLE bool						isAnalysisEnabled(	int index);
 	void									setDynamicModule(Modules::DynamicModule * module);

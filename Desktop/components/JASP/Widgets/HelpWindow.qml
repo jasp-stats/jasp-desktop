@@ -37,6 +37,7 @@ Window
 	WebEngineView
 	{
 		id:						helpView
+		Accessible.name:		qsTr("JASP Help")
 		url:					helpModel.indexURL()
 		anchors.fill:			parent
 		anchors.bottomMargin:	searchBar.height + (jaspTheme.generalAnchorMargin * 2)
@@ -53,7 +54,10 @@ Window
 		{
 			if(request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation)
 			{
-				Qt.openUrlExternally(request.url);
+				// enterprise lockdown: refuse to open external links from the
+				// generated help pages when externalLinksEnabled is off
+				if(mainWindow.externalLinksEnabled)
+					Qt.openUrlExternally(request.url);
 				request.reject();
 			}
 		}

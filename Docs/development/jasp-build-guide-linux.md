@@ -76,7 +76,6 @@ You also need Qt Creator and Qt 6 to be able to build and test JASP's libraries 
 	- **Qt**
 		- **Qt 6.7.0** (or newest stable Qt)
 			- [x] Desktop gcc 64-bit
-			- [x] Qt 5 Compatibility Module
 			- [x] Qt Shader Tools 
 			- **Additional Libraries**
 				- [x] Qt Web Engine
@@ -116,16 +115,16 @@ To make this a bit easier we have placed some scripts in `jasp-desktop/Tools`, w
 Often when building JASP you want to have all modules available to you. The following commands and a good deal of patience will get you there:
 ```
 cd jasp-desktop/Tools
-./buildAllDefaultJaspModules.sh
+Rscript buildAllDefaultJaspModules.R
 ```
 
 This will create a folder `jasp-desktop/Tools/ModuleBundleBuildDir/Modules/` where it will clone all the modules JASP offers.
 After cloning all of these modules it will build and install them all to `jasp-desktop/Modules/local` making them available for each build of JASP, even if you cleaned the buildfolder completely.
 
 ### Building Some Modules
-The previously mentioned script achieves the build of each module by calling `./buildModuleBundlesLocally.sh ModuleBundleBuildDir/Modules/*` in `Tools`.
+The previously mentioned script achieves the build of each module by calling `./buildModuleBundlesLocally.R ModuleBundleBuildDir/Modules/*` in `Tools`.
 If you want to reinstall those modules (possibly after checking out different commits in there) you can of course run that line yourself.
-And suppose you have a module installed anywhere and you would like to simply build and install only that module you can run `./buildModuleBundlesLocally.sh /path/to/your/module`.
+And suppose you have a module installed anywhere and you would like to simply build and install only that module you can run `Rscript buildModuleBundlesLocally.R /path/to/your/module`.
 
 ## Using the VS Code Dev Container
 

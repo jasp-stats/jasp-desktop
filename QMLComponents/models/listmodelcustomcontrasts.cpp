@@ -21,7 +21,6 @@
 #include "filter.h"
 #include "listmodelcustomcontrasts.h"
 #include "analysisform.h"
-#include "r_functionwhitelist.h"
 #include "controls/tableviewbase.h"
 #include "listmodelfactorlevels.h"
 
@@ -41,10 +40,10 @@ ListModelCustomContrasts::ListModelCustomContrasts(TableViewBase *parent) : List
 	connect(listView(), SIGNAL(scaleFactorChanged()),					this,		SLOT(scaleFactorChanged()));
 	
 	assert(listView()->form());
-	connect(listView()->form()->varInfo(),	&VariableInfo::labelsChanged,		this,		&ListModelCustomContrasts::sourceLabelsChanged		, Qt::UniqueConnection);
-	connect(listView()->form()->varInfo(),	&VariableInfo::labelsReordered,		this,		&ListModelCustomContrasts::sourceLabelsReordered	, Qt::UniqueConnection);
-	connect(listView()->form()->varInfo(),	&VariableInfo::variablesChanged,	this,		&ListModelCustomContrasts::sourceVariablesChanged	, Qt::UniqueConnection);
-	connect(listView()->form()->varInfo(),	&VariableInfo::refresh,				this,		&ListModelCustomContrasts::sourceTermsReset			, Qt::UniqueConnection);
+	connect(listView()->resolvedVarInfo(),	&VariableInfo::labelsChanged,		this,		&ListModelCustomContrasts::sourceLabelsChanged		, Qt::UniqueConnection);
+	connect(listView()->resolvedVarInfo(),	&VariableInfo::labelsReordered,		this,		&ListModelCustomContrasts::sourceLabelsReordered	, Qt::UniqueConnection);
+	connect(listView()->resolvedVarInfo(),	&VariableInfo::variablesChanged,	this,		&ListModelCustomContrasts::sourceVariablesChanged	, Qt::UniqueConnection);
+	connect(listView()->resolvedVarInfo(),	&VariableInfo::refresh,				this,		&ListModelCustomContrasts::sourceTermsReset			, Qt::UniqueConnection);
 }
 
 
@@ -73,7 +72,7 @@ void ListModelCustomContrasts::getVariablesAndLabels(Terms& variables, QVector<Q
 			labels = _factors[newVariable.value()];
 		else
 		{
-			if (newVariable.type() == columnType::scale)
+			if (newVariable.type() == columnType::scale || newVariable.type() == columnType::currency)
 			{
 				if (_scaleFactor == 0)
 					labels = {"0"};
@@ -370,7 +369,7 @@ void ListModelCustomContrasts::scaleFactorChanged()
 	Terms scaleVariables;
 	for (const Term& variable : _tableTerms.variables)
 	{
-		if (variable.type() == columnType::scale)
+		if (variable.type() == columnType::scale || variable.type() == columnType::currency)
 			scaleVariables.add(variable);
 	}
 

@@ -23,6 +23,8 @@
 #include "qutils.h"
 #include "columnutils.h"
 
+#include <set>
+
 using namespace std;
 
 
@@ -96,6 +98,11 @@ ImportDataSet* CSVImporter::loadFile(const string &locator, std::function<void(i
 	const std::optional<QLocale> &	importLocale	= DesktopCommunicator::singleton()->knownImportLocale();
 	ColumnUtils::toDoubleF			readNumbersAs	= importLocale ? QColumnUtils::stringToDoubleFor(*importLocale) : nullptr;
 
+	//Duplicate column names silently break name-keyed resolution downstream (DataSet::column
+	//returns the first match, analyses bind the wrong variable): dedup every generated name
+	//against everything seen so far, in both the header loop and the ragged-row growth below.
+	std::set<std::string> usedNames;
+
 	csv.setDelimiter(delimiter);
 	csv.readLine(colNames);
 	vector<CSVImportColumn *> importColumns;
@@ -119,8 +126,10 @@ ImportDataSet* CSVImporter::loadFile(const string &locator, std::function<void(i
             catch (...) {}
 		}
 
-		if (it != colNames.begin() && std::find(colNames.begin(), it, colName) != it)
-				colName = colName + "_" + std::to_string(colNo + 1);
+		//Dedup against ALL previously seen names (and re-check the renamed candidate): the
+		//old single-pass check left "A, A_2" both becoming "A_2", silently colliding.
+		while(!usedNames.insert(colName).second)
+			colName = colName + "_" + std::to_string(colNo + 1);
 
 		*it = colName;
 
@@ -150,6 +159,8 @@ ImportDataSet* CSVImporter::loadFile(const string &locator, std::function<void(i
 			for (size_t i = columnCount; i < line.size(); ++i)
 			{
 				string newColName = "V" + std::to_string(i + 1);
+				while(!usedNames.insert(newColName).second)	//a header like "V3" would otherwise collide with the ragged-growth name
+					newColName += "_";
 
 				CSVImportColumn* newColumn = new CSVImportColumn(result, newColName, csv.numRows());
 

@@ -14,6 +14,7 @@
 class DataSet;
 class VariableInfo;
 class FilteredData;
+class SortedData;
 class VarInfoModelProxy;
 class DatabaseInterface;
 class LabelFilterGenerator;
@@ -46,6 +47,8 @@ class Filter : public DataSetBaseNode, public VariableInfoProvider
 	Q_PROPERTY( QString			defaultRFilter		READ defaultRFilter									NOTIFY defaultRFilterChanged	)
 	Q_PROPERTY( int				filteredRowCount	READ filteredRowCount								NOTIFY filteredRowCountChanged	)
 	Q_PROPERTY( bool			invalidated			READ invalidated									NOTIFY invalidatedChanged		)
+	Q_PROPERTY( QString			sortColumnName		READ sortColumnNameQ								NOTIFY sortChanged				) ///< The column the rows of this filter are sorted on ("" = no sort), "a filter is a dataset view"
+	Q_PROPERTY( bool			sortAscending		READ sortAscending									NOTIFY sortChanged				)
 	Q_PROPERTY( VariableInfo *	varInfo				READ varInfo										CONSTANT						)
 
 public:
@@ -63,9 +66,24 @@ public:
 	const std::string		&	constructorJson()	const { return _constructorJson;		}
 	const std::string		&	constructorR()		const { return _constructorR;			}
 	bool						invalidated()		const { return _invalidated;			}
+	///< Sticky "the loaded results differ from the in-memory copy" flag, set by
+	///  dbLoadResultAndError whenever the values or error changed - including when a
+	///  checkForUpdates pass consumed the change before the reply path could see it. Consumed
+	///  (and cleared) by setInvalidated(false), which hands it to the workspace's validation
+	///  walk: consumers must re-run when the mask they read actually changed, not just when
+	///  their deferred dispatch gate opens.
+	bool						consumeResultsChanged()							{ const bool changed = _resultsChanged; _resultsChanged = false; return changed; }
 	const std::string		&	errorMsg()			const { return _errorMsg;				}
 	const std::vector<bool>	&	filtered()			const { return _filtered;				}
+
+	///< The extended-mask row acceptance every consumer of the mask shares: a row beyond the end
+	///< of the mask counts as accepted (the mask lags the dataset until its own engine reply or
+	///< sync lands, e.g. rows added while a named filter is shown). Kept in ONE place on purpose:
+	///< deliveryRows(), rbridge's accepted-rank and FilteredData::filterAcceptsRow must agree.
+	bool						acceptsRow(size_t rawRow)	const { return _filtered.size() <= rawRow || _filtered[rawRow]; }
 	int							filteredRowCount()	const { return _filteredRowCount;		}
+	const std::string		&	sortColumn()		const { return _sortColumn;				}
+	bool						sortAscending()		const { return _sortAscending;			}
 
 	QString						nameQ()					const;
 	QString						title()					const { return _name == DEFAULT_FILTER_NAME ? QObject::tr("Default filter") : nameQ(); };
@@ -75,6 +93,7 @@ public:
 	QString						filterErrorMsgQ()		const;
 	QString						generatedFilterQ()		const;
 	QString						constructorJsonQ()		const;
+	QString						sortColumnNameQ()		const;
 
 	void						dbCreate();
 	void						dbUpdate(bool writeFiltered = false);
@@ -102,19 +121,20 @@ public:
 	void						setGeneratedFilter(	const std::string	& generatedFilter);
 	void						setConstructorJson(	const std::string	& constructorJson);
 	void						setConstructorR(	const std::string	& constructorR);
+	void						setSort(			const std::string	& sortColumn, bool sortAscending);	///< Stores the row sort (empty name = no sort), writes it to the db and invalidates the filter: the delivered row order changed
+	void						setSortQ(			const QString		& sortColumn, bool sortAscending);
 	void						setInvalidated(		bool			 	  invalidated);
 	void						setErrorMsg(		const std::string	& errorMsg);
 	void						setName(			const std::string	& name);
 	bool						setFilterVector(	const boolvec		& filterResult);
 	void						setFilterValueNoDB(	size_t	row, bool val);
 	void						setRowCount(		size_t	rows);
-	void						setId(				int		id)			{ _id = id; }
+	void						setId(				int		id);
 
 	stringset					columnsUsedInConstructor()	const;
 	stringset					columnsUsedInRFilter()		const;
 
 	static bool					filterNameIsFree(DataSet * dataSet, const std::string & filterName);
-	void						checkFilterResults();
 
 	void						reset();
 
@@ -122,16 +142,21 @@ public:
 	const DatabaseInterface	&	db() const;
 	
 	VariableInfo			*	varInfo();
+	SortedData				*	sortedData();							///< This filter's sorted row view (DataSet -> SortedData), created on first use: the order the rows are shown AND delivered in
 	FilteredData			*	rowFilteredData();
 	VarInfoModelProxy		*	rowFilteredVarInfo();
 	VarInfoModelProxy		*	rowFilteredVarInfo()	const;
+	SortedData				*	sortedData()			const;			///< Non-creating read: nullptr until sortedData() was called
 	FilteredData			*	rowFilteredData()		const;
 	VariableInfo			*	varInfo()				const;
 	QAbstractItemModel		*	providerModel() override;
 	QVariant					provideInfo(varInfoType info, const QString& name = "", int row = 0)			const	override;
 	bool						absorbInfo(	varInfoType info, const QString& name,		int row, QVariant value)		override;
-	
-	
+	///< This filter's own namespace view: a non-owning {canonical of its DataSet,
+	///< prefix "JASPColumn_D<dsId>_F<filterId>_"} handle. Consumers that en-/decode column names
+	///< through the provider chain (host selections!) get the namespace of THIS filter, never the
+	///< process-global current one. See VariableInfoProvider::columnEncoder.
+	ColumnEncoder			*	columnEncoder() override;
 signals:
 	void						nameChanged();
 	void						rFilterChanged();
@@ -149,11 +174,20 @@ signals:
 	void						generatedFilterChanged();
 	void						constructorJsonChanged();
 	void						filteredRowCountChanged();
+	void						sortChanged();
 	
 protected:
 	void						calculateFilteredRowCount();
 	void						rescanForColumns();
 	void						connectionCreation();
+
+private:
+			///< (Re)create the namespace view once _id is final (dbCreate/dbLoad/setId); no-op
+			///< while it already matches this filter's (datasetId, filterId). The view registers
+			///< its block in the global decode table; destroying it erases the block again, so a
+			///< deleted filter's tokens go raw.
+			void				ensureColumnView();
+			void				dropColumnView();
 	
 protected slots:
 	void						datasetChanged(int dataSetId, QStringList changedColumns, QStringList missingColumns, QMap<QString, QString> changeNameColumns, bool rowCountChanged, bool);
@@ -162,8 +196,10 @@ protected slots:
 private:
 	Filter(DataSet * data);
 	Filter(DataSet * data, const std::string & name, bool createIfMissing = true);
+	~Filter() override;
 
 	DataSet					*	_data				= nullptr;
+	ColumnEncoder			*	_columnView			= nullptr;	///< this filter's view on its dataset's canonical mint
 	int							_id					= -1,
 								_filteredRowCount	= 0;
 	std::string					_rFilter			= "",
@@ -171,13 +207,18 @@ private:
 								_constructorJson	= "",
 								_constructorR		= "",
 								_errorMsg			= "",
-								_name				= "";
+								_name				= "",
+								_sortColumn			= "";
 	bool						_invalidated		= false;
+	bool						_resultsChanged		= false;	///< sticky, see consumeResultsChanged()
+	bool						_resultsMaterialized	= false;///< the in-memory mask was loaded from the db at least once
+	bool						_sortAscending		= true;
 	boolvec						_filtered;
 	stringset					_columnsInConstructorJson,
 								_columnsUsedInRFilter;
 	QString						_statusBarText;
 	LabelFilterGenerator	*	_labelGen			= nullptr;
+	SortedData				*	_sortedData			= nullptr;
 	FilteredData			*	_rowFilteredData	= nullptr;
 	VarInfoModelProxy		*	_rowFilteredVarInfo	= nullptr;
 	VariableInfo			*	_varInfo			= nullptr;

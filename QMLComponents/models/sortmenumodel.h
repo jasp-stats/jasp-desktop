@@ -47,6 +47,9 @@ public:
 	bool									isAscending();
 	void									setCurrentEntry(Sortable::SortType sortType);
 
+private slots:
+	void									_fillLabels();
+
 private:
 	static QMap<Sortable::SortType, QString> _labels;
 

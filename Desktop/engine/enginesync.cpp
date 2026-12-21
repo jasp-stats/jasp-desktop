@@ -18,6 +18,7 @@
 
 #include "enginesync.h"
 #include <QApplication>
+#include <QDeadlineTimer>
 #include <QFileInfo>
 #include <QFile>
 #include <QDir>
@@ -33,11 +34,26 @@
 #include "analysis/analyses.h"
 #include "gui/preferencesmodel.h"
 #include "utilities/processhelper.h"
-#include "utilities/wincontainermanager.h"
+#include "utilities/enginesandbox.h"
 
 using namespace boost::interprocess;
 
 EngineSync * EngineSync::_singleton = nullptr;
+
+// a filter's run code is BOTH halves - the hand-written rFilter AND the
+//constructor-generated code (generatedFilter; Engine::runFilterByName/runDefaultFilter pass
+//both into rbridge_applyFilter, which prepares them as ONE script). The referencedFilterIds
+//sidecar must therefore list the references of both, exactly like sendFilter's union scan:
+//the constructor output can carry qualified outward refs (ScriptNodeColumn::toR
+//emits them for outward nodes). Bare/label-generated code holds no references, so scanning
+//the generated half is always safe. The scan itself lives in Workspace
+//(referencedFilterIdsForFilter) so the dispatch side and the dependency walks can never
+//disagree about what a filter reads.
+static std::set<int> referencedFilterIdsOf(const Filter * filter)
+{
+	return Workspace::singleton() ? Workspace::singleton()->referencedFilterIdsForFilter(filter) : std::set<int>();
+}
+
 
 EngineSync::EngineSync(QObject *parent)
 	: QAbstractListModel(parent)
@@ -85,6 +101,7 @@ EngineSync::EngineSync(QObject *parent)
 		connect(PreferencesModel::prefs(),	&PreferencesModel::fixedDecimalsChanged,			this,						&EngineSync::settingsChanged					);
 		connect(PreferencesModel::prefs(),	&PreferencesModel::exactPValuesChanged,				this,						&EngineSync::settingsChanged					);
 		connect(PreferencesModel::prefs(),	&PreferencesModel::normalizedNotationChanged,		this,						&EngineSync::settingsChanged					);
+		connect(PreferencesModel::prefs(),	&PreferencesModel::currencyChanged,					this,						&EngineSync::settingsChanged					);
 		connect(PreferencesModel::prefs(),	&PreferencesModel::maxEnginesChanged,					this,					&EngineSync::maxEngineCountChanged,				Qt::DirectConnection	);
 	}
 	
@@ -317,6 +334,9 @@ EngineRepresentation * EngineSync::createNewEngine(bool addToEngines, int overri
 void EngineSync::start()
 {
 	JASPTIMER_SCOPE(EngineSync::start);
+
+	// Probe the OS engine sandbox once at startup and publish live status to PreferencesModel.
+	EngineSandbox::probeOnce();
 
 	//We create the channels for all engines (and update this whenever maxEngineCountChange() gets called)
 	//This avoids any timing problems and boost-shared-memory file allocation mishaps.
@@ -562,6 +582,24 @@ int EngineSync::sendFilter(int dataSetId, const QString & generatedFilter, const
 
 	int requestId = ++_waitingFilterRequestIDCounter;
 	_waitingFilters.emplace_back(new RFilterStore(dataSetId, generatedFilter, filter, requestId));
+
+	// stamp the transient referencedFilterIds sidecar onto the request (desktop owns provenance,
+	//engine consumes and strips). Both halves of the run's
+	//code are scanned - the hand-written filter and the machine-generated constructor code -
+	//because the editors can emit qualified surface forms in either. Unresolvable
+	//references are logged inside the scan and the engine fails the run loudly at run time.
+	std::set<int> & referencedIds = _waitingFilters.back()->referencedFilterIds;
+	if(Workspace::singleton())
+	{
+		//The context is the dataset's shown filter: the filter run's bare names resolve in its
+		//namespace, and its chains ("DS.Col" of this dataset) read through it.
+		const int contextFilterId = Workspace::singleton()->dataSetById(dataSetId) && Workspace::singleton()->dataSetById(dataSetId)->shownFilter()
+									? Workspace::singleton()->dataSetById(dataSetId)->shownFilter()->id() : -1;
+		referencedIds = Workspace::singleton()->referencedFilterIdsInCode(filter.toStdString(), contextFilterId);
+		for(const int filterId : Workspace::singleton()->referencedFilterIdsInCode(generatedFilter.toStdString(), contextFilterId))
+			referencedIds.insert(filterId);
+	}
+
 	Log::log() << "waiting filter with requestid: " << requestId << " is now:\n" << generatedFilter.toStdString() << "\n" << filter.toStdString() << std::endl;
 
 	return requestId;
@@ -583,18 +621,61 @@ void EngineSync::sendFilterByName(int dataSetId, const QString & name, const QSt
 			auto * waiting = static_cast<RFilterByNameStore*>(script);
 
 			if(waiting->name == name && waiting->module == module && waiting->dataSetId == dataSetId)
+			{
+				// stale-sidecar guard: an identical request is already waiting,
+				//but its `referencedFilterIds` sidecar was stamped when it was queued - and the
+				//filter's code can have gained a NEW outward reference since (the
+				//SetRFilterCommand -> setInvalidated -> sendFilterByName re-queue lands exactly
+				//here while the older request is still queued). The engine loads the code by name
+				//from the db at dispatch time, so the CODE is fresh but the SIDECAR would be
+				//stale: the engine's own re-scan would fail the run loudly on a reference the
+				//sidecar never queued). Refresh the waiting store's
+				//sidecar from a fresh scan instead - the run then sees exactly the references
+				//the current code holds, without re-queueing a duplicate request.
+				if(Workspace::singleton())
+					if(DataSet * dataSet = Workspace::singleton()->dataSetById(dataSetId))
+						if(Filter * namedFilter = dataSet->filter(fq(name)))
+						{
+							// the fresh scan covers both halves of the run code
+							//(see referencedFilterIdsOf) - the constructor-generated half too.
+							const std::set<int> fresh = referencedFilterIdsOf(namedFilter);
+							if(fresh != waiting->referencedFilterIds)
+							{
+								Log::log() << "EngineSync::sendFilterByName: request for '" << name.toStdString()
+										   << "' is already waiting but its referencedFilterIds sidecar went stale ("
+										   << waiting->referencedFilterIds.size() << " -> " << fresh.size()
+										   << " referenced slices); refreshing it in place" << std::endl;
+								waiting->referencedFilterIds = fresh;
+							}
+						}
+
 				return;
+			}
 		}
 
 	//Unique requestId so the reply can be matched to this request (mirrors the default
 	//filter path): replies for superseded requests are dropped by EngineRepresentation
 	//and must never clear the filter's stale flag.
-	_waitingScripts.push(new RFilterByNameStore(dataSetId, ++_waitingFilterRequestIDCounter, name, module));
+	RFilterByNameStore * store = new RFilterByNameStore(dataSetId, ++_waitingFilterRequestIDCounter, name, module);
+
+	// stamp the transient referencedFilterIds sidecar (desktop owns
+	//provenance, engine consumes and strips). For a by-name run the code lives inside
+	//the named filter object, so the scan runs over BOTH halves of its run code here - the
+	//hand-written rFilter and the constructor-generated code (generatedFilter), which the
+	//outward constructor emission can qualify - when the dataset is not loaded desktop-side
+	//the sidecar stays empty and the engine's own re-scan of the code it loads fails the run
+	//loudly instead of guessing.
+	if(Workspace::singleton())
+		if(DataSet * dataSet = Workspace::singleton()->dataSetById(dataSetId))
+			if(Filter * namedFilter = dataSet->filter(fq(name)))
+				store->referencedFilterIds = referencedFilterIdsOf(namedFilter);
+
+	_waitingScripts.push(store);
 }
 
-void EngineSync::sendRCode(int dataSetId, const QString & rCode, int requestId, bool whiteListedVersion, QString module)
+void EngineSync::sendRCode(int dataSetId, const QString & rCode, int requestId, bool useDataSetEnv, QString module)
 {
-	_waitingScripts.push(new RScriptStore(dataSetId, requestId, rCode, module, engineState::rCode, whiteListedVersion));
+	_waitingScripts.push(new RScriptStore(dataSetId, requestId, rCode, module, engineState::rCode, useDataSetEnv));
 }
 
 void EngineSync::computeColumn(int dataSetId, const QString & columnName, const QString & computeCode, columnType colType)
@@ -615,6 +696,21 @@ void EngineSync::computeColumn(int dataSetId, const QString & columnName, const 
 	}
 
 	_waitingCompCols.push(new RComputeColumnStore(dataSetId, columnName, computeCode, colType));
+
+	// stamp the transient referencedFilterIds sidecar onto the request (desktop owns provenance,
+	//engine consumes and strips). Unresolvable references
+	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
+	//resolve them either.
+	if(Workspace::singleton())
+	{
+		//The context is the column's COMPUTE FILTER (the dropdown selection): its chains
+		//("DS.Col" of the compute filter's dataset) read through it, like the bare names do.
+		DataSet * compDataSet = Workspace::singleton()->dataSetById(dataSetId);
+		Column * compColumn = compDataSet ? compDataSet->column(fq(columnName)) : nullptr;
+		const int contextFilterId = compDataSet && compColumn
+									? Workspace::singleton()->filterIdByName(dataSetId, tq(compColumn->computeFilter())) : -1;
+		_waitingCompCols.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), contextFilterId);
+	}
 }
 
 void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int defaultInputFilterId)
@@ -635,6 +731,13 @@ void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int 
 	}
 
 	_waitingCompDataSets.push(new RComputeDataSetStore(dataSetId, computeCode, defaultInputFilterId));
+
+	// stamp the transient referencedFilterIds sidecar onto the request (desktop owns provenance,
+	//engine consumes and strips). Unresolvable references
+	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
+	//resolve them either.
+	if(Workspace::singleton())
+		_waitingCompDataSets.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), defaultInputFilterId);
 }
 
 void EngineSync::processFilterScript()
@@ -1120,9 +1223,6 @@ QProcess * EngineSync::startSlaveProcess(int channel, bool privileged)
 	
 	QDir programDir			= AppDirs::programDir();
 	QString engineExe		= programDir.absoluteFilePath("JASPEngine");
-	QProcessEnvironment env = ProcessHelper::getProcessEnvironmentForJaspEngine();
-
-	env.insert("GITHUB_PAT", PreferencesModel::prefs()->githubPatResolved());
 
 	QStringList args;
 	args << QString::number(channel) << QString::number(ProcessInfo::currentPID()) << tq(Log::logFileNameBase) << tq(Log::whereStr());
@@ -1132,17 +1232,18 @@ QProcess * EngineSync::startSlaveProcess(int channel, bool privileged)
 
 	QProcess *slave = new QProcess(this);
 	slave->setProcessChannelMode(QProcess::ForwardedChannels);
-	slave->setProcessEnvironment(env);
-	slave->setWorkingDirectory(programDir.absolutePath());
-	
+
 	EngineSync::channel(channel)->touchHeartbeat();
 
-#ifdef _WIN32
-    if(privileged || !WinContainerManager::launchSandboxedEngine(slave, engineExe, args))
+	if (privileged || !EngineSandbox::launchSandboxedEngine(slave, channel, engineExe, args, privileged))
+	{
+		QProcessEnvironment env = ProcessHelper::getProcessEnvironmentForJaspEngine(privileged);
+		if (privileged)
+			env.insert("GITHUB_PAT", PreferencesModel::prefs()->githubPatResolved());
+		slave->setProcessEnvironment(env);
+		slave->setWorkingDirectory(programDir.absolutePath());
 		slave->start(engineExe, args);
-#else
-	slave->start(engineExe, args);
-#endif
+	}
 
 	return slave;
 }
@@ -1236,13 +1337,31 @@ void EngineSync::resumeEngines()
 
 	_stopProcessing = false;
 	
-	while(!allEnginesResumed())
+	//We do not return to the eventloop while waiting, so QProcess::finished cannot tell us that an engine died while starting: jaspEngineExited() checks for that.
+	//Such an engine gets started again. At the deadline we stop waiting: an engine that is merely slow then resumes in EngineSync::process(),
+	//and one that keeps dying ends up in the usual crash handling once its last process exits.
+	QDeadlineTimer deadline(ENGINE_RESUME_TIMEOUT);
+
+	while(!allEnginesResumed() && !deadline.hasExpired())
 		for(EngineRepresentation * engine : _engines)
 		{
 			engine->processReplies();
+
+			if(engine->jaspEngineStillRunning() && engine->jaspEngineExited())
+			{
+				Log::log() << "Engine #" << engine->channelNumber() << " exited while resuming, starting it again." << std::endl;
+				engine->killEngine(); //Cleans up the exited process without treating it as a crash
+
+				std::string staleReply; //Whatever it sent before exiting should not be taken for a reply of the new process
+				channel(engine->channelNumber())->receive(staleReply);
+			}
+
 			if(!engine->jaspEngineStillRunning())
 				startStoppedEngine(engine);
 		}
+
+	if(!allEnginesResumed())
+		Log::log() << "Not all engines resumed within " << ENGINE_RESUME_TIMEOUT << "ms, leaving them to EngineSync::process()." << std::endl;
 }
 
 bool EngineSync::allEnginesStopped(std::set<EngineRepresentation *> these)
@@ -1493,7 +1612,7 @@ EngineRepresentation *	EngineSync::createRCmdEngine()
 		const size_t rCmdChannelNumber = 12345; //Shouldnt ever crash with _channels
 
 		_rCmderChannel	= new IPCChannel(_memoryName, rCmdChannelNumber);
-        _rCmder			= createNewEngine(false, rCmdChannelNumber, true);
+        		_rCmder			= createNewEngine(false, rCmdChannelNumber, true);
 
 		_rCmder->setRunsAnalysis(	true);
 		_rCmder->setRunsUtility(	false);

@@ -28,7 +28,7 @@ QC.ScrollView
     id:						scrollDB
     focus:					true
 	onActiveFocusChanged:	if(activeFocus) dbDriver.forceActiveFocus();
-    Keys.onLeftPressed:		resourceMenu.forceActiveFocus();
+    Keys.onLeftPressed:		fileMenu.focusSelectedResourceButton();
     contentWidth:           availableWidth
     contentHeight:          colDB.height
 

@@ -26,7 +26,9 @@
 
 #include <QString>
 #include <QMap>
+#include <QEventLoop>
 #include <QAbstractListModel>
+#include <functional>
 #include <sstream>
 
 class RibbonModel;
@@ -67,8 +69,9 @@ public:
 	/// sending them over RPC. Add more keys here as needed.
 	static void			stripResults(Json::Value& val);
 
-	Analysis	*	createFromJaspFileEntry(Json::Value analysisData, RibbonModel* ribbonModel);
-	Analysis	*	create(const Json::Value & analysisData, Modules::AnalysisEntry * analysisEntry, size_t id, Analysis::Status status = Analysis::Empty, bool notifyAll = true, const std::string & title = "", const Version & loadedVersion = "", const Json::Value & options = Json::nullValue);
+	Analysis	*	createFromJaspFileEntry(Json::Value analysisData, RibbonModel* ribbonModel, Version doUpgradeFrom = Version());
+	Analysis	*	create(const Json::Value & analysisData, Modules::AnalysisEntry * analysisEntry, size_t id, Analysis::Status status = Analysis::Empty, bool notifyAll = true, const std::string & title = "", const Version & loadedVersion = "", const Json::Value & options = Json::nullValue, const Modules::UpgradeMsgs * upgradeMsgs = nullptr);
+
 	Analysis	*	create(Modules::AnalysisEntry * analysisEntry)													{ return create(Json::nullValue, analysisEntry, _nextId++);						}
 	Analysis	*	create(Modules::AnalysisEntry * analysisEntry, const Json::Value & options);
 
@@ -82,8 +85,22 @@ public:
 	bool			allFresh()		const;
 	bool			allFinished()	const;
 	void			setAnalysesUserData(Json::Value userData);
-	void			loadAnalysesFromDatasetPackage(bool & errorFound, std::stringstream & errorMsg, RibbonModel * ribbonModel);
-	void			loadAnalysesFromJaspFileJson(const Json::Value & analysesDataList, const Json::Value & meta, bool & errorFound, std::stringstream & errorMsg, RibbonModel * ribbonModel);
+	// `doUpgradeFrom` is the ARCHIVE version of the file being loaded (the
+	// do019Fix/do0961Fix pattern from DataSet::dbLoad, threaded Workspace::dbLoad-style from
+	// DataSetPackage through the analysis-load entry points). It gates the best-effort legacy
+	// bare-prefix result decode (see decodeLegacyResultTokens) - released files (< 7.0.0) can
+	// carry `JaspColumn_<i>_Encoded` tokens in their stored results; files this branch writes
+	// never do, so they skip the sweep. The default Version() (unknown) decodes: a file without
+	// the archive field is older still.
+	void			loadAnalysesFromDatasetPackage(bool & errorFound, std::stringstream & errorMsg, RibbonModel * ribbonModel, Version doUpgradeFrom = Version());
+	void			loadAnalysesFromJaspFileJson(const Json::Value & analysesDataList, const Json::Value & meta, bool & errorFound, std::stringstream & errorMsg, RibbonModel * ribbonModel, Version doUpgradeFrom = Version());
+
+	/// run ColumnEncoder::decodeJsonLegacyTokens (read-side only, NOTHING hits
+	/// the global decode table - live decode stays strict-table) over one file entry's
+	/// stored results tree, gated on the file's archive version as described above. Public for
+	/// the upgrade-path tests; the load wiring calls it from createFromJaspFileEntry for both
+	/// the module and the report branch.
+	static	void	decodeLegacyResultTokens(Json::Value & analysisData, const Version & doUpgradeFrom);
 
 	///Applies function to some or all analyses, if applyThis returns false it stops processing.
 	void		applyToSome(std::function<bool(Analysis *analysis)> applyThis);
@@ -168,7 +185,7 @@ signals:
 	void analysisDataSpecChanged(		Analysis *	source);
 	void analysisOverwriteUserdata(		Analysis *	source);
 	void analysisStatusChanged(			Analysis *	source);
-	void sendRScript(					int dataSetId, QString		script, int requestID, bool whiteListedVersion, QString module);
+	void sendRScript(					int dataSetId, QString		script, int requestID, bool useDataSetEnv, QString module);
 	void sendFilterByName(				int dataSetId, QString		name,	QString module);
 
 	void analysisSelectedIndexResults(	int			row);
@@ -204,7 +221,7 @@ public:
 								 bool includeDesc, bool useDelta);
 
 private slots:
-	void sendRScriptHandler(QString script, QString controlName, bool whiteListedVersion, QString module);
+	void sendRScriptHandler(QString script, QString controlName, bool useDataSetEnv, QString module);
 	void sendFilterHandler(	QString name, QString module);
 	
 
@@ -215,6 +232,19 @@ private:
 
 	// RPC handler helpers
 	static Analysis*	_rpcResolveAnalysis(int analysisId, Json::Value& errorResponse);
+	///< Block (bounded) until the analysis' QML form is attached and initialized, or its QML
+	///< error is set, or the timeout passes. Used by handlers that report identity/options derived
+	///< from the form - awareness (multiDataSetAware) only exists once the form's selection hosts
+	///< registered, and the form is instantiated by the QML delegate a few event-loop passes late.
+	///< Returns false when the analysis was removed meanwhile (see _rpcWaitWhileExists).
+	static bool			_rpcWaitForFormInitialized(Analysis* a, int timeoutMs);
+	///< Block (bounded) until the analysis finished. Returns false when it was removed meanwhile (see _rpcWaitWhileExists).
+	static bool			_rpcWaitUntilFinished(Analysis* a, int timeoutMs);
+	///< A blocking RPC waits in a nested event loop, where the user can still remove the analysis, close the
+	///< workspace or reload its module: that deletes the analysis. The wait then ends at once and this returns
+	///< false, and the caller must not touch `a` any more. `setup` connects what else ends the wait.
+	static bool			_rpcWaitWhileExists(Analysis* a, int timeoutMs, const std::function<void(QEventLoop&)>& setup);
+	static Json::Value	_rpcAnalysisRemovedError(int analysisId);
 	static void			_rpcWriteIdentity(Json::Value& response, Analysis* a);
 	static void			_rpcWriteStatus(Json::Value& response, Analysis* a);
 	static void			_rpcWriteOptions(Json::Value& response, Analysis* a, bool includeDesc);

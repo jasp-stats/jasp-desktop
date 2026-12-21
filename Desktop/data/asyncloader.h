@@ -57,7 +57,6 @@ signals:
 	void beginLoad(FileEvent*);
 	void beginSave(FileEvent*);
 	void progress(QString status, int progress);
-	void beginFileUpload(QString nodePath, QString sourcePath);
 	bool checkDoSync();
 	void syncCompleted(int dataSetId, bool success);
 	///Emitted after a (non-sync) load added a dataset to the workspace. The workspace table model

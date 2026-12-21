@@ -2,6 +2,9 @@
 #include "engine/enginesync.h"
 #include "mainwindow.h"
 #include "modules/dynamicmodules.h"
+#include "appinfo.h"
+#include <QPointer>
+#include <json/json.h>
 
 RCommander * RCommander::_lastCommander = nullptr;
 
@@ -54,10 +57,10 @@ bool RCommander::runCode(const QString & code)
 		QFileInfo currentFile(DataSetPackage::pkg()->currentFile());
 		
 		QString path = !currentFile.isFile() ? "~" : currentFile.dir().absolutePath();
-		_engine->runScriptOnProcess("setwd('"+path+"');\n" + code);
+		_engine->runScriptOnProcess("setwd('"+path+"');\n" + code, columnsByName());
 	}
 	else
-		_engine->runScriptOnProcess(code);
+		_engine->runScriptOnProcess(code, columnsByName());
 
 	setLastCmd(code);
 
@@ -136,6 +139,10 @@ void RCommander::checkRCode(const QString &code)
 
 void RCommander::rCodeReturned(const QString & result, int, bool)
 {
+	// Ignore replies from other callers sharing the RCmdEngine (e.g. Autostat Report).
+	if (!running())
+		return;
+
 	appendToOutput(result);
 
 	setRunning(false);
@@ -143,9 +150,161 @@ void RCommander::rCodeReturned(const QString & result, int, bool)
 
 void RCommander::rCodeReturnedLog(const QString & log, bool)
 {
-	appendToOutput(log);
+	// Ignore logs from other callers sharing the RCmdEngine (e.g. Autostat Report).
+	if (!running())
+		return;
+
+	static const QString beginMarker = "@@@JASP_BATCH_RESULT@@@";
+	static const QString endMarker	 = "@@@JASP_BATCH_RESULT_END@@@";
+
+	QString display = log;
+	QString batchJson;
+	int start = log.indexOf(beginMarker);
+	if (start >= 0)
+	{
+		int jsonStart = start + beginMarker.size();
+		int end = log.indexOf(endMarker, jsonStart);
+		if (end >= 0)
+		{
+			batchJson = log.mid(jsonStart, end - jsonStart);
+			display = log.left(start) + log.mid(end + endMarker.size());
+		}
+	}
+
+	appendToOutput(display);
+
+	if (!batchJson.trimmed().isEmpty() && batchJson.trimmed() != "[]")
+	{
+		//Batch creation is enterprise-only, but community builds must not fail silently
+		if (AppInfo::proMode())
+			createAnalysesFromBatchJson(batchJson);
+		else
+			appendToOutput(tr("Batch analysis creation requires JASP Enterprise."));
+	}
 
 	setRunning(false);
+}
+
+void RCommander::createAnalysesFromBatchJson(const QString & json)
+{
+	Json::Value root;
+	Json::Reader reader;
+	if (!reader.parse(fq(json), root) || !root.isArray())
+	{
+		appendToOutput(tr("Could not read the analyses returned by the R code"));
+		return;
+	}
+
+	//The R code can return anything, so every entry is checked on its own: an entry that cannot be made into
+	//an analysis is reported in the output and the other entries are still created. Nothing may throw out of
+	//here, an exception that reaches Application::notify ends in the fatal error dialog of the Desktop.
+	int added = 0, entryNo = 0;
+	for (const Json::Value & entry : root)
+	{
+		entryNo++;
+
+		QString name; //module::analysis, once known
+		auto couldNotCreate = [&](const QString & why)
+		{
+			appendToOutput(name.isEmpty()	? tr("Could not create analysis %1: %2").arg(entryNo).arg(why)
+											: tr("Could not create analysis %1 (%2): %3").arg(entryNo).arg(name).arg(why));
+		};
+
+		Json::Value analysisObj = entry;
+		if (analysisObj.isString())
+		{
+			Json::Value parsed;
+			if (!reader.parse(analysisObj.asString(), parsed))
+			{
+				couldNotCreate(tr("the entry is not valid JSON"));
+				continue;
+			}
+			analysisObj = parsed;
+		}
+
+		if (!analysisObj.isObject())
+		{
+			couldNotCreate(tr("the entry is not a JASP analysis"));
+			continue;
+		}
+
+		const Json::Value	moduleJson		= analysisObj.get("module",		Json::nullValue),
+							analysisJson	= analysisObj.get("analysis",	Json::nullValue);
+		if (!moduleJson.isString() || !analysisJson.isString() || moduleJson.asString().empty() || analysisJson.asString().empty())
+		{
+			couldNotCreate(tr("'module' and 'analysis' must be the names of a module and one of its analyses"));
+			continue;
+		}
+
+		const QString module	= tq(moduleJson.asString());
+		const QString analysis	= tq(analysisJson.asString());
+		name = module + "::" + analysis;
+
+		//An empty R list is written as [], so that is accepted as "no options"
+		Json::Value options = analysisObj.get("options", Json::nullValue);
+		if (options.isNull() || (options.isArray() && options.empty()))
+			options = Json::Value(Json::objectValue);
+		else if (!options.isObject())
+		{
+			couldNotCreate(tr("'options' must be a named list"));
+			continue;
+		}
+
+		Analysis * a = nullptr;
+		try
+		{
+			a = Analyses::analyses()->createAnalysis(module, analysis);
+		}
+		catch (const std::exception & e)
+		{
+			//The module does not have this analysis: createAnalysis throws a ModuleException
+			couldNotCreate(tq(e.what()));
+			continue;
+		}
+
+		if (!a)
+		{
+			couldNotCreate(tr("module '%1' not found").arg(module));
+			continue;
+		}
+
+		if (analysisObj.isMember("title") && analysisObj["title"].isString())
+			a->setTitle(analysisObj["title"].asString());
+
+		Json::Value formResult(Json::objectValue);
+		formResult["options"] = options;
+		const QString resultStr = tq(Json::writeString(Json::StreamWriterBuilder(), formResult));
+
+		applyBatchEntryToAnalysis(a, resultStr);
+		added++;
+	}
+
+	if (added > 0)
+		appendToOutput(tr("Added %1 analyses").arg(added));
+}
+
+void RCommander::applyBatchEntryToAnalysis(Analysis * analysis, const QString & optionsJson)
+{
+	if (!analysis)
+		return;
+
+	auto applyNow = [analysis, optionsJson]()
+	{
+		analysis->runScriptRequestDone(optionsJson, AnalysisForm::rSyntaxControlName, false);
+	};
+
+	if (analysis->hasForm() && analysis->form()->initialized())
+	{
+		applyNow();
+		return;
+	}
+
+	QPointer<Analysis> guard(analysis);
+	connect(analysis, &Analysis::analysisInitialized, this, [guard, optionsJson]()
+	{
+		if (guard)
+			guard->runScriptRequestDone(optionsJson, AnalysisForm::rSyntaxControlName, false);
+	}, Qt::SingleShotConnection);
 }
 
 void RCommander::setRunning(bool running)
@@ -155,6 +314,15 @@ void RCommander::setRunning(bool running)
 
 	_running = running;
 	emit runningChanged(_running);
+}
+
+void RCommander::setColumnsByName(bool columnsByName)
+{
+	if (_columnsByName == columnsByName)
+		return;
+
+	_columnsByName = columnsByName;
+	emit columnsByNameChanged(_columnsByName);
 }
 
 void RCommander::setLastCmd(QString lastCmd)

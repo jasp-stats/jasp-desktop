@@ -15,6 +15,7 @@ class ScriptPalette;
 class QAbstractItemModel;
 class QKeyEvent;
 class ColumnsModel;
+class QQuickTextField;
 
 ///
 /// C++ replacement for the old QML FilterConstructor / ComputedColumnsConstructor.
@@ -40,6 +41,17 @@ class ScriptConstructorView : public QQuickItem, public ScriptColumnTypeProvider
 	Q_PROPERTY( bool				canUndo					READ canUndo				NOTIFY canUndoChanged				)
 	Q_PROPERTY( bool				canRedo					READ canRedo				NOTIFY canRedoChanged				)
 	Q_PROPERTY( bool				deferUntilVisible		READ deferUntilVisible		WRITE setDeferUntilVisible	NOTIFY deferUntilVisibleChanged	)
+	///< the bare-name fallback namespace of the editor hosting this
+	///  constructor - the edited filter (FilterWindow), the selected compute filter
+	///  (ComputeColumnWindow). The column palette is the dataset accordion over
+	///  Workspace::paletteCatalog(): the CONTEXT filter's namespace renders
+	///  BARE (its dataset's columns as plain prototypes), every other filter's columns render
+	///  stamped with their source slice. -1 = no context: nothing is bare.
+	Q_PROPERTY( int					contextFilterId			READ contextFilterId		WRITE setContextFilterId	NOTIFY contextFilterIdChanged	)
+	///< Superseded by the accordion: the context filter's namespace is the bare one there
+	///  (both editor kinds render their columns through it), so the palette build no longer
+	///  branches on this. Retained for QML compatibility (the constructors still bind it).
+	Q_PROPERTY( bool				bareColumnsFromContext	READ bareColumnsFromContext	WRITE setBareColumnsFromContext	NOTIFY bareColumnsFromContextChanged )
 
 public:
 	explicit ScriptConstructorView(QQuickItem * parent = nullptr);
@@ -77,6 +89,14 @@ public:
 	// ScriptColumnTypeProvider: resolve a column's actual type from the columns model.
 	int					columnType(const std::string & columnName) const override;
 
+	///< The dataset this constructor is linked with by default: the CONTEXT filter's dataset
+	///  (the edited filter's for FilterWindow, the compute filter's for ComputeColumnWindow,
+	///  the input filter's for the dataset constructor); without a context the shown dataset.
+	///  NOT the same as shownDataSet in general. The palette renders PLAIN names for
+	///  everything from here - the D<dsId>.F<filterId> / D<dsId>."title" shorthand is only
+	///  for dropped nodes whose source dataset differs.
+	int					contextDataSetId() const;
+
 	// Cached (O(1)) column info used by ScriptNodeItem while building tooltips.
 	QString				columnDescription(const QString & name) const;
 	QString				columnTransformedPreview(const QString & name, int transformedTo) const;
@@ -95,6 +115,12 @@ public:
 	bool				deferUntilVisible() const { return _deferUntilVisible; }
 	void				setDeferUntilVisible(bool v);
 
+	int					contextFilterId() const { return _contextFilterId; }
+	void				setContextFilterId(int id);
+
+	bool				bareColumnsFromContext() const { return _bareColumnsFromContext; }
+	void				setBareColumnsFromContext(bool v);
+
 	// Builds the chrome (idempotent). Called at completion when visible or deferred
 	// until the view first becomes visible (deferUntilVisible).
 	void				ensureChromeBuilt();
@@ -105,10 +131,22 @@ public:
 	qreal				fontPixelSize() const;
 	qreal				spacing() const;
 
+	///< The constructor's text font: the theme's interface font at this view's own (rounded)
+	///  pixel size. The one font factory for the chrome and, through ScriptNodeItem's
+	///  viewFont(), for every node item leaf - so a rescale cannot produce two conventions.
+	QFont				constructorFont(bool bold = false) const;
+
 	QQuickItem		*	scriptArea() const { return _scriptArea; }
 
 	void				nodeEdited();
 	void				refresh() { rebuildFormulaItems(); }
+
+	///< Re-stacks the column palette's flat entry list from the children's current heights
+	///  (the hover-grow affordance changes one entry's height, the ones below must move).
+	///  Pure geometry: no item is created or destroyed, so it is safe under the cursor (a
+	///  rebuild here would kill the hovered item - the palette-rebuild landmine).
+	///  Called by the palette's hover-aware items (dataset headers, filter entries).
+	void				relayoutPaletteEntries();
 	ScriptNodeItem	*	makeNodeItem(ScriptNode * node, QQuickItem * parent);
 
 	/// Non-droppable prototype item for the palette / operator bar (positions and max-width
@@ -125,9 +163,12 @@ public:
 	ScriptDropSpot	*	dropSpotAt(const QPointF & scenePos, ScriptNodeItem * dragged = nullptr) const;
 
 	/// Resolves the "best" drop spot for a node at a scene position: a precise hit on an
-	/// accepting spot wins; otherwise the leftmost accepting empty slot of the formula under
-	/// the cursor; otherwise the topmost-then-leftmost accepting empty slot of the whole
-	/// constructor; otherwise nullptr (caller falls back to root insertion / gobble-left).
+	/// accepting spot wins (the per-row ROOT spots included - they are the only way to
+	/// place a node as its own row); otherwise the leftmost accepting empty slot of the
+	/// formula under the cursor; otherwise the topmost-then-leftmost accepting empty slot
+	/// of the whole constructor; otherwise nullptr (caller falls back to root insertion /
+	/// gobble-left). The root spots never take part in those fallbacks: a drop that misses
+	/// them keeps the absorb-into-formula behavior.
 	ScriptDropSpot	*	bestDropSpotFor(ScriptNode * node, const QPointF & scenePos, ScriptNodeItem * dragged) const;
 
 	void				collectDropSpots(QList<ScriptDropSpot*> & out) const;
@@ -145,6 +186,8 @@ public:
 	void				canUndoChanged();
 	void				canRedoChanged();
 	void				deferUntilVisibleChanged();
+	void				contextFilterIdChanged();
+	void				bareColumnsFromContextChanged();
 
 	/// Emitted when the user applies a valid formula. The surrounding window persists it
 	/// (FilterModel::applyConstructorJson or Column::setConstructorJson/setRCode).
@@ -169,6 +212,30 @@ private:
 	void				refreshHint();
 	void				setHintText(const QString & text);
 	QString				defaultHintText() const;
+
+	///< Live rescaling: the metrics all derive from JaspTheme::uiScale(), which follows the
+	///  preferences' zoom. scheduleUiScaleRefresh() is the queued slot the preferences'
+	///  uiScaleChanged lands on (the DataSetViewBase::resetItems pattern: queued, so the
+	///  theme handlers that refresh uiScale() run first); refreshUiScaleMetrics() then
+	///  rebuilds everything that baked the old metrics - guarded on a real change, so an
+	///  unchanged scale never relayouts.
+	void				scheduleUiScaleRefresh();
+	void				refreshUiScaleMetrics();
+	void				applyChromeMetrics();
+	qreal				currentUiScale() const;
+
+	/// Accordion fold toggles (called from the palette items' click callbacks): view-local
+	/// state only - folding never touches Workspace::setShownDataSet. Both defer the rebuild
+	/// through schedulePaletteRebuild (no palette destruction under a live mouse press).
+	void				togglePaletteDataSet(int dataSetId);
+	void				togglePaletteFilter(int dataSetId, int filterId);
+
+	/// Seeds the ComputedDataSet constructor's default slate (one empty data.frame row) when
+	/// the model serializes to zero formulas, and marks the seeded state as the clean
+	/// baseline (_lastAppliedJson tracks it: jsonChanged() stays false, Apply not lit).
+	/// Returns whether it actually seeded (its reset() then re-renders the items through the
+	/// reset connection, so the caller need not rebuild).
+	bool				seedComputedDataSetIfEmpty();
 
 	void				clearHover();
 
@@ -201,13 +268,35 @@ private:
 											_trash,
 											_trashIcon,
 											_hint,
-											_rCodeDisplay;
+											_rCodeDisplay,
+											_columnSearchBox,
+											_functionSearchBox;
+	// The TextFields inside the two search boxes (forward-declared: only the .cpp touches them).
+	QPointer<QQuickTextField>				_columnSearchInput,
+											_functionSearchInput;
 	QPointer<ScriptPalette>					_columnPalette,
 											_functionPalette;
 	std::map<ScriptNode*, ScriptNodeItem*>	_nodeItems;
 	QList<ScriptNodeItem*>					_rootItems;
+	///< The per-row "own row" drop spots (view-owned, no model node): one below each
+	///  formula row ("insert after this row"), a single default one when there are no
+	///  formulas. They only ever match a PRECISE drop hit - never the bestDropSpotFor
+	///  fallbacks - so a drop that misses them keeps the absorb-into-formula behavior.
+	QList<ScriptDropSpot*>					_rootDropSpots;
 	qreal									_columnPaletteContentWidth	= 0,
 											_functionPaletteContentWidth = 0;
+	QString									_columnSearchQuery,
+											_functionSearchQuery;
+
+	// Accordion fold state of the column palette (id-based, so a rebuild that re-resolves the
+	// catalog from fresh workspace data preserves it). -1 = nothing open. UNTIL the user folds
+	// something themselves the fold state re-seeds on every rebuild (it follows the constructor's
+	// context); the first user fold latches it (_userFoldedAccordion), and switching the
+	// constructor's context (setContextFilterId) releases the latch again so the new context
+	// lands in view.
+	int										_openDataSetId	= -1,
+											_openFilterId	= -1;
+	bool									_userFoldedAccordion	= false;
 
 	// Column lookup caches, rebuilt in a single pass (see rebuildColumnCache()).
 	QHash<QString,int>						_columnTypesByName,
@@ -216,7 +305,12 @@ private:
 	int										_nameRole	= -1,
 											_typeRole	= -1;
 	bool									_paletteRebuildScheduled = false,
-											_hintRelayoutScheduled	 = false;
+											_hintRelayoutScheduled	 = false,
+											_uiScaleRefreshScheduled = false;
+
+	// The ui scale the current layout was built with; refreshUiScaleMetrics() only rebuilds
+	// on a real change (no relayout storm). -1 = the chrome was never built.
+	qreal									_appliedUiScale = -1;
 
 	QAbstractItemModel				*		_columnsModel = nullptr;
 
@@ -239,7 +333,9 @@ private:
 											_showGeneratedRCode	= false,
 											_chromeBuilt			= false,
 											_deferUntilVisible		= false,
+											_bareColumnsFromContext	= false,
 											_componentComplete		= false;
+	int										_contextFilterId		= -1;
 	QString									_lastAppliedJson;
 	QString									_filterErrorMsg;
 	QString									_hintText;

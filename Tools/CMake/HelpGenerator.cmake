@@ -2,7 +2,7 @@
 # For each <name>.md we generate a translatable string holding its
 # content, and expose it on the AllHelp class through a Q_PROPERTY + member.
 # (Done before the source/header globbing below so the generated files get picked up.)
-# Note: file(GLOB) is evaluated at configure time, so adding a help file requires re-running CMake.
+# Note: ALLHELP_FILES is enumerated explicitly below, so adding a help file requires adding it to that list.
 list(APPEND CMAKE_MESSAGE_CONTEXT HelpGenerator)
 
 function(generate_var_from_helpfile input_file class_name var_name)
@@ -21,7 +21,25 @@ function(generate_var_from_helpfile input_file class_name var_name)
 endfunction()
 
 
-file(GLOB ALLHELP_FILES "${MD_FOLDER}/*.md")
+set(ALLHELP_FILES
+	"${MD_FOLDER}/Batch.md"
+	"${MD_FOLDER}/Database.md"
+	"${MD_FOLDER}/PrefsAI.md"
+	"${MD_FOLDER}/PrefsAdvanced.md"
+	"${MD_FOLDER}/PrefsData.md"
+	"${MD_FOLDER}/PrefsResults.md"
+	"${MD_FOLDER}/PrefsUI.md"
+	"${MD_FOLDER}/computedcolumns.md"
+	"${MD_FOLDER}/datasetconstructor.md"
+	"${MD_FOLDER}/datasetlongtowide.md"
+	"${MD_FOLDER}/datasetmerge.md"
+	"${MD_FOLDER}/datasetrcode.md"
+	"${MD_FOLDER}/datasetwidetolong.md"
+	"${MD_FOLDER}/easyfilterconstructor.md"
+	"${MD_FOLDER}/plotediting.md"
+	"${MD_FOLDER}/rfilterconstructor.md"
+	"${MD_FOLDER}/variableslabeleditorhelp.md"
+)
 
 set(ALLHELP_PROPERTIES      "")
 set(ALLHELP_READMETHODS     "")

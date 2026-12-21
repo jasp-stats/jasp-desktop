@@ -17,6 +17,7 @@
 //
 
 #include "analysisform.h"
+#include "controls/textareabase.h"
 #include "knownissues.h"
 #include <cmath>
 #include "boundcontrols/boundcontrol.h"
@@ -28,7 +29,14 @@
 #include "controls/comboboxbase.h"
 #include "controls/textinputbase.h"
 #include "controls/componentslistbase.h"
+#include "controls/variablesformbase.h"
+#include "controls/tableviewbase.h"
+#include "controls/factorsformbase.h"
+#include "controls/factorlevellistbase.h"
+#include "controls/inputlistbase.h"
+#include "controls/colorpickerbase.h"
 #include "controls/rowcontrols.h"
+#include "models/listmodel.h"
 #include "log.h"
 #include "controls/jaspcontrol.h"
 #include "rsyntax/rsyntax.h"
@@ -38,8 +46,11 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QTimer>
+#include <QScopeGuard>
 #include "preferencesmodelbase.h"
 #include "workspace.h"
+#include "columnencoder.h"	// FILTERIDS_SELF for the collision-tolerant sidecar placement
+#include "modules/dynamicmodule.h"
 
 using namespace std;
 
@@ -66,6 +77,12 @@ AnalysisForm::AnalysisForm(QQuickItem *parent) : QQuickItem(parent)
 	connect(PreferencesModelBase::preferences(),	&PreferencesModelBase::showAllROptionsChanged,	this,		&AnalysisForm::showAllROptionsChanged,	Qt::QueuedConnection);
 	connect(PreferencesModelBase::preferences(),	&PreferencesModelBase::developerModeChanged,	this,		&AnalysisForm::helpMDChanged,			Qt::QueuedConnection);
 	connect(this,									&AnalysisForm::analysisChanged,					this,		&AnalysisForm::rSyntaxTextChanged,		Qt::QueuedConnection);
+	// the wrapper call shown in the form is *rendered* text - dataset/filter
+	//strings resolved through the live workspace map. The map itself always self-syncs, but an
+	//already-shown call does not until it is re-rendered, so a language change (which may swap
+	//any translatable fragment that ever entered the render) re-emits it. Analyses::
+	//languageChangedHandler emits this signal on every form.
+	connect(this,									&AnalysisForm::languageChanged,					this,		&AnalysisForm::rSyntaxTextChanged,		Qt::QueuedConnection);
 }
 
 AnalysisForm::~AnalysisForm()
@@ -73,12 +90,12 @@ AnalysisForm::~AnalysisForm()
 	Log::log() << "~AnalysisForm " << this << std::endl;
 }
 
-void AnalysisForm::runRScript(const QString & script, const QString & controlName, bool whiteListedVersion)
+void AnalysisForm::runRScript(const QString & script, const QString & controlName, bool useDataSetEnv)
 {
 	if(_analysis && !_removed)
 	{
-		if(_valueChangedSignalsBlocked == 0)	_analysis->sendRScript(script, controlName, whiteListedVersion);
-		else									_waitingRScripts.push(std::make_tuple(script, controlName, whiteListedVersion));
+		if(_valueChangedSignalsBlocked == 0)	_analysis->sendRScript(script, controlName, useDataSetEnv);
+		else									_waitingRScripts.push(std::make_tuple(script, controlName, useDataSetEnv));
 	}
 }
 
@@ -96,24 +113,14 @@ Filter *AnalysisForm::filter()
 	return _analysis ? _analysis->filter() : nullptr;
 }
 
-VariableInfoProvider *AnalysisForm::variableInfoProvider()
-{
-	Filter * analysisFilter = filter();
-
-	if (analysisFilter)
-		return analysisFilter;
-
-	return _varInfo ? _varInfo->provider() : nullptr;
-}
-
 void AnalysisForm::refreshAnalysis()
 {
 	_analysis->refresh();
 }
 
-QString AnalysisForm::generateWrapper(const QString& moduleName, const QString& analysisName, const QString& qmlFileName, const QString& analysisTitle, bool preloadData)
+QString AnalysisForm::generateWrapper(const QString& moduleName, const QString& analysisName, const QString& qmlFileName, const QString& analysisTitle, bool preloadData, bool multiDataSetAware)
 {
-	return _rSyntax->generateWrapper(moduleName, analysisName, qmlFileName, analysisTitle, preloadData);
+	return _rSyntax->generateWrapper(moduleName, analysisName, qmlFileName, analysisTitle, preloadData, multiDataSetAware);
 }
 
 QVariant AnalysisForm::getConstant(QString key, QVariant defaultValue) const
@@ -132,12 +139,20 @@ QVariant AnalysisForm::getConstant(QString key, QVariant defaultValue, QString m
 
 QVariant AnalysisForm::options() const
 {
-	return jsonToQVariant(_analysis->boundValues());
+	// the QML-visible options are the GENERATED Engine tree (component state)
+	//with the transient `.filterIds` sidecar stripped - the same view the RPC hands out, and what
+	//the old mirror returned (modulo the provenance keys that were already documented-dead).
+	if(!_analysis)
+		return jsonToQVariant(Json::Value(Json::objectValue));
+
+	Json::Value options = _analysis->createOptionsJson(BoundControl::Engine);
+	AnalysisBase::stripTransientSidecar(options);
+	return jsonToQVariant(options);
 }
 
 void AnalysisForm::setOptions(const QVariantMap &options)
 {
-	_analysis->setBoundValues(qvariantToJson(options));
+	_analysis->setPendingOptions(qvariantToJson(options));
 	setAnalysisUp();
 }
 
@@ -178,19 +193,36 @@ void AnalysisForm::runScriptRequestDone(const QString& result, const QString& co
 			Json::Value jsonResult;
 			parser.parse(fq(result), jsonResult);
 			Json::Value options = jsonResult["options"];
+
 			clearControlError(rSyntaxControl);
 			clearFormErrors();
 			if (_rSyntax->parseRSyntaxOptions(options))
 			{
+				// The wrapper gives back the version the syntax was written for: when that is an older one, the Upgrades.qml of the module knows how to get its options up to date.
+				Modules::UpgradeMsgs	upgradeMsgs;
+				std::string				upgradeError;
+
+				if (!upgradeRSyntaxOptions(options, jsonResult["version"], _analysis->dynamicModule(), _analysis->name(), upgradeMsgs, upgradeError))
+				{
+					addControlError(rSyntaxControl, tq(upgradeError));
+					return;
+				}
+
+				addUnknownOptionMsgs(options, upgradeMsgs);
+
 				blockValueChangeSignal(true);
-				_analysis->clearBoundValues();
 				bindTo(Json::nullValue);
 				// Some controls generate extra controls (rowComponents): these extra controls must be first destroyed, because they may disturb the binding of other controls
 				// For this, bind all controls to null and wait for the controls to be completely destroyed.
-				QTimer::singleShot(0, this, [this, options](){
+				QTimer::singleShot(0, this, [this, options, upgradeMsgs](){
+					clearFormWarnings(); // Those of the syntax that ran before this one, bindTo sets those of the analysis itself again
 					bindTo(options);
+					addUpgradeWarnings(upgradeMsgs);
 					blockValueChangeSignal(false, false);
 					_analysis->boundValueChangedHandler();
+					// The text area still shows what the user typed, and when the options end up the same as before (e.g. only the version was changed)
+					// no control changes, so nothing else asks for the syntax again: show the syntax of the options as they are now.
+					emit rSyntaxTextChanged();
 				});
 			}
 		}
@@ -224,6 +256,18 @@ void AnalysisForm::filterByNameDone(int dataSetID, const QString & name, const Q
 
 void AnalysisForm::addControl(JASPControl *control)
 {
+	// componentComplete registers every static-branch control here, but nothing used
+	//to unregister - a control created after form setup and destroyed later (the late
+	//ComponentsList/QML createObject case) left raw pointers in _controls and _dependsOrderedCtrls
+	//and the next pass over them (setAnalysisUp/_setUpModels/bindTo/filterByNameDone/
+	//clearFormErrors/...) dereferenced freed memory: SEGV. Prune at the same
+	//chokepoint registration happens: the destroyed signal fires from ~QObject, so the dying
+	//control is only ever used as a pointer VALUE below - it must never be dereferenced here.
+	//(QObject's own rule covers the teardown race: when the form dies first its signal machinery
+	//is gone before children are deleted, so this callback never runs on a half-dead form - and
+	//the context object disconnects it anyway.)
+	connect(control, &QObject::destroyed, this, [this, control](QObject *) { _unregisterDeadControl(control); });
+
 	const QString & name = control->name();
 
 	if (_analysis && control->isBound())
@@ -256,6 +300,25 @@ void AnalysisForm::addControl(JASPControl *control)
 	}
 }
 
+void AnalysisForm::_unregisterDeadControl(JASPControl * deadControl)
+{
+	for (auto it = _controls.begin(); it != _controls.end();)
+		if (it.value() == deadControl)
+			it = _controls.erase(it);
+		else
+			++it;
+
+	_dependsOrderedCtrls.removeAll(deadControl);
+
+	//The ControlErrorMessage items keep a raw pointer to their control (that is how hasError()/
+	//getError()/clearAllErrors() find it again); with the control gone the reference would dangle
+	//and the next clearAllErrors() would dereference it - clear it exactly like clearControlError
+	//does for a living control, making the dead one's error drop out of hasError() as well.
+	for (QQuickItem * messageItem : _controlErrorMessageCache)
+		if (messageItem->property("control").value<JASPControl*>() == deadControl)
+			messageItem->setProperty("control", QVariant());
+}
+
 void AnalysisForm::addColumnControl(JASPControl* control, bool isComputed)
 {
 	if (isComputed)
@@ -284,9 +347,33 @@ void AnalysisForm::_setUpModels()
 
 void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 {
+	// First the direct dependencies of every control, before any closure is computed: the closure of a control reads the
+	// depends() of the controls it depends on, so if these were recorded in the same loop, a dependency that comes later in
+	// the list would still miss its own explicit dependencies (e.g. those of its `depends:`). Its set could then end up as
+	// big as (or bigger than) the set of the control depending on it, and sort after it: a form that is already set up
+	// (R syntax, every parse of jaspSyntax) then binds that control before its dependency, as all its dependencies are
+	// initialized and nothing defers it (jaspSurvival: the modifier rows bound before the model terms they get their
+	// variables from, so these were not encoded).
 	for (JASPControl* control : controls)
 	{
 		control->addExplicitDependency();
+
+		//The dataset/filter selection a control's variables resolve through is a dependency too,
+		//and it is not declared anywhere: it falls out of the LOCAL namespace resolution (
+		//JASPControl::selectionDependency over JASPListControl::resolvedSelectionHost,
+		//the successor of the deleted walk's derivation). Recording it here - before the
+		//transitive closure below snapshots the set - is what makes a host's FilterSelect bind
+		//before every control it serves: binding the dropdown writes the saved filter id into the
+		//host and so restamps the provider that createFilterIds() provenances values through (the
+		//term filterIds the generated sidecar reads). Without the edge, an unchanged value loaded
+		//from a file would get restamped with whatever filter happened to be current (and the
+		//deferred init in JASPControl::setInitialized would not wait for the selection either).
+		if (JASPControl* selectionControl = control->selectionDependency())
+			control->addDependency(selectionControl);		//guards self and already-known edges
+	}
+
+	for (JASPControl* control : controls)
+	{
 		JASPControls depends(control->depends().begin(), control->depends().end());
 
 		// By adding at the end of the vector new dependencies, this makes sure that these dependencies of these new dependencies are
@@ -295,9 +382,13 @@ void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 		// Afterwards, if a control depends (directly or indirectly) of another control, the number of elements in its 'depends' set is then
 		// automatically strictly bigger than the 'depends' set of all controls it depends on.
 		// We have then simply to use the size of their 'depends' set, to sort the controls.
+		// (this needs the direct dependencies of all controls, recorded in the loop above. Controls that do not depend on each
+		// other can be tied: stable_sort keeps them in a deterministic order.)
 		for (size_t index = 0; index < depends.size(); index++)
 		{
 			JASPControl					* depend		= depends[index];
+			if (!depend)	//_depends should never hold nulls (see JASPControl::_addExplicitDependency), but never dereference one here either
+				continue;
 			const std::set<JASPControl*>	& dependdepends = depend->depends();
 
 			for (JASPControl* dependdepend : dependdepends)
@@ -308,7 +399,7 @@ void AnalysisForm::sortControls(QList<JASPControl*>& controls)
 		}
 	}
 
-	std::sort(controls.begin(), controls.end(),
+	std::stable_sort(controls.begin(), controls.end(),
 		[](JASPControl* a, JASPControl* b) {
 			return a->depends().size() < b->depends().size();
 		});
@@ -342,7 +433,78 @@ void AnalysisForm::clearAllErrors()
 	emit warningsChanged();
 }
 
-bool AnalysisForm::parseOptions(std::string rawOptions, Json::Value& parsedOptions, std::string& errorMsg)
+bool AnalysisForm::upgradeRSyntaxOptions(Json::Value & options, const Json::Value & version, Modules::DynamicModule * module, const std::string & function, Modules::UpgradeMsgs & msgs, std::string & errorMsg)
+{
+	// R gives a single string, but a vector of one is just as fine
+	const Json::Value &	versionJson	= version.isArray() && version.size() == 1 ? version[0] : version;
+	const std::string	versionStr	= versionJson.isString() || versionJson.isNumeric() ? versionJson.asString() : "";
+
+	if (!module || versionStr.empty())
+		return true; // Nothing that says the options are from an older version
+
+	try
+	{
+		std::string upgradedFunction = function;
+
+		if (module->upgradeOptions(upgradedFunction, Version(versionStr), options, msgs))
+		{
+			Log::log() << "The options of R syntax for '" << function << "' were upgraded from version " << versionStr << (upgradedFunction != function ? " and are now meant for '" + upgradedFunction + "'" : "") << std::endl;
+
+			// parseRSyntaxOptions ran before the upgrade, so it did not know the list options that the upgrade renamed or added
+			if (!_rSyntax->normalizeListOptions(options))
+			{
+				errorMsg = fq(getError(true));
+				return false;
+			}
+		}
+	}
+	catch (const Version::encodingError &)
+	{
+		errorMsg = fq(tr("The version '%1' is not understood").arg(tq(versionStr)));
+		return false;
+	}
+	catch (const Modules::upgradeError & e)
+	{
+		errorMsg = fq(tr("The options of version %1 could not be upgraded: %2").arg(tq(versionStr)).arg(tq(e.what())));
+		return false;
+	}
+
+	// ChangeIncompatible: there is no way to get these options to work with the current version
+	if (msgs.count(Modules::analysisLog) && !msgs[Modules::analysisLog].empty())
+	{
+		errorMsg = fq(tq(msgs[Modules::analysisLog]).join("\n"));
+		return false;
+	}
+
+	return true;
+}
+
+void AnalysisForm::addUnknownOptionMsgs(const Json::Value & options, Modules::UpgradeMsgs & msgs) const
+{
+	// These would be dropped without a word when the options are bound: a typo, or an option of an older version that no Upgrade knows
+	for (const QString & optionName : _rSyntax->optionsWithoutControl(options))
+		msgs[""].push_back(fq(tr("The option '%1' is not known and is ignored").arg(optionName)));
+}
+
+void AnalysisForm::addUpgradeWarnings(const Modules::UpgradeMsgs & msgs)
+{
+	for (const auto & [optionName, optionMsgs] : msgs)
+	{
+		if (optionMsgs.empty() || optionName == Modules::analysisLog || optionName == Modules::logId)
+			continue;
+
+		if (optionName.empty())
+		{
+			for (const std::string & msg : optionMsgs)
+				if (!msg.empty())
+					addFormWarning(tq(msg));
+		}
+		else if (JASPControl * control = getControl(tq(optionName)))
+			control->addControlWarning(msgsListToString(tq(optionMsgs)));
+	}
+}
+
+bool AnalysisForm::parseOptions(std::string rawOptions, Json::Value& parsedOptions, std::string& errorMsg, const std::string & version, Modules::DynamicModule * module, const std::string & function, Modules::UpgradeMsgs * upgradeMsgs)
 {
 	Json::Reader jsonReader;
 
@@ -354,8 +516,32 @@ bool AnalysisForm::parseOptions(std::string rawOptions, Json::Value& parsedOptio
 	{
 		if (_rSyntax->parseRSyntaxOptions(parsedOptions))
 		{
+			// Options written for an older version of the module are first brought up to date, see runScriptRequestDone
+			Modules::UpgradeMsgs msgs;
+
+			if (!upgradeRSyntaxOptions(parsedOptions, version, module, function, msgs, errorMsg))
+			{
+				addFormError(tq(errorMsg));
+				return false;
+			}
+
+			if (!version.empty()) // A wrapper always gives its version; without one the options are those of a caller that knows what it sends
+				addUnknownOptionMsgs(parsedOptions, msgs);
+
 			bindTo(parsedOptions);
-			parsedOptions = _analysis->boundValues();
+			addUpgradeWarnings(msgs);
+
+			if (upgradeMsgs)
+				*upgradeMsgs = msgs;
+
+			// report the options as GENERATED from the now-bound components
+			//(Engine shape: values + send-time .meta minus provenance + the transient
+			//`.filterIds` sidecar), not from a stored mirror. The syntax bridge feeds
+			//this tree through prepareMultiDataSetRun and back to R, so it must carry the
+			//sidecar the engine-side walk consumes (the mirror's meta stamps are dead input
+			//from the flip on). For a form whose controls are all bound this is what the
+			//mirror used to hold, modulo the provenance keys (equivalence harness pins it).
+			parsedOptions = _analysis->createOptionsJson(BoundControl::Engine);
 		}
 	}
 	catch (const Json::Exception & e)
@@ -383,14 +569,40 @@ bool AnalysisForm::parseOptions(std::string rawOptions, Json::Value& parsedOptio
 	return true;
 }
 
+QString AnalysisForm::parseOptionsToJson(const QString & rawOptions, const QString & version)
+{
+	Json::Value				parsedOptions,
+							result(Json::objectValue);
+	std::string				errorMsg;
+	Modules::UpgradeMsgs	msgs;
+
+	result["ok"]		= parseOptions(fq(rawOptions), parsedOptions, errorMsg, fq(version), nullptr, "", &msgs);
+	result["error"]		= errorMsg;
+	result["options"]	= parsedOptions;
+	result["msgs"]		= Json::arrayValue;
+
+	for (const std::string & msg : msgs[""])
+		result["msgs"].append(msg);
+
+	return tq(result.toStyledString());
+}
+
 void AnalysisForm::_setUp()
 {
 	QList<JASPControl*> controls = _controls.values();
 
 	for (JASPControl* control : controls)
+	{
 		control->setUp();
+		control->setVisibleByDebug(); // Now the analysis, and so whether debug controls are shown, is known
+	}
 
 	sortControls(controls);
+
+	// setAnalysisUp sets the controls up again when the options are set again (setOptions): without clearing,
+	// every control would be in this list once more, and bindTo would bind each control several times. That hid
+	// any value a control loses during the bind, since its last bind restored it, unlike a JASP file or the syntax bridge.
+	_dependsOrderedCtrls.clear();
 
 	for (JASPControl* control : controls)
 	{
@@ -482,6 +694,11 @@ void AnalysisForm::bindTo(const Json::Value & defaultOptions)
 {
 	std::set<std::string> controlsJsonWrong;
 
+	// While the options are written, a control bound to a value must keep it although a QML binding of its
+	// default changes it, when a control that binding reads is bound after it (JASPControl::_resetBindingValue).
+	_bindingOptions = true;
+	auto endOfBinding = qScopeGuard([this]() { _bindingOptions = false; });
+
 	for (JASPControl* control : _dependsOrderedCtrls)
 	{
 		BoundControl* boundControl = control->boundControl();
@@ -499,6 +716,15 @@ void AnalysisForm::bindTo(const Json::Value & defaultOptions)
 			{
 				if (defaultOptions.isObject() && defaultOptions.isMember(name))
 					optionValue = defaultOptions[name];
+
+				// a late selection host stashed the resolved filter id for this
+				//option at registration (successor of the direct mirror write); if the control
+				//now binds and the tree carries nothing for it, the stash is its value. The
+				//stash is request-scoped (cleared by setPendingDataSetSelectionRawValues), so a
+				//following parse - where this host is registered and the bridge translates its
+				//option properly - is never affected by it.
+				if (optionValue == Json::nullValue && !name.empty())
+					optionValue = takeResolvedSelectionOptionValue(tq(name));
 
 				if (optionValue != Json::nullValue && !boundControl->isJsonValid(optionValue))
 				{
@@ -540,12 +766,135 @@ void AnalysisForm::bindTo(const Json::Value & defaultOptions)
 	for(const QString & upgradeMsg : tq(_analysis->upgradeMsgsForOption("")))
 		if(upgradeMsg != "")
 			addFormWarning(upgradeMsg);
+
+	//The messages are about the upgrade of the loaded options, which is done now: shown once is enough.
+	//Otherwise a later bind (applying R syntax) shows them again, also after the user closed them.
+	_analysis->clearUpgradeMsgs();
 }
 
 void AnalysisForm::addFormError(const QString & error)
 {
 	_formErrors.append(error);
 	emit errorsChanged();
+}
+
+// The Engine `.meta` of the controls in the rows of a list control (e.g. a variables list in the rows of a
+// ComponentsList): the walk of createOptionsJson only sees the controls of the form, so without this the values
+// of such a row control are never encoded (and R gets column names it cannot find in its data).
+// Like the deleted mirror did for every row control, the meta is placed under the names of its parent lists only
+// (not under a row key): the encoder applies the meta of a list to each of its rows.
+static void placeRowControlsEngineMeta(Json::Value & metaRoot, JASPControl * control, const QVector<std::string> & names)
+{
+	JASPListControl	*	listControl	= qobject_cast<JASPListControl*>(control);
+	ListModel		*	model		= listControl ? listControl->model() : nullptr;
+
+	if (!model)
+		return;
+
+	for (RowControls * rowControls : model->getAllRowControls())
+	{
+		if (!rowControls)
+			continue;
+
+		for (JASPControl * rowControl : rowControls->getJASPControlsMap())
+		{
+			if (!rowControl || !rowControl->isBound() || !rowControl->boundControl() || rowControl->name().isEmpty())
+				continue;
+
+			const std::string	rowName	= rowControl->name().toStdString();
+			const Json::Value	rowMeta	= rowControl->boundControl()->createEngineMeta();
+
+			if ((rowMeta.isObject() || rowMeta.isArray()) && rowMeta.size() > 0)
+			{
+				Json::Value * node = &metaRoot;
+				for (const std::string & name : names)
+					node = &((*node)[name]);
+
+				Json::Value & slot = (*node)[rowName];
+
+				if (slot.isObject() && rowMeta.isObject())
+					for (const std::string & member : rowMeta.getMemberNames())
+						slot[member] = rowMeta[member];	// keep the meta already placed for the controls of its own rows
+				else
+					slot = rowMeta;
+			}
+
+			QVector<std::string> rowNames = names;
+			rowNames.push_back(rowName);
+			placeRowControlsEngineMeta(metaRoot, rowControl, rowNames);
+		}
+	}
+}
+
+// see the header for the contract. This IS the options tree now (the
+//the mirror-era equality proof is history (the mirror is deleted; the golden harness
+//tst_generatedOptionsJson*.qml keeps the shape pinned). Two rules define it:
+//  * placement: AnalysisBase::resolveOptionParent / placeOptionMeta / placeOptionFilterIds are
+//    the ONE path implementation (the mirror's former code, now the generators' alone; the
+//    filterIds variant adds the "$"-container collision demotion for provenanced row
+//    children), and the walk order is bindTo's _dependsOrderedCtrls, so a nested row value lands
+//    exactly where its parent row is;
+//  * content: each control generates through the same builder its write path uses
+//    (BoundControlBase::createEngineValue and the per-family overrides), and the Engine `.meta`
+//    is createEngineMeta() (never dataSetId/filterId), so family meta additions (encodeThis,
+//    loadFilteredData, isRCode, filterForValues) cannot drift out of the generated tree.
+Json::Value AnalysisForm::createOptionsJson(BoundControl::JsonFormat format)
+{
+	Json::Value options		(Json::objectValue),
+				metaRoot	(Json::objectValue),
+				filterIdsRoot(Json::objectValue);
+
+	for (JASPControl* control : _dependsOrderedCtrls)
+	{
+		if (!control || !control->isBound())
+			continue;
+
+		BoundControl* boundControl = control->boundControl();
+		const std::string name		= control->name().toStdString();
+
+		if (!boundControl || name.empty())
+			continue;
+
+		QVector<std::string> parentNames;
+		bool				 found	= false;
+		Json::Value &		 parent	= AnalysisBase::resolveOptionParent(options, control->getParentKeys(), parentNames, found, true);
+
+		parent[name] = boundControl->createJson(format);
+
+		if (format == BoundControl::Engine)
+		{
+			Json::Value optionMeta = boundControl->createEngineMeta();
+			if ((optionMeta.isObject() || optionMeta.isArray()) && optionMeta.size() > 0)
+				AnalysisBase::placeOptionMeta(metaRoot, parentNames, name, optionMeta);
+
+			QVector<std::string> names = parentNames;
+			names.push_back(name);
+			placeRowControlsEngineMeta(metaRoot, control, names);
+
+			Json::Value optionFilterIds = boundControl->createFilterIds();
+			if (!optionFilterIds.isNull())
+				AnalysisBase::placeOptionFilterIds(filterIdsRoot, parentNames, name, optionFilterIds);
+		}
+	}
+
+	if (format == BoundControl::Engine)
+	{
+		if (metaRoot.size() > 0)
+			options[".meta"]		= metaRoot;
+		if (filterIdsRoot.size() > 0)
+			options[".filterIds"]	= filterIdsRoot;
+	}
+
+	return options;
+}
+
+QString AnalysisForm::createOptionsJsonAsJson(int format)
+{
+	Json::Value options = createOptionsJson(format == 1 ? BoundControl::Storage : BoundControl::Engine);
+
+	Json::StreamWriterBuilder builder;
+	builder["indentation"] = "";
+	return QString::fromStdString(Json::writeString(builder, options));
 }
 
 void AnalysisForm::addFormWarning(const QString & warning)
@@ -596,6 +945,11 @@ void AnalysisForm::addControlError(JASPControl* control, QString message, bool t
 				return;
 			}
 			controlErrorMessageItem->setProperty("form", QVariant::fromValue(this));
+			//The item has JavaScript ownership by default and nothing in QML retains it:
+			//without CppOwnership the engine GC may collect it (this codebase already
+			//carries one QV4 GC workaround) and every later cache iteration would
+			//dereference freed memory.
+			QQmlEngine::setObjectOwnership(controlErrorMessageItem, QQmlEngine::CppOwnership);
 			_controlErrorMessageCache.append(controlErrorMessageItem);
 		}
 
@@ -610,7 +964,6 @@ void AnalysisForm::addControlError(JASPControl* control, QString message, bool t
 		controlErrorMessageItem->setProperty("control", QVariant::fromValue(control));
 		controlErrorMessageItem->setProperty("warning", warning);
 		controlErrorMessageItem->setProperty("closeable", closeable);
-		controlErrorMessageItem->setProperty("testIt", "ZZZZ");
 		controlErrorMessageItem->setProperty("messageError", message);
 		controlErrorMessageItem->setParentItem(container);
 		QMetaObject::invokeMethod(controlErrorMessageItem, "showMessage", Qt::QueuedConnection, Q_ARG(QVariant, temporary));
@@ -618,6 +971,219 @@ void AnalysisForm::addControlError(JASPControl* control, QString message, bool t
 
 	if (warning)	control->setHasWarning(true);
 	else			control->setHasError(true);
+}
+
+QStringList AnalysisForm::dataSetSelectionOptionNames() const
+{
+	QStringList names;
+
+	//Registry instead of a findChildren scan: hosts register when
+	//their dataSetSelectionOption is set (or when the form becomes known to them after that),
+	//so dynamically instantiated hosts are in here too. Dead hosts drop out at read time.
+	for(auto it = _dataSetSelectionHosts.begin(); it != _dataSetSelectionHosts.end();)
+	{
+		if(!it->host)
+		{
+			it = _dataSetSelectionHosts.erase(it);
+			continue;
+		}
+
+		if(!it->option.isEmpty() && !names.contains(it->option))
+			names << it->option;
+
+		++it;
+	}
+
+	return names;
+}
+
+void AnalysisForm::registerDataSetSelectionOption(const QString &option, JASPControl *host)
+{
+	if(option.isEmpty() || !host)
+		return;
+
+	for(const DataSetSelectionRegistration &registration : _dataSetSelectionHosts)
+		if(registration.host == host && registration.option == option)
+			return;   //already registered
+
+	_dataSetSelectionHosts.append({QPointer<JASPControl>(host), option});
+
+	// unregistering is eager - the registry is the introspection surface the VariableInfoProvider
+	//aggregates over, so a dying host drops out on destruction, not only at the next read
+	//(read-time pruning of null QPointers stays as the belt).
+	connect(host, &QObject::destroyed, this, &AnalysisForm::handleSelectionHostDestroyed, Qt::UniqueConnection);
+
+	// the provider aggregate (AnalysisBase over the registry) just grew a host.
+	emit selectionHostsChanged();
+
+	//Late host (ComponentsList async instantiation while a bridge parse left raw options
+	//pending): resolve and apply its own option right now, before its DropDown binds.
+	_applyPendingDataSetSelectionValue(option);
+}
+
+void AnalysisForm::handleSelectionHostDestroyed(QObject * host)
+{
+	bool removed = false;
+
+	for(auto it = _dataSetSelectionHosts.begin(); it != _dataSetSelectionHosts.end();)
+	{
+		//inside destroyed() the host pointer is still the identity to match, while the QPointer
+		//may or may not have been nulled yet - accept either signal, never dereference it here.
+		if(it->host.isNull() || it->host.data() == host)
+		{
+			it = _dataSetSelectionHosts.erase(it);
+			removed = true;
+		}
+		else
+			++it;
+	}
+
+	if(removed)							// the provider aggregate just shrank
+		emit selectionHostsChanged();
+}
+
+QList<JASPControl *> AnalysisForm::selectionHostControls() const
+{
+	QList<JASPControl *> hosts;
+
+	//Live hosts in registration order; dead entries prune exactly like the names accessor does.
+	for(auto it = _dataSetSelectionHosts.begin(); it != _dataSetSelectionHosts.end();)
+	{
+		if(!it->host)
+		{
+			it = _dataSetSelectionHosts.erase(it);
+			continue;
+		}
+
+		if(!hosts.contains(it->host))
+			hosts << it->host;
+
+		++it;
+	}
+
+	return hosts;
+}
+
+// the controls' typed filterIds collected on demand - every bound control answers
+//through the same createFilterIds() that places its `.filterIds` sidecar
+//node, and the sidecar's leaf grammar (int | positional array) is exactly what
+//ColumnEncoder::collectFilterIdsFromSidecar sweeps. Nothing is stored or cached: this is a
+//generation, not a read, and it sees bindTo-copied foreign term provenance
+//that no host selection would imply.
+void AnalysisForm::collectFilterIds(std::set<int> & filterIds) const
+{
+	for (JASPControl* control : _dependsOrderedCtrls)
+	{
+		if (!control || !control->isBound())
+			continue;
+
+		if (const BoundControl* boundControl = control->boundControl())
+			ColumnEncoder::collectFilterIdsFromSidecar(boundControl->createFilterIds(), filterIds);
+	}
+}
+
+int AnalysisForm::selectionHostCount() const
+{
+	return int(selectionHostControls().size());
+}
+
+QVariantList AnalysisForm::selectionHosts() const
+{
+	QVariantList result;
+
+	for(JASPControl * host : selectionHostControls())
+		result << QVariant::fromValue(host);
+
+	return result;
+}
+
+void AnalysisForm::unregisterDataSetSelectionOption(const QString &option, JASPControl *host)
+{
+	if(option.isEmpty() || !host)
+		return;
+
+	bool removed = false;
+
+	for(auto it = _dataSetSelectionHosts.begin(); it != _dataSetSelectionHosts.end();)
+	{
+		if(it->host == host && it->option == option)
+		{
+			it = _dataSetSelectionHosts.erase(it);
+			removed = true;
+		}
+		else
+			++it;
+	}
+
+	if(removed)							// provider aggregate shrank (option rename path)
+		emit selectionHostsChanged();
+}
+
+void AnalysisForm::setPendingDataSetSelectionRawValues(const Json::Value &rawOptions)
+{
+	_pendingSelectionRawOptions = rawOptions.isObject() ? rawOptions : Json::Value(Json::objectValue);
+	_resolvedSelectionOptionValues = Json::Value(Json::objectValue);	// same request boundary for the resolved stash
+}
+
+Json::Value AnalysisForm::takeResolvedSelectionOptionValue(const QString & option)
+{
+	const std::string key = option.toStdString();
+
+	Json::Value value = _resolvedSelectionOptionValues.get(key, Json::Value::null);
+	_resolvedSelectionOptionValues.removeMember(key);
+	return value;
+}
+
+Json::Value AnalysisForm::resolvedSelectionOptionValue(const QString & option) const
+{
+	return _resolvedSelectionOptionValues.get(option.toStdString(), Json::Value::null);
+}
+
+void AnalysisForm::_applyPendingDataSetSelectionValue(const QString &option)
+{
+	if(!_pendingSelectionRawOptions.isMember(option.toStdString()) || !_analysis)
+		return;
+
+	Workspace * workspace = Workspace::singleton();
+	if(!workspace)
+		return;
+
+	int		   filterId = -1;
+	QString    error;
+
+	if(!workspace->resolveDataSetSelectionValue(option, _pendingSelectionRawOptions[option.toStdString()], filterId, error))
+	{
+		//Same contract as the bridge, but the parse itself already answered: all that is left
+		//to do is leave the value untouched (the combo will hold it pending) and log.
+		Log::log() << "AnalysisForm: late selection host for option '" << fq(option) << "' could not resolve its pending value: "
+		           << fq(error) << std::endl;
+		return;
+	}
+
+	//The resolved filter id waits in the form's stash (the successor of the direct
+	//mirror write - the mirror is gone, and pending handoffs live on the form). The option's own
+	//DropDown consumes it at its first bind (RowControls::_setValues falls back to the stash), so
+	//a late control binds to the id, not the surface text; the dropdown then drives the host and
+	//owns the value like every normal write. Selection options carry no .meta,
+	//which the dropdown's own writes already honour.
+	_resolvedSelectionOptionValues[option.toStdString()] = Json::Value(std::to_string(filterId));
+
+	_pendingSelectionRawOptions.removeMember(option.toStdString());
+}
+
+QString AnalysisForm::resolveDataSetSelectionText(const QString &surfaceText) const
+{
+	Workspace * workspace = Workspace::singleton();
+
+	int		   filterId = -1;
+	QString    error;
+
+	const Json::Value query(surfaceText.trimmed().toStdString());
+
+	if(!workspace || !workspace->resolveDataSetSelectionValue("query", query, filterId, error))
+		return QString();
+
+	return QString::number(filterId);
 }
 
 bool AnalysisForm::hasError()
@@ -697,7 +1263,22 @@ void AnalysisForm::setAnalysis(AnalysisBase * analysis)
 
 	Log::log() << "AnalysisForm " << this << " sets Analysis " << _analysis << " on itself" << std::endl;
 
+	connectSelectionNamespaceSignals(_analysis);
+
 	setAnalysisUp();
+}
+
+void AnalysisForm::connectSelectionNamespaceSignals(AnalysisBase * analysis)
+{
+	if(!analysis)
+		return;
+
+	// the analysis' VariableInfoProvider aggregates over THIS registry, so it
+	//has to hear about registry changes (host joins/leaves) and host filter switches (after the
+	//HostFilterSelection restamp walk has settled the namespace, see notifySelectionHostFilterChanged).
+	//Unique: both pairing points (here and the dummy in setAnalysisUp) may run on the same pair.
+	connect(this, &AnalysisForm::selectionHostsChanged,			analysis, &AnalysisBase::handleSelectionNamespaceMaybeChanged, Qt::UniqueConnection);
+	connect(this, &AnalysisForm::selectionHostFilterChanged,	analysis, &AnalysisBase::handleSelectionNamespaceMaybeChanged, Qt::UniqueConnection);
 }
 
 void AnalysisForm::boundValueChangedHandler(JASPControl *)
@@ -736,7 +1317,10 @@ void AnalysisForm::setAnalysisUp()
 	if (!_analysis)
 	{
 		if (qmlEngine(this)->rootContext()->contextProperty("NO_DESKTOP_MODE").toBool())
+		{
 			_analysis = new AnalysisBase(this); // Make dummy analysis: needed for Unit TestCases or R Syntax mode
+			connectSelectionNamespaceSignals(_analysis);	// this path bypasses setAnalysis
+		}
 		else
 			return;
 	}
@@ -753,25 +1337,38 @@ void AnalysisForm::setAnalysisUp()
 
 	blockValueChangeSignal(true);
 
-	// When reading from JASP file or when reloading the QML file, the boundValues are set to the analysis.
-	// Keep these values before the controls are set up (they might set default values), and then bind each control to its initial value
-	Json::Value initialOptions	= _analysis->boundValues();
+	// When reading from a JASP file or reloading the QML file, the options have been PARKED as
+	// pending JSON: take them once here - the parking is now empty and no
+	// later path can read it - and bind each control to its initial value. The controls own the
+	// state from here; the run/save/dataSpec paths generate from them, never from this tree.
+	Json::Value initialOptions	= _analysis->takePendingOptions();
 
 	_setUpControls();
 
-	_analysis->clearBoundValues(); // The boundValues will be reset by the bindTo method. Clear the boundValues to prevent existing options from interferring when resetting values.
+	// The controls own their values: bindTo(initialOptions) resets each one to its
+	// initial value (createJson() when the option is absent), so there is no stored tree left over
+	// to clear - nothing is parked here once the form attached.
 	bindTo(initialOptions);
+
 	lockOptions();
 
 	blockValueChangeSignal(false, false);
 
 	_initialized = true;
+	emit initializedChanged();
 
 	// Don't bind boundValuesChanged before it is initialized: each setup of all controls will generate a boundValuesChanged
 	connect(_analysis,					&AnalysisBase::boundValuesChanged,		this,			&AnalysisForm::rSyntaxTextChanged,				Qt::QueuedConnection	);
 	connect(_analysis,					&AnalysisBase::filterChanged,			this,			&AnalysisForm::filterChanged	);
 
 	emit analysisChanged();
+
+	// AnalysisBase::referencedDataSets() defers (answers {}) until an
+	//initialized form exists - the pending JSON is applied here and never read for behaviour
+	//before that. Tell the consumers (results header, RPC dataSetIds, file-modified bookkeeping)
+	//to re-read now that the component state - and with it the real references - exists.
+	if (_analysis->multiDataSetAware())
+		emit _analysis->dataSpecChanged();
 }
 
 void AnalysisForm::knownIssuesUpdated()
@@ -1034,12 +1631,6 @@ std::vector<std::vector<string> > AnalysisForm::_getValuesFromJson(const Json::V
 	return result;
 }
 
-void  AnalysisForm::setBoundValue(const string &name, const Json::Value &value, const Json::Value &meta, const QVector<JASPControl::ParentKey> &parentKeys)
-{
-	if (_analysis)
-		_analysis->setBoundValue(name, value, meta, parentKeys);
-}
-
 std::set<string> AnalysisForm::usedVariables()
 {
 	std::set<string> result;
@@ -1136,6 +1727,15 @@ void AnalysisForm::setShowRButton(bool showRButton)
 	_showRButton = showRButton;
 
 	emit showRButtonChanged();
+}
+
+bool AnalysisForm::showDebugControls() const
+{
+	// Only the analyses of the module loaded by developer mode show their debug controls, not the other modules.
+	// Asked from the analysis and not from _developerMode, which is set only after the controls are set up.
+	PreferencesModelBase	*	pref	= PreferencesModelBase::preferences();
+	Modules::DynamicModule	*	module	= _analysis ? _analysis->dynamicModule() : nullptr;
+	return pref && pref->developerMode() && module && module->isDevMod();
 }
 
 void AnalysisForm::setDeveloperMode(bool developerMode)
@@ -1457,13 +2057,19 @@ Json::Value AnalysisForm::_controlOptionMeta(JASPControl* ctrl, bool includeDesc
 		break;
 
 	case JASPControl::ControlType::ComponentsList:
+	case JASPControl::ControlType::TabView: // TabView IS a ComponentsListBase: same rows, displayed as tabs
 	{
 		entry["kind"] = "array";
-		if (includeDescriptions)
-			entry["instruction"] = "Set to an array of objects. Each object requires a 'value' field (a unique row identifier, e.g. [\"Exponential\"]). Additional properties per object are described in rowControls. If value is missing or empty, the row is silently dropped.";
-		entry["shape"] = ctrl->boundControl()->createJson();
-
 		auto* compList = qobject_cast<ComponentsListBase*>(ctrl);
+		if (includeDescriptions)
+		{
+			const std::string rowIdKey = compList ? fq(compList->optionKeyValue()) : "value";
+			entry["instruction"] = "Set to an array of objects. Each object requires a '" + rowIdKey + "' field (a unique row identifier). Additional properties per object are described in rowControls. If '" + rowIdKey + "' is missing or empty, the row is silently dropped.";
+		}
+		entry["shape"] = ctrl->boundControl()->createJson();
+		if (compList)
+			entry["rowKey"] = fq(compList->optionKeyValue());
+
 		if (compList && compList->model())
 		{
 			const auto& allRowControls = compList->model()->getAllRowControls();
@@ -1510,6 +2116,62 @@ Json::Value AnalysisForm::_controlOptionMeta(JASPControl* ctrl, bool includeDesc
 				}
 			}
 		}
+		break;
+	}
+
+	case JASPControl::ControlType::TableView:
+	{
+		entry["kind"] = "table";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of column objects: every object needs 'name' (column name string), 'levels' (array of row-name strings, identical for every column) and 'values' (array with exactly one entry per level: string, integer or double; null/bool/object entries become empty cells).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		break;
+	}
+
+	case JASPControl::ControlType::FactorsForm:
+	{
+		entry["kind"] = "factors";
+		auto* factorsForm = qobject_cast<FactorsFormBase*>(ctrl);
+		const std::string factorKey = factorsForm ? fq(factorsForm->optionKeyValue()) : "value";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of factor objects: every object needs 'name' (unique factor name string), 'title' (display title string) and '" + factorKey + "' (array of terms; a term is a variable name string, or an array of strings for an interaction).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		entry["rowKey"] = factorKey;
+		break;
+	}
+
+	case JASPControl::ControlType::FactorLevelList:
+	{
+		entry["kind"] = "levels";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of factor objects: every object needs 'name' (factor name string) and 'levels' (array of level-name strings).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		auto* levelList = qobject_cast<FactorLevelListBase*>(ctrl);
+		if (levelList)
+		{
+			if (!levelList->factorName().isEmpty())
+				entry["factorName"] = levelList->factorName().toStdString();
+			if (!levelList->levelName().isEmpty())
+				entry["levelName"] = levelList->levelName().toStdString();
+		}
+		break;
+	}
+
+	case JASPControl::ControlType::InputListView:
+	{
+		entry["kind"] = "array";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to an array of values: plain strings, or objects that carry the row key when rows have their own controls (see the shape example).";
+		entry["shape"] = ctrl->boundControl()->createJson();
+		break;
+	}
+
+	case JASPControl::ControlType::ColorPicker:
+	{
+		entry["kind"] = "string";
+		if (includeDescriptions)
+			entry["instruction"] = "Set to a color string.";
+		entry["shape"] = ctrl->boundControl()->createJson();
 		break;
 	}
 

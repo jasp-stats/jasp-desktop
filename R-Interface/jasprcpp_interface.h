@@ -52,6 +52,14 @@ struct RBridgeColumn {
   char**	labels;
   size_t	nbRows;
   size_t	nbLabels;
+  //Native R delivery hints (rbridge + jasprcpp always compile together in the engine, so
+  //extending this struct is safe). When set, `doubles` already carry the canonical values
+  //(days since 1970-01-01 for dates, epoch-seconds-UTC for datetimes) and jasprcpp stamps
+  //the matching R class on them instead of building a factor. `timezone` is a malloc'd IANA
+  //id for the datetime case ("" means UTC) and is freed wherever `name` is freed.
+  bool		isDate;
+  bool		isDatetime;
+  char*		timezone;
 } ;
 
 struct RBridgeColumnDescription {
@@ -61,6 +69,11 @@ struct RBridgeColumnDescription {
   bool    isOrdinal;
   char**  labels;
   size_t  nbLabels;
+  //Same native delivery hints as RBridgeColumn, for the header-only variant: the column is
+  //built empty but must carry the same class (and tzone) the data read would deliver.
+  bool    isDate;
+  bool    isDatetime;
+  char*   timezone;
 } ;
 
 struct RBridgeColumnType {
@@ -79,6 +92,7 @@ typedef bool						(STDCALL *RequestTempFileNameCB)        (const char* extension
 typedef const char*					(STDCALL *RequestTempRootNameCB)        ();
 typedef bool						(STDCALL *RunCallbackCB)                (const char* in, int progress, const char** out);
 typedef int							(STDCALL *GetColumnType)				(const char* columnName);
+typedef const char *				(STDCALL *GetColumnFormat)				(const char* columnName);
 typedef int							(STDCALL *GetColumnAnalysisId)			(const char* columnName);
 typedef const char *				(STDCALL *CreateColumn)					(const char* columnName, bool computed);
 typedef bool						(STDCALL *DeleteColumn)					(const char* columnName);
@@ -131,6 +145,9 @@ struct RBridgeCallBacks {
 	//New callbacks MUST be appended here (at the END): this struct is shared across the engine and
 	//the R-Interface DLL and read by offset, so inserting anywhere else breaks mismatched halves.
 	SetDataSet						dataSetSetDataSet;
+	EnDecodeDef						suggestColumnNames;	///< "did you mean" columnNames, joined by '\x1f'
+	GetColumnFormat					dataSetGetColumnCurrencyCode;	///< ISO 4217 code of a currency column, "" when not applicable
+	GetColumnFormat					dataSetGetColumnTimezone;		///< IANA id of a datetime column's timezone, "" when not applicable
 };
 
 typedef void			(*sendFuncDef)			(const char *);
@@ -143,8 +160,9 @@ typedef size_t			(*logWriteDef)			(const void * buf, size_t len);
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_init(const char* buildYear, const char* version, RBridgeCallBacks *calbacks, sendFuncDef sendToDesktopFunction, pollMessagesFuncDef pollMessagesFunction, logFlushDef logFlushFunction, logWriteDef logWriteFunction, systemDef systemFunc, libraryFixerDef libraryFixerFunc, const char* resultFont, const char * tempDir, const char * friendlyRFunctionsInit, bool insideJasp = true);
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_init_jaspBase();
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_setDecimalSettings(int numDecimals, bool fixedDecimals, bool normalizedNotation, bool exactPValues);
+RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_setCurrencySettings(const char * currencyCode, const char * currencySymbol);
 RBRIDGE_TO_JASP_INTERFACE void			STDCALL jaspRCPP_setFontAndPlotSettings(const char * resultFont, const int ppi, const char* imageBackground);
-RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, const char* moduleCall, const char* dataKey, const char* options, const char* stateKey, int analysisID, int analysisRevision, bool developerMode, bool preloadData);
+RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_runModuleCall(const char* name, const char* title, const char* moduleCall, const char* dataKey, const char* options, const char* stateKey, int analysisID, int analysisRevision, bool developerMode, bool preloadData, const char* multiDataSetJson);
 
 RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_saveImage(const char *data, const char *type, const int height, const int width);
 RBRIDGE_TO_JASP_INTERFACE const char*	STDCALL jaspRCPP_editImage(const char *name, const char *optionsJson, int analysisID);

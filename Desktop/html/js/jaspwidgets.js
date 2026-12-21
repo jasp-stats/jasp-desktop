@@ -330,6 +330,11 @@ JASPWidgets.View = Backbone.View.extend({
 			if (this.onClose)
 				this.onClose();
 
+			//Views that bind document-level handlers (Toolbar, ResizeableView)
+			//override this to unbind exactly *their* handlers in close().
+			if (this._unbindDocumentHandlers)
+				this._unbindDocumentHandlers();
+
 			this.remove();
 			this.off();
 			this._isClosed = true;
@@ -340,11 +345,21 @@ JASPWidgets.View = Backbone.View.extend({
 
 JASPWidgets.Toolbar = JASPWidgets.View.extend({
 	initialize: function () {
-		$(document).on("mousedown", this, this._mouseDownGeneral);
+		//A per-instance wrapper (the prototype method is shared by every
+		//toolbar) plus a namespace, so close() can unbind exactly this
+		//toolbar's document-level handler without touching the others'.
+		var self = this;
+		this._documentMouseDown = function (e) { self._mouseDownGeneral(e); };
+		$(document).on("mousedown.jaspToolbar", this, this._documentMouseDown);
 		this.fixed = false;
 		this.visible = false;
 		this.selected = false;
 		this.editing = false;
+	},
+
+	_unbindDocumentHandlers: function () {
+		if (this._documentMouseDown)
+			$(document).off("mousedown.jaspToolbar", this._documentMouseDown);
 	},
 
 	$title: function() {
@@ -377,8 +392,19 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 			this.$el.addClass(this.titleTag + "-toolbar");
 
 		if (this.title !== undefined) {
-			if (this.titleTag !== undefined)
-				this.$el.append('<' + this.titleTag + ' class="in-toolbar toolbar-clickable">' + this.titleHtml() + '</' + this.titleTag + '>');
+			if (this.titleTag !== undefined) {
+				// Accessibility: make the title focusable so screen-reader
+				// users can reach it; collapsible containers also expose
+				// their state via aria-expanded (kept in sync in
+				// setCollapsedState).
+				var collapsible = this.options && this.options.hasCollapse && this.parent.setCollapsedState !== undefined;
+				var expandedAttr = '';
+				if (collapsible) {
+					var collapsedNow = this.parent.isCollapsed && this.parent.isCollapsed();
+					expandedAttr = ' aria-expanded="' + (collapsedNow ? 'false' : 'true') + '"';
+				}
+				this.$el.append('<' + this.titleTag + ' class="in-toolbar toolbar-clickable" tabindex="0"' + expandedAttr + '>' + this.titleHtml() + '</' + this.titleTag + '>');
+			}
 			else
 				this.$el.append(this.title);
 		}
@@ -436,7 +462,11 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 
 		element.focus();
 
-		element.on("focus", "paste", function (event) {
+		//Plain-text paste interception: must be a DIRECT "paste" handler. The 3-arg
+		//.on("focus", "paste", ...) form binds a delegated handler with SELECTOR "paste"
+		//(matches nothing), so the interception never fired and rich clipboard HTML landed
+		//in this contenteditable title unsanitized (PR #5051's fix had regressed).
+		element.on("paste", function (event) {
 			var pastedData = event.originalEvent.clipboardData.getData('text/plain');
 			this.innerHTML = pastedData;
 			event.preventDefault();
@@ -479,19 +509,42 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 	},
 
 	_keydown: function (e) {
-		if (!this.editing)
+		if (this.editing) {
+			if (e.which == 9) {
+				e.preventDefault();
+			}
+			else if (e.which == 13) {
+				e.preventDefault();
+				this.endEdit(true);
+			}
+			else if (e.which == 27) {
+				e.preventDefault();
+				this.endEdit(false);
+			}
 			return;
+		}
 
-		if (e.which == 9) {
+		// Accessibility: keyboard activation of titles/expanders.
+		// Enter/Space toggles a collapsible container. On titles that have a
+		// menu but no expander (e.g. an analysis or table title) plain
+		// Enter/Space opens that menu — the title's activation *is* the menu.
+		// Shift+Enter (also Ctrl+Enter, or Shift+F10) opens the menu on any
+		// title, so activating a table can't accidentally open the menu.
+		if (e.which == 13 || e.which == 32) {
 			e.preventDefault();
+			if (e.shiftKey || e.ctrlKey) {
+				this._showMenu(0, 0);
+			}
+			else if (this.options && this.options.hasCollapse && this.parent.setCollapsedState !== undefined) {
+				this.parent.collapseMenuClicked();
+			}
+			else if (this.hasMenu) {
+				this._showMenu(0, 0);
+			}
 		}
-		else if (e.which == 13) {
+		else if (e.which == 93 || (e.shiftKey && e.which == 121)) {
 			e.preventDefault();
-			this.endEdit(true);
-		}
-		else if (e.which == 27) {
-			e.preventDefault();
-			this.endEdit(false);
+			this._showMenu(0, 0);
 		}
 	},
 
@@ -516,6 +569,13 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 	},
 
 	_mouseDown: function (e) {
+		return this._showMenu(e.screenX, e.screenY);
+	},
+
+	// Opens the analysis/context menu for this title. screenX/screenY are
+	// only stored for legacy compatibility — the QML menu anchors to the
+	// element-derived rX/rY/rXright, so keyboard activation passes 0s.
+	_showMenu: function (screenX, screenY) {
 
 		if (this.editing)
 			return true;
@@ -539,8 +599,8 @@ JASPWidgets.Toolbar = JASPWidgets.View.extend({
 		this.options.rY = posY;
 		this.options.rXright = posXright;
 
-		this.options.x = e.screenX;
-		this.options.y = e.screenY;
+		this.options.x = screenX;
+		this.options.y = screenY;
 
 		if (this.options.hasNotes)
 			this.options['noteOptions'] = this.parent.noteOptions();
@@ -738,17 +798,27 @@ JASPWidgets.Progressbar = Backbone.Model.extend({
 JASPWidgets.ProgressbarView = JASPWidgets.View.extend({
 	initialize: function() {
 		this.$el.addClass("jasp-progressbar-container");
+		// Accessibility: the container is the one element that survives re-renders
+		// (only its children change), so it is the stable live region: progress
+		// labels are announced as they change, and the terminal status is added
+		// as text by _setDoneStatus. The status dot in the toolbar is
+		// visibility:hidden, so it can carry nothing to a screen reader.
+		this.$el.attr('role', 'status').attr('aria-live', 'polite');
 		this.fadeOutActive = false;
 	},
 
 	render: function() {
 		if(this.model.getFromAnalysis("progress") === null)
 		{
+			if (this._wasActive && !this._announcedDone && this._isFailedStatus())
+				this._setDoneStatus(true); //the run ended without reaching max: a failure
 			this._resetModel();
 			this._fadeOut();
 		}
 		else if(this.model.getFromAnalysis("progress") !== undefined)
 		{
+			this._announcedDone = false; //new progress data: a (new) run is under way
+
 			var label = this.model.getFromAnalysis("progress").label;
 			var value = this.model.getFromAnalysis("progress").value;
 
@@ -771,11 +841,15 @@ JASPWidgets.ProgressbarView = JASPWidgets.View.extend({
 
 			this.clear();
 			this._insertBar();
+			this._wasActive = true;
 
 			if (this.isComplete()) {
+				this._setDoneStatus(false);
 				this._resetModel();
 				this._fadeOut();
 			}
+			else if (this._isFailedStatus())
+				this._setDoneStatus(true);
 		}
 
 		return this;
@@ -792,6 +866,22 @@ JASPWidgets.ProgressbarView = JASPWidgets.View.extend({
 
 	isComplete: function() {
 		return this.model.get("maxValue") <= this.model.get("value");
+	},
+
+	_isFailedStatus: function() {
+		var status = this.model.getFromAnalysis("status");
+		return status === "fatalError" || status === "validationError";
+	},
+
+	// Screen readers: the container is an aria-live region, so a textual
+	// terminal state is announced ("Analysis complete"/"Analysis failed") —
+	// the bar only carries intermediate labels. Announced once per run.
+	_setDoneStatus: function(failed) {
+		if (this._announcedDone)
+			return;
+		this._announcedDone = true;
+		this.$el.find(".jasp-progressbar-status").remove();
+		this.$el.append('<span class="jasp-progressbar-status sr-only">' + (failed ? i18n('Analysis failed') : i18n('Analysis complete')) + '</span>');
 	},
 
 	_resetModel: function() {
@@ -940,9 +1030,23 @@ JASPWidgets.ResizeableView = JASPWidgets.View.extend({
 
 		this.$el.addClass('jasp-hide');
 
-		$(document).on("mousemove", this, this._mousemove).on("mouseup", this, this._mouseup);
+		//Per-instance wrappers (the prototype methods are shared) plus a
+		//namespace, so close() can unbind exactly this view's document-level
+		//handlers without touching sibling views'.
+		var self = this;
+		this._documentMouseMove = function (e) { self._mousemove(e); };
+		this._documentMouseUp   = function (e) { self._mouseup(e); };
+		$(document).on("mousemove.jaspResizeable", this, this._documentMouseMove)
+			.on("mouseup.jaspResizeable", this, this._documentMouseUp);
 		this.listenTo(this.model, 'change:width', this.onModelChange);
 		this.listenTo(this.model, 'change:height', this.onModelChange);
+	},
+
+	_unbindDocumentHandlers: function () {
+		if (this._documentMouseMove)
+			$(document).off("mousemove.jaspResizeable", this._documentMouseMove);
+		if (this._documentMouseUp)
+			$(document).off("mouseup.jaspResizeable", this._documentMouseUp);
 	},
 
 	/**

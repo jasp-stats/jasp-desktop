@@ -20,7 +20,6 @@
 #include "qutils.h"
 #include "listmodeljagsdatainput.h"
 #include "analysisform.h"
-#include "r_functionwhitelist.h"
 #include "controls/tableviewbase.h"
 
 ListModelJAGSDataInput::ListModelJAGSDataInput(TableViewBase *parent) : ListModelTableViewBase(parent)

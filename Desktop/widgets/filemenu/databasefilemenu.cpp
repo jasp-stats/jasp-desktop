@@ -4,10 +4,47 @@
 #include <QtSql/QSqlQuery>
 #include <QtSql/QSqlError>
 #include <QtSql/QSqlRecord>
+#include <QGuiApplication>
 #include "log.h"
 #include "qutils.h"
 #include "utilities/messageforwarder.h"
+#include "auth/secretvault.h"
 #include "filemenu.h"
+
+namespace {
+
+/// The vault slot of the remembered database password: one stable key,
+/// overwritten when the password changes and cleared when remember-me goes off.
+QString dbPasswordVaultKey()
+{
+	return SecretVault::key({ QStringLiteral("Database import") }, QStringLiteral("password"));
+}
+
+/// The remembered database password, with a one-time lazy migration out of the
+/// legacy store: vault first, else decrypt the legacy value (obfuscated
+/// QSettings, SimpleCrypt with a key shipped in the repo) and copy it into the
+/// vault. The legacy entry is removed only *after* the vault accepted the
+/// copy — a failed write leaves it in place for the next attempt. (With
+/// Degrade::ToEncryptedSettings a failed OS-vault write degrades to the
+/// encrypted-settings fallback instead of failing, so the copy always
+/// persists one way or another.)
+QString loadRememberedDbPassword(const QString &legacyEncrypted)
+{
+	const QString vaultKey = dbPasswordVaultKey();
+
+	const QByteArray stored = SecretVault::read(vaultKey);
+	if (!stored.isEmpty())
+		return QString::fromUtf8(stored);
+
+	const QString legacyPlain = decrypt(legacyEncrypted);
+
+	if (!legacyPlain.isEmpty() && SecretVault::write(vaultKey, legacyPlain.toUtf8(), SecretVault::Degrade::ToEncryptedSettings))
+		Settings::remove(Settings::DB_IMPORT_PASSWORD);
+
+	return legacyPlain;
+}
+
+} // namespace
 
 const QStringList DatabaseFileMenu::dbTypes()
 {
@@ -21,7 +58,8 @@ const QStringList DatabaseFileMenu::dbTypes()
 				tr("Oracle Call Interface Driver"					),
 				tr("ODBC Driver (includes Microsoft SQL Server)"	),
 				tr("PostgreSQL Driver"								),
-				tr("SQLite version 3 or above"						)
+				tr("SQLite version 3 or above"						),
+				tr("ClickHouse (HTTP interface)"					)
 				
 				/*,
 				tr("SQLite version 2"								),
@@ -59,7 +97,7 @@ void DatabaseFileMenu::loadFromSettings()
 	_info._hostname		=						Settings::value( Settings::DB_IMPORT_HOSTNAME	).toString();
 	_info._port			=						Settings::value( Settings::DB_IMPORT_PORT		).toInt();
 	_info._username		=						Settings::value( Settings::DB_IMPORT_USERNAME	).toString();
-	_info._password		= decrypt(				Settings::value( Settings::DB_IMPORT_PASSWORD	).toString());
+	_info._password		= loadRememberedDbPassword(Settings::value( Settings::DB_IMPORT_PASSWORD	).toString());
 	_info._query		=						Settings::value( Settings::DB_IMPORT_QUERY		).toString();
 	_info._interval		=						Settings::value( Settings::DB_IMPORT_INTERVAL	).toInt();
 	_info._rememberMe	=						Settings::value( Settings::DB_REMEMBER_ME		).toBool();
@@ -76,8 +114,12 @@ void DatabaseFileMenu::loadFromDataSetPackage()
 
 void DatabaseFileMenu::connect()
 {
+	//_info.connect() is synchronous and blocks the GUI thread while it runs; the wait cursor at
+	//least signals this to the user. (An async rework is a larger operation, out of scope here.)
+	QGuiApplication::setOverrideCursor(Qt::WaitCursor);
 	setConnected(_info.connect());
 	setLastError(connected() ? "Connected!" : "Error: " + _info.lastError());
+	QGuiApplication::restoreOverrideCursor();
 }
 
 bool DatabaseFileMenu::readyForImport() const
@@ -114,7 +156,7 @@ void DatabaseFileMenu::resetEphemeralFields()
 
 void DatabaseFileMenu::setDbTypeFromIndex(int dbTypeIdx)
 {
-	if(dbTypeIdx > 0 && dbTypeIdx <= int(DbType::QSQLITE)) //is it really a DbType?
+	if(dbTypeIdx > 0 && dbTypeIdx <= int(DbType::QCLICKHOUSE)) //is it really a DbType?
 		setDbType(static_cast<DbType>(dbTypeIdx));
 }
 
@@ -203,7 +245,7 @@ void DatabaseFileMenu::setPassword(const QString &newPassword)
 	_info._password = newPassword;
 	
 	if(useDataSetPackage())		DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else if(_info._rememberMe)	Settings::setValue(Settings::DB_IMPORT_PASSWORD, encrypt(_info._password));
+	else if(_info._rememberMe)	SecretVault::write(dbPasswordVaultKey(), _info._password.toUtf8(), SecretVault::Degrade::ToEncryptedSettings);
 	
 	emit passwordChanged();
 }
@@ -220,8 +262,8 @@ void DatabaseFileMenu::setRememberMe(bool rememberMe)
 	{
 		Settings::setValue(Settings::DB_REMEMBER_ME, _info._rememberMe);
 	
-		if(_info._rememberMe)	Settings::setValue(Settings::DB_IMPORT_PASSWORD, encrypt(_info._password));
-		else					Settings::setValue(Settings::DB_IMPORT_PASSWORD, "");
+		if(_info._rememberMe)	SecretVault::write(dbPasswordVaultKey(), _info._password.toUtf8(), SecretVault::Degrade::ToEncryptedSettings);
+		else					SecretVault::remove(dbPasswordVaultKey());
 	}
 	
 	emit rememberMeChanged();

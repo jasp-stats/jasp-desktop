@@ -46,8 +46,19 @@ Item
 	property int crossLengthOffset	: 2 * jaspTheme.uiScale
 
 	property bool warning: false
+	property string accessibleName	: qsTr("Close")
+
+	activeFocusOnTab	: true
 
 	signal crossClicked();
+
+	Keys.onReturnPressed	: (event)=>	crossRectangle.crossClicked()
+	Keys.onEnterPressed		: crossRectangle.crossClicked()
+	Keys.onSpacePressed		: crossRectangle.crossClicked()
+
+	Accessible.role				: Accessible.Button
+	Accessible.name				: accessibleName
+	Accessible.onPressAction	: crossRectangle.crossClicked()
 
 	Rectangle
 	{

@@ -80,32 +80,38 @@ class QTimer;
 class MainWindow : public QObject
 {
 	Q_OBJECT
-	Q_PROPERTY(bool			progressBarVisible	READ progressBarVisible		WRITE setProgressBarVisible		NOTIFY progressBarVisibleChanged	)
-	Q_PROPERTY(int			progressBarProgress	READ progressBarProgress	WRITE setProgressBarProgress	NOTIFY progressBarProgressChanged	)
-	Q_PROPERTY(QString		progressBarStatus	READ progressBarStatus		WRITE setProgressBarStatus		NOTIFY progressBarStatusChanged		)
-	Q_PROPERTY(QString		windowTitle			READ windowTitle											NOTIFY windowTitleChanged			)
-	Q_PROPERTY(int			screenPPI			READ screenPPI				WRITE setScreenPPI				NOTIFY screenPPIChanged				)
-	Q_PROPERTY(bool			dataAvailable		READ dataAvailable											NOTIFY dataAvailableChanged			)
-	Q_PROPERTY(bool			analysesAvailable	READ analysesAvailable										NOTIFY analysesAvailableChanged		)
-	Q_PROPERTY(bool			welcomePageVisible	READ welcomePageVisible		WRITE setWelcomePageVisible		NOTIFY welcomePageVisibleChanged	)
-	Q_PROPERTY(QString		downloadNewJASPUrl	READ downloadNewJASPUrl		WRITE setDownloadNewJASPUrl		NOTIFY downloadNewJASPUrlChanged	)
-	Q_PROPERTY(bool			contactVisible		READ contactVisible			WRITE setContactVisible			NOTIFY contactVisibleChanged		)
-	Q_PROPERTY(bool			communityVisible	READ communityVisible		WRITE setCommunityVisible		NOTIFY communityVisibleChanged	)
-    Q_PROPERTY(bool			aiChatVisible	READ aiChatVisible              WRITE setAiChatVisible                NOTIFY aiChatVisibleChanged	)
-	Q_PROPERTY(bool			chatWindowActive READ chatWindowActive											NOTIFY chatWindowActiveChanged	)
-	Q_PROPERTY(QString		commUrl				READ commUrl												CONSTANT							)
-	Q_PROPERTY(QString		commGold			READ commGold												CONSTANT							)
-	Q_PROPERTY(QString		commSilver			READ commSilver												CONSTANT							)
-	Q_PROPERTY(QString		commBronze			READ commBronze												CONSTANT							)
-	Q_PROPERTY(QStringList	commThankYou		READ commThankYou											CONSTANT							)
-	Q_PROPERTY(QString		commUrlMembers		READ commUrlMembers											CONSTANT							)
-	Q_PROPERTY(QString		commHowToSupport	READ commHowToSupport										CONSTANT							)
-	Q_PROPERTY(QString		contactUrlFeatures	READ contactUrlFeatures										CONSTANT							)
-	Q_PROPERTY(QString		contactUrlBugs		READ contactUrlBugs											CONSTANT							)
-	Q_PROPERTY(QString		contactText			READ contactText											NOTIFY contactTextChanged			)
-	Q_PROPERTY(QString		questionsUrl		READ questionsUrl											CONSTANT							)
-	Q_PROPERTY(bool			hadFatalError		READ hadFatalError											NOTIFY hadFatalErrorChanged			)
-	Q_PROPERTY(bool			startedForBatch		READ startedForBatch										CONSTANT							)
+	Q_PROPERTY(bool			progressBarVisible		READ progressBarVisible		WRITE setProgressBarVisible		NOTIFY progressBarVisibleChanged	)
+	Q_PROPERTY(int			progressBarProgress		READ progressBarProgress	WRITE setProgressBarProgress	NOTIFY progressBarProgressChanged	)
+	Q_PROPERTY(QString		progressBarStatus		READ progressBarStatus		WRITE setProgressBarStatus		NOTIFY progressBarStatusChanged		)
+	Q_PROPERTY(QString		windowTitle				READ windowTitle											NOTIFY windowTitleChanged			)
+	Q_PROPERTY(int			screenPPI				READ screenPPI				WRITE setScreenPPI				NOTIFY screenPPIChanged				)
+	Q_PROPERTY(bool			dataAvailable			READ dataAvailable											NOTIFY dataAvailableChanged			)
+	Q_PROPERTY(bool			analysesAvailable		READ analysesAvailable										NOTIFY analysesAvailableChanged		)
+	Q_PROPERTY(bool			welcomePageVisible		READ welcomePageVisible		WRITE setWelcomePageVisible		NOTIFY welcomePageVisibleChanged	)
+	Q_PROPERTY(QString		downloadNewJASPUrl		READ downloadNewJASPUrl		WRITE setDownloadNewJASPUrl		NOTIFY downloadNewJASPUrlChanged	)
+	Q_PROPERTY(bool			externalLinksEnabled	READ externalLinksEnabled									CONSTANT							)
+	Q_PROPERTY(bool			contactVisible			READ contactVisible			WRITE setContactVisible			NOTIFY contactVisibleChanged		)
+	Q_PROPERTY(bool			communityVisible		READ communityVisible		WRITE setCommunityVisible		NOTIFY communityVisibleChanged		)
+    Q_PROPERTY(bool			aiChatVisible			READ aiChatVisible          WRITE setAiChatVisible          NOTIFY aiChatVisibleChanged			)
+	Q_PROPERTY(bool			chatWindowActive		READ chatWindowActive										NOTIFY chatWindowActiveChanged		)
+	Q_PROPERTY(bool			dataSetWindowVisible	READ dataSetWindowVisible	WRITE setDataSetWindowVisible	NOTIFY dataSetWindowVisibleChanged	)
+	Q_PROPERTY(QString		commUrl					READ commUrl												CONSTANT							)
+	Q_PROPERTY(QString		commGold				READ commGold												CONSTANT							)
+	Q_PROPERTY(QString		commSilver				READ commSilver												CONSTANT							)
+	Q_PROPERTY(QString		commBronze				READ commBronze												CONSTANT							)
+	Q_PROPERTY(QStringList	commThankYou			READ commThankYou											CONSTANT							)
+	Q_PROPERTY(QString		commUrlMembers			READ commUrlMembers											CONSTANT							)
+	Q_PROPERTY(QString		commHowToSupport		READ commHowToSupport										CONSTANT							)
+	Q_PROPERTY(QString		contactUrlFeatures		READ contactUrlFeatures										CONSTANT							)
+	Q_PROPERTY(QString		contactUrlBugs			READ contactUrlBugs											CONSTANT							)
+	Q_PROPERTY(QString		contactText				READ contactText											NOTIFY contactTextChanged			)
+	Q_PROPERTY(QString		questionsUrl			READ questionsUrl											CONSTANT							)
+	Q_PROPERTY(QString		enterpriseSupportUrl	READ enterpriseSupportUrl									CONSTANT							)
+	Q_PROPERTY(QString		howToUseUrl				READ howToUseUrl											CONSTANT							)
+	Q_PROPERTY(QString		companyLogoUrl			READ companyLogoUrl											CONSTANT							)
+	Q_PROPERTY(int			companyLogoHeight		READ companyLogoHeight										CONSTANT							)
+	Q_PROPERTY(bool			hadFatalError			READ hadFatalError											NOTIFY hadFatalErrorChanged			)
+	Q_PROPERTY(bool			startedForBatch			READ startedForBatch										CONSTANT							)
 
 	friend class FileMenu;
 	friend class TestAll; ///< drives the command-line open/synchronize chain through a real MainWindow
@@ -115,10 +121,14 @@ public:
 
 	static MainWindow * singleton() { return _singleton; }
 
+	/// Accessor used by AutostatReportManager to ensure the RPC server is listening.
+	JaspRpcServer *		rpcServer() { return _rpcServer; }
+
 	void				showNewData();
 
 	void				open(const QString & mainFilePath, const QString & inputDataFile = "", const QString & exportFile = "", bool keepJASPOpen = false, bool save = false);
 	void				open(const Json::Value & dbJson);
+	void				checkForRecoveryFile();
 	void				testLoadedJaspFile(int timeOut, bool save);
 	void				reportHere(QString dir);
 
@@ -136,6 +146,10 @@ public:
 	bool				communityVisible()		const;
     bool				aiChatVisible()     const   {return _aiChatVisible; }
 	bool				chatWindowActive()	const	{ return _chatWindowActive; }
+	///< Session UI state: whether the DataSetWindow (dataset constructor / R code editor)
+	///  is shown above the data table. Not persisted; toggled by the dataset tab button.
+	bool				dataSetWindowVisible()	const	{ return _dataSetWindowVisible; }
+	void				setDataSetWindowVisible(bool visible);
 	QString				downloadNewJASPUrl()	const	{ return _downloadNewJASPUrl;	}
 	const QStringList & commThankYou()			const;
 	const QString &		commGold()				const;
@@ -144,18 +158,30 @@ public:
 	const QString 		commHowToSupport()		const;
 	const QString 		commUrl()				const;
 	const QString 		commUrlMembers()		const;
+	/// Master switch for outward-facing community links and windows — see the
+	/// `externalLinksEnabled` entry in settings.cpp for the exact scope.
+	/// JASP Services links are deliberately exempt.
+	bool				externalLinksEnabled()	const;
 	const QString 		contactUrlBugs()		const;
 	const QString 		contactUrlFeatures()	const;
 	const QString 		contactUrlCrashReport()	const;
 	const QString 		contactText()			const;
-	const QString		questionsUrl()			const
-	{
-#ifdef PRO
-		return QString("https://support.jasp-services.com/") + PRO_COMPANY_NAME + "/Issues/issues/new";
-#else
-		return "https://forum.cogsci.nl/index.php?p=/categories/jasp-bayesfactor";
-#endif
-	}
+	/// 'Ask a question' link target — settings-driven (`questionsUrl`),
+	/// overridable per client through forced.json / group policy.
+	const QString		questionsUrl()			const;
+	/// Enterprise Support follows externalLinksEnabled and hides when its URL
+	/// is ""; the How to Use link is exempt from the switch and shows only
+	/// when its URL is set.
+	const QString		enterpriseSupportUrl()	const;
+	const QString		howToUseUrl()			const;
+	/// Resolved `companyLogoPath` setting: a file:// URL to the company logo
+	/// (absolute path as-is; relative beside the exe / in Resources/, on macOS
+	/// also in the bundle's ../Resources/), or "" when unset or the file is
+	/// missing. Read once per launch.
+	QString				companyLogoUrl()	const;
+	/// `companyLogoHeight` setting (default 35), clamped to 0–200: base
+	/// height of the welcome-page logo, scaled with the page.
+	int					companyLogoHeight()	const;
 	bool				startDetached(const QString & applicationPath, const QStringList & args) const; ///< Makes sure no pipes are connected
 	bool				hadFatalError() const;
 
@@ -165,6 +191,7 @@ public:
 	
 public slots:
 	void addNewDataSet();
+	void addNewComputedDataSet(int dataSetType);
 	void setImageBackgroundHandler(QString value);
 	void plotPPIChangedHandler(int ppi, bool wasUserAction);
 	void setProgressBarProgress(int progressBarProgress);
@@ -274,14 +301,9 @@ private:
 signals:
 	void saveJaspFile();
 	void editImageCancelled(		int			id, QString name);
-	void updateAnalysesUserData(	QString		userData);
-	void runButtonTextChanged(		QString		runButtonText);
-	void runButtonEnabledChanged(	bool		runButtonEnabled);
 	void progressBarVisibleChanged(	bool		progressBarVisible);
 	void progressBarProgressChanged(int			progressBarProgress);
 	void progressBarStatusChanged(	QString		progressBarStatus);
-	void dataPanelVisibleChanged(	bool		dataPanelVisible);
-	void analysesVisibleChanged(	bool		analysesVisible);
 	void windowTitleChanged();
 	void screenPPIChanged(			int			screenPPI);
 	void dataAvailableChanged(		bool		dataAvailable);
@@ -298,6 +320,8 @@ signals:
 	void qmlLoadedChanged();
     void aiChatVisibleChanged();
 	void chatWindowActiveChanged();
+
+	void dataSetWindowVisibleChanged();
 	void resetVariableTypes();
 	void hadFatalErrorChanged();
 	
@@ -337,6 +361,7 @@ private:
 	void _analysisSaveImageHandler(Analysis* analysis, QString options);
 	void makeAppleMenu();
 	void qmlLoaded();
+	void offerOldModulesCleanup();  ///<offer to remove pre-1.0 user modules (incompatible, deliberately not migrated)
 	void handleDeferredFileLoad();
 	void checkForUpdates();
 
@@ -407,6 +432,7 @@ private:
                                     _hadFatalError			= false,
 									 _aiChatVisible			= false,
 									_chatWindowActive		= false,
+									_dataSetWindowVisible	= false,
 									_startedForBatch		= false;
 	QFont							_defaultFont;
 	QPointer<QWindow>				_chatWindow				= nullptr;
@@ -421,6 +447,7 @@ private:
 	{
 		std::string	status;	// "running", "complete", "error"
 		std::string	error;
+		time_t		started	= 0;	//when the load was dispatched: a job whose FileEvent never completes would otherwise wedge "running" forever and block every later data_load
 	};
 	std::unordered_map<int, RpcLoadJob>	_rpcJobs;
 	int									_nextRpcJobId = 1;

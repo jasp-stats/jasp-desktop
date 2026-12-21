@@ -3,6 +3,8 @@
 #include "jasptheme.h"
 #include "qutils.h"
 #include "data/columnsmodel.h"
+#include "workspace.h"
+#include "filter.h"
 #include "timers.h"
 
 // Leaf items are constructed natively (these classes live in the QtQuick/QtQuickTemplates2
@@ -11,9 +13,22 @@
 #include <QtQuick/private/qquickrectangle_p.h>
 #include <QtQuick/private/qquicktextinput_p.h>
 #include <QtQuickTemplates2/private/qquickcheckbox_p.h>
+#include <QtQuick/private/qquickrectangle_p.h>
+#include <QtQuick/private/qquicktextinput_p.h>
+#include <QtQuickTemplates2/private/qquickcheckbox_p.h>
+#include <QtQuickTemplates2/private/qquicktextfield_p.h>
+#include <QtQuick/private/qquickitem_p.h>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+#include <QtQuick/private/qaccessiblequicktextinput_p.h> //split out (and exported) only since Qt 6.11
+#endif
+#include <QtQuick/private/qquickmousearea_p.h>
+#include <QtQuickEffects/private/qquickrectangularshadow_p.h>
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/QQmlEngine>
 
+#include <QAccessible>
+#include <QAccessibleObject>
+#include <QCoreApplication>
 #include <QFontMetricsF>
 #include <QEvent>
 #include <QKeyEvent>
@@ -27,11 +42,16 @@
 // destroyed), so every access must be guarded.
 static QFont viewFont(ScriptConstructorView * view, bool bold = false)
 {
-	JaspTheme * theme = JaspTheme::currentTheme();
-	QFont f = theme ? theme->font() : QFont();
-	f.setPixelSize(static_cast<int>(view ? view->fontPixelSize() : 16));
-	if(bold) f.setBold(true);
-	return f;
+	// The view owns the font metric (theme family + the constructor's qRound'ed pixel size,
+	// see ScriptConstructorView::constructorFont) so a rescale cannot produce two font
+	// conventions. The view-less fallback is only reachable from degenerate callers.
+	if(!view)
+	{
+		QFont f;
+		f.setPixelSize(qRound(16.0));
+		return f;
+	}
+	return view->constructorFont(bold);
 }
 
 static QString themeIconPath()
@@ -169,7 +189,15 @@ void ScriptImage::geometryChange(const QRectF & newGeometry, const QRectF & oldG
 
 QSizeF ScriptDropSpot::defaultSpotSize() const
 {
+	if(_defaultSize.isValid())
+		return _defaultSize;
+
 	return QSizeF(_view ? _view->blockDim() * 3 : 60, _view ? _view->blockDim() : 20);
+}
+
+void ScriptDropSpot::setDefaultSize(const QSizeF & size)
+{
+	_defaultSize = size;
 }
 
 ScriptDropSpot::ScriptDropSpot(ScriptConstructorView * view, QQuickItem * parent)
@@ -534,6 +562,345 @@ void ScriptTrashItem::hoverLeaveEvent(QHoverEvent * event)
 }
 
 // =====================================================================================
+// Minimal accessibility for the palette's interactive items
+// =====================================================================================
+// The palette (and the dropped-node tree) is built in C++, so there is no QML `Accessible`
+// attached property to lean on. Two things are needed for assistive technology to see an
+// entry, because QtQuick's accessibility-tree traversal keys on QQuickItemPrivate's
+// `isAccessible` flag - a factory-installed interface alone is NEVER enumerated (the window
+// tree and childAt skip non-accessible items wholesale, qaccessiblequickitem.cpp's
+// unignoredChildren): (1) the flag, set via markItemAccessible below, and (2) an interface,
+// provided by the factory further down (names, roles, and the press action on the foldable
+// ones). The search fields are QQuickTextFields: Qt's own factory answers only the
+// "QQuickTextInput" classname, so the factory adds a "QQuickTextField" branch handing out
+// QAccessibleQuickTextInput (the native text-input interface, placeholder text included).
+
+void markItemAccessible(QQuickItem * item)
+{
+	QQuickItemPrivate::get(item)->setAccessible();
+
+	QAccessibleEvent created(item, QAccessible::ObjectCreated);
+	QAccessible::updateAccessibility(&created);
+}
+
+class ScriptItemAccessibleBase : public QAccessibleObject, public QAccessibleActionInterface
+{
+public:
+	explicit ScriptItemAccessibleBase(QQuickItem * item) : QAccessibleObject(item), _item(item) {}
+
+	QAccessibleInterface	*	childAt(int, int) const override					{ return nullptr; }
+	QAccessibleInterface	*	child(int) const override							{ return nullptr; }
+	int							childCount() const override							{ return 0; }
+	int							indexOfChild(const QAccessibleInterface *) const override	{ return -1; }
+
+	QAccessibleInterface	*	parent() const override
+	{
+		//The item tree above the entry is plain QQuickItems (palette content, palette, view):
+		//none of those exposes an interface, so the window's interface is the parent.
+		QQuickItem * item = _item.data();
+		if(!item)
+			return nullptr;
+		if(QAccessibleInterface * up = QAccessible::queryAccessibleInterface(item->parentItem()))
+			return up;
+		return item->window() ? QAccessible::queryAccessibleInterface(item->window()) : nullptr;
+	}
+
+	QRect rect() const override
+	{
+		QQuickItem * item = _item.data();
+		if(!item || !item->window())
+			return QRect();
+
+		const QPoint scene = item->mapToScene(QPointF(0, 0)).toPoint();
+		return QRect(item->window()->mapToGlobal(scene), QSize(int(item->width()), int(item->height())));
+	}
+
+	QAccessible::State state() const override
+	{
+		QAccessible::State out;
+		out.disabled = _item && !_item->isEnabled();
+		return out;
+	}
+
+	void	*	interface_cast(QAccessible::InterfaceType type) override
+	{
+		if(type == QAccessible::ActionInterface)
+			return static_cast<QAccessibleActionInterface *>(this);
+		return nullptr;
+	}
+
+	QStringList	keyBindingsForAction(const QString &) const override	{ return {}; }
+
+protected:
+	QPointer<QQuickItem> _item;
+};
+
+/// The dataset header: role Button, name = title, press = the fold toggle.
+class ScriptPaletteHeaderAccessible : public ScriptItemAccessibleBase
+{
+public:
+	explicit ScriptPaletteHeaderAccessible(ScriptPaletteDatasetHeader * header) : ScriptItemAccessibleBase(header) {}
+
+	QString					text(QAccessible::Text t) const override
+	{
+		auto * header = static_cast<ScriptPaletteDatasetHeader *>(object());
+		return t == QAccessible::Name && header ? header->title() : QString();
+	}
+
+	QAccessible::Role		role() const override		{ return QAccessible::Button; }
+
+	QStringList				actionNames() const override
+	{
+		return { QAccessibleActionInterface::pressAction() };
+	}
+
+	void					doAction(const QString & actionName) override
+	{
+		if(auto * header = static_cast<ScriptPaletteDatasetHeader *>(object()); actionName == pressAction() && header)
+			header->activate();
+	}
+};
+
+/// A palette prototype entry: role Button for the foldable filter entries (press = fold),
+/// ListItem for the drag sources (columns/functions/operators - drag has no AT equivalent,
+/// so they are named and classified but not actionable). Only the palette prototypes get
+/// an interface: a dropped node's label text is natively readable and its interactions
+/// (drag, type cycling) are mouse-shaped anyway.
+class ScriptNodeItemAccessible : public ScriptItemAccessibleBase
+{
+public:
+	explicit ScriptNodeItemAccessible(ScriptNodeItem * item) : ScriptItemAccessibleBase(item) {}
+
+	QString					text(QAccessible::Text t) const override
+	{
+		auto * item = static_cast<ScriptNodeItem *>(object());
+		if(!item)
+			return QString();
+		if(t == QAccessible::Name)
+			return item->accessibleName();
+		if(t == QAccessible::Description)
+			return item->toolTip();
+		return QString();
+	}
+
+	QAccessible::Role		role() const override
+	{
+		auto * item = static_cast<ScriptNodeItem *>(object());
+		return item && item->hasClickAction() ? QAccessible::Button : QAccessible::ListItem;
+	}
+
+	QStringList				actionNames() const override
+	{
+		auto * item = static_cast<ScriptNodeItem *>(object());
+		return item && item->hasClickAction() ? QStringList{ QAccessibleActionInterface::pressAction() } : QStringList{};
+	}
+
+	void					doAction(const QString & actionName) override
+	{
+		if(auto * item = static_cast<ScriptNodeItem *>(object()); actionName == pressAction() && item)
+			item->activate();
+	}
+};
+
+static QAccessibleInterface * scriptConstructorAccessibleFactory(const QString & classname, QObject * object)
+{
+	if(classname == QStringLiteral("ScriptPaletteDatasetHeader"))
+		return new ScriptPaletteHeaderAccessible(qobject_cast<ScriptPaletteDatasetHeader *>(object));
+
+	if(classname == QStringLiteral("ScriptNodeItem"))
+		if(ScriptNodeItem * item = qobject_cast<ScriptNodeItem *>(object); item && !item->acceptsDrops())
+			return new ScriptNodeItemAccessible(item);
+
+	//Qt's own factory answers only "QQuickTextInput"; the templates subclass the search boxes
+	//use would otherwise get NO interface even on a direct query.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+	if(classname == QStringLiteral("QQuickTextField"))
+		return new QAccessibleQuickTextInput(qobject_cast<QQuickTextField *>(object));
+#endif
+
+	return nullptr;
+}
+
+static void installScriptItemAccessibleFactory()
+{
+	QAccessible::installFactory(&scriptConstructorAccessibleFactory);
+}
+Q_COREAPP_STARTUP_FUNCTION(installScriptItemAccessibleFactory)
+
+// =====================================================================================
+// ScriptPaletteDatasetHeader
+// =====================================================================================
+
+ScriptPaletteDatasetHeader::ScriptPaletteDatasetHeader(ScriptConstructorView * view, QQuickItem * parent)
+	: QQuickItem(parent)
+	, _view(view)
+{
+	setAcceptedMouseButtons(Qt::LeftButton);
+	setAcceptHoverEvents(true);
+	setCursor(Qt::PointingHandCursor);
+
+	// Same QQmlContext propagation as ScriptNodeItem's ctor: without it the disclosure
+	// ScriptImage's loader completes with an empty pixmap (see ScriptImage ctor).
+	if(view)
+		if(QQmlContext * context = qmlContext(view))
+			QQmlEngine::setContextForObject(this, context);
+
+	//The header is an accessibility entry (the fold button of its dataset): the flag makes
+	//QtQuick's tree traversal enumerate it, the factory interface gives it name/role/press.
+	markItemAccessible(this);
+}
+
+void ScriptPaletteDatasetHeader::ensureLeaves()
+{
+	if(_text)
+		return;
+
+	// Same font/metrics approach as ScriptNodeItem::makeText: a QQuickText with viewFont.
+	_text = new QQuickText();
+	_text->setParentItem(this);
+	_text->setText(_title);
+	_text->setVAlign(QQuickText::AlignVCenter);
+	_text->setFont(viewFont(_view));
+	if(JaspTheme * theme = JaspTheme::currentTheme())
+		_text->setColor(theme->textEnabled());
+
+	// The dataset glyph in front of the title: the header is a dataset, say so visually.
+	// No expander icon: the filter entries have none either (consistent), and the fold
+	// affordance is the hover-grow (see hoverEnterEvent) instead of an arrow.
+	_dsIcon = new ScriptImage(this);
+	_dsIcon->setParentItem(this);
+	_dsIcon->setSource(QUrl(themeIconPath() + "/spreadsheet.svg"));
+
+	const qreal dim = _view ? _view->blockDim() : 20;
+	_dsIcon->setWidth(dim);
+	_dsIcon->setHeight(dim);
+	_dsIcon->setImplicitWidth(dim);
+	_dsIcon->setImplicitHeight(dim);
+}
+
+void ScriptPaletteDatasetHeader::setTitle(const QString & title)
+{
+	if(_title == title) return;
+	_title = title;
+	if(_text)
+		_text->setText(_title);
+	relayout();
+}
+
+void ScriptPaletteDatasetHeader::setOpen(bool open)
+{
+	// State only: what is open is decided by what the view renders below the header; the
+	// header itself stays visually constant (the hover-grow is the fold affordance).
+	_open = open;
+}
+
+void ScriptPaletteDatasetHeader::relayout()
+{
+	ensureLeaves();
+	if(!_text || !_dsIcon) return;
+
+	const qreal block		= _view ? _view->blockDim() : 20;
+	const qreal spacing		= _view ? _view->spacing() : 2;
+	qreal		x			= 0;
+	qreal		maxH		= block;
+
+	// Dataset glyph, title (same vertical centring as ScriptNodeItem::layout).
+	_dsIcon->setX(x);
+	_dsIcon->setY(0);
+	x += block + spacing;
+
+	qreal tw = _text->property("implicitWidth").toReal();
+	if(_maxTextWidth > 0 && tw > _maxTextWidth)
+	{
+		// Same elision bookkeeping as ScriptNodeItem::layout: cap the text and let the
+		// tooltip (always the full title here) carry the rest.
+		_text->setElideMode(QQuickText::ElideRight);
+		_text->setWidth(_maxTextWidth);
+		tw = _maxTextWidth;
+	}
+	_text->setX(x);
+	_text->setY(std::max(qreal(0), (maxH - _text->property("implicitHeight").toReal()) / 2));
+	x += tw;
+
+	_preferredWidth = x;
+	_preferredHeight = maxH;
+	setImplicitWidth(_preferredWidth);
+	setImplicitHeight(_preferredHeight);
+	setWidth(_preferredWidth);
+	// The hover-grow affordance: a hovered CLOSED header grows by a quarter block (the view
+	// re-stacks the entries below through relayoutPaletteEntries, so nothing overlaps). An
+	// open header is already expanded - growing it would mean nothing.
+	setHeight(_preferredHeight + (_hovered && !_open ? block / 4 : 0));
+}
+
+void ScriptPaletteDatasetHeader::layout()
+{
+	relayout();
+}
+
+void ScriptPaletteDatasetHeader::mousePressEvent(QMouseEvent * event)
+{
+	if(event->button() == Qt::LeftButton)
+	{
+		// Press only records; the click fires on a release that did not move (a real drag
+		// would be meaningless here - the header is not draggable - but must not count as a
+		// click either).
+		_pressScenePos = event->scenePosition();
+		_moved = false;
+		grabMouse();
+		event->accept();
+	}
+	else
+		event->ignore();
+}
+
+void ScriptPaletteDatasetHeader::mouseMoveEvent(QMouseEvent * event)
+{
+	const qreal moveThreshold = _view ? _view->blockDim() / 2 : 10;
+	if((event->scenePosition() - _pressScenePos).manhattanLength() > moveThreshold)
+		_moved = true;
+	event->accept();
+}
+
+void ScriptPaletteDatasetHeader::mouseReleaseEvent(QMouseEvent * event)
+{
+	// Ungrab BEFORE the callback: it triggers a (deferred) palette rebuild that deletes this
+	// item, and a grabber must not outlive the release that ends it.
+	ungrabMouse();
+	if(!_moved && _onClick)
+		_onClick();
+	event->accept();
+}
+
+void ScriptPaletteDatasetHeader::hoverEnterEvent(QHoverEvent * event)
+{
+	// Like ScriptNodeItem::hoverEnterEvent: native tooltip, not a per-item QML ToolTip.
+	// Plus the fold affordance: a CLOSED header grows by a quarter block, the view re-stacks
+	// below. An open header is already expanded - no growth.
+	if(_view && !_hovered && !_open)
+	{
+		_hovered = true;
+		relayout();
+		_view->relayoutPaletteEntries();
+	}
+	if(!_title.isEmpty())
+		QToolTip::showText(event->globalPosition().toPoint(), _title, nullptr, QRect(), 15000);
+	event->accept();
+}
+
+void ScriptPaletteDatasetHeader::hoverLeaveEvent(QHoverEvent * event)
+{
+	if(_view && _hovered)
+	{
+		_hovered = false;
+		relayout();
+		_view->relayoutPaletteEntries();
+	}
+	QToolTip::hideText();
+	event->accept();
+}
+
+// =====================================================================================
 // ScriptNodeItem
 // =====================================================================================
 
@@ -564,6 +931,17 @@ void ScriptNodeItem::setToolTip(const QString & toolTip)
 	emit toolTipChanged();
 }
 
+QString ScriptNodeItem::accessibleName() const
+{
+	//What AT reads: the item's label text leaf (a palette prototype has exactly one; nodes
+	//built around an input instead fall back to their tooltip).
+	for(QQuickItem * child : childItems())
+		if(QQuickText * text = qobject_cast<QQuickText *>(child); text && !text->property("text").toString().isEmpty())
+			return text->property("text").toString();
+
+	return _toolTip;
+}
+
 ScriptNodeItem::~ScriptNodeItem()
 {
 	QToolTip::hideText();
@@ -582,6 +960,16 @@ void ScriptNodeItem::clearLeaves()
 		if(comma)
 			comma->deleteLater();
 	_argumentCommas.clear();
+
+	for(QQuickItem * label : _argumentLabels)
+		if(label)
+			label->deleteLater();
+	_argumentLabels.clear();
+
+	//The label editor overlays a label leaf; it dies with the rebuild that clears them.
+	if(_labelInput)	{ _labelInput->deleteLater();	_labelInput = nullptr; }
+	_labelSlot = -1;
+	_cancelLabelEdit = false;
 
 	for(ScriptDropSpot * spot : _dropSpots)
 		if(spot)
@@ -686,6 +1074,23 @@ ScriptDropSpot * ScriptNodeItem::makeDropSpot(const DropTarget & target, const Q
 	return spot;
 }
 
+QQuickText * ScriptNodeItem::makeArgLabel(const QString & label)
+{
+	// An editable argument-name leaf for a row-function slot (data.frame's named columns).
+	// An empty label renders as a subdued "name" hint; both are click targets for the inline
+	// editor (ScriptNodeItem::mousePressEvent hit-tests _argumentLabels).
+	QQuickText * item = new QQuickText();
+	item->setParentItem(this);
+	item->setText(label.isEmpty() ? tr("name") : label);
+
+	JaspTheme * theme = JaspTheme::currentTheme();
+	item->setVAlign(QQuickText::AlignVCenter);
+	item->setFont(viewFont(_view));
+	item->setColor(theme ? (label.isEmpty() ? theme->textDisabled() : theme->textEnabled()) : QColor("black"));
+
+	return item;
+}
+
 void ScriptNodeItem::addLeaf(QQuickItem * leaf)
 {
 	_leaves.append(leaf);
@@ -711,11 +1116,47 @@ void ScriptNodeItem::setNested(bool nested)
 
 bool ScriptNodeItem::shouldDrag(qreal x) const
 {
-	// For columns the icon (leftmost blockDim) is a click target for changing the type, not a drag handle.
+	// For columns the icon (leftmost blockDim) is a click target for opening the type menu, not a drag handle.
 	if(_node && _node->type() == ScriptNode::Type::Column && _acceptsDrops)
 		return x >= _view->blockDim();
 
 	return true;
+}
+
+int ScriptNodeItem::columnActualType(ScriptNodeColumn * col) const
+{
+	//An outward node's type lives in the REFERENCED dataset: the type provider only knows the
+	//own dataset's columns and would answer with a wrong (same-named) column's type there, so
+	//look the column up in the referenced dataset - the same lookup the code emission does
+	//(ScriptNodeColumn::toR). A stale slice (dataset gone) falls back to scale: the run fails
+	//loudly downstream anyway. The user type override wins when stamped.
+	if(!col->dataSetName().empty())
+	{
+		if(col->columnTypeUser() > 0)
+			return col->columnTypeUser();
+
+		if(Workspace * ws = Workspace::singleton())
+			if(DataSet * dataSet = ws->dataSetByTitle(tq(col->dataSetName())))
+				if(Column * column = dataSet->column(col->columnName()))
+					return int(column->type());
+
+		return int(columnType::scale);
+	}
+
+	return _view->model()->columnTypeProvider() ? _view->model()->columnTypeProvider()->columnType(col->columnName()) : int(columnType::scale);
+}
+
+bool ScriptNodeItem::typeIconAllowed(int t, int actualType, const intset & slotAllowed) const
+{
+	//A date/datetime/currency request delivers through the numeric path (the storage-v2
+	//reinterpretation at read): a column whose stored values are strings cannot serve it, so
+	//those types are greyed out for it as well. The classic three transform through the labels
+	//path and stay available on every column.
+	if((t == int(columnType::date) || t == int(columnType::datetime) || t == int(columnType::currency))
+		&& !columnTypeIsNumeric(static_cast<columnType>(actualType)))
+		return false;
+
+	return slotAllowed.count(t) > 0;
 }
 
 void ScriptNodeItem::rebuild()
@@ -776,16 +1217,101 @@ void ScriptNodeItem::rebuild()
 		JASPTIMER_SCOPE(ScriptNodeItem rebuildColumn);
 		auto * col = static_cast<ScriptNodeColumn*>(_node.data());
 
-		int actual = int(columnType::scale);
-		if(_view->model()->columnTypeProvider())
-			actual = _view->model()->columnTypeProvider()->columnType(col->columnName());
-		int effective = col->effectiveColumnType(actual);
+		// WHERE the node lives decides its display: a PALETTE prototype (acceptsDrops false)
+		// always renders its plain name - the accordion structure already says where it is.
+		// A DROPPED node renders the invariant-id shorthand (D<dsId>.F<filterId>.<column> /
+		// D<dsId>."Filter title") ONLY when it came from another dataset: "current dataset"
+		// is the one the constructor is linked with by default (the context filter's dataset
+		// - ScriptConstructorView::contextDataSetId), not shownDataSet in general.
+		const bool inPalette	= !_acceptsDrops;
+		const int  contextDsId	= _view ? _view->contextDataSetId() : -1;
 
-		// A column whose effective type differs from its dataset type gets the "transformed"
-		// icon (the one with the asterisk).
-		varIconType iconType = (effective == actual) ? varIconType::DefaultIconType : varIconType::TransformedIconType;
-		makeImage(getIconFilename(static_cast<columnType>(effective), iconType));
-		makeText(QString::fromStdString(col->columnName()));
+		if(col->isRowRef())
+		{
+			//The "Row" pseudo-column: text-only, no icon, no type cycling - the display is
+			//the plain word "Row" (the tooltip carries the explanation).
+			makeText("Row");
+			break;
+		}
+
+		if(col->isFilterRef())
+		{
+			//A FILTER used as data (the accordion's filter entries and their dropped nodes):
+			//the referenced filter's logical vector is untyped, so there is no column type to
+			//resolve, no type icon and no icon-click cycling - it gets the filter icon.
+			makeImage(QString("filter.png"));
+
+			//The TITLE is resolved live (a renamed filter still reads rightly); an
+			//unresolvable one keeps the stored NAME verbatim - toR emits it unchanged too, so
+			//the run fails LOUDLY instead of silently degrading (the loud-failure doctrine).
+			//Live lookup ONLY: building a tooltip/display must never attach another dataset's
+			//stored filter (the materialising filterById is run-time business).
+			QString filterTitle;
+			if(Workspace * ws = Workspace::singleton())
+				if(Filter * filter = ws->filterByIdLive(col->filterId()))
+					filterTitle = filter->title();
+			if(filterTitle.isEmpty())
+				filterTitle = tq(col->filterName());
+
+			QString displayText;
+			if(col->dataSetId() >= 0 && !inPalette && col->dataSetId() != contextDsId)
+				displayText = "D" + QString::number(col->dataSetId()) + "." + filterTitle;
+			else if(col->dataSetId() < 0 && !col->dataSetName().empty())
+			{
+				//Unstamped (old stored JSON): the chain it emits (sans type tail).
+				displayText = tq(col->dataSetName());
+				if(!col->filterName().empty())
+					displayText += "." + tq(col->filterName());
+			}
+			else
+				displayText = filterTitle;	//palette entry, or dropped from the current dataset: plain title
+			makeText(displayText);
+		}
+		else
+		{
+			int actual = columnActualType(col);
+			int effective = col->effectiveColumnType(actual);
+
+			//A column whose effective type differs from its dataset type gets the "transformed"
+			//icon (the one with the asterisk). Clicking the icon opens the type menu (all used
+			//types; the ones this context cannot serve disabled - see mousePressEvent).
+			varIconType iconType = (effective == actual) ? varIconType::DefaultIconType : varIconType::TransformedIconType;
+			makeImage(getIconFilename(static_cast<columnType>(effective), iconType));
+
+			QString displayText = tq(col->columnName());
+			if(col->dataSetId() >= 0)
+			{
+				if(!inPalette && col->dataSetId() != contextDsId)
+				{
+					//Dropped from another dataset: the invariant-id shorthand. The ids are
+					//stable across renames (the R emission resolves the CURRENT titles through
+					//them) and the plain ids keep the display compact. The column segment
+					//stays unquoted per the feature's display decision.
+					QStringList segments;
+					segments << "D" + QString::number(col->dataSetId());
+					if(col->filterId() >= 0)
+						segments << "F" + QString::number(col->filterId());
+					segments << displayText;
+					displayText = segments.join('.');
+				}
+				//else: a palette prototype, or a dropped node from the current dataset - the
+				//plain name (the accordion says where it lives; the tooltip carries the
+				//provenance).
+			}
+			else if(!col->dataSetName().empty())
+			{
+				// an unstamped outward node (old stored JSON) displays the chain it emits
+				//(sans type tail), DS.F.Col, so the palette item and the dropped node are
+				//distinguishable from the own-dataset columns that carry the same bare name.
+				QStringList segments;
+				segments << tq(col->dataSetName());
+				if(!col->filterName().empty() && col->filterName() != DEFAULT_FILTER_NAME)
+					segments << tq(col->filterName());
+				segments << displayText;
+				displayText = segments.join('.');
+			}
+			makeText(displayText);
+		}
 		break;
 	}
 	case ScriptNode::Type::Operator:
@@ -901,9 +1427,17 @@ void ScriptNodeItem::rebuild()
 
 		_showParens = (rowFunc->childCount() > 1) || !hasImage;
 
+		// data.frame (datasetOnly) renders an editable argument-name leaf per slot: the
+		// user's named columns ("" renders as a subdued "name" hint). Clicking it opens the
+		// inline editor (mousePressEvent hit-tests _argumentLabels).
+		const bool withLabels = rowDef && rowDef->datasetOnly;
+
 		for(int i = 0; i < rowFunc->childCount(); i++)
 		{
-			ScriptDropSpot * spot = makeDropSpot(DropTarget{DropTarget::Kind::RowFunctionArg, rowFunc, i, ScriptConstructorRegistry::rowFunctionKeys(), true}, "...");
+			if(withLabels)
+				_argumentLabels.append(makeArgLabel(tq(rowFunc->childLabel(i))));
+
+			ScriptDropSpot * spot = makeDropSpot(DropTarget{DropTarget::Kind::RowFunctionArg, rowFunc, i, rowFunc->slotDropKeys(i, _view->model()->mode()), true}, "...");
 			fillSpot(spot, rowFunc->childAt(i));
 		}
 
@@ -956,29 +1490,78 @@ void ScriptNodeItem::refreshToolTip()
 	{
 		auto * col = static_cast<ScriptNodeColumn*>(_node.data());
 
-		const int actual		= _view->columnType(col->columnName());
-		const int effective		= col->effectiveColumnType(actual);
-
 		QStringList parts;
 
 		// A name too long for the palette is shown elided, so the tooltip carries it in full.
-		if(_textElided)
+		//A filter ref has no column name (its display title is the filter's, which the source
+		//line below already carries in full), so it skips this line.
+		if(_textElided && !col->columnName().empty())
 			parts << tq(col->columnName());
 
-		if(_acceptsDrops)
-			parts << tr("Click icon to change column type");
-
-		const QString description = _view->columnDescription(tq(col->columnName()));
-		if(!description.isEmpty())
-			parts << tr("Column description: ") + description;
-
-		if(effective != actual)
+		// The source slice as "<Dataset title> - <Filter title>", resolved LIVE through the
+		//invariant ids (a renamed dataset/filter still reads rightly; unresolvable ones keep
+		//the stored names). Palette entries AND dropped nodes share this rendering - the
+		//verbose qualified emission lives only in the generated R.
+		QString dataSetTitle = tq(col->dataSetName());
+		QString filterTitle;
+		if(Workspace * ws = Workspace::singleton())
 		{
-			// Preview the type the column is shown (and generated) as: a type forced by the drop slot
-			// leaves columnTypeUser() at -1.
-			const QString preview = _view->columnTransformedPreview(tq(col->columnName()), effective);
-			if(!preview.isEmpty())
-				parts << preview;
+			if(col->dataSetId() >= 0)
+				if(DataSet * ds = ws->dataSetById(col->dataSetId()))
+					dataSetTitle = ds->title();
+			if(col->filterId() >= 0)
+				if(Filter * filter = ws->filterByIdLive(col->filterId()))	//live only: display never materialises
+					filterTitle = filter->title();
+		}
+		//Legacy fallback for unstamped nodes: the stored name, but the v1 dataset-level
+		//reference (no filter or the internal DEFAULT_FILTER spelling) shows the dataset only.
+		if(filterTitle.isEmpty() && !col->filterName().empty() && col->filterName() != DEFAULT_FILTER_NAME)
+			filterTitle = tq(col->filterName());
+
+		if(!dataSetTitle.isEmpty())
+		{
+			QString sourceLine = dataSetTitle;
+			if(!filterTitle.isEmpty())
+				sourceLine += " - " + filterTitle;
+			parts << sourceLine;
+		}
+
+		if(col->isRowRef())
+		{
+			parts << tr("The 1-based row numbers of this slice, as filtered and sorted.");
+		}
+		else if(col->isFilterRef())
+		{
+			// What dropping it does: the filter's logical vector becomes an ordinary column
+			//of the formula (the filter-as-data form of the generated R). The drag-disabled
+			//context entry cannot be dropped at all (dropping the filter whose slice this
+			//constructor runs on is the circular self-reference the engine rejects loudly),
+			//so it says so instead.
+			if(_draggable)
+				parts << tr("Drops the filter's logical (TRUE/FALSE) values as a column.");
+			else
+				parts << tr("This is the filter whose rows this constructor works on: it cannot be used as data in its own code.");
+		}
+		else if(dataSetTitle.isEmpty())
+		{
+			if(_acceptsDrops)
+				parts << tr("Click icon to change column type");
+
+			const int actual		= _view->columnType(col->columnName());
+			const int effective		= col->effectiveColumnType(actual);
+
+			const QString description = _view->columnDescription(tq(col->columnName()));
+			if(!description.isEmpty())
+				parts << tr("Column description: ") + description;
+
+			if(effective != actual)
+			{
+				// Preview the type the column is shown (and generated) as: a type forced by the drop slot
+				// leaves columnTypeUser() at -1.
+				const QString preview = _view->columnTransformedPreview(tq(col->columnName()), effective);
+				if(!preview.isEmpty())
+					parts << preview;
+			}
 		}
 
 		tip = parts.join("\n\n");
@@ -1173,6 +1756,9 @@ void ScriptNodeItem::layout()
 
 		for(int i = 0; i < _dropSpots.size(); i++)
 		{
+			if(i < _argumentLabels.size())
+				placeNext(_argumentLabels[i]);
+
 			ScriptDropSpot * spot = _dropSpots[i];
 			spot->layout();
 			placeNext(spot);
@@ -1202,7 +1788,10 @@ void ScriptNodeItem::layout()
 	setImplicitWidth(_preferredWidth);
 	setImplicitHeight(_preferredHeight);
 	setWidth(_preferredWidth);
-	setHeight(_preferredHeight);
+	// The hover-grow affordance (opt-in, the palette's foldable prototypes): a hovered item
+	// grows by a quarter block; the view re-stacks the entries below (relayoutPaletteEntries).
+	// The view only opts CLOSED entries in - an open one is already expanded.
+	setHeight(_preferredHeight + (_hoverGrow && _hovered && _view ? _view->blockDim() / 4 : 0));
 }
 
 // -------------------------------------------------------------------------------------
@@ -1216,9 +1805,23 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 		// Palette / operator-bar prototype: spawn a fresh draggable node.
 		if(event->button() == Qt::LeftButton)
 		{
-			grabMouse();
-			_view->spawnFromPrototype(_node, event->scenePosition());
-			event->accept();
+			if(_onClick)
+			{
+				//Click-before-drag prototype (the accordion's filter entries): the press only
+				//grabs and records - a plain click must fold, not spawn. The grab is held from
+				//here on, exactly like the immediate-spawn path, so the spawned drag keeps a
+				//grabber when the move threshold is crossed.
+				grabMouse();
+				_pressScenePos = event->scenePosition();
+				_clickSpawned = false;
+				event->accept();
+			}
+			else
+			{
+				grabMouse();
+				_view->spawnFromPrototype(_node, event->scenePosition());
+				event->accept();
+			}
 		}
 		else
 			event->ignore();
@@ -1237,48 +1840,40 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 		return;
 	}
 
+	//Clicking an argument-name leaf (data.frame's named columns) opens its inline editor
+	//instead of starting a drag.
+	if(event->button() == Qt::LeftButton)
+	{
+		const int labelSlot = labelSlotAt(event->position());
+		if(labelSlot >= 0)
+		{
+			openLabelEditor(labelSlot);
+			event->accept();
+			return;
+		}
+	}
+
 	if(!shouldDrag(event->position().x()))
 	{
-		// Clicking a column's icon cycles its requested type (scale -> ordinal -> nominal -> scale).
+		//Press on the icon zone: a click (press + release both here) opens the type menu on
+		//RELEASE (see mouseReleaseEvent) - opening mid-press would drop the in-flight release
+		//into the freshly shown menu.
 		if(_node && _node->type() == ScriptNode::Type::Column)
 		{
 			auto * col = static_cast<ScriptNodeColumn*>(_node.data());
 
-			// When the column sits in a restrictive drop slot (e.g. a numeric argument of a
-			// function) its type is constrained to what the slot accepts; tell the user instead
-			// of silently cycling to a type that would just be reverted.
-			auto whyNotASet = _view->model()->allowedColumnTypes(_node);
-			const auto allowed = intset(whyNotASet.begin(), whyNotASet.end());
-			if(allowed.size() < 2)
+			//A filter/row reference has no column type to set (the icon is not a type
+			//selector for them): the click does nothing.
+			if(col->isFilterRef() || col->isRowRef())
 			{
-				QStringList names;
-				for(int t : allowed)
-					names << QColumnUtils::getTypeFriendly(static_cast<columnType>(t));
-
-				// Non-modal, transient tooltip near the clicked icon (translatable via tr()).
-				const QString message = tr("Only %1 allowed in this context.").arg(names.join(tr("/")));
-				QToolTip::showText(event->globalPosition().toPoint(), message, nullptr, QRect(), 30000);
-
-				event->accept();
+				event->ignore();
 				return;
 			}
 
-			// Cycle scale -> ordinal -> nominal -> scale; unset or out-of-range starts at scale.
-			int next = col->columnTypeUser();
-			do
-			{
-				switch(static_cast<columnType>(next))
-				{
-				case columnType::scale:		next = int(columnType::ordinal);	break;
-				case columnType::ordinal:	next = int(columnType::nominal);	break;
-				default:					next = int(columnType::scale);		break;
-				}
-			}
-			while(!allowed.count(next));
-			
-			_view->model()->setColumnTypeUser(col, next);
-			_view->refresh();
-			_view->nodeEdited();
+			//Press on the icon zone: a click (press + release both here) opens the type menu on
+			//RELEASE (see mouseReleaseEvent) - opening mid-press would drop the in-flight
+			//release into the freshly shown menu.
+			_typeMenuClick = true;
 			event->accept();
 			return;
 		}
@@ -1287,6 +1882,10 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 		return;
 	}
 
+	//Any press that is not an icon-click press cancels a stale icon-click flag, so a later
+	//drag's release can never take the type-menu branch (see mouseReleaseEvent).
+	_typeMenuClick = false;
+
 	grabMouse();
 	_view->startDragExisting(this, event->scenePosition());
 	event->accept();
@@ -1294,6 +1893,31 @@ void ScriptNodeItem::mousePressEvent(QMouseEvent * event)
 
 void ScriptNodeItem::mouseMoveEvent(QMouseEvent * event)
 {
+	if(!_acceptsDrops && _onClick && !_clickSpawned)
+	{
+		//Click-before-drag prototype: only a press that MOVES becomes the usual drag. The spawn
+		//goes through the same spawnFromPrototype path as the immediate one, so this item stays
+		//the mouse grabber and everything downstream (dragMove/endDrag) behaves as before.
+		const qreal moveThreshold = _view ? _view->blockDim() / 2 : 10;
+
+		//A drag-disabled click-before-drag prototype (the context filter entry) absorbs moves:
+		//its drop could never run anyway (circular self-reference), so only the click remains.
+		if(_draggable)
+		{
+			if((event->scenePosition() - _pressScenePos).manhattanLength() > moveThreshold)
+			{
+				_clickSpawned = true;
+				_view->spawnFromPrototype(_node, event->scenePosition());
+			}
+
+			if(_clickSpawned && _view)
+				_view->dragMove(event->scenePosition());
+		}
+
+		event->accept();
+		return;
+	}
+
 	if(_view)
 		_view->dragMove(event->scenePosition());
 	event->accept();
@@ -1301,10 +1925,199 @@ void ScriptNodeItem::mouseMoveEvent(QMouseEvent * event)
 
 void ScriptNodeItem::mouseReleaseEvent(QMouseEvent * event)
 {
+	if(_typeMenuClick)
+	{
+		_typeMenuClick = false;
+		ungrabMouse();
+
+		//A click = press + release both inside the icon zone: open the type menu there.
+		if(!shouldDrag(event->position().x()))
+			openTypeMenu(event->position());
+
+		event->accept();
+		return;
+	}
+
 	ungrabMouse();
+
+	if(!_acceptsDrops && _onClick && !_clickSpawned)
+	{
+		//A plain click (never moved) on a click-before-drag prototype: fold/unfold.
+		//The callback rebuilds the palette deferred, so this item dies after the event.
+		if(_onClick)
+			_onClick();
+		event->accept();
+		return;
+	}
+
 	if(_view)
 		_view->endDrag(event->scenePosition());
 	event->accept();
+}
+
+void ScriptNodeItem::openTypeMenu(const QPointF & pos)
+{
+	if(!_node || _node->type() != ScriptNode::Type::Column)
+		return;
+
+	auto * col = static_cast<ScriptNodeColumn*>(_node.data());
+
+	//A filter/row reference has no column type to set (same rule as the press handler).
+	if(col->isFilterRef() || col->isRowRef())
+		return;
+
+	//All used types (the order contract shared with the data table toggles and the recipe
+	//filter bars), each with its type icon and friendly name, the current one bold, and the
+	//ones this context cannot serve greyed out (-disabled icon, dimmed text): the slot's
+	//specs, and - for date/datetime/currency - string-based columns, which deliver through
+	//the numeric path and cannot serve them. Picking an entry sets the type directly (no
+	//more cycling).
+	auto whyNotASet = _view->model()->allowedColumnTypes(_node);
+	const auto allowed = intset(whyNotASet.begin(), whyNotASet.end());
+	const int actualType	= columnActualType(col);
+	const int effectiveType	= col->effectiveColumnType(actualType);
+
+	//The chooser is a plain item in the view's own tree - NOT a QQuickMenu: the constructor's
+	//chrome is C++-built items anyway, and a "real" menu drags in the native-menu/platform
+	//paths (which is exactly what never showed, macOS in particular). The catcher item below
+	//swallows the next click anywhere else and closes the chooser.
+	QQuickItem * viewItem = _view;
+
+	QQuickItem * chooser = new QQuickItem(viewItem);
+	chooser->setZ(1000);
+	chooser->setPosition(QPointF(0, 0));
+	chooser->setSize(QSizeF(viewItem->width(), viewItem->height()));
+
+	JaspTheme * theme = JaspTheme::currentTheme();
+	const qreal iconDim	= _view->blockDim();
+	const qreal rowH	= iconDim + 8;
+	const qreal margin	= 4;
+
+	QQuickRectangle * panel = new QQuickRectangle(chooser);
+	panel->setParentItem(chooser);
+	panel->setColor(theme ? theme->controlBackgroundColor() : QColor("white"));
+	panel->setRadius(0);	//sharp corners, no border - like the datasetview's columntype changer
+
+	qreal y		= margin;
+	qreal maxTextW	= 0;
+
+	for(int t : ScriptConstructorModel::_usedColumnTypes())
+	{
+		const bool isAllowed	= typeIconAllowed(t, actualType, allowed);
+		const bool isEffective	= t == effectiveType;
+
+		//Row background + hover/selected highlights in the datasetview columntype changer's
+		//scheme (CustomMenu's delegate): the current choice keeps itemSelectedColor with white
+		//text and wins over hover; hovered rows get buttonColorHovered; the rest transparent.
+		QQuickRectangle * row = new QQuickRectangle(panel);
+		row->setParentItem(panel);
+		row->setPosition(QPointF(margin, y));
+		row->setHeight(rowH);
+		row->setColor(Qt::transparent);
+
+		//C++-built rows have no QQmlContext, and the image loader resolves through it (see
+		//ScriptImage's ctor comment - without a context the pixmap completes EMPTY, which is
+		//why the icons were black). Hand down the view's context like every other C++-built
+		//item in the constructor does.
+		if(QQmlContext * context = qmlContext(viewItem))
+			QQmlEngine::setContextForObject(row, context);
+
+		ScriptImage * icon = new ScriptImage(row);
+		icon->setParentItem(row);
+		icon->setSource(QUrl(themeIconPath() + "/" + getIconFilename(static_cast<columnType>(t), isAllowed ? varIconType::DefaultIconType : varIconType::DisabledIconType)));
+		icon->setPosition(QPointF(0, (rowH - iconDim) / 2));
+		icon->setSize(QSizeF(iconDim, iconDim));
+		icon->setImplicitWidth(iconDim);
+		icon->setImplicitHeight(iconDim);
+
+		QQuickText * label = new QQuickText(row);
+		label->setParentItem(row);
+		label->setText(QColumnUtils::getTypeFriendly(static_cast<columnType>(t)));
+		label->setFont(viewFont(_view, false));
+		label->setColor(theme ? (isEffective ? theme->white() : isAllowed ? theme->textEnabled() : theme->textDisabled()) : QColor("black"));
+		label->setPosition(QPointF(iconDim + 6, (rowH - label->implicitHeight()) / 2));
+
+		const qreal rowW = iconDim + 6 + label->implicitWidth();
+		row->setWidth(rowW);
+		maxTextW = qMax(maxTextW, label->implicitWidth());
+
+		if(isAllowed)
+		{
+			QQuickMouseArea * area = new QQuickMouseArea(row);
+			area->setParentItem(row);
+			area->setPosition(QPointF(0, 0));
+			area->setSize(QSizeF(rowW, rowH));
+			area->setCursorShape(Qt::PointingHandCursor);
+			area->setHoverEnabled(true);
+
+			//hover highlight (the selected row keeps itemSelectedColor and wins over hover)
+			if(!isEffective)
+			{
+				const QPointer<QQuickRectangle>		rowGuard(row);
+				const QPointer<QQuickMouseArea>		areaGuard(area);
+				connect(area, &QQuickMouseArea::hoveredChanged, this, [this, rowGuard, areaGuard, theme]()
+				{
+					if(!rowGuard || !areaGuard || !theme)
+						return;
+					rowGuard->setColor(areaGuard->hovered() ? theme->buttonColorHovered() : QColor(Qt::transparent));
+				});
+			}
+
+			const QPointer<ScriptNodeColumn>	colGuard(col);
+			const QPointer<QQuickItem>		chooserGuard(chooser);
+			connect(area, &QQuickMouseArea::clicked, this, [this, colGuard, chooserGuard, picked = t]()
+			{
+				if(chooserGuard)
+					chooserGuard->deleteLater();	//close the chooser before the refresh rebuilds the tree
+
+				if(!colGuard || !_view)
+					return;
+
+				_view->model()->setColumnTypeUser(colGuard, picked);
+				_view->refresh();
+				_view->nodeEdited();
+			});
+		}
+
+		y += rowH;
+	}
+
+	const qreal panelW	= maxTextW + iconDim + 6 + 2 * margin;
+	const qreal panelH	= y + margin;
+	panel->setSize(QSizeF(panelW, panelH));
+
+	QPointF viewPos = viewItem->mapFromItem(this, pos);
+	viewPos.setX(qBound(qreal(0), viewPos.x(), qMax(qreal(0), viewItem->width() - panelW)));
+	viewPos.setY(qBound(qreal(0), viewPos.y(), qMax(qreal(0), viewItem->height() - panelH)));
+	panel->setPosition(viewPos);
+
+	//The shadow underneath, like the datasetview's columntype changer (CustomMenu's menuShadow)
+	QQuickRectangularShadow * shadow = new QQuickRectangularShadow(chooser);
+	shadow->setParentItem(chooser);
+	shadow->setPosition(viewPos);
+	shadow->setSize(QSizeF(panelW, panelH));
+	shadow->setColor(theme ? theme->shadow() : QColor(0, 0, 0, 80));
+	shadow->setBlur(5);
+	shadow->setSpread(2);
+	shadow->setOffset(QVector2D(2, 2));
+	shadow->setRadius(0);
+	shadow->setZ(0);
+	panel->setZ(1);
+
+	//The catcher is a full-view sibling of the panel (z under it): clicks anywhere outside the
+	//panel land here and close the chooser; clicks on the panel/rows never reach it.
+	QQuickMouseArea * catcher = new QQuickMouseArea(chooser);
+	catcher->setParentItem(chooser);
+	catcher->setPosition(QPointF(0, 0));
+	catcher->setSize(chooser->size());
+	catcher->setZ(-1);	//under the panel (a sibling of it inside the chooser)
+
+	const QPointer<QQuickItem> chooserGuard(chooser);
+	connect(catcher, &QQuickMouseArea::clicked, this, [chooserGuard]()
+	{
+		if(chooserGuard)
+			chooserGuard->deleteLater();
+	});
 }
 
 void ScriptNodeItem::mouseDoubleClickEvent(QMouseEvent * event)
@@ -1317,12 +2130,49 @@ void ScriptNodeItem::hoverEnterEvent(QHoverEvent * event)
 	if(!_toolTip.isEmpty())
 		QToolTip::showText(event->globalPosition().toPoint(), _toolTip, nullptr, QRect(), 15000);
 
+	// The hover-grow affordance (opt-in, the accordion's filter entries): same as the
+	// dataset headers - grow by a quarter block, re-stack below, restore on leave.
+	if(_hoverGrow && _view && !_hovered)
+	{
+		_hovered = true;
+		layout();
+		_view->relayoutPaletteEntries();
+	}
+
+	event->accept();
+}
+
+void ScriptNodeItem::hoverMoveEvent(QHoverEvent * event)
+{
+	//The type icon is a click target (opens the type chooser) on real column nodes: point at
+	//it, default cursor elsewhere (the rest of the node starts a drag).
+	if(_view && _node && _node->type() == ScriptNode::Type::Column && _acceptsDrops)
+	{
+		auto * col = static_cast<ScriptNodeColumn*>(_node.data());
+		if(!col->isFilterRef() && !col->isRowRef() && event->position().x() < _view->blockDim())
+		{
+			setCursor(Qt::PointingHandCursor);
+			event->accept();
+			return;
+		}
+	}
+
+	unsetCursor();
 	event->accept();
 }
 
 void ScriptNodeItem::hoverLeaveEvent(QHoverEvent * event)
 {
 	QToolTip::hideText();
+	unsetCursor();
+
+	if(_hoverGrow && _view && _hovered)
+	{
+		_hovered = false;
+		layout();
+		_view->relayoutPaletteEntries();
+	}
+
 	event->accept();
 }
 
@@ -1349,6 +2199,119 @@ void ScriptNodeItem::onLiteralEditFinished()
 			_view->model()->setLiteralString(static_cast<ScriptNodeLiteral*>(_node.data()), fq(text));
 	}
 
+	_view->nodeEdited();
+}
+
+int ScriptNodeItem::labelSlotAt(const QPointF & localPos) const
+{
+	for(int i = 0; i < _argumentLabels.size() && i < _dropSpots.size(); i++)
+	{
+		QQuickItem * label = _argumentLabels[i];
+		if(!label) continue;
+
+		const qreal w = std::max(label->width(), label->property("implicitWidth").toReal());
+		const qreal h = std::max(label->height(), label->property("implicitHeight").toReal());
+		if(QRectF(label->x() - 2, label->y() - 2, w + 4, h + 4).contains(localPos))
+			return i;
+	}
+
+	return -1;
+}
+
+QQuickTextInput * ScriptNodeItem::ensureLabelInput()
+{
+	if(_labelInput)
+		return _labelInput;
+
+	QQuickTextInput * input = new QQuickTextInput();
+	input->setParentItem(this);
+	input->setSelectByMouse(true);
+	JaspTheme * theme = JaspTheme::currentTheme();
+	input->setFont(viewFont(_view));
+	input->setColor(theme ? theme->textEnabled() : QColor("black"));
+	input->setVisible(false);
+	input->setZ(20); //above the label leaf and any filled child
+	input->installEventFilter(this); // Escape must cancel, not commit, the edit
+	connect(input, SIGNAL(editingFinished()), this, SLOT(onLabelEditFinished()));
+
+	_labelInput = input;
+	return _labelInput;
+}
+
+void ScriptNodeItem::openLabelEditor(int slot)
+{
+	if(!_node || _node->type() != ScriptNode::Type::RowFunction)
+		return;
+
+	auto * rowFunc = static_cast<ScriptNodeRowFunction*>(_node.data());
+	if(slot < 0 || slot >= rowFunc->slotCount())
+		return;
+
+	_labelSlot = slot;
+
+	QQuickTextInput * input = ensureLabelInput();
+	input->setProperty("text", tq(rowFunc->childLabel(slot)));
+
+	//Overlay the slot's label leaf (positioned by layout()); grow a little beyond the
+	//current text so a longer name can be typed without the field clipping it.
+	if(slot < _argumentLabels.size() && _argumentLabels[slot])
+	{
+		QQuickItem * label = _argumentLabels[slot];
+		input->setX(label->x());
+		input->setY(label->y());
+		input->setWidth(std::max(qreal(60), label->property("implicitWidth").toReal() + 16));
+		input->setHeight(std::max(label->property("implicitHeight").toReal(), _view->blockDim()));
+	}
+
+	_cancelLabelEdit = false;
+	input->setVisible(true);
+	input->forceActiveFocus();
+}
+
+bool ScriptNodeItem::eventFilter(QObject * obj, QEvent * event)
+{
+	// Escape cancels the label edit (focus loss commits it, like the literal editors).
+	if(event->type() == QEvent::KeyPress && obj == _labelInput)
+	{
+		if(static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
+		{
+			_cancelLabelEdit = true;
+			if(_labelInput)
+			{
+				_labelInput->setVisible(false);
+				_labelInput->setFocus(false);
+			}
+			return true;
+		}
+	}
+
+	return QQuickItem::eventFilter(obj, event);
+}
+
+void ScriptNodeItem::onLabelEditFinished()
+{
+	QQuickTextInput * input = qobject_cast<QQuickTextInput*>(sender());
+	if(!input || !_node || _node->type() != ScriptNode::Type::RowFunction)
+		return;
+
+	const bool cancelled = _cancelLabelEdit;
+	_cancelLabelEdit = false;
+
+	QString text = input->property("text").toString().trimmed();
+
+	input->setVisible(false);
+	input->setFocus(false);
+
+	if(cancelled)
+		return;
+
+	auto * rowFunc = static_cast<ScriptNodeRowFunction*>(_node.data());
+
+	if(_labelSlot < 0 || _labelSlot >= rowFunc->slotCount())
+		return;
+
+	_view->model()->setRowFunctionChildLabel(rowFunc, _labelSlot, fq(text));
+	_view->refresh();	//re-lays the label leaf (its text/width changed) from the model
 	_view->nodeEdited();
 }
 

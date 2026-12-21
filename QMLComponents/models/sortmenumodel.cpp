@@ -18,22 +18,14 @@
 
 #include "sortmenumodel.h"
 #include "jasptheme.h"
+#include "preferencesmodelbase.h"
 
 QMap<Sortable::SortType, QString> SortMenuModel::_labels; //Only set this constructor because otherwise it might cause a crash on Windows
 
 SortMenuModel::SortMenuModel(QObject* parent, const QVector<Sortable::SortType> &menuEntries) : QAbstractListModel(parent)
 {
 	if(_labels.size() == 0)
-		_labels =
-		{
-			{ Sortable::SortType::None,			tr("None") },
-			{ Sortable::SortType::SortByName,	tr("Sort by name") },
-			{ Sortable::SortType::SortByNameAZ, tr("Sort by name A-Z") },
-			{ Sortable::SortType::SortByNameZA, tr("Sort by name Z-A") },
-			{ Sortable::SortType::SortByType,	tr("Sort by type") },
-			{ Sortable::SortType::SortByDate,	tr("Sort by date") },
-			{ Sortable::SortType::SortBySize,	tr("Sort by size") }
-		};
+		_fillLabels();
 
 
 	_sortable = dynamic_cast<Sortable*>(parent);
@@ -47,6 +39,27 @@ SortMenuModel::SortMenuModel(QObject* parent, const QVector<Sortable::SortType> 
 		_menuEntries.push_back(new SortMenuItem(sortType));
 
 	_sortable->setSortModel(this);
+
+	//The tr() labels must follow a language switch instead of freezing at first construction
+	connect(PreferencesModelBase::preferences(), &PreferencesModelBase::languageCodeChanged, this, &SortMenuModel::_fillLabels);
+}
+
+void SortMenuModel::_fillLabels()
+{
+	_labels =
+	{
+		{ Sortable::SortType::None,			tr("None") },
+		{ Sortable::SortType::SortByName,	tr("Sort by name") },
+		{ Sortable::SortType::SortByNameAZ, tr("Sort by name A-Z") },
+		{ Sortable::SortType::SortByNameZA, tr("Sort by name Z-A") },
+		{ Sortable::SortType::SortByType,	tr("Sort by type") },
+		{ Sortable::SortType::SortByDate,	tr("Sort by date") },
+		{ Sortable::SortType::SortBySize,	tr("Sort by size") }
+	};
+
+	//Translate the already visible entries as well
+	if (rowCount() > 0)
+		emit dataChanged(index(0), index(rowCount() - 1), { DisplayRole });
 }
 
 QVariant SortMenuModel::data(const QModelIndex &index, int role) const

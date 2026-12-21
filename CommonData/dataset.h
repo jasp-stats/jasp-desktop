@@ -48,7 +48,8 @@ class DataSet : public DataSetBaseNode
 	Q_PROPERTY(QString				name						READ name														CONSTANT								)
 	Q_PROPERTY(QString				title						READ title						WRITE setTitle					NOTIFY titleChanged						)
 	Q_PROPERTY(QString				rCode						READ rCodeQ						WRITE setRCodeQ					NOTIFY rCodeChanged						)
-	Q_PROPERTY(computedColumnType	codeType					READ codeType					WRITE setCodeType				NOTIFY codeTypeChanged					)
+	Q_PROPERTY(computedDataSetType	dataSetType					READ dataSetType				WRITE setDataSetType			NOTIFY dataSetTypeChanged				)
+	Q_PROPERTY(QString				constructorJson				READ constructorJsonQ			WRITE setConstructorJsonQ		NOTIFY constructorJsonChanged			)
 	Q_PROPERTY(bool					invalidated					READ invalidated												NOTIFY invalidatedChanged				)
 	Q_PROPERTY(QString				error						READ errorQ						WRITE setErrorQ					NOTIFY errorChanged						)
 	Q_PROPERTY(int					defaultInputFilterId		READ defaultInputFilterId		WRITE setDefaultInputFilterId	NOTIFY defaultInputFilterChanged		)
@@ -73,6 +74,10 @@ public:
 			void			showFilter(Filter * filter);
 			Filter *		showFilter(const std::string & filterName);
 			Filter *		showFilter(const QString & filterName);
+			///< Attach to an existing db filter row that has no live object yet (a reopened .jasp
+			///< materialises only default filters). Returns the filter, or nullptr when the row
+			///< is gone or it is the default filter (which is always live).
+			Filter *		loadStoredFilter(const std::string & name);
 			Columns		&	columns()			const		{ return	const_cast<Columns&>(_columns);	}
     const	EmptyValues *	emptyValues()       const		{ return	_emptyValues; }
 			EmptyValues *	emptyValues()					{ return	_emptyValues; }
@@ -123,9 +128,18 @@ public:
 			void			dbLoad(int id = -1, std::function<void(float)> progressCallback = [](float){}, Version doUpgradeFrom = Version());
 			void			dbDelete();
 
-			void			beginBatchedToDB();
+			///< Opens a db-write batch. `deferModelAnnouncements` (the importer's load/sync):
+			///  while the batch is open, refresh() skips its modelReset and the batch end emits
+			///  exactly ONE covering the whole burst - an N-column import then costs one
+			///  viewport rebuild instead of 2N (createColumn's own refresh() plus SortedData's
+			///  forwarded reset, one pair per column). Editing batches keep the default: their
+			///  resets must stay synchronous (the editing suite reads the view right after).
+			void			beginBatchedToDB(bool deferModelAnnouncements = false);
 			void			endBatchedToDB(std::function<void(float)> progressCallback = [](float){}, Columns columns={});
 			void			endBatchedToDB(Columns columns) { endBatchedToDB([](float){}, columns); }
+			///< True while a batch that deferred model announcements is open: SortedData skips
+			///  forwarding the per-event resets (the batch end's single reset supersedes them).
+			bool			modelAnnouncementsDeferred()	const { return _modelAnnouncementDeferred;	}
 			
 			void			removeColumn(	const	std::string &	name	);
 			void			removeColumn(			size_t			index	);
@@ -134,8 +148,16 @@ public:
 			void			insertColumn(			size_t			index,	bool alterDataSetTable = true);
 			Column		*	createColumn(			const std::string &	name, columnType columnType = columnType::unknown);
 			Column		*	createComputedColumn(	const std::string & name, columnType type		= columnType::unknown, computedColumnType desiredType = computedColumnType::analysis, int analysisId = -1);
+			///< The canonical mint of this dataset: bookkeeping only
+			///< (setCurrentNames/updateColumnTypesOnly/currentNames). It answers no full-string
+			///< encode/decode - encode through a filter view (shownEncoder()/Filter::columnEncoder()),
+			///< decode through the context-free global table (ColumnEncoder::decode())..
 			ColumnEncoder	&	encoder()			{ return *_encoder; }
 	const	ColumnEncoder	&	encoder()	const	{ return *_encoder; }
+			///< Compat shim (the old "the dataset's encoder"): the VIEW of this dataset's shown
+			///< filter - the namespace in which its column names are minted for the current
+			///< request/UI context. nullptr only when no filter (and no default) exists yet.
+			ColumnEncoder	*	shownEncoder();
 			DataSetSyncer	&	syncer()			{ return *_syncer; }
 	const	DataSetSyncer	&	syncer()	const	{ return *_syncer; }
 			int				getColumnIndex(	const	std::string &	name	) const;
@@ -144,7 +166,6 @@ public:
 			void			columnRefreshed(Column * column);
 			void			columnsSetAutoSortForColumns(std::map<std::string,bool> sortPerColumn);
 			void			columnsReverseValues(stringset columnIndexes);
-			void			invalidateAllComputedColumns();
 
 			bool			allColumnsPassFilter()					const;
 			
@@ -174,7 +195,6 @@ public:
 			size_t			getMaximumColumnWidthInCharacters(size_t columnIndex) const;
 			stringvec		getColumnNames();
 			colTypeMap		getColumnTypesMap();
-			void			setupEncoderPrefix();
 			
 
 			void			setDataFile(		const std::string & dataFilePath);
@@ -191,10 +211,17 @@ public:
 			void			setDataFile( const std::string & dataFilePath, long timestamp)	{ _dataFilePath	= dataFilePath;	_dataFileTimestamp = timestamp; dbUpdate(); }
 			void			setDatabaseJson(	const std::string & databaseJson)	{ Json::Reader().parse(databaseJson, _database); dbUpdate(); }
 			///What the csv preview chose for dataFilePath (see CsvPreviewModel), so that synchronising it reads it the same way again:
-			///its delimiter ('\0' detects it) and the BCP 47 name of the locale its numbers are written in ("" reads them like the interface does)
+			///its delimiter ('\0' detects it) and the BCP 47 name of the locale its numbers are written in ("" reads them like the
+			///interface does). Column types need no such memory: the importer detects them from the file itself, and a column keeps
+			///whatever type the user gave it.
 			char			csvDelimiter()		const								{ return _csvDelimiter; }
 	const	std::string	&	importLocale()		const								{ return _importLocale; }
-			void			setCsvChoices(		char delimiter, const std::string & importLocale)	{ _csvDelimiter	= delimiter; _importLocale = importLocale; dbUpdate(); }
+			void			setCsvChoices(		char delimiter, const std::string & importLocale)
+							{
+								_csvDelimiter		= delimiter;
+								_importLocale		= importLocale;
+								dbUpdate();
+							}
 
 			void			setColumnCount(	size_t colCount);
 			void			setRowCount(	size_t rowCount, bool alsoLoadData = true);
@@ -207,9 +234,9 @@ public:
 			Columns				computedColumns() const;
 
 			//Computed-dataset state (a whole DataSet generated from R code), mirroring the per-column state.
-			bool					isComputed()				const	{ return _codeType != computedColumnType::notComputed;									}
-			bool					isComputedRCode()			const	{ return _codeType == computedColumnType::rCode;								}
-			computedColumnType		codeType()					const	{ return _codeType;															}
+			bool					isComputed()				const	{ return _dataSetType != computedDataSetType::notComputed;								}
+			bool					isComputedRCode()			const	{ return _dataSetType == computedDataSetType::rCode;								}
+			computedDataSetType		dataSetType()				const	{ return _dataSetType;														}
 			bool					invalidated()				const	{ return _invalidated;														}
 			void					invalidate()						{ setInvalidated(true);														}
 			void					validate()							{ setInvalidated(false);													}
@@ -223,15 +250,34 @@ public:
 			DataSet				*	defaultInputDataSet()		const;
 			bool					setRCode(				const std::string	& rCode);
 			bool					setRCodeQ(				const QString		& rCode)	{ return setRCode(fq(rCode));						}
-			void					setCodeType(			computedColumnType codeType);
+			void					setDataSetType(			computedDataSetType dataSetType);
 			void					setInvalidated(			bool invalidated);
 			bool					setError(				const std::string	& error);
 			bool					setErrorQ(				const QString		& error)				{ return setError(fq(error));			}
 			bool					setDefaultInputFilterId(int defaultInputFilterId);
 			bool					tryAndRunComputedDataset();
-			bool					iShouldBeSentAgain();
+			///< `ignoreFilterId`: a filter being removed right now (Workspace::onFilterRemoved)
+			///  stops counting as a pending input for this one check.
+			bool					iShouldBeSentAgain(int ignoreFilterId = -1);
 			void					checkForDependentDatasetsToBeSent(bool refreshMe = false);
 			void					dbUpdateComputedDatasetStuff();
+
+			///< All filter ids this computed dataset reads: the persisted default input plus the
+			///< qualified references in its rCode (the live list - the code is the only place
+			///< those inputs are stored). Unresolvable references contribute nothing (the engine
+			///  fails the run loudly for those).
+			std::set<int>			allInputFilterIds()			const;
+			///< True when `other`'s data feeds this computed dataset: one of its filters appears
+			///  in allInputFilterIds().
+			bool					dependsOnDataSet(			DataSet * other)	const;
+
+			//The easy constructor's formula tree (JSON), mirroring Filter/Column::constructorJson.
+			//Persisted alongside rCode; setting it does not invalidate (the rCode set that
+			//accompanies an apply does).
+			std::string				constructorJson()			const	{ return _constructorJson;												}
+			QString					constructorJsonQ()			const	{ return tq(_constructorJson);											}
+			bool					setConstructorJson(		const std::string	& constructorJson);
+			bool					setConstructorJsonQ(	const QString		& constructorJson)	{ return setConstructorJson(fq(constructorJson));	}
 			
 			void			loadOldComputedColumnsJson(const Json::Value & json); ///< Should act the same as the old ComputedColumns::fromJson() to allow loading "older jaspfiles"
 			stringset		findUsedColumnNames(std::string searchThis);
@@ -285,7 +331,8 @@ signals:
 			void			shownColumnChanged();
 			void			emptyValuesChanged();
 			void			rCodeChanged();
-			void			codeTypeChanged();
+			void			dataSetTypeChanged();
+			void			constructorJsonChanged();
 			void			invalidatedChanged();
 			void			errorChanged();
 			void			defaultInputFilterChanged();
@@ -307,6 +354,10 @@ public:
 private:
 			void			upgradeEmptyValsFrom018To019(const Json::Value & emptyVals);
 			void			setEmptyValuesJsonOldStuff(	const Json::Value & emptyValues);
+			///< Announce a changed cell rectangle with exactly the roles a cell's display is built
+			///  from - no filter/lines roles, those would needlessly push the view into a full
+			///  rebuild. Used by every scoped edit announcement (setData, pasteSpreadsheet).
+			void			announceCellsChanged(const QModelIndex & topLeft, const QModelIndex & bottomRight);
 			void			columnsApply(intset		columnIndxs, std::function<bool (Column *)>			applyThis);
 			void			columnsApply(stringset	columnNames, std::function<bool (Column *)>			applyThis);
 			void			columnsApply(intset		columnIndxs, std::function<bool (Column *, int)>	applyThis);
@@ -348,6 +399,8 @@ private:
 	int						_dataSetId				= -1,
 							_rowCount				= -1,
 							_writeBatchedToDBDepth	= 0;
+	bool					_modelAnnouncementDeferred	= false,
+							_modelAnnouncementDirty		= false;
 	ColumnSet				_changedDuringBatch		= {};
 	long					_dataFileTimestamp		= 0;
 	std::string				_dataFilePath,
@@ -364,11 +417,12 @@ private:
 	static stringset		_defaultEmptyvalues;	// Default empty values if workspace do not have its own empty values (used for backward compatibility)
 	std::string				_description;
 	UndoStack			*	_undoStack				= nullptr;
-	computedColumnType		_codeType				= computedColumnType::notComputed;
+	computedDataSetType		_dataSetType			= computedDataSetType::notComputed;
 	bool					_invalidated			= false;
 	int						_defaultInputFilterId	= -1;
 	std::string				_rCode,
-							_error;
+							_error,
+							_constructorJson		= DEFAULT_FILTER_JSON;
 };
 
 typedef std::vector<DataSet*> DataSets;

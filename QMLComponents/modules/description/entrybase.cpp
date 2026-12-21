@@ -2,6 +2,7 @@
 #include "qutils.h"
 #include "../analysisentry.h"
 #include "preferencesmodelbase.h"
+#include "../dynamicmodule.h"
 
 #define DELAYED_ENUM_DECLARATION_CPP
 #include "entrybase.h"
@@ -59,7 +60,8 @@ QString EntryBase::toString() const
 
 bool EntryBase::shouldBeAdded() const
 {
-	return enabled() && (!debug() || PreferencesModelBase::preferences()->developerMode());
+	// A debug entry is shown only in developer mode, and only for the module loaded by developer mode
+	return enabled() && (!debug() || (PreferencesModelBase::preferences()->developerMode() && _description && _description->dynMod() && _description->dynMod()->isDevMod()));
 }
 
 void EntryBase::setMenu(QString menu)
@@ -169,8 +171,8 @@ AnalysisEntry * EntryBase::convertToAnalysisEntry(bool requiresDataDefault, bool
 	entry->_icon			= fq(icon());
 	entry->_title			= fq(title());
 	entry->_function		= fq(function());
-	entry->_requiresData	= _useDefaultRequiresData ? requiresDataDefault : requiresData();
-	entry->_preloadData		= _useDefaultPreloadData  ? preloadDataDefault  : preloadData();
+	entry->_requiresData	= _useDefaultRequiresData 		? requiresDataDefault 		: requiresData();
+	entry->_preloadData		= _useDefaultPreloadData			? preloadDataDefault		: preloadData();
 
 	entry->_isEnabled		= _enabled;
 	entry->_isAnalysis		= _entryType == EntryType::analysis;

@@ -86,6 +86,7 @@ TextInputBase
 	title:				text
 	mouseAreaZone:		(control.tooLongText && label !== "") ? beforeLabelRect : textField
 	
+
 	property alias	control:			control
 	property alias	text:				textField.label
 	property alias	displayValue:		control.text	///< In onEditingFinished this contains the "value" entered by the user
@@ -214,7 +215,7 @@ TextInputBase
 		}
 	}
 	
-	Image 
+	Image
 	{
 		id:						eyeInside
 		visible:				control.showEyeInside
@@ -225,14 +226,31 @@ TextInputBase
 		anchors.verticalCenter:	control.verticalCenter
 		width:					control.height - 4 * jaspTheme.uiScale
 		height:					width
-		
-		MouseArea 
+		activeFocusOnTab:		visible
+
+		function toggleEcho()
+		{
+			control.echoMode = (control.echoMode === TextInput.Password) ? TextInput.Normal : TextInput.Password
+		}
+
+		Keys.onReturnPressed:	(event)=>	eyeInside.toggleEcho()
+		Keys.onEnterPressed:	eyeInside.toggleEcho()
+		Keys.onSpacePressed:	eyeInside.toggleEcho()
+
+		MouseArea
 		{
 			anchors.fill:		parent
 			hoverEnabled:		true
 			cursorShape:		Qt.PointingHandCursor
-			onClicked:			control.echoMode = (control.echoMode === TextInput.Password) ? TextInput.Normal : TextInput.Password
+			onClicked:			eyeInside.toggleEcho()
 		}
+
+		Accessible.role:			Accessible.Button
+		Accessible.name:			control.echoMode === TextInput.Password ? qsTr("Show password") : qsTr("Hide password")
+		Accessible.description:		qsTr("Toggles whether the password is shown in plain text")
+		Accessible.checkable:		true
+		Accessible.checked:			control.echoMode !== TextInput.Password
+		Accessible.onPressAction:	eyeInside.toggleEcho()
 	}
 	
 
@@ -260,8 +278,9 @@ TextInputBase
 		QTC.ToolTip.text		: control.text
 		QTC.ToolTip.visible		: tooLongText && (hovered || control.activeFocus) && control.echoMode != TextInput.Password
 
-		//QTC.ToolTip.text		: control.text
-		//QTC.ToolTip.visible		: contentWidth > width - leftPadding - rightPadding && (hovered || control.activeFocus)
+		Accessible.role:			Accessible.EditableText
+		Accessible.name:			text
+		Accessible.description:		textField.info === undefined || textField.info == "" ? qsTr("A text field %1").arg(textField.title) : textField.info
 		
 		// The acceptableInput is checked even if the user is still typing in the TextField.
 		// In this case, the error should not appear immediately (only when the user is pressing the return key, or going out of focus),

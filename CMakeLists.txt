@@ -36,7 +36,7 @@ if(APPLE)
   endif()
 
   if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-    set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version the build will be able to run on" FORCE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum macOS version the build will be able to run on" FORCE)
     set(CONAN_ARCH "armv8")
   else()
     set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version the build will be able to run on" FORCE)
@@ -68,12 +68,9 @@ project(
 add_definitions(-DBUILDING_JASP)
 set(BUILDING_JASP     TRUE)
 set(PRO               FALSE       CACHE BOOL   "Are we building the pro-version?")
-set(PRO_COMPANY_NAME  "Freedom"  CACHE STRING "What company is this for?")
-
 
 if(PRO)
   add_definitions(-DPRO)
-  add_definitions(-DPRO_COMPANY_NAME="${PRO_COMPANY_NAME}")
 endif()
 
 set(CMAKE_MESSAGE_CONTEXT_SHOW ON)
@@ -131,6 +128,13 @@ include(Libraries)
 
 # Preparing irregular dependencies, e.g., ReadStat
 include(Dependencies)
+
+# mtw-ffi library for the MinitabOldImporter, built from the Libraries/MTW-FFI
+# submodule (see MTW_IMPORT_NOTES.md). Not needed for the syntax-interface-only
+# configure, which would otherwise require a Rust toolchain for nothing.
+if(NOT JASP_SYNTAX_INTERFACE_ONLY)
+	include(MtwFFI)
+endif()
 
 # Setting JASP's parameters, e.g., JASP_VERSION
 include(JASP)

@@ -22,16 +22,39 @@
 #include <QSortFilterProxyModel>
 #include "filter.h"
 
+class SortedData;
+
+///
+/// The masked row view of one Filter: shows only the rows the filter accepts (its mask), in
+/// the order the filter's SortedData defines (sorted, when the filter carries a sort). Chained
+/// on the filter's SortedData: DataSet -> SortedData -> FilteredData.
+///
+/// The row-filter is THE dedup point of the two mask consumers: DataSetTableModel inherits
+/// this class and flips showInactive to true (the desktop data view shows inactive rows
+/// greyed out), while this per-filter instance always obeys the mask (showInactive == false).
+///
+/// With a sort active the rows come out sorted - different from the old unsorted var-info
+/// order, but consistent with "a filter is a dataset view": what the data view shows is what
+/// every consumer of this filter's view sees.
 class FilteredData : public QSortFilterProxyModel
 {
 	Q_OBJECT
-	
+
 public:
-	explicit				FilteredData(Filter * parent);
+	explicit				FilteredData(QObject * parent, Filter * filter);
 	bool					filterAcceptsRow(	int source_row,		const QModelIndex & source_parent)	const override;
+
+			void			setShowInactive(	bool showInactive)			{ _showInactive = showInactive; }
+			bool			showInactive()		const						{ return _showInactive;			}
+
+protected:
+	///< Which filter's mask selects the rows here. The per-filter instance always serves its
+	/// own filter; DataSetTableModel overrides this to serve the filter it currently follows.
+	virtual	Filter	*		governingFilter()	const;
 
 private:
 	Filter				*	_filter			= nullptr;
+	bool					_showInactive	= false;
 };
 
 #endif // FILTEREDDATA_H

@@ -64,22 +64,40 @@ import JASP.Controls
 */
 CheckBoxBase
 {
-	implicitWidth:				control.indicator.height + (4 * preferencesModel.uiScale)
-	implicitHeight:				control.indicator.width + controlLabel.implicitWidth + control.spacing + (6 * preferencesModel.uiScale)
+	id:							switchRoot
+
+	implicitWidth:				control.indicator.width + controlLabel.implicitWidth + control.spacing + (6 * preferencesModel.uiScale)
+	implicitHeight:				control.indicator.height + (4 * preferencesModel.uiScale)
 	innerControl:				control
 	title:						label
-	
+
 	property alias control:		control
 	property alias label:		control.text
 	property alias checked:		control.checked
     signal clicked();
-    
+
+	function click()	{ control.toggle(); }
+	function toggle()	{ control.toggle(); }
+
+	Accessible.role:			Accessible.CheckBox
+	Accessible.name:			control.text
+	Accessible.description:		info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("A switch %1").arg(title) : info
+	Accessible.checked:			checked
+	Accessible.onPressAction:	click()
+	Accessible.onToggleAction:	toggle()
+
 	Component.onCompleted: control.clicked.connect(clicked);
-    
+
 	Switch
 	{
 		id:				control
 		anchors.fill:	parent
+		focus:			true
+		// When the checked is changed by a binding, run the clicked slot without emiting the clicked signal
+		// The clicked signal should be emitted only when the user really clicks on the Switch.
+		onCheckedChanged:		switchRoot.clickedSlot()
+		Keys.onReturnPressed:	(event)=>	checked = !checked
+		Keys.onEnterPressed:	checked = !checked
 
 		indicator:	Rectangle
 		{
@@ -87,7 +105,7 @@ CheckBoxBase
 			width:			jaspTheme.switchHeight * 2.2
 			height:			jaspTheme.switchHeight
 			radius:			jaspTheme.switchHeight / 2
-			color:			jaspTheme.light
+			color:			control.enabled ? (control.checked ? jaspTheme.buttonBackgroundColor : jaspTheme.controlBackgroundColor) : jaspTheme.controlDisabledBackgroundColor
 			border.color:	jaspTheme.borderColor
 			anchors
 			{
@@ -96,17 +114,19 @@ CheckBoxBase
 				top:		control.top
 				topMargin:	2 * preferencesModel.uiScale
 			}
-    
+
 			Rectangle
 			{
 				id:				rectangle
 				width:			jaspTheme.switchHeight
 				height:			jaspTheme.switchHeight
 				radius:			jaspTheme.switchHeight / 2
-				color:			jaspTheme.light
+				color:			control.enabled ? jaspTheme.white : jaspTheme.controlDisabledBackgroundColor
 				border.color:	jaspTheme.borderColor
-            }
-        }
+				anchors.verticalCenter:		parent.verticalCenter
+				x:				control.visualPosition * (switchHandle.width - rectangle.width)
+			}
+		}
         
 		contentItem: Label
 		{

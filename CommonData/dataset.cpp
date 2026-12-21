@@ -23,6 +23,7 @@
 #include "workspace.h"
 #include "dataenums.h"
 #include "columnencoder.h"
+#include "columnutils.h"
 #include "jsonutilities.h"
 #include "databaseinterface.h"
 #include "undostack.h"
@@ -35,7 +36,7 @@ DataSet::DataSet(Workspace * workspace, int id)
 {
 	Log::log() << "DataSet::DataSet(id=" << id << ")" << std::endl;
 
-	_encoder = new ColumnEncoder();
+	_encoder = ColumnEncoder::createCanonical();	// the DataSet owns the mint, the namespaces (views) belong to the filters
 	_syncer  = new DataSetSyncer(this);
 	_emptyValues	= new EmptyValues(nullptr);
 	connect(_emptyValues,	&EmptyValues::emptyValuesChanged,	this,		&DataSet::emptyValuesChanged			);
@@ -110,6 +111,13 @@ DataSet::~DataSet()
 		
 	_emptyValues	= nullptr;
 	_defaultFilter	= nullptr;
+
+	//Detach the shown column *before* the (QObject-child) columns are destroyed below: otherwise the
+	//first destroyed column that is the shown one calls setShownColumn(nullptr) -> setShownDataSet,
+	//which dereferences this dataset's already-deleted encoder while the workspace is destructing
+	//(SEGV at teardown, hit when several datasets lived in one workspace).
+	_shownColumn	= nullptr;
+	_shownFilter	= nullptr;
 }
 
 void DataSet::deleteShownFilter()
@@ -130,6 +138,25 @@ void DataSet::addFilter()
 	while(filterExists(filterName));
 	
 	showFilter(createFilter(filterName));
+}
+
+Filter *DataSet::loadStoredFilter(const std::string & name)
+{
+	if(name.empty() || name == DEFAULT_FILTER_NAME)
+		return nullptr;	//the default filter is always live; a second default object would be a bug
+
+	if(Filter * existing = filter(name))
+		return existing;
+
+	try
+	{
+		return createFilter(name, false);	//dbLoad by name keeps the row id; registers itself into _filters
+	}
+	catch(...)
+	{
+		Log::log() << "DataSet::loadStoredFilter: could not materialise stored filter '" << name << "'" << std::endl;
+		return nullptr;
+	}
 }
 
 void DataSet::showFilter(Filter * f)
@@ -216,6 +243,14 @@ void DataSet::removeFilter(Filter *f)
 
 	const int removedId = f->id();
 
+	//Before anything is torn down: the consumers of this filter (chained filters, computed
+	//columns, computed datasets) are gated on it, and only while it is still in the workspace
+	//can the reference scan see who they are. Workspace::onFilterRemoved dispatches whatever
+	//the gate held back on it - a dangling reference then fails loudly at run time instead of
+	//stalling the consumer invalidated forever.
+	if(_workspace)
+		_workspace->onFilterRemoved(f, true);	//the input-clearing loop below runs right after
+
 	f->dbDelete();
 
 	//Computed datasets that used this filter as their input would otherwise keep a dangling
@@ -285,11 +320,14 @@ void DataSet::dbDelete()
 	_dataSetId = -1;
 }
 
-void DataSet::beginBatchedToDB()
+void DataSet::beginBatchedToDB(bool deferModelAnnouncements)
 {
 	if(_writeBatchedToDBDepth == 0)
 		_changedDuringBatch = {};
-	
+
+	if(deferModelAnnouncements)
+		_modelAnnouncementDeferred = true;
+
 	_writeBatchedToDBDepth++;
 }
 
@@ -312,9 +350,27 @@ void DataSet::endBatchedToDB(std::function<void(float)> progressCallback, Column
 
 		//Column names/types have (just) been (re)loaded into this DataSet, so keep our own encoder in
 		//sync; when this dataset is the shown/current one it is what the encoder indirection points at.
-		_encoder->setCurrentNames(getColumnNames());
+		// (zoo run 2, codeF): the mint must keep the TYPED triple-per-column shape - a
+		//names-only re-mint here (the shape a fresh import/sync ends with, and startFileSyncing's
+		//immediate doSync() guarantees one after every load) downgrades every view's block to one
+		//slot per column, so a bind-time encodeRScript (rlang/JAGS textareas) mints indexes the
+		//engine's typed mint decodes as a different column entirely.
+		_encoder->setCurrentNames(getColumnTypesMap());
 
 		incRevision(); //Should trigger reload at engine end
+	}
+
+	//The deferred model announcements of an import/sync batch fire here, once: the whole
+	//burst (setColumnCount/setRowCount/createColumn-per-column) collapses into a single
+	//modelReset instead of one or two per column.
+	if(_writeBatchedToDBDepth == 0 && _modelAnnouncementDeferred)
+	{
+		_modelAnnouncementDeferred	= false;
+		const bool dirty			= _modelAnnouncementDirty;
+		_modelAnnouncementDirty		= false;
+
+		if(dirty)
+			refresh();
 	}
 }
 
@@ -441,7 +497,7 @@ void DataSet::insertColumns(size_t index, size_t count,	bool alterDataSetTable)
 
 	assert(_dataSetId > 0);
 
-	beginInsertColumns(QModelIndex(), index, index + count);
+	beginInsertColumns(QModelIndex(), index, index + count - 1);	//Qt: last = first + count - 1
 	
 	intvec colIds = db().columnsInsert(_dataSetId, count, index, "", columnType::unknown, alterDataSetTable);
 	
@@ -544,13 +600,10 @@ std::map<std::string,columnType> DataSet::getColumnTypesMap()
 	return theMap;
 }
 
-void DataSet::setupEncoderPrefix()
+ColumnEncoder * DataSet::shownEncoder()
 {
-	//Make the encoder prefix globally unique (carries the dataset id) so ALL datasets loaded into the
-	//engine can coexist without encoded-name collisions. Must run after the id has been finalized
-	//(dbCreate/dbLoad), which is why it is called at the end of those, not in the constructor.
-	_encoder->_encodePrefix = "JASPColumn_" + std::to_string(_dataSetId) + "_";
-	_encoder->setCurrentNames(getColumnTypesMap()); //regenerate all encoded names with the new prefix
+	Filter * f = shownFilter();
+	return f ? f->columnEncoder() : nullptr;
 }
 
 void DataSet::setDataFileAndTimeStamp(const std::string &dataFilePath, long timestamp)
@@ -678,7 +731,10 @@ void DataSet::dbCreate()
 
 	_rowCount		= 0;
 
-	setupEncoderPrefix();
+	//Mint the (still empty) column names through the canonical; the default filter's view - whose
+	//block is rewritten as a consequence - got its final id from dbCreate above, so the funnel is
+	//live from here on.
+	_encoder->setCurrentNames(getColumnTypesMap());
 }
 
 void DataSet::dbUpdate()
@@ -709,9 +765,12 @@ void DataSet::dbLoad(int id, std::function<void(float)> progressCallback, Versio
 
 	db().dataSetLoad(_dataSetId, _title, _dataFilePath, _dataFileTimestamp, _description, databaseJson, emptyVals, _revision, _dataFileSynch, _csvDelimiter, _importLocale);
 
-	db().dataSetGetComputedInfo(_dataSetId, _invalidated, _codeType, _rCode, _error, _defaultInputFilterId);
+	db().dataSetGetComputedInfo(_dataSetId, _invalidated, _dataSetType, _rCode, _error, _defaultInputFilterId, _constructorJson);
 
-	Json::Reader().parse(databaseJson,	_database);
+	//databaseJson was written by JASP itself, but if it ever fails to parse we must not
+	//silently store null: the dataset would lose its database connection info.
+	if(!Json::Reader().parse(databaseJson, _database))
+		Log::log() << "DataSet " << _dataSetId << ": databaseJson from the store could not be parsed; the dataset keeps no database connection info." << std::endl;
 
 	progressCallback(0.1);
 
@@ -791,9 +850,33 @@ void DataSet::dbLoad(int id, std::function<void(float)> progressCallback, Versio
 			f->dbUpdate(true);
 	}
 
-	setupEncoderPrefix();
+	//Remint the canonical with the loaded columns: every live filter view's block
+	//in the global decode table is rewritten as an automatic consequence, and the views attached
+	//just below (loadStoredFilter -> Filter::dbLoad) mint their blocks from this state.
+	_encoder->setCurrentNames(getColumnTypesMap());
+
+	//Eagerly materialise every stored filter (the upgrade branch above already did). Multi-dataset
+	//aware selections list LIVE filters only (Workspace::_filterDropDownList, RPC dataset_info),
+	//so a named filter that exists only as a db row is unselectable after a reopen - and a saved
+	//selection option naming it gets coerced away by ComboBoxBase::bindTo before it ever reaches
+	//the host. loadStoredFilter attaches to the existing row
+	//so the db row id - the invariant saved provenance refers to - is preserved, is a no-op for
+	//filters that are already live (default included), and runs after the canonical remint above
+	//so the freshly attached views mint their blocks from the loaded names.
+	for(const int filterRowId : db().dataSetGetFilters(_dataSetId))
+		loadStoredFilter(db().filterGetName(filterRowId));
 }
 
+
+void DataSet::announceCellsChanged(const QModelIndex & topLeft, const QModelIndex & bottomRight)
+{
+	emit dataChanged(topLeft, bottomRight,
+					{	Qt::DisplayRole,
+						int(dataPkgRoles::value),
+						int(dataPkgRoles::label),
+						int(dataPkgRoles::shadowDisplay),
+						int(dataPkgRoles::noSepaDisplay) });
+}
 
 void DataSet::upgradeEmptyValsFrom018To019(const Json::Value & emptyVals)
 {
@@ -868,7 +951,10 @@ void DataSet::setColumnCount(size_t colCount)
 		insertColumns(curCount, colCount-curCount, !alterTableAfterwards);
 
 	else if(colCount < curCount)
-		for(size_t i=curCount-1; i>=colCount; i--)
+		//size_t loop guard: with colCount == 0 the old `i >= colCount` wrapped at i==0
+		//(SIZE_MAX) and removed a wild column - a deterministic crash on an R-delivered
+		//empty data.frame reusing a populated dataset.
+		for(size_t i = curCount; i-- > colCount;)
 			removeColumn(i);
 	
 
@@ -934,18 +1020,24 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 	if(_revision < db().dataSetGetRevision(_dataSetId))
 	{
 		dbLoad(-1, progressCallback);
-		
+
+		//A nameless column is a transient state (columns are inserted before they are named, by
+		//the importer and by manual column insertion): reporting one as changed or removed makes
+		//Filter::datasetChanged rewrite filter code around an empty name.
+		prevCols.erase("");
 		newColumns		= prevCols.size() < _columns.size();
 		rowCountChanged = rowCountPrev != rowCount();
-		
-		
+
+
 		colsChanged.clear();
 		for(Column * col : _columns)
 		{
-			colsChanged.push_back(col->name());
 			prevCols.erase(col->name());
+
+			if(!col->name().empty())
+				colsChanged.push_back(col->name());
 		}
-		
+
 		colsRemoved = stringvec(prevCols.begin(), prevCols.end());
 		
 		emit datasetChanged(_dataSetId, tq(colsChanged), tq(colsRemoved), {}, rowCountChanged, newColumns);
@@ -986,7 +1078,9 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 			if(col->checkForUpdates())
 			{
 				somethingChanged = true;
-				colsChanged.push_back(col->name());
+
+				if(!col->name().empty()) //a nameless column is transient (inserted before it is named), never a change to report
+					colsChanged.push_back(col->name());
 			}
 		
 		colsRemoved		. clear();
@@ -1013,6 +1107,12 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 
 				newShownFilter = keepUs.empty() ? _defaultFilter : keepUs[std::min(indexWas, keepUs.size() - 1)];
 			}
+
+			//Before the pruned filters leave the workspace: unstick their consumers (their
+			//dispatch gate held back on them), exactly like removeFilter does.
+			if(_workspace)
+				for(Filter * f : destroyUs)
+					_workspace->onFilterRemoved(f);
 
 			_filters = keepUs;
 
@@ -1066,15 +1166,62 @@ DataSet * DataSet::defaultInputDataSet() const
 	return input ? input->data() : nullptr;
 }
 
-bool DataSet::iShouldBeSentAgain()
+std::set<int> DataSet::allInputFilterIds() const
+{
+	std::set<int> ids;
+
+	if(_defaultInputFilterId >= 0)
+		ids.insert(_defaultInputFilterId);
+
+	//The live list: every qualified reference in this dataset's code is an input too. The same
+	//scan the engine-request builders do (Workspace::referencedFilterIdsInCode), so the loop
+	//walkers and the engine can never disagree about what this dataset reads.
+	if(_workspace)
+		for(const int filterId : _workspace->referencedFilterIdsInCode(_rCode, _defaultInputFilterId))
+			ids.insert(filterId);
+
+	return ids;
+}
+
+bool DataSet::dependsOnDataSet(DataSet * other) const
+{
+	if(!other || !_workspace)
+		return false;
+
+	for(const int filterId : allInputFilterIds())
+	{
+		Filter * filter = _workspace->filterById(filterId);
+		if(filter && filter->data() == other)
+			return true;
+	}
+
+	return false;
+}
+
+bool DataSet::iShouldBeSentAgain(int ignoreFilterId)
 {
 	if(!invalidated())
 		return false;
 
-	DataSet * input = defaultInputDataSet();
+	//Wait for any input dataset (the persisted input selection or a code-referenced one) that is
+	//itself a computed dataset still waiting for its own (re)compute. In a cycle every
+	//participant waits for every other: the loop message from refreshComputedDataSetLoopWarnings
+	//tells the user to break the circle.
+	for(DataSet * input : _workspace->computedDataSetInputDataSets(this))
+		if(input->isComputed() && input->invalidated())
+			return false;
 
-	if(input && input->isComputed() && input->invalidated())
-		return false;
+	//Same gate for the filters this dataset reads (its input filter, or a filter referenced
+	//through qualified chains in its code): a compute against a pending mask would bake the
+	//stale mask into the dataset. The filter's reply re-dispatches the gated dataset
+	//(Workspace::propagateFilterValidation), exactly like a pending input dataset does.
+	//`ignoreFilterId` is a filter being removed right now: it stops counting as pending.
+	if(_workspace)
+		for(const int filterId : allInputFilterIds())
+			if(filterId != ignoreFilterId)
+				if(Filter * input = _workspace->filterByIdLive(filterId))
+					if(input->invalidated())
+						return false;
 
 	return true;
 }
@@ -1083,7 +1230,7 @@ void DataSet::dbUpdateComputedDatasetStuff()
 {
 	std::string oldError = _error;
 
-	db().dataSetSetComputedInfo(_dataSetId, _invalidated, _codeType, _rCode, _error, _defaultInputFilterId);
+	db().dataSetSetComputedInfo(_dataSetId, _invalidated, _dataSetType, _rCode, _error, _defaultInputFilterId, _constructorJson);
 	incRevision();
 
 	if(oldError != _error)
@@ -1104,15 +1251,30 @@ bool DataSet::setRCode(const std::string & rCode)
 	return true;
 }
 
-void DataSet::setCodeType(computedColumnType codeType)
+void DataSet::setDataSetType(computedDataSetType dataSetType)
 {
-	if(codeType == _codeType)
+	if(dataSetType == _dataSetType)
 		return;
 
-	_codeType = codeType;
+	_dataSetType = dataSetType;
 
 	dbUpdateComputedDatasetStuff();
-	emit codeTypeChanged();
+	emit dataSetTypeChanged();
+}
+
+bool DataSet::setConstructorJson(const std::string & constructorJson)
+{
+	if(_constructorJson == constructorJson)
+		return false;
+
+	_constructorJson = constructorJson;
+
+	//Persist (alongside the rest of the computed-dataset state) but do NOT invalidate:
+	//the rCode set that accompanies a constructor apply triggers the run.
+	dbUpdateComputedDatasetStuff();
+	emit constructorJsonChanged();
+
+	return true;
 }
 
 void DataSet::setInvalidated(bool invalidated)
@@ -1121,7 +1283,7 @@ void DataSet::setInvalidated(bool invalidated)
 		return;
 
 	_invalidated = invalidated;
-	db().dataSetSetComputedInfo(_dataSetId, _invalidated, _codeType, _rCode, _error, _defaultInputFilterId);
+	db().dataSetSetComputedInfo(_dataSetId, _invalidated, _dataSetType, _rCode, _error, _defaultInputFilterId, _constructorJson);
 	incRevision();
 	emit invalidatedChanged();
 }
@@ -1147,25 +1309,15 @@ bool DataSet::setDefaultInputFilterId(int defaultInputFilterId)
 	if(defaultInputFilterId == _defaultInputFilterId)
 		return true;
 
-	//Refuse to introduce a cycle (A <- B <- A) between computed datasets: a computed dataset must
-	//not depend on an input filter that (transitively) depends on it, or the recompute cascade would livelock.
-	if(_workspace && defaultInputFilterId >= 0)
-	{
-		Filter * inputFilter = _workspace->filterById(defaultInputFilterId);
-		DataSet * target = inputFilter ? inputFilter->data() : nullptr;
-		if (target && _workspace->wouldCreateComputedDataSetLoop(this, target))
-		{
-			setError("The filter chosen as input for this computed dataset would create a loop between the computed datasets.");
-			dbUpdateComputedDatasetStuff();
-			return false;
-		}
-	}
+	//No loop refusal here anymore: loops among computed datasets are a warning (same philosophy
+	//as computed columns), detected by refreshComputedDataSetLoopWarnings and surfaced in the
+	//DataSetWindow. The user picks their inputs; the sweep tells them when it cannot settle.
 
 	_defaultInputFilterId = defaultInputFilterId;
 	invalidate();
 
-	//Clear any previously surfaced input-loop error: picking a valid input must not leave the earlier
-	//"would create a loop" error persisting.
+	//Clear any previously surfaced loop error: picking a (new) input must not leave an earlier
+	//loop message persisting - the sweep re-detects when the new graph still has a cycle.
 	dbUpdateComputedDatasetStuff();
 	if(!_error.empty())
 		setError("");
@@ -1193,29 +1345,25 @@ bool DataSet::tryAndRunComputedDataset()
 
 void DataSet::checkForDependentDatasetsToBeSent(bool refreshMe)
 {
-	//Invalidate this (if refreshMe) and every computed dataset that reads from this one.
+	//Invalidate this (if refreshMe) and every computed dataset that reads from this one - via its
+	//persisted input selection or via qualified references in its code.
 	for(DataSet * ds : _workspace->dataSets())
-		if(ds->isComputed() && ((ds == this && refreshMe) || ds->defaultInputDataSet() == this))
+		if(ds->isComputed() && ((ds == this && refreshMe) || ds->dependsOnDataSet(this)))
 			ds->invalidate();
 
-	//Anti-livelock guard: if the computed-dataset dependency graph somehow contains a cycle (e.g.
-	//restored from an old file), do not keep requesting computations; mark the participants with an
-	//error instead so the user breaks the circle.
-	std::string loopError;
-	if (_workspace->computedDataSetsHaveLoop(loopError))
-	{
-		for (DataSet * ds : _workspace->dataSets())
-			if (ds->isComputed() && ds->invalidated())
-				ds->setError(loopError);
-		return;
-	}
+	//Loop guard: when the computed-dataset graph contains a cycle the participants cannot make
+	//progress (each waits for the others, see iShouldBeSentAgain). Mark them with the loop
+	//message (visible in the DataSetWindow) but DO let the dispatch below run: loops are a
+	//warning, never a refusal (same philosophy as computed columns), and an unrelated cycle must
+	//not block unrelated datasets from computing.
+	_workspace->refreshComputedDataSetLoopWarnings();
 
 	//Re-dispatch only the datasets that were invalidated above (plus dependents). Crucially, this must
 	//NOT re-dispatch `this` when refreshMe is false: handleDataSetChanged() (which runs on any data
 	//reload, including the reload right after a successful compute) calls this with refreshMe=false and
 	//`this` still invalidated at that moment; re-dispatching it there would recompute it forever.
 	for(DataSet * ds : _workspace->dataSets())
-		if(ds->isComputed() && ((ds == this && refreshMe) || ds->defaultInputDataSet() == this))
+		if(ds->isComputed() && ((ds == this && refreshMe) || ds->dependsOnDataSet(this)))
 			if(ds->iShouldBeSentAgain())
 				ds->tryAndRunComputedDataset();
 }
@@ -1303,9 +1451,18 @@ void DataSet::setDescription(const std::string &desc)
 		emit descriptionChanged();
 }
 
-void DataSet::refresh(bool doColumnsToo)	
-{ 
-	beginResetModel(); 
+void DataSet::refresh(bool doColumnsToo)
+{
+	//Inside a batch that deferred model announcements (an import/sync): skip the reset AND
+	//the change-emissions below - the batch end emits one reset covering the whole burst,
+	//and per-column description/dataFile announcements mid-import are noise anyway.
+	if(_modelAnnouncementDeferred)
+	{
+		_modelAnnouncementDirty = true;
+		return;
+	}
+
+	beginResetModel();
 	
 	
 	if(doColumnsToo)
@@ -1351,14 +1508,31 @@ const DatabaseInterface &DataSet::db() const
 stringset DataSet::findUsedColumnNames(std::string searchThis)
 {
 	stringset columnsFound, columnsWithTypeFound;
-	encoder().encodeRScript(searchThis, &columnsWithTypeFound);
-	
+
+	//Text scanning encodes through the shown filter's VIEW (the canonical itself never mints
+	//full strings); which view it is cannot matter for the result set because the
+	//encode->decode roundtrip below drops the namespace again.
+	ColumnEncoder * view = shownEncoder();
+
+	if(!view)
+		return columnsFound;
+
+	view->encodeRScript(searchThis, &columnsWithTypeFound);
+
 	//The found columns now also include the type, but we dont really care about that right now.
 	//Instead we'll make use of the encode->decode not being symmetrical (for the results to be less ugly) and dropping the type
-	
+
 	for(const std::string & colPlusType : columnsWithTypeFound)
-		columnsFound.insert(encoder().decode(encoder().encode(colPlusType)));
-	
+	{
+		const std::string colName = ColumnEncoder::decode(view->encode(colPlusType));
+
+		//An empty name is a transient mint entry (columns are inserted before they are named),
+		//never a column reference; letting it into the used-columns set makes a later reload
+		//report "" as removed, which rewrites filter code around an empty name.
+		if(!colName.empty())
+			columnsFound.insert(colName);
+	}
+
 	return columnsFound;
 }
 
@@ -1422,6 +1596,7 @@ QVariant DataSet::data(const QModelIndex &index, int role) const
 	case int(dataPkgRoles::title):							return tq(column->title());
 	case int(dataPkgRoles::filter):							return getRowFilter(index.row());
 	case int(dataPkgRoles::columnType):						return int(column->type());
+	case int(dataPkgRoles::columnCurrencySymbol):			return tq(column->type() == columnType::currency ? ColumnUtils::currencySymbolForCode(column->currencyCode()) : "");
 	case int(dataPkgRoles::description):					return tq(column->description());
 	case int(dataPkgRoles::inEasyFilter):					return getColumnInDragNDropShownFilter(column);
 	case int(dataPkgRoles::shadowDisplay):					return tq(column->getShadow(index.row()));
@@ -1462,6 +1637,14 @@ bool DataSet::setData(const QModelIndex &index, const QVariant &value, int role)
 							isVals	= role == int(dataPkgRoles::valuesStrList);
 		QVariantList		listVar	= isPair || isVals ? value.toList()	: QVariantList{ value };
 		bool				aChange = false;
+
+		//Snapshot what a *structural* edit would change, so the edit can be classified once it is in:
+		//setStringValue can flip an empty column's type on its first value. A label being added (a new
+		//distinct value in a labeled column) or orphan-removed below is NOT structural: no grid cell
+		//other than the edited one changes display, the labels editor never lived off the DataSet reset
+		//(it reads the column through ColumnModel, which does not reset on value edits either way), and
+		//the variables-list previews refresh on the dataChanged/datasetChanged that go out for either path.
+		const columnType	typeBefore		= column->type();
 		
 		if(!isVals)
 		{
@@ -1489,15 +1672,38 @@ bool DataSet::setData(const QModelIndex &index, const QVariant &value, int role)
 			column->nonFilteredCountersReset();
 			column->labelsHandleAutoSort();
 
-			refresh();
-			handleColumnChanged(column);
-			handleLabelsReordered(column);
-			
-			//Probably the labelfilter thing and the constructor thing should
-			if(column->hasLabelFilter())
+			//A *structural* edit (type flip, or a column with an active label filter - the row mask may
+			//change) keeps the full reset. Every other edit is announced as a scoped dataChanged instead:
+			//the view updates the one cell in place (DataSetViewBase::modelDataChanged) and the selection
+			//survives, like a spreadsheet's. This choice is invisible to the engine: it reads data through
+			//the database revisions whenever a run happens, and the encoder is (re)asserted in
+			//handleDataSetChanged - both run for either path, because they ride what DataSet and Column do,
+			//not what the qt model signals do.
+			if(column->type() != typeBefore || column->hasLabelFilter())
 			{
-				emit labelFilterChanged();
-				runFilters(tq(column->name()));
+				refresh();
+				handleColumnChanged(column);
+				handleLabelsReordered(column);
+				
+				//Probably the labelfilter thing and the constructor thing should
+				if(column->hasLabelFilter())
+				{
+					emit labelFilterChanged();
+					runFilters(tq(column->name()));
+				}
+			}
+			else
+			{
+				//Only this range of cells changed: announce exactly that (through
+				//announceCellsChanged, the shared display-role bundle). The row mask did not
+				//change, so no filter/lines roles go out (those would needlessly push the view
+				//into a full rebuild).
+				const int	lastRow = std::min(int(index.row()) + int(listVar.size()) - 1, rowCount() - 1);
+
+				announceCellsChanged(index, index.sibling(lastRow, index.column()));
+
+				handleColumnChanged(column);
+				handleLabelsReordered(column);
 			}
 		}
 		
@@ -1520,7 +1726,7 @@ bool DataSet::setData(const QModelIndex &index, const QVariant &value, int role)
 			break;
 
 		case int(dataPkgRoles::columnType):
-			if(value.toInt() >= int(columnType::unknown) && value.toInt() <= int(columnType::scale))
+			if(columnTypeValid(value.toInt()))
 			{
 				columnType converted = static_cast<columnType>(value.toInt());
 				if(converted != column->type())
@@ -1561,7 +1767,9 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 			return QVariant(section + 1);
 			
 		case int(dataPkgRoles::filter):
-			return !(section >= 0 && shownFilter()->filtered().size() > 0) || shownFilter()->filtered()[section];
+			//The mask can lag the row count (rows added before the filter reply lands): a
+			//section beyond the stored mask counts as accepted, like everywhere else.
+			return section < 0 || section >= int(shownFilter()->filtered().size()) || shownFilter()->filtered()[section];
 		}
 	else
 	{
@@ -1583,6 +1791,7 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 		}
 		case int(dataPkgRoles::maxColumnHeaderString):			return headerData(section, orientation, Qt::DisplayRole).toString() + "XXX";
 		case int(dataPkgRoles::maxRowHeaderString):				return QString::number(rowCount())		+ "XXX";
+		case int(dataPkgRoles::columnWidthOverride):			return		!col || col->displayWidth() <= 0	? QVariant()	: col->displayWidth();
 		case Qt::TextAlignmentRole:								return QVariant(Qt::AlignCenter);
 		case int(dataPkgRoles::filter):							return		!col ? false							: col->hasLabelFilter() || getColumnInDragNDropShownFilter(col);
 		case Qt::DisplayRole:									[[fallthrough]];
@@ -1592,29 +1801,38 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 		case int(dataPkgRoles::computedColumnError):			return tq(	!col ? "?"								: col->error());
 		case int(dataPkgRoles::computedColumnIsInvalidated):	return		!col ? false							: col->invalidated();
 		case int(dataPkgRoles::columnType):						return int(	!col ? columnType::unknown				: col->type());
+		//The data-editor header shows the actual symbol as the glyph of a currency column. The role
+		//must stay served as "" for every other column: the header QML's `!== ""` check also turns
+		//the glyph on for an undefined QVariant, which would render an empty symbol text.
+		case int(dataPkgRoles::columnCurrencySymbol):			return tq(	!col ? ""								: col->type() == columnType::currency ? ColumnUtils::currencySymbolForCode(col->currencyCode()) : "");
 		case int(dataPkgRoles::computedColumnType):				return int(	!col ? computedColumnType::notComputed	: col->codeType());
 		case int(dataPkgRoles::description):					return tq(	!col ? "?"								: col->description());
 		case int(dataPkgRoles::title):							return tq(	!col ? "?"								: col->title());
 		case int(dataPkgRoles::previewScale):
 		case int(dataPkgRoles::previewOrdinal):					
 		case int(dataPkgRoles::previewNominal):					
+		case int(dataPkgRoles::previewCurrency):
+		case int(dataPkgRoles::previewDate):
+		case int(dataPkgRoles::previewDatetime):
 		{
 			columnType colTypeWanted = 
-					role == int(dataPkgRoles::previewNominal) 
-					? columnType::nominal 
-					: role == int(dataPkgRoles::previewOrdinal)
-					? columnType::ordinal
+					role == int(dataPkgRoles::previewNominal)	? columnType::nominal
+					: role == int(dataPkgRoles::previewOrdinal)	? columnType::ordinal
+					: role == int(dataPkgRoles::previewCurrency)? columnType::currency
+					: role == int(dataPkgRoles::previewDate)	? columnType::date
+					: role == int(dataPkgRoles::previewDatetime)? columnType::datetime
 					: columnType::scale;
 			
 			stringvec preview = !col ? stringvec() : col->previewTransform(colTypeWanted);
 			
-			if(preview.size() != 4)
+			if(preview.size() != 5)
 				return QVariant();
 			
 			QString	levelsTotal		= tq(preview[0]),
 					levelsNums		= tq(preview[1]),
 					vals			= tq(preview[2]),
-					empties			= tq(preview[3]);
+					empties			= tq(preview[3]),
+					parseFailures	= tq(preview[4]);
 			
 			if(colTypeWanted == columnType::scale)
 				return	tr("There are %1 total levels, of which %2 have a numeric value.\nAs a '%3' it looks like: %4\n%5")
@@ -1627,11 +1845,20 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 							? "" 
 							: tr("Implicit missing values: %1").arg(empties)
 						);
-			else
+			else if(colTypeWanted == columnType::ordinal || colTypeWanted == columnType::nominal)
 				return tr("There are %1 total levels.\nAs a '%2' it looks like: %3")
 					.arg(levelsTotal)
 					.arg(QColumnUtils::getTypeFriendly(colTypeWanted))
 					.arg(vals);
+			else
+				//currency/date/datetime: the same shape as scale, but the tail reports what the
+				//conversion to the wanted type would do (parse failures) or nothing (reinterprets).
+				return	tr("There are %1 total levels, of which %2 have a numeric value.\nAs a '%3' it looks like: %4\n%5")
+						.arg(levelsTotal)
+						.arg(levelsNums)
+						.arg(QColumnUtils::getTypeFriendly(colTypeWanted))
+						.arg(vals)
+						.arg(parseFailures);
 		}
 		}
 	}
@@ -1682,9 +1909,11 @@ bool DataSet::insertRows(int row, int count, const QModelIndex &)
 
 bool DataSet::removeRows(int row, int count, const QModelIndex &)
 {
-	if(row == -1)
+	//Out-of-range arguments would erase past the column vectors and announce a removal
+	//range outside the model: clamp here, like RemoveColumnsCommand::redo does.
+	if(row < 0 || count <= 0 || size_t(row + count) > rowCount())
 		return false;
-	
+
 	emit manualEditMade();
 	
 	beginRemoveRows(QModelIndex(), row, row + count - 1);
@@ -1761,14 +1990,16 @@ bool DataSet::insertColumns(int column, int count, const QModelIndex &)
 
 	emit datasetChanged(_dataSetId, tq(changed), tq(missingColumns), tq(changeNameColumns), false, true);
 
-	_encoder->setCurrentNames(getColumnNames());
+	// typed re-mint - the new columns carry a type (scale default above), and a
+	//names-only mint here would downgrade every existing column's triple to a single slot.
+	_encoder->setCurrentNames(getColumnTypesMap());
 
 	return true;
 }
 
 bool DataSet::removeColumns(int column, int count, const QModelIndex &)
 {
-	if(column == -1)
+	if(column < 0 || count <= 0 || size_t(column + count) > columnCount())
 		return false;
 
 	emit manualEditMade();
@@ -1789,7 +2020,9 @@ bool DataSet::removeColumns(int column, int count, const QModelIndex &)
 
 	emit datasetChanged(_dataSetId, tq(changed), tq(missingColumns), tq(changeNameColumns), false, false);
 
-	_encoder->setCurrentNames(getColumnNames());
+	// the SURVIVING columns keep their types - a names-only re-mint here would
+	//downgrade their triples to single slots (same zoo-driven bug class as endBatchedToDB).
+	_encoder->setCurrentNames(getColumnTypesMap());
 
 	return true;
 }
@@ -1859,6 +2092,13 @@ void DataSet::handleDataSetChanged( int						dataSetID,
 
 	}
 
+	//Cross-dataset patching: computed datasets, filters and computed columns in OTHER datasets
+	//may reference this dataset's columns - bare via their input filter (a computed dataset's
+	//constructor tree), or stamped qualified refs in their constructor trees. Keep those trees
+	//in sync; rCode texts are deliberately NOT text-patched (the engine fails those loudly).
+	if(_workspace && (changeNameColumns.size() || missingColumns.size()))
+		_workspace->patchConstructorJsonsForColumnChurn(this, fq(changeNameColumns), fq(missingColumns));
+
 	_encoder->setCurrentNames(	getColumnTypesMap());
 
 	for(Column * col : computedColumns())
@@ -1876,11 +2116,41 @@ void DataSet::handleDataSetChanged( int						dataSetID,
 		missingColumns.size()		||
 		changeNameColumns.size()	||
 		rowCountChanged				||
-		hasNewColumns				
+		hasNewColumns
 	)
+	{
 		checkForDependentDatasetsToBeSent();
 
-	
+		//Cross-dataset churn: computed columns and filters in OTHER datasets reading this
+		//dataset's columns through qualified chains are stale now (a rename/removal even
+		//breaks their reference, which then fails loudly on the run). A row-count change
+		//touches every column, so the whole dataset counts as churned then.
+		if(_workspace)
+		{
+			stringset churned;
+
+			if(rowCountChanged)
+			{
+				for(Column * col : _columns)
+					if(!col->name().empty())
+						churned.insert(col->name());
+			}
+			else
+			{
+				for(const QString & changed : changedColumns)
+					churned.insert(fq(changed));
+
+				for(const QString & missing : missingColumns)
+					churned.insert(fq(missing));
+
+				for(auto it = changeNameColumns.begin(); it != changeNameColumns.end(); ++it)
+					churned.insert(fq(it.key()));
+			}
+
+			_workspace->propagateColumnChurnToOtherDataSets(this, churned);
+		}
+	}
+
 }
 
 
@@ -1945,19 +2215,25 @@ void DataSet::setTitle(const QString &title)
 	if(_title == fq(uniqueTitle))
 		return;
 
+	const std::string oldTitle = _title;
 	_title = fq(uniqueTitle);
 
 	emit titleChanged();
 
 	if(_workspace)
+	{
 		emit _workspace->dataSetTitleChanged(id());
+
+		//stamped constructor nodes carry the dataset's TITLE: rewrite them everywhere.
+		_workspace->patchConstructorJsonsForDataSetRetitle(this, oldTitle);
+	}
 
 	dbUpdate();
 }
 
 bool DataSet::dataFileCanHaveLabels() const
 {
-	return !tq(dataFilePath()).endsWith(".csv");
+	return !tq(dataFilePath()).endsWith(".csv", Qt::CaseInsensitive);
 }
 
 void DataSet::resetAllFilters()
@@ -2087,6 +2363,13 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 	for(int c=0; c<colMax; c++)
 	{
 		Column	*	dataColumn	= column(c + col);
+
+		//Computed columns are read-only to the user (DataSet::flags leaves out ItemIsEditable, so
+		//typing and Replace respect that): paste/fill/clear funnel through here and used to
+		//bypass it. Skip such columns silently, Excel-like: they belong to their compute filter.
+		if(dataColumn->isComputed())
+			continue;
+
 		columnType	desiredType	= coltypes.size() > c								? columnType(coltypes[c])	: dataColumn->type();
 					desiredType = desiredType == columnType::unknown				? columnType::scale			: desiredType;
 		std::string colName		= (colNames.size() > c && !colNames[c].isEmpty())	? fq(colNames[c])			: dataColumn->name();
@@ -2121,6 +2404,49 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 	stringvec		missingColumns;
 
 	emit datasetChanged(_dataSetId, tq(changed), tq(missingColumns), tq(changeNameColumns), rowCountChanged, colCountChanged);
+
+	//Announce the pasted values to the views like any other edit (see DataSet::setData): a column
+	//with an active label filter can have its row mask changed by the paste -> full reset + filter
+	//re-run; otherwise one scoped dataChanged covers the pasted rectangle, so the view updates the
+	//cells in place and the selection survives. The structural parts already announced themselves
+	//on the way here: growth reset via setRowCount, new columns via setColumnCount/insertColumns,
+	//and a type flip via Column::setType. Note the growth reset happens BEFORE the values are
+	//written (setRowCount is called first), so the post-write announcement below is what makes the
+	//new values visible at all.
+	bool anyLabelFilter = false;
+	for(const std::string & changedName : changed)
+		if(Column * changedCol = column(changedName); changedCol && changedCol->hasLabelFilter())
+			anyLabelFilter = true;
+
+	if(anyLabelFilter)
+	{
+		emit labelFilterChanged();
+		refresh();
+		//The filters re-run through the datasetChanged emitted above: Filter::datasetChanged
+		//invalidates every filter that uses ANY of the changed columns (and reacts to the row
+		//count change), so a per-column runFilters here would only be narrower.
+	}
+	else if(rowMax > 0 && colMax > 0)
+	{
+		const int	lastCol	= std::min(int(col + colMax) - 1, int(columnCount()) - 1);
+
+		//One dataChanged per changed column: a column that received LABELS must announce its whole
+		//height, because a pasted label (re)defines the display of every row that shares its value -
+		//not just the pasted cells. Columns that only got values announce exactly the pasted rows.
+		for(int c = 0; c < colMax && int(col) + c < columnCount(); c++)
+		{
+			const bool	gotLabels	= labels.size() > size_t(c) && std::any_of(labels[c].begin(), labels[c].end(), [](const QString & l){ return !l.isEmpty(); });
+			const int	firstRow	= gotLabels ? 0 : int(row),
+						lastRow		= gotLabels ? int(rowCount()) - 1 : std::min(int(row + rowMax) - 1, int(rowCount()) - 1);
+
+			announceCellsChanged(index(firstRow, int(col) + c), index(lastRow, int(col) + c));
+		}
+
+		//Columns that (re)named themselves during the paste must restyle the headers too (the header
+		//items are styled from headerData at creation time).
+		if(changeNameColumns.size() > 0)
+			emit headerDataChanged(Qt::Horizontal, int(col), lastCol);
+	}
 }
 
 
@@ -2170,8 +2496,13 @@ void DataSet::columnsApply(stringset columnNames, std::function<bool(Column * co
 
 void DataSet::columnsReverseValues(stringset columnIndexes)
 {
-	columnsApply(columnIndexes, [&](Column * column) 
-	{ 
+	columnsApply(columnIndexes, [&](Column * column)
+	{
+		//Computed columns are read-only to the user (see DataSet::pasteSpreadsheet): reversing
+		//their values is left to their compute filter, so skip them silently.
+		if(column->isComputed())
+			return false;
+
 		column->valuesReverse();
 		return true;
 	});
@@ -2204,21 +2535,6 @@ Column * DataSet::createComputedColumn(const std::string & name, columnType type
 	refresh();
 
 	return newComputedColumn;
-}
-
-
-void DataSet::invalidateAllComputedColumns()
-{
-	for(Column * col : computedColumns())
-		if(	col->codeType() != computedColumnType::analysis	&& col->codeType() != computedColumnType::analysisNotComputed)
-			col->invalidate();
-	
-	for(Column * col : computedColumns())
-		if(	col->codeType() != computedColumnType::analysis				&&
-			col->codeType() != computedColumnType::analysisNotComputed	&&
-			col->iShouldBeSentAgain()
-		)
-			col->tryAndRunComputedColumn();
 }
 
 

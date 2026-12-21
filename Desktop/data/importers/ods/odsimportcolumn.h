@@ -61,13 +61,17 @@ public:
 
 	void createSpace(size_t row);
 
-	void setValue(int row, const std::string& data);
-	
+	void setValue(int row, const std::string& data, XmlDatatype type = odsType_unknown, const std::string & currencyCode = "");
+
 	void setComment(int row, const std::string& data);
 
 	const ODSSheetCell &getCell(int row) const { return _rows.at(row); }
 
-	columnType	getColumnType() const override { return _columnType; }
+	std::string			currencyCode()						const	override;	///< ISO 4217 code seen most often among the office:currency attributes of the cells (currency columns only, "" when none)
+
+	/// All-non-empty date/time cells -> date/datetime (canonical values via valueLookup), all
+	/// currency cells -> currency, anything else -> unknown so the usual sniffing decides.
+	columnType	getColumnType() const override;
 
 
 private:
@@ -76,7 +80,14 @@ private:
 	
 	CellIndex			_index;		///< cell indexes indexed by row.
 	int					_columnNumber; //<- We know our own column number
-	columnType			_columnType; // Our column type.
+	mutable columnType	_columnType = columnType::unknown; // Our column type.
+	mutable bool		_typeDecided = false;
+	mutable size_t		_nonEmptyCount = 0,
+						_dateCount = 0,
+						_dateWithTimeCount = 0,
+						_currencyCount = 0;
+	mutable std::map<std::string, int>	_currencyCodes;	///< How often each office:currency code turned up among the cells (see currencyCode)
+	std::string			_canonicalDateValue(const std::string & raw, bool withTime) const;
 
 
 };

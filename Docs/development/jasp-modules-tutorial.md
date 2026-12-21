@@ -42,9 +42,9 @@ The folder structure looks like this:
 ```sh
 .
 └── < An R package >
-    └──inst
+    └── inst
         ├── Description.qml     # Builds the ribbon menu
-        ├──  qml                # Folder containing one or more...
+        ├── qml                 # Folder containing one or more...
         │   └── analysis_1.qml  # ... module's menus
         └── < optional stuff >
 
@@ -63,8 +63,7 @@ The folder structure looks like this:
 │   └── more-functions.R
 │   └── ...
 ├── README.md
-├── renv.lock               # (Optional) Environment management...
-├── _processedLockFile.lock # ...files, controlled by package renv
+├── renv.lock               # (Optional) Environment management, controlled by package renv
 ├── tests/                  # (Optional) Unit tests
 │
 │  # === So far, this is just a standard R package ===
@@ -174,9 +173,9 @@ Quick way:
 
 For a more in-depth approach, check-out these reference materials:
 
-- [Detailed JASP module structure](/Docs/development/jasp-module-structure.md)
-- [JASP QML guide](/Docs/development/jasp-qml-guide.md)
-- [R Analyses guide](/Docs/development/r-analyses-guide.md) (or how to use `jaspResults`)
+- [Detailed JASP module structure](jasp-module-structure.md)
+- [JASP QML guide](jasp-qml-guide.md)
+- [R Analyses guide](r-analyses-guide.md) (or how to use `jaspResults`)
 
 ### How to submit your module to our online module library?
 Send us message! Or make an issue [here](https://github.com/jasp-stats/jasp-issues/issues). 

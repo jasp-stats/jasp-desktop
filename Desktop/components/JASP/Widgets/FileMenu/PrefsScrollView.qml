@@ -7,7 +7,7 @@ import JASP.Controls
 Item 
 {
 	id: viewRoot
-	Keys.onLeftPressed:		resourceMenu.forceActiveFocus();
+	Keys.onLeftPressed:		fileMenu.focusSelectedResourceButton();
 
 	default property alias content:		stackEmHere.children
 	property alias scrollView:			scrollView

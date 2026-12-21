@@ -53,8 +53,8 @@ void				blockSignalsRecursive(	QObject* item);
 void				deleteQuickItem(		QQuickItem* item);
 void				sendMessage(			const char * msg);
 bool				init(					bool dbInMemory = false);
-void				sendRScriptHandler(		AnalysisForm* form, QString script, QString controlName, bool whiteListedVersion);
-AnalysisForm*		getQmlForm(				const QString & qmlFileStr);
+void				sendRScriptHandler(		AnalysisForm* form, QString script, QString controlName, bool setWd);
+AnalysisForm*		getQmlForm(				const QString & qmlFileStr, bool fresh = false);
 bool				generateWrapper(		const QString & modulePath, const QString & analysisName, const QString & qmlFileName, const QString & analysisTitle, bool preloadData);
 ModuleInfo			parseDescription(		const QString & modulePath);
 

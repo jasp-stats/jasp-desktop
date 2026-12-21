@@ -50,11 +50,13 @@ else()
 
     if(APPLE)
 		set(R_BINARY_ARCH "x86_64")
+		set(R_BINARY_MACOS_OS "big-sur")
 		if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
 			set(R_BINARY_ARCH "arm64")
+			set(R_BINARY_MACOS_OS "sonoma")
 		endif()
 		
-		set(R_BINARY_REPOSITORY		"${R_REPOSITORY}/bin/macosx/big-sur-${R_BINARY_ARCH}/base/")
+		set(R_BINARY_REPOSITORY		"${R_REPOSITORY}/bin/macosx/${R_BINARY_MACOS_OS}-${R_BINARY_ARCH}/base/")
         set(XQUARTZ_REPOSITORY		"https://github.com/XQuartz/XQuartz/releases/download/XQuartz-${XQUARTZ_VERSION}/")
 		set(R_BINARY_TYPE			"mac.binary.${R_BINARY_ARCH}")
     elseif(WINDOWS)
@@ -119,6 +121,10 @@ set(AVAILABLE_R_VERSIONS
 	  "R-4.5.2-x86_64"
 	  "R-4.5.2-arm64"
 	  "R-4.5.2-win"
+  "R-4.6.2"
+	  "R-4.6.2-x86_64"
+	  "R-4.6.2-arm64"
+	  "R-4.6.2-win"
 )
 
 set(R_BINARY_HASHES
@@ -190,23 +196,42 @@ set(R_BINARY_HASHES
   "5384a1b3458a28030fc043e64c113e3af40f4c58"
   "0db802faf0e544168794a6d648c73a48c2b51a5d"
   "612d85a0913dda78d95acf21a63489bc3b68352a"
-  #4.5.2
+  # 4.5.2
   "0184504a11da63b26cc31f91a812e5456d523e0e"
   "0184504a11da63b26cc31f91a812e5456d523e0e"
   "1cc0b3d78bc3b3857c6bf3128a9d414b130d938e"
-  "3e9a1cf2f48cab87f62a9f3b374c1faab78e89c6"
+  "dbd1c09b4cc8b551ebe5daa703f2ef32b8fbc491"
+  # 4.6.2
+  "a93eca903bb78fcfe67d851e24e0b83e54112db0"
+  "a93eca903bb78fcfe67d851e24e0b83e54112db0"
+  "89f81b9fb203e5f713d74804aa03e729ae414a0b"
+  "249c2cf38720b42ca9eff595024b95bbfbac102a"
 )
 
 
 list(APPEND CMAKE_MESSAGE_CONTEXT R)
 
 # dont forget check and upgrande Rtools version if major_minor version changed.
-set(R_VERSION "4.5.2")
-set(R_VERSION_MAJOR_MINOR "4.5")
+# NOTE: Windows module bundles (Modules/remote-bundles.json) must be built
+# against R 4.6.2 (see the R-4-6-2 tags on jasp-stats-modules releases).
+# The build must use the same R minor version or the bundled packages
+# fail to load ("LoadLibrary failure: The specified procedure could not
+# be found" on rlang.dll etc.).
+set(R_VERSION "4.6.2")
+set(R_VERSION_MAJOR_MINOR "4.6")
 set(CURRENT_R_VERSION ${R_VERSION_MAJOR_MINOR})
 
 if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}-arm64")
+  # Starting with R 4.6 the arm64 packages no longer suffix the framework's
+  # version directory with the architecture (R.framework/Versions/4.6 instead
+  # of R.framework/Versions/4.6-arm64). R 4.6 arm64 requires macOS 14+ and is
+  # built arm64-only. The x86_64 packages (e.g., 4.6-x86_64) and all older
+  # arm64 packages (e.g., 4.5-arm64) keep using the suffix.
+  if(R_VERSION_MAJOR_MINOR VERSION_GREATER_EQUAL "4.6")
+    set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}")
+  else()
+    set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}-arm64")
+  endif()
 else()
   set(R_DIR_NAME "${R_VERSION_MAJOR_MINOR}-x86_64")
 endif()
@@ -512,6 +537,7 @@ if(APPLE)
 		  NAME_TOOL_PREFIX_PATCHER=${PROJECT_SOURCE_DIR}/Tools/macOS/install_name_prefix_tool.sh
 		  -D PATH=${R_HOME_PATH} -D R_HOME_PATH=${R_HOME_PATH}
 		  -D R_DIR_NAME=${R_DIR_NAME}
+		  -D CMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}
 		  -D SIGNING_IDENTITY=${APPLE_CODESIGN_IDENTITY} -D SIGNING=1
 		  -D CODESIGN_TIMESTAMP_FLAG=${CODESIGN_TIMESTAMP_FLAG} -P
 		  ${PROJECT_SOURCE_DIR}/Tools/CMake/Patch.cmake)
@@ -672,7 +698,11 @@ elseif(WIN32)
 
     set(R_VERSION_NAME "R-${R_VERSION}-win")
     set(R_PACKAGE_NAME "${R_VERSION_NAME}.exe")
-    set(R_DOWNLOAD_URL "${R_BINARY_REPOSITORY}/${R_PACKAGE_NAME}")
+    if(JASP_STATIC_IS_DOWN_AGAIN)
+      set(R_DOWNLOAD_URL "${R_BINARY_REPOSITORY}old/${R_VERSION}/${R_PACKAGE_NAME}")
+    else()
+      set(R_DOWNLOAD_URL "${R_BINARY_REPOSITORY}${R_PACKAGE_NAME}")
+    endif()
 
     list(
       FIND
@@ -852,15 +882,18 @@ endif()
 set(RENV_LIBRARY                        "${CMAKE_BINARY_DIR}/_cache/R/renv_library")
 set(R_CPP_INCLUDES_LIBRARY              "${CMAKE_BINARY_DIR}/Modules/Tools/R_cpp_includes_library")
 set(JASP_MODULE_BUNDLE_MANAGER_LIBRARY  "${CMAKE_BINARY_DIR}/Modules/Tools/jaspModuleBundleManager_library")
+set(JASP_AUTOSTATREPORT_LIBRARY         "${CMAKE_BINARY_DIR}/Modules/Tools/jaspAutostatReport_library")
 
 SET(RENV_SANDBOX                "${CMAKE_BINARY_DIR}/_cache/R/renv_sandbox")
 file(MAKE_DIRECTORY ${RENV_SANDBOX})
 # TODO: it could be nice to ship the sandbox so it can be used to install dynamic modules
 # also, the sandbox paths may need to be adjusted on windows (they are symlinks)
 
-message(STATUS "Setting up renv, Rcpp, RInside, and jaspModuleBundleManager, etc")
-message(STATUS "RENV_LIBRARY           = ${RENV_LIBRARY}")
-message(STATUS "R_CPP_INCLUDES_LIBRARY = ${R_CPP_INCLUDES_LIBRARY}")
+message(STATUS "Setting up renv, Rcpp, RInside, jaspModuleBundleManager, jaspAutostatReport, etc")
+message(STATUS "RENV_LIBRARY                       = ${RENV_LIBRARY}")
+message(STATUS "R_CPP_INCLUDES_LIBRARY             = ${R_CPP_INCLUDES_LIBRARY}")
+message(STATUS "JASP_MODULE_BUNDLE_MANAGER_LIBRARY = ${JASP_MODULE_BUNDLE_MANAGER_LIBRARY}")
+message(STATUS "JASP_AUTOSTATREPORT_LIBRARY        = ${JASP_AUTOSTATREPORT_LIBRARY}")
 
 
 if(FLATPAK_USED)
@@ -895,7 +928,9 @@ if(APPLE)
       ${CMAKE_COMMAND} -D
       NAME_TOOL_PREFIX_PATCHER=${PROJECT_SOURCE_DIR}/Tools/macOS/install_name_prefix_tool.sh
       -D PATH=${RENV_LIBRARY} -D R_HOME_PATH=${R_HOME_PATH} -D
-      R_DIR_NAME=${R_DIR_NAME} -D SIGNING_IDENTITY=${APPLE_CODESIGN_IDENTITY}
+      R_DIR_NAME=${R_DIR_NAME} -D
+      CMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES} -D
+      SIGNING_IDENTITY=${APPLE_CODESIGN_IDENTITY}
       -D SIGNING=1 -D CODESIGN_TIMESTAMP_FLAG=${CODESIGN_TIMESTAMP_FLAG} -P
       ${PROJECT_SOURCE_DIR}/Tools/CMake/Patch.cmake
   )
@@ -925,7 +960,9 @@ if(APPLE)
       ${CMAKE_COMMAND} -D
       NAME_TOOL_PREFIX_PATCHER=${PROJECT_SOURCE_DIR}/Tools/macOS/install_name_prefix_tool.sh
       -D PATH=${CMAKE_BINARY_DIR}/Modules/Tools/ -D R_HOME_PATH=${R_HOME_PATH} -D
-      R_DIR_NAME=${R_DIR_NAME} -D SIGNING_IDENTITY=${APPLE_CODESIGN_IDENTITY}
+      R_DIR_NAME=${R_DIR_NAME} -D
+      CMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES} -D
+      SIGNING_IDENTITY=${APPLE_CODESIGN_IDENTITY}
       -D SIGNING=1 -D CODESIGN_TIMESTAMP_FLAG=${CODESIGN_TIMESTAMP_FLAG} -P
       ${PROJECT_SOURCE_DIR}/Tools/CMake/Patch.cmake
   )
@@ -998,9 +1035,9 @@ if(WIN32)
   message(STATUS "Downloading `jags`")
   fetchcontent_declare(
     jags_win
-    URL "https://static.jasp-stats.org/development/JAGS-4.3.1-Windows.zip"
+    URL "https://static.jasp-stats.org/development/JAGS-5.0.3-Windows.zip"
     URL_HASH
-      SHA256=4b168ddcc29a22c02e5c8dd61e3240ec8f940fee239b1563f63fc5b0bea60796
+      SHA256=7f1802beae3a6185e29550bad1aed05e566a07d5e53daec300c16a5d7efc3e37
   )
 
   fetchcontent_makeavailable(jags_win)
@@ -1035,9 +1072,9 @@ elseif(APPLE)
 
     fetchcontent_declare(
       jags
-      URL "http://static.jasp-stats.org/JAGS-4.3.1.tar.gz"
+      URL "https://static.jasp-stats.org/development/JAGS-5.0.3.tar.gz"
       URL_HASH
-        SHA256=f9258355b5e9eb13bd33c5fa720f0cbebacea7d0a4a42b71b0fb14501ee14229
+        SHA256=008af6ef47bc0e4407fc038f25f77dcb8c2fc561f93cd566f0a7411eab5f00a2
     )
 
     message(CHECK_START "Downloading 'jags'")
@@ -1049,9 +1086,14 @@ elseif(APPLE)
       message(CHECK_PASS "successful.")
 
       set(JAGS_F77_FLAG "F77=${FORTRAN_EXECUTABLE}")
+      # JAGS 5.x compiles its .f90 sources (e.g., blas.f90, lapack.f90) with
+      # FC/FCFLAGS, which autotools does not derive from F77. Without it the
+      # libtool FC rule runs with an empty compiler and the build fails.
       set(JAGS_CFLAGS
           "-g -O2 -arch ${CMAKE_OSX_ARCHITECTURES} -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}"
       )
+      set(JAGS_FC_FLAG "FC=${FORTRAN_EXECUTABLE}")
+      set(JAGS_FCFLAGS_FLAG "FCFLAGS=${JAGS_CFLAGS}")
       set(JAGS_EXTRA_FLAGS_1 "--with-sysroot=${CMAKE_OSX_SYSROOT}")
       set(JAGS_EXTRA_FLAGS_2 "--target=${CONFIGURE_HOST_FLAG}")
       set(JAGS_CXXFLAGS "${JAGS_CFLAGS}")
@@ -1062,7 +1104,8 @@ elseif(APPLE)
         OUTPUT ${jags_VERSION_H_PATH}
         COMMAND
           export CFLAGS=${READSTAT_CFLAGS} && export
-          CXXFLAGS=${READSTAT_CXXFLAGS} && ${JAGS_F77_FLAG} ./configure
+          CXXFLAGS=${READSTAT_CXXFLAGS} && ${JAGS_F77_FLAG}
+          ${JAGS_FC_FLAG} ${JAGS_FCFLAGS_FLAG} ./configure
           --disable-dependency-tracking --prefix=${jags_HOME}
           ${JAGS_EXTRA_FLAGS_1} ${JAGS_EXTRA_FLAGS_2}
         COMMAND ${MAKE}
@@ -1072,6 +1115,7 @@ elseif(APPLE)
           NAME_TOOL_PREFIX_PATCHER=${PROJECT_SOURCE_DIR}/Tools/macOS/install_name_prefix_tool.sh
           -D PATH=${jags_HOME} -D R_HOME_PATH=${R_HOME_PATH} -D
           R_DIR_NAME=${R_DIR_NAME} -D
+          CMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES} -D
           SIGNING_IDENTITY=${APPLE_CODESIGN_IDENTITY} -D
           SIGNING=${IS_SIGNING} -D
           CODESIGN_TIMESTAMP_FLAG=${CODESIGN_TIMESTAMP_FLAG} -P

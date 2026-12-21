@@ -88,6 +88,12 @@ void Application::init(const ParsedArguments& arguments)
 
 			if(!arguments.dbJson.isNull())
 				_mainWindow->open(arguments.dbJson);
+
+			//Startup settled without any file requested on the command line: this is a plain
+			//interactive start, so offer to recover an autosave from an earlier session (no-op when
+			//something was opened above; skipped for unit tests and reporting runs).
+			if (!arguments.unitTest && !arguments.reportingDir.exists())
+				_mainWindow->checkForRecoveryFile();
 		}
 
 	});

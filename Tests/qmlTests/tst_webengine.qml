@@ -17,11 +17,21 @@ TestCase
 		
 		signal jsDone(result: var);
 		signal resultsLoaded();
-		
+
+		// Why the page did not load, for the failure message of waitForResultsPage
+		property string loadProblem: ""
+
 		onLoadingChanged: (loadRequest)=>
 		{
 			if(loadRequest.status === WebEngineView.LoadSucceededStatus)
 				resultsLoaded();
+			else if(loadRequest.status === WebEngineView.LoadFailedStatus)
+				loadProblem = "loading " + loadRequest.url + " failed: " + loadRequest.errorString + " (error domain " + loadRequest.errorDomain + ", code " + loadRequest.errorCode + ")";
+		}
+
+		onRenderProcessTerminated: (terminationStatus, exitCode)=>
+		{
+			loadProblem = "the render process ended (termination status " + terminationStatus + ", exit code " + exitCode + ")";
 		}
 		
 	}
@@ -40,11 +50,19 @@ TestCase
 		signalName:		"jsDone"
 	}
 
+	// The first QtWebEngine start can take several seconds on a CI runner (Windows especially).
+	// tryCompare also passes when the page already finished loading, where SignalSpy.wait would time out.
+	function waitForResultsPage()
+	{
+		tryVerify(function() { return spyLoader.count > 0 || resultsView.loadProblem !== ""; }, 30000,
+				  "the results page did not finish loading within 30 s (no load result; loadProgress " + resultsView.loadProgress + ")");
+		verify(resultsView.loadProblem === "", resultsView.loadProblem);
+		compare(spyLoader.count, 1);
+	}
+
 	function test_format()
 	{
-		//Make sure the resultspage loads
-		spyLoader.wait(1000);
-		compare(spyLoader.count, 1);
+		waitForResultsPage();
 		
 		
 		resultsView.runJavaScript(	"let column=[{content: 1.234}];" +
@@ -196,11 +214,17 @@ TestCase
 
 	function test_utils_comprehensive()
 	{
-		// Page was already loaded by test_format, no need to wait
-		compare(spyLoader.count, 1);
+		waitForResultsPage();
 
 		spy.clear();
+		//utils-test.js is no longer loaded in production (test code does not belong in
+		//the shipped results page): load it on demand here. qrc supports synchronous
+		//XHR, so the definitions are in place before runAllUtilTests() is called.
 		resultsView.runJavaScript(
+			"var __x = new XMLHttpRequest();" +
+			"__x.open('GET', 'qrc:///html/js/utils-test.js', false);" +
+			"__x.send();" +
+			"(0, eval)(__x.responseText);" +
 			"var r = runAllUtilTests();" +
 			"JSON.stringify(r);",
 			function(result) { resultsView.jsDone(result); }

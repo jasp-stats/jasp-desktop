@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QDir>
 #include "log.h"
+#include "schemehandlerutils.h"
 
 PersonaSchemeHandler::PersonaSchemeHandler(QObject *parent)
 	: QWebEngineUrlSchemeHandler{parent}
@@ -32,39 +33,37 @@ void PersonaSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
 	while (fileName.startsWith('/'))
 		fileName = fileName.mid(1);
 
-	// Reconstruct the full filesystem path from the personas directory
-	QString fullPath = m_personasDir + QDir::separator() + fileName;
+	//The URL path is untrusted input (the chat page renders AI output, and its system
+	//prompt explicitly treats data contents as untrusted - prompt injection can reference
+	//exactly these URLs). Only existing image files resolved inside the persona roots are
+	//served: traversal ("../../") and symlink escapes are refused, and so is anything
+	//that is not an image extension (the handler used to serve *any* file as image/png).
+	QString fullPath = SchemeHandlerUtils::containedPathUnderRoot(m_personasDir, fileName);
 
-	Log::log() << "PersonaSchemeHandler serving: " << fullPath.toStdString() << std::endl;
+	if (fullPath.isEmpty() && !m_resourcesPersonasDir.isEmpty())
+		fullPath = SchemeHandlerUtils::containedPathUnderRoot(m_resourcesPersonasDir, fileName);
 
-	QFile *file = new QFile(fullPath, request);
-	if (!file->exists()) {
-		// Try the resources persona images directory as fallback
-		if (!m_resourcesPersonasDir.isEmpty()) {
-			QString fallbackPath = m_resourcesPersonasDir + QDir::separator() + fileName;
-			delete file;
-			file = new QFile(fallbackPath, request);
-			if (file->exists()) {
-				fullPath = fallbackPath;
-				Log::log() << "PersonaSchemeHandler serving (fallback): " << fullPath.toStdString() << std::endl;
-			}
-		}
-	}
-	if (!file->exists()) {
-		Log::log() << "PersonaSchemeHandler: file not found: " << fullPath.toStdString() << std::endl;
+	if (fullPath.isEmpty()
+	 || !QFile::exists(fullPath)
+	 || !SchemeHandlerUtils::endsWithAny(fullPath, {".png", ".jpg", ".jpeg", ".gif", ".svg"}))
+	{
+		Log::log() << "PersonaSchemeHandler: refusing request for: " << fileName.toStdString() << std::endl;
 		request->fail(QWebEngineUrlRequestJob::Error::UrlNotFound);
 		return;
 	}
 
+	Log::log() << "PersonaSchemeHandler serving: " << fullPath.toStdString() << std::endl;
+
+	QFile *file = new QFile(fullPath, request);
 	file->open(QIODevice::ReadOnly);
 
 	// Determine MIME type from extension
 	QString mime = "image/png";
-	if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg"))
+	if (fullPath.endsWith(".jpg") || fullPath.endsWith(".jpeg"))
 		mime = "image/jpeg";
-	else if (fileName.endsWith(".gif"))
+	else if (fullPath.endsWith(".gif"))
 		mime = "image/gif";
-	else if (fileName.endsWith(".svg"))
+	else if (fullPath.endsWith(".svg"))
 		mime = "image/svg+xml";
 
 	request->reply(mime.toUtf8(), file);

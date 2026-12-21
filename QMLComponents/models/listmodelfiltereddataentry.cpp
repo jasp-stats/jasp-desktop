@@ -19,7 +19,8 @@ ListModelFilteredDataEntry::ListModelFilteredDataEntry(TableViewBase * parent)
 	connect(_tableView,				SIGNAL(extraColSignal(QString)),				this, SLOT(setExtraCol(QString))							);
 
 	static int counter = 0;
-	DataSet * dataSet = _tableView->form()->analysisObj() ? _tableView->form()->analysisObj()->dataSet() : nullptr;
+	VariableInfo * varInfo = _tableView->resolvedVarInfo();
+	DataSet * dataSet = varInfo ? varInfo->dataSet() : nullptr;
 	do
 	{
 		_filterName = "ListModelFilteredDataEntry_" + std::to_string(counter++);
@@ -32,8 +33,8 @@ ListModelFilteredDataEntry::ListModelFilteredDataEntry(TableViewBase * parent)
 	//form()->filter() being null before the analysis is set up, and (re)connect whenever it changes.
 	auto connectFilterVarInfo = [this, parent]()
 	{
-		if(parent->form()->filter())
-			connect(parent->form()->filter()->varInfo(), &VariableInfo::dataSetChanged, this, &ListModelFilteredDataEntry::dataSetChangedHandler, Qt::UniqueConnection);
+		if(VariableInfo * varInfo = parent->resolvedVarInfo())
+			connect(varInfo, &VariableInfo::dataSetChanged, this, &ListModelFilteredDataEntry::dataSetChangedHandler, Qt::UniqueConnection);
 	};
 
 	connectFilterVarInfo();
@@ -214,6 +215,11 @@ void ListModelFilteredDataEntry::initTableTerms(const TableTerms& terms)
 	if (terms.values.size() > 1)
 		Log::log() << "Too many values in ListModelFilteredDataEntry" << std::endl;
 	
+	//Without a dataset (e.g. jaspSyntax loading the form to read its options) there is nothing to
+	//filter: keep _filter null, the rest of this model already handles that.
+	VariableInfo	* varInfo = listView()->resolvedVarInfo();
+	DataSet			* dataSet = varInfo ? varInfo->dataSet() : nullptr;
+
 	if(terms.filterName.isEmpty())
 	{
 		//We dont apparently have a previous filterName, so this is a fresh one, we need a new filter!
@@ -221,13 +227,14 @@ void ListModelFilteredDataEntry::initTableTerms(const TableTerms& terms)
 		//default/empty options table, which happens on every analysis re-run through the RPC/agent API).
 		//In that case the existing filter stays valid and recreating it would crash on the assert below.
 		assert(!_filterName.empty()); //the constructor always generates a filterName
-		if(!_filter)
-			_filter = listView()->form()->varInfo()->dataSet()->createFilter(_filterName, true);
+		if(!_filter && dataSet)
+			_filter = dataSet->createFilter(_filterName, true);
 	}
 	else if(!_filter)
 	{
 		_filterName = fq(terms.filterName);
-        _filter		= listView()->form()->varInfo()->dataSet()->createFilter(_filterName, true);
+		if(dataSet)
+			_filter	= dataSet->createFilter(_filterName, true);
 	}
 
 	if (terms.colName.isEmpty())
@@ -243,7 +250,7 @@ void ListModelFilteredDataEntry::initTableTerms(const TableTerms& terms)
 	setColName(	_tableTerms.colName	);
 	setExtraCol(_tableTerms.extraCol);
 
-	_acceptedRows = _filter->filtered();
+	_acceptedRows = _filter ? _filter->filtered() : std::vector<bool>();
 
 	_dataColumns	= _tableTerms.colNames;
 

@@ -37,7 +37,12 @@ DECLARE_ENUM(
 	previewScale,
 	previewOrdinal,
 	previewNominal,
-	id
+	id,
+	columnCurrencySymbol, ///< the currency symbol of a currency column ("" otherwise), for the data-editor header glyph
+	previewCurrency, ///< preview of a column rendered/reparsed as a currency column (new-type previews)
+	previewDate, ///< preview of a column rendered/reparsed as a date column
+	previewDatetime, ///< preview of a column rendered/reparsed as a datetime column
+	columnWidthOverride ///< The user-dragged display width in pixels (from Column::displayWidth), or a null QVariant for auto width
 );
 
 DECLARE_ENUM(dataSetBaseNodeType,	unknown, dataSet, filter, column, label, workspace);

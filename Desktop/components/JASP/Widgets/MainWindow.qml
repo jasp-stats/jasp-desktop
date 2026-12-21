@@ -24,6 +24,8 @@ import QtQuick.Controls
 Window
 {
     id:					mainWindowRoot
+    
+    
     title:				mainWindow.windowTitle
 	visible:			!mainWindow.startedForBatch
 	width:				1280
@@ -81,15 +83,69 @@ Window
 		modulesMenu.opened	= true
 	}
 
+	//The "new dataset" menu: import (the Ctrl/Cmd+O open route), an empty dataset, or one of
+	//the computed dataset types. The labels deliberately match Workspace::dataSetTypeOptions().
+	//Built as the parallel arrays CustomMenu.show expects - the same pattern DataTableView's
+	//showMenu uses - with the separators' empty functions and icons. Shared by the data panel's
+	//tab-row button and the ribbon's "Data-New-Insert" button, anchored to whichever called it.
+	function showNewDataSetMenu(anchorItem)
+	{
+		var newDataSetMenuEntries =
+		[
+			{ text: qsTr("Import dataset…"),	func: function() { mainWindow.openKeyPressed()																		} },
+			{ text: "---"																																							},
+			{ text: qsTr("Empty dataset"),		func: function() { mainWindow.addNewDataSet()																		} },
+			{ text: qsTr("R code"),				func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeRCode)										} },
+			{ text: qsTr("Constructor"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeConstructorCode)								} },
+			{ text: qsTr("Long to wide"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeLongToWide)									} },
+			{ text: qsTr("Wide to long"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeWideToLong)									} },
+			{ text: qsTr("Merge datasets"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeMerge)										} }
+		]
+
+		var menuText		= []
+		var menuFunctions	= []
+		var menuIcons		= []
+		var menuShortcuts	= []
+		var menuEnabled		= []
+
+		for (let i = 0; i < newDataSetMenuEntries.length; i++)
+		{
+			menuText		.push(newDataSetMenuEntries[i]["text"])
+			menuFunctions	.push(newDataSetMenuEntries[i].hasOwnProperty("func") ? newDataSetMenuEntries[i]["func"] : function() {})
+			menuIcons		.push("")
+			menuShortcuts	.push("")
+			menuEnabled		.push(true)
+		}
+
+		customMenu.show(anchorItem,
+		{
+			"hasIcons":		true,
+			"menuTitle":	qsTr("New dataset"),
+			"model":		menuText,
+			"icons":		menuIcons,
+			"shortcut":		menuShortcuts,
+			"enabled":		menuEnabled,
+			"functionCall": function (index)
+			{
+				menuFunctions[index]();
+				customMenu.hideMenus()
+			}
+		}, 0, 0);
+	}
+
 	function changeFocusToModulesMenu()
 	{
-		ribbon.showModulesMenuPressed();
+		ribbon.focusModulesMenuButton();
 	}
 
 	function changeFocusToFileMenu()
 	{
-		ribbon.forceActiveFocus();
-		ribbon.showFileMenuPressed();
+		ribbon.focusFileMenuButton();
+	}
+
+	function changeFocusToDataViewer()
+	{
+		mainpage.changeFocusToDataViewer();
 	}
 
 	function mod (a, n)
@@ -163,29 +219,27 @@ Window
 				]
 		}
 
-		Shortcut { onActivated: mainWindow.showEnginesWindow();					sequences: ["Ctrl+Alt+Shift+E"];								context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.saveKeyPressed();					sequences: ["Ctrl+S", Qt.Key_Save];								context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.saveAsKeyPressed();					sequences: ["Ctrl+Shift+S", Qt.Key_SaveAs];						context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.showEnginesWindow();					sequences: ["Ctrl+Alt+Shift+E"];							context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.saveKeyPressed();					sequences: ["Ctrl+S", "Save"];								context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.saveAsKeyPressed();					sequences: ["Ctrl+Shift+S"];								context: Qt.ApplicationShortcut; }
 		Shortcut { onActivated: { ribbon.showFileMenuPressed(); mainWindow.openKeyPressed();}
-																				sequences: ["Ctrl+O"];											context: Qt.ApplicationShortcut; }
-		//This is now redo! Shortcut { onActivated: mainWindow.syncKeyPressed();					sequences: ["Ctrl+Y", Qt.Key_Reload];							context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.zoomInKeyPressed();					sequences: [Qt.Key_ZoomIn, "Ctrl+Plus", "Ctrl+\+", "Ctrl+\="];	context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.zoomOutKeyPressed();					sequences: [Qt.Key_ZoomOut, "Ctrl+Minus", "Ctrl+\-"];			context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.zoomResetKeyPressed();				sequences: ["Ctrl+0", Qt.Key_Zoom];								context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.refreshKeyPressed();					sequences: ["Ctrl+R", Qt.Key_Refresh];							context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindowRoot.close();							sequences: ["Ctrl+Q", Qt.Key_Close];							context: Qt.ApplicationShortcut; }
+																				sequences: ["Ctrl+O"];										context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.syncKeyPressed();					sequences: [fileMenuModel.syncShortcut];											context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.zoomInKeyPressed();					sequences: ["Zoom In", "Ctrl+\+", "Ctrl+\="];	context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.zoomOutKeyPressed();					sequences: ["Zoom Out", "Ctrl+\-"];			context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.zoomResetKeyPressed();				sequences: ["Ctrl+0", "Zoom"];								context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.refreshKeyPressed();					sequences: ["Ctrl+R", "Refresh"];							context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindowRoot.close();							sequences: ["Ctrl+Q", "Close"];								context: Qt.WindowShortcut; }
 		Shortcut { onActivated: fileMenuModel.close();							sequences: ["Ctrl+W"];											}
-		Shortcut { onActivated: mainWindow.toggleChat();								sequences: ["Ctrl+J"];									enabled: preferencesModel.aiEnabled }
-		Shortcut { onActivated: mainWindowRoot.toggleFullScreen();				sequences: ["Ctrl+M", Qt.Key_F11];								context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindowRoot.changeFocusToFileMenu();			sequences: ["Home",   Qt.Key_Home, Qt.Key_Menu];				}
-		Shortcut { onActivated: mainWindow.setLanguage(0);						sequences: ["Ctrl+1"];											context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.setLanguage(1);						sequences: ["Ctrl+2"];											context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.undo();								sequences: ["Ctrl+Z", Qt.Key_Undo];								context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindow.redo();								sequences: ["Ctrl+Shift+Z", "Ctrl-Y", Qt.Key_Redo];				context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.toggleChat();						sequences: ["Ctrl+J"];										enabled: preferencesModel.aiEnabled }
+		Shortcut { onActivated: mainWindowRoot.toggleFullScreen();				sequences: ["Ctrl+M", "F11"];								context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindowRoot.changeFocusToFileMenu();			sequences: ["Home", "Menu"];				}
+		Shortcut { onActivated: mainWindow.undo();								sequences: ["Ctrl+Z", "Undo"];								context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindow.redo();								sequences: ["Ctrl+Shift+Z", "Ctrl+Y", "Redo"];				context: Qt.ApplicationShortcut; }
 
-        Shortcut { onActivated: { dynamicModules.refreshDeveloperModule(false, true);}  sequences: ["Ctrl+Shift+U"];                     context: Qt.ApplicationShortcut; }
-        Shortcut { onActivated: { dynamicModules.refreshDeveloperModule(true, false);}  sequences: ["Ctrl+Shift+R"];                     context: Qt.ApplicationShortcut; }
-        Shortcut { onActivated: { dynamicModules.refreshDeveloperModule(true, true);}   sequences: ["Ctrl+Shift+D"];                     context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: { dynamicModules.refreshDeveloperModule(false, true);}  sequences: ["Ctrl+Shift+U"];						context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: { dynamicModules.refreshDeveloperModule(true, false);}  sequences: ["Ctrl+Shift+R"];						context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: { dynamicModules.refreshDeveloperModule(true, true);}   sequences: ["Ctrl+Shift+D"];						context: Qt.ApplicationShortcut; }
 
 
 		RibbonBar
@@ -328,7 +382,6 @@ Window
 		CreateComputeColumnDialog	{ id: createComputeDialog	}
 		ModuleInstaller				{ id: moduleInstallerDialog	}
 		ResizeDataDialog			{ id: resizeDataDialog		}
-		RenameColumnDialog			{ id: renameColumnDialog	}
 		PlotEditor					{ id: plotEditingDialog		}
 
 		/*MessageBox
@@ -368,6 +421,19 @@ Window
 		id:					chatToggleButton
 		z:					99
 		visible:			preferencesModel.aiEnabled
+		activeFocusOnTab:	preferencesModel.aiEnabled
+		// How many welcome-page footer rows stack below this corner:
+		// "Visit the website" (needs external links allowed), "Ask a question"
+		// (needs external links — or a PRO build — and a non-empty questionsUrl),
+		// "Enterprise Support" (follows externalLinksEnabled and hides when its
+		// URL is blank), and the optional "How to Use" row (exempt from the
+		// switch, shown only while its URL setting is non-empty). Drives the
+		// bottom clearance below.
+		property int footerRows:	(mainWindow.externalLinksEnabled ? 1 : 0)
+						+	(((mainWindow.externalLinksEnabled || PRO) && mainWindow.questionsUrl !== "") ? 1 : 0)
+						+	(mainWindow.externalLinksEnabled && mainWindow.enterpriseSupportUrl !== "" ? 1 : 0)
+						+	(mainWindow.howToUseUrl !== "" ? 1 : 0)
+
 		width:				45 * preferencesModel.uiScale
 		height:				45 * preferencesModel.uiScale
 		opacity:			mainWindow.aiChatVisible && mainWindow.chatWindowActive ? 1.0 : 0.55
@@ -385,7 +451,11 @@ Window
 			right:			parent.right
 			bottom:			parent.bottom
 			rightMargin:	jaspTheme.scrollbarBoxWidthBig + 15 * preferencesModel.uiScale
-			bottomMargin:	mainWindow.welcomePageVisible ?  85 * preferencesModel.uiScale : jaspTheme.scrollbarBoxWidthBig + 3 * preferencesModel.uiScale
+			// clears the enabled footer rows: 24 base headroom + ~21 per row
+			// (17px text + 4px gap; one row = 45, two = 66, three = 87)
+			bottomMargin:	mainWindow.welcomePageVisible
+						? (24 + 21 * footerRows) * preferencesModel.uiScale
+						: jaspTheme.scrollbarBoxWidthBig + 3 * preferencesModel.uiScale
 		}
 
 		MouseArea
@@ -396,6 +466,15 @@ Window
 			hoverEnabled:	true
 			onClicked:		mainWindow.toggleChat()
 		}
+
+		Keys.onReturnPressed:	(event)=>	mainWindow.toggleChat()
+		Keys.onEnterPressed:	mainWindow.toggleChat()
+		Keys.onSpacePressed:	mainWindow.toggleChat()
+
+		Accessible.role:			Accessible.Button
+		Accessible.name:			qsTr("Toggle AI Chat")
+		Accessible.description:		qsTr("Toggle AI Chat (Ctrl+J)")
+		Accessible.onPressAction:	mainWindow.toggleChat()
 	}
 	
 	Tutorial
@@ -426,14 +505,14 @@ Window
 				placement:	"left",
 				onEnter:	function() { modulesMenu.opened = true;  },
 				onExit:		function() { modulesMenu.opened = false; }
-			},
-			{
+			}
+		//The AI assistant step only makes sense when the chat toggle is actually visible.
+		].concat(preferencesModel.aiEnabled ? [{
 				target:		chatToggleButton,
 				title:		qsTr("AI Assistant"),
 				text:		qsTr("Click the robot icon here or press Ctrl+J to bring up the AI chat panel.Detailed AI settings can be found in the preferences menu."),
 				placement:	"top"
-			}
-		]
+			}] : [])
 	}
 	
 	Component.onCompleted:

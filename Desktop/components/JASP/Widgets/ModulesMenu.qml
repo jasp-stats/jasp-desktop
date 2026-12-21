@@ -11,6 +11,9 @@ FocusScope
 {
 	id:			modulesMenu
 
+	Accessible.role:	Accessible.Pane
+	Accessible.name:	qsTr("Modules menu")
+
 	width:		slidePart.width
 	height:		600
 	z:			1
@@ -23,7 +26,16 @@ FocusScope
 
 	onOpenedChanged: {
 
-		if(!opened) ribbonModel.highlightedModuleIndex = -1; else forceActiveFocus();
+		if(!opened)
+			ribbonModel.highlightedModuleIndex = -1;
+		else
+		{
+			// Always land on the first module when opening: a stale currentIndex
+			// (left by earlier menu visits) may point at an entry that is not in
+			// the list anymore, which would leave the menu focus-less.
+			currentIndex = 0;
+			focusCurrentItem();
+		}
 
 
 	}
@@ -35,13 +47,37 @@ FocusScope
 	function closeAndFocusRibbon()
 	{
 		opened       = false;
-		ribbon.focus = true;
+		ribbon.focusModulesMenuButton();
 	}
 
 	Keys.onTabPressed:		{ increaseIndex(); }
 	Keys.onBacktabPressed:	{ decreaseIndex(); }
 	Keys.onDownPressed:		{ increaseIndex(); }
-	Keys.onUpPressed:		{ decreaseIndex(); }
+	// Up from the top-most entry (the developer extras in developer mode,
+	// otherwise the first module) leaves the menu to the Modules menu button
+	// (the anchor it dropped down from); otherwise walk to the previous entry.
+	Keys.onUpPressed:
+	{
+		if (currentIndex === (preferencesModel.developerMode ? -2 : 0))
+			ribbon.focusModulesMenuButton();
+		else
+			decreaseIndex();
+	}
+
+	function focusCurrentItem()
+	{
+		// Focus is managed explicitly (not via focus-bindings): imperative
+		// focus moves elsewhere would break those bindings and leave the menu
+		// focus-less.
+		if (currentIndex === -2)       addModuleButton.forceActiveFocus();
+		else if (currentIndex === -1)  addDeveloperModuleDirectButton.forceActiveFocus();
+		else if (currentIndex >= 0)
+		{
+			const row = repeater.itemAt(currentIndex);
+			if (row && row.moduleCheckBox) row.moduleCheckBox.forceActiveFocus();
+		}
+		// currentIndex === -3: the initial developer-mode state, nothing to focus yet
+	}
 
 	function increaseIndex()
 	{
@@ -52,8 +88,9 @@ FocusScope
 				nextIndex  = -2;
 			currentIndex   = nextIndex;
 		}
-		else
+		else if (repeater.count > 0) // mod on an empty repeater would be NaN
 			currentIndex   = mod(currentIndex + 1, repeater.count);
+		focusCurrentItem();
 	}
 
 	function decreaseIndex()
@@ -65,15 +102,16 @@ FocusScope
 				nextIndex   = repeater.count -1;
 			currentIndex    = nextIndex;
 		}
-		else
+		else if (repeater.count > 0) // mod on an empty repeater would be NaN
 			currentIndex = mod(currentIndex - 1, repeater.count);
+		focusCurrentItem();
 	}
 
 	onCurrentIndexChanged:
 	{
 		if (currentIndex < 0)
 			vertScroller.scrollToElement(addModuleButton)
-		else
+		else if (repeater.itemAt(currentIndex)) // the item can be gone after a model reset
 			vertScroller.scrollToElement(repeater.itemAt(currentIndex))
 	}
 
@@ -187,9 +225,13 @@ FocusScope
 		Item
 		{
 			id:						moduleStoreContainer
-			visible:                !ribbonModel.dataMode
+			// In PRO/enterprise builds, moduleStoreEnabled controls the store
+			// independently of checkUpdates so admins can disable JASP version
+			// checks without hiding the module store.
+			readonly property bool	storeAllowed: preferencesModel.moduleStoreEnabled && (PRO || preferencesModel.checkUpdates)
+			visible:                !ribbonModel.dataMode && storeAllowed
 			clip:                   true
-			width:                  !ribbonModel.dataMode ? 500 * preferencesModel.uiScale : 0
+			width:                  !ribbonModel.dataMode && storeAllowed ? 500 * preferencesModel.uiScale : 0
 			anchors
 			{
 				top:				modulesFlick.top
@@ -201,9 +243,9 @@ FocusScope
 			WebEngineView
 			{
 				id:						moduleStore
-				visible:                preferencesModel.checkUpdates
+				visible:                moduleStoreContainer.storeAllowed
 				anchors.fill:			parent
-				url:                    preferencesModel.checkUpdates ? preferencesModel.moduleLibraryURL : "about:blank"
+				url:                    moduleStoreContainer.storeAllowed ? preferencesModel.moduleLibraryURL : "about:blank"
 				profile:                moduleStoreProfile
 				zoomFactor:             preferencesModel.uiScale
 
@@ -266,11 +308,23 @@ FocusScope
 				property bool    isInitiatingDownload: false
 				property var     downloadQueue: []
 				property bool    isProcessingQueue: false
+				property bool    cancelAll: false //Set by the Cancel button: abort the whole batch instead of only the current download
 				property int     batchTotal: 0
 				property int     batchCurrent: 0
 				property string  currentModuleName: ""
 
 				function triggerNextDownload() {
+					if (cancelAll) { //The user cancelled: drop the rest of the queue too
+						downloadQueue.length = 0;
+						cancelAll = false;
+						isProcessingQueue = false;
+						isInitiatingDownload = false;
+						batchTotal = 0;
+						batchCurrent = 0;
+						currentModuleName = "";
+						return;
+					}
+
 					if (isInitiatingDownload || downloadInProgress || moduleLibrary.isInstalling) { //To many double triggers of signals to guard against
 						return;
 					}
@@ -330,6 +384,7 @@ FocusScope
 
 					function installMany(asset_urls) { //We fill a queue and trigger first download
 						if (!asset_urls || asset_urls.length === 0) return;
+						moduleStore.cancelAll = false; //A new batch overrides a previous cancel
 						if (!moduleStore.isProcessingQueue && !moduleStore.downloadInProgress && !moduleLibrary.isInstalling) {
 							moduleStore.batchTotal = asset_urls.length;
 							moduleStore.batchCurrent = 0;
@@ -351,7 +406,7 @@ FocusScope
 			Rectangle
 			{
 				id:					checkUpdatesDisabledMessage
-				visible:			!preferencesModel.checkUpdates
+				visible:			!moduleStoreContainer.storeAllowed
 				anchors.fill:		parent
 				color:				jaspTheme.uiBackground
 				border.width:		1
@@ -483,7 +538,6 @@ FocusScope
 					iconLeft:			false
 					toolTip:			qsTr("Install a local module")
 					visible:			preferencesModel.developerMode
-					focus:				currentIndex === -2
 					activeFocusOnTab:	false
 				}
 
@@ -496,23 +550,6 @@ FocusScope
 
 				MenuButton
 				{
-					id:					addDeveloperModuleButton
-					text:				folderSelected ? (dynamicModules.developersModuleInstallButtonEnabled ? qsTr("Install Developer Module") : qsTr("Installing Developer Module")) : qsTr("Select a Developer Module")
-					width:				modules.buttonWidth
-					height:				modules.buttonHeight
-					anchors.leftMargin: modules.buttonMargin
-					onClicked: 			folderSelected ? dynamicModules.installJASPDeveloperModule() : preferencesModel.browseDeveloperFolder()
-					toolTip:			folderSelected ? (dynamicModules.developersModuleInstallButtonEnabled ? qsTr("Install selected developer module") : qsTr("Installing developer module now")) : qsTr("Select a developer module by clicking here")
-					visible:			preferencesModel.developerMode && !preferencesModel.directLibpathEnabled
-					enabled:			dynamicModules.developersModuleInstallButtonEnabled
-					focus:				currentIndex === -1
-					activeFocusOnTab:	false
-
-					readonly property bool folderSelected: preferencesModel.developerFolder != ""
-				}
-
-				MenuButton
-				{
 					id:					addDeveloperModuleDirectButton
 					text:				moduleSelected ? qsTr("Install Developer Module") : qsTr("Select a Developer Module")
 					width:				modules.buttonWidth
@@ -520,11 +557,10 @@ FocusScope
 					anchors.leftMargin: modules.buttonMargin
 					onClicked: 			moduleSelected ? dynamicModules.installJASPDeveloperModule() : fileMenuModel.showAdvancedPreferences()
 					toolTip:			moduleSelected ? qsTr("Install selected developer module") : qsTr("Select a developer module by filling in the relevant preferences")
-					visible:			preferencesModel.developerMode && preferencesModel.directLibpathEnabled
-					focus:				currentIndex === -1
+					visible:			preferencesModel.developerMode
 					activeFocusOnTab:	false
 
-					readonly property bool moduleSelected: preferencesModel.directLibpathEnabled && preferencesModel.directLibpathFolder != "" && preferencesModel.directDevModName != ""
+					readonly property bool moduleSelected: preferencesModel.directLibpathFolder != "" && preferencesModel.directDevModName != ""
 				}
 
 				QTC.ToolSeparator
@@ -566,6 +602,11 @@ FocusScope
 						width:				modules.buttonWidth
 						height:				modules.buttonHeight
 						keys:				["module"]
+
+						// Exposed so the menu can focus this row's checkbox
+						// directly (focus is managed explicitly, not via
+						// focus-bindings, which break on imperative moves).
+						property alias moduleCheckBox: moduleButton
 
 						//Dragging over a row marks it as the spot to land on and the rows in between slide over at
 						//once, but nothing is reordered until the mouse is released. Special rows (R console and the
@@ -665,7 +706,6 @@ FocusScope
 								onCheckedChanged:	ribbonModelUncommon.setModuleEnabled(index, checked)
 								enabled:			isSpecial || !(dynamicModule.loading || dynamicModule.installing)
 								font:				jaspTheme.fontRibbon
-								focus:				index === currentIndex
 								forwardKeys:		true
 								Keys.forwardTo:		[modulesMenu]
 
@@ -707,7 +747,13 @@ FocusScope
 								visible:		!isBundled && !isSpecial
 								iconSource:		hovered ? jaspTheme.iconPath + "/delete_icon.png" : jaspTheme.iconPath + "/delete_icon_gray.png"  // icon from https://icons8.com/icon/set/delete/material
 								width:				visible ? height : 0
-								onClicked: 			dynamicModules.uninstallJASPModule(moduleName)
+								//Unloading a module closes its open analyses (MainWindow::unloadModule), so ask first.
+								onClicked: 			if (messages.showYesNoQML(
+														qsTr("Uninstall module"),
+														qsTr("Are you sure you want to uninstall the module '%1'? Any analyses of this module that are currently open will be removed.").arg(moduleName),
+														qsTr("Uninstall"),
+														qsTr("Cancel")))
+														dynamicModules.uninstallJASPModule(moduleName)
 								toolTip:			qsTr("Uninstall module ") + displayText
 								anchors
 								{
@@ -931,6 +977,7 @@ FocusScope
 
 					onClicked:
 					{
+						moduleStore.cancelAll = true //Also stop the rest of the batch queue
 						if (moduleStore.currentDownloadRequest !== null) {
 							moduleStore.currentDownloadRequest.cancel()
 						}

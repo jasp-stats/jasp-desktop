@@ -1,5 +1,7 @@
 #include "jaspcontrol.h"
 #include "jasplistcontrol.h"
+#include "filter.h"
+#include "variableinfo.h"
 #include "log.h"
 #include "analysisform.h"
 #include "jasptheme.h"
@@ -19,7 +21,11 @@ QByteArray JASPControl::_mouseAreaDef = "\
 	import QtQuick.Controls\n\
 	MouseArea {\n\
 	z:					5\n\
-	anchors.fill:		parent.mouseAreaZone\n\
+	// Guard `parent`: the area is created (and, during reparenting, re-created) without a visual\n\
+	// parent now and then, and an unguarded `parent.mouseAreaZone` then evaluates this binding\n\
+	// with a null parent, producing the TypeError 'Cannot read property mouseAreaZone of null'.\n\
+	// With no parent there is nothing to fill yet; the binding re-evaluates once it has one.\n\
+	anchors.fill:		parent ? parent.mouseAreaZone : null\n\
 	acceptedButtons:	Qt.NoButton\n\
 	ToolTip.text:		parent ? parent.toolTip : ''\n\
 	ToolTip.visible:	ToolTip.text && containsMouse\n\
@@ -58,20 +64,25 @@ JASPControl::JASPControl(QQuickItem *parent) : QQuickItem(parent)
 	connect(this, &JASPControl::infoChanged,			[this] () { if (_toolTip.isEmpty())		setToolTip(info());				});
 	connect(this, &JASPControl::toolTipChanged,			[this] () { setShouldStealHover(		!_toolTip.isEmpty());			});
 	connect(this, &JASPControl::indentChanged,			[this] () { QQmlProperty(this, "Layout.leftMargin", qmlContext(this)).write( (indent() && JaspTheme::currentTheme()) ? JaspTheme::currentTheme()->indentationLength() : 0); });
-	connect(this, &JASPControl::debugChanged,			[this] () { _setBackgroundColor(); _setVisible(); } );
-	connect(this, &JASPControl::parentDebugChanged,		[this] () { _setBackgroundColor(); _setVisible(); } );
+	connect(this, &JASPControl::debugChanged,			[this] () { _setBackgroundColor(); setVisibleByDebug(); } );
+	connect(this, &JASPControl::parentDebugChanged,		[this] () { _setBackgroundColor(); setVisibleByDebug(); } );
 	connect(this, &JASPControl::boundValueChanged,		this,		&JASPControl::_resetBindingValue);
 	connect(this, &JASPControl::activeFocusChanged,		this,		&JASPControl::_setFocus);
 	connect(this, &JASPControl::activeFocusChanged,		this,		&JASPControl::_notifyFormOfActiveFocus);
-							 
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
-							 
-	if(pref)
-		connect(pref, &PreferencesModelBase::developerModeChanged, this, [this](){ _setVisible(); });
+	// A QML binding on visible (e.g. `visible: bayesian`) may show again a control hidden by debug: hide it again.
+	connect(this, &QQuickItem::visibleChanged,			this,		[this] () { if (isVisible() && _isHiddenByDebug()) setVisible(false); });
 }
 
 JASPControl::~JASPControl()
 {
+	// Other controls keep raw pointers to this one in their _depends set (e.g. a row control with a source in the form, or a row component whose
+	// ListModel rebuilds its rows): remove them, otherwise AnalysisForm::sortControls (and dependingControlsAreInitialized) would follow a dangling pointer.
+	for (JASPControl* dependent : _dependents)
+		dependent->_depends.erase(this);
+	for (JASPControl* dependency : _depends)
+		if (dependency)
+			dependency->_dependents.erase(this);
+
 	//first we disconnect the children because reconnectWithYourChildren connected them to the parent
 	//These might get triggered during the destructor of QQuickItem and then crash jasp...
 	for (JASPControl* child : getChildJASPControls(_childControlsArea))
@@ -138,16 +149,22 @@ void JASPControl::_setBackgroundColor()
 		background()->setProperty("color", JaspTheme::currentTheme()->debugBackgroundColor());
 }
 
-void JASPControl::_setVisible()
+bool JASPControl::_isHiddenByDebug() const
 {
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
-	bool isDeveloperMode = pref ? pref->developerMode() : false;
+	return (debug() || parentDebug()) && !(_form && _form->showDebugControls());
+}
 
-	if (!isDeveloperMode && (debug() || parentDebug()))
-		setVisible(false);
-								 
-	if(isDeveloperMode && (debug() || parentDebug()))
-		setVisible(true);
+void JASPControl::setVisibleByDebug()
+{
+	// Debug controls are shown only in the forms of the module loaded in developer mode.
+	// The analysis of the form (and so its module) is known only after the control is completed:
+	// the control is hidden first, and the form calls this again when it sets its controls up.
+	// The debug property is set by the developer of the analysis, and switching developer mode reloads the forms:
+	// so nothing else changes whether a debug control is shown.
+	if (!debug() && !parentDebug())
+		return;
+
+	setVisible(!_isHiddenByDebug());
 }
 
 void JASPControl::_resetBindingValue()
@@ -155,7 +172,10 @@ void JASPControl::_resetBindingValue()
 	// If a control gets a value from a JASP file, this value may differ from its default value sets by a QML binding:
 	// this QML binding may then change the value during the initialization of the form.
 	// In this case, restore the original value.
-	if (isBound() && hasUserInteractiveValue() && initializedWithValue() && form() && !form()->initialized())
+	// This holds as well when the options of an already initialized form are bound again: the syntax bridge parses
+	// every R syntax call (and jaspTools every test) with a cached form, `checked: secondaryFactor.count === 0` must
+	// not override the `colorAnyway = FALSE` it was given.
+	if (isBound() && hasUserInteractiveValue() && initializedWithValue() && form() && form()->bindingOptions())
 		boundControl()->resetBoundValue();
 }
 
@@ -181,7 +201,6 @@ void JASPControl::componentComplete()
 {
 	QQuickItem::componentComplete();
 	_setBackgroundColor();
-	_setVisible();
 
 	connect(this, &JASPControl::initializedChanged, this, &JASPControl::_checkControlName);
 
@@ -205,6 +224,7 @@ void JASPControl::componentComplete()
 	QQmlContext* context = qmlContext(this);
 	bool isDynamic = context->contextProperty("isDynamic").toBool();
 	_form = context->contextProperty("form").value<AnalysisForm*>();
+	setVisibleByDebug(); // A row control knows here its analysis, the static controls of a form get it from AnalysisForm::_setUp
 
 	if (!isDynamic && _form)
 	{
@@ -239,6 +259,7 @@ void JASPControl::componentComplete()
 			if (!listViewVar.isNull())
 			{
 				_parentListViewKey = context->contextProperty("rowValue").toString();
+				_parentListViewFilterId = context->contextProperty("rowFilterId").toInt();	// the row's filter identity (twins share a name, never this)
 				connect(parentlistView->model(), &ListModel::keyTermChanged, this, &JASPControl::parentListViewKeyChanged);
 			}
 			else
@@ -251,7 +272,7 @@ void JASPControl::componentComplete()
 
 		// For controls made via row components, wait for all controls to be created before calling the setUp: setUp links the controls together via their sources. So in this case, the rowControls calls the setUp once all the controls are made.
 		if (parentlistView)
-			parentlistView->addRowControl(_parentListViewKey, this);
+			parentlistView->addRowControl(parentRowKey(), this);	// register under the row's FULL identity
 		else
 		{
 			setUp(); // For controls not made via a row components (as in FactorsForm), setUp must be called
@@ -351,7 +372,6 @@ QList<JASPControl*> JASPControl::getChildJASPControls(const QQuickItem * item, b
 	if (!item)
 		return result;
 
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
 	QList<QQuickItem*> childItems = item->childItems();
 
 	for (QQuickItem* childItem : childItems)
@@ -360,7 +380,7 @@ QList<JASPControl*> JASPControl::getChildJASPControls(const QQuickItem * item, b
 
 		if (childControl)
 		{
-			if (!pref->developerMode() && childControl->debug())
+			if (childControl->_isHiddenByDebug())
 				continue;
 
 			if (collapseStructuralControls && childControl->controlType() == ControlType::GroupBox && !childControl->hasLabelOrInfo())
@@ -399,13 +419,21 @@ bool JASPControl::addDependency(JASPControl *item)
 	if (_depends.count(item) > 0 || this == item || !item)
 		return false;
 
-	_depends.insert(item);
+	_insertDependency(item);
 	return true;
 }
 
 void JASPControl::removeDependency(JASPControl *item)
 {
-	_depends.erase(item);
+	if (_depends.erase(item) > 0 && item)
+		item->_dependents.erase(this);
+}
+
+void JASPControl::_insertDependency(JASPControl *item)
+{
+	_depends.insert(item);
+	if (item)
+		item->_dependents.insert(this);
 }
 
 QString JASPControl::friendlyName() const
@@ -821,11 +849,11 @@ QVector<JASPControl::ParentKey> JASPControl::getParentKeys()
 	return parentKeys;
 }
 
-void JASPControl::runRScript(const QString &script, bool whiteListedVersion)
+void JASPControl::runRScript(const QString &script, bool useDataSetEnv)
 {
 	QString id = parentListView() ? (parentListView()->name() + "." + parentListViewKey() + "." + name()) : name();
 
-	form()->runRScript(script, id, whiteListedVersion);
+	form()->runRScript(script, id, useDataSetEnv);
 }
 
 void JASPControl::runFilter(const QString & name)
@@ -868,9 +896,20 @@ void JASPControl::_addExplicitDependency(const QVariant& depends)
 
 	JASPControl* control = depends.value<JASPControl*>();
 	if (control)
-		_depends.insert(control);
+		_insertDependency(control);
 	else if (depends.canConvert<QString>())
-		_depends.insert(form()->getControl(depends.toString()));
+	{
+		//A depends name may legitimately target an OPTION that has no control registered in this
+		//form, and an unresolved name carries no ordering constraint, so ignore it - inserting a
+		//null dependency would crash AnalysisForm::sortControls (and everything else that walks
+		//_depends, like dependingControlsAreInitialized) the moment it is dereferenced.
+		//(The dataset selection used to need this: on desktop its dropdown was unnamed. It is a
+		//named, registered FilterSelect now, and its edge is recorded from the varInfo resolution
+		//in sortControls, so a form never has to declare `depends: "<selectionOption>"` itself.)
+		JASPControl* depControl = form() ? form()->getControl(depends.toString()) : nullptr;
+		if (depControl && depControl != this)
+			_insertDependency(depControl);
+	}
 	else if (depends.canConvert<QVariantList>())
 	{
 		QVariantList varDeps = depends.toList();
@@ -898,14 +937,28 @@ bool JASPControl::dependingControlsAreInitialized()
 
 void JASPControl::setInitialized(const Json::Value &value)
 {
+	// Only the latest request counts: an initialization still waiting for the dependencies must not bind its older value
+	// after this one (e.g. a row control initialized with its defaults when the form was set up, and then bound with the
+	// options of a parse while its sources were bound only later).
+	_dropDeferredInitialization();
+
 	if (dependingControlsAreInitialized())
 		_setInitialized(value);
 	else
 	{
 		for (JASPControl* c : _depends)
 			if (!c->initialized())
-				connect(c, &JASPControl::initializedChanged, this, [this, value]() { if (dependingControlsAreInitialized()) _setInitialized(value); });
+				_deferredInitialization.push_back(
+					connect(c, &JASPControl::initializedChanged, this, [this, value]() { if (dependingControlsAreInitialized()) _setInitialized(value); }));
 	}
+}
+
+void JASPControl::_dropDeferredInitialization()
+{
+	for (const QMetaObject::Connection & connection : _deferredInitialization)
+		disconnect(connection);
+
+	_deferredInitialization.clear();
 }
 
 void JASPControl::setUnitialized()
@@ -921,15 +974,76 @@ void JASPControl::cleanUp()
 
 void JASPControl::_setInitialized(const Json::Value &value)
 {
+	// The control gets its value now: a deferred initialization must not fire later on (each dependency that gets
+	// initialized again would rebind it with the value of that older request, see setInitialized).
+	_dropDeferredInitialization();
+
+	// Until this control is bound, it is not initialized with the value of this bind: a value change during its own
+	// bindTo must not be 'restored' by _resetBindingValue to the value of a previous bind of the same form.
+	_initializedWithValue = false;
+
 	BoundControl* bControl = boundControl();
 	if (bControl)
 	{
 		if (!_initialized) // If it was already initialized, don't reset its default value: this can be the case when R syntax is re-run
 			bControl->setDefaultBoundValue(bControl->createJson());
-		bControl->bindTo(value == Json::nullValue ? bControl->createJson() : value);
+		// (zoo run 8, boundG): the null-path self-rebind of an already-initialized
+		//control absent from this parse goes through the family's selfRebindFormat (default
+		//Engine = today's builder; the assigned-terms family answers Storage, whose per-term
+		//{name, filterId?, types} objects the applier parses back WITH their provenance - the
+		//Engine builder deliberately omits per-term filterIds, so a round-trip through it
+		//erased the stamps and the intake re-stamped the terms with the control's own host,
+		//silently re-routing a typed copy or a host-restamped term onto the wrong
+		//dataset).
+		bControl->bindTo(value == Json::nullValue
+			? (bControl->selfRebindFormat() == BoundControl::Storage ? bControl->createJson(BoundControl::Storage) : bControl->createJson())
+			: value);
 	}
 
 	_initialized = true;
 	_initializedWithValue = (value != Json::nullValue);
 	emit initializedChanged();
+}
+
+VariableInfo * JASPControl::resolvedVarInfo()
+{
+	// (host-bound): the explicit host of this control serves its namespace
+	//while it holds one; otherwise the analysis-wide VariableInfo does (the analysis filter,
+	//else the shown filter - how every non-aware analysis has always worked). No component-chain
+	//walk any more: resolvedSelectionHost() is a LOCAL resolution (see JASPListControl), and the
+	//form's VariableInfo remains the legitimate analysis-level endpoint.
+	if (JASPControl * host = resolvedSelectionHost())
+		return host->ownedSelectionVarInfo();	//an ACTIVE host by construction, so non-null
+
+	return form() ? form()->varInfo() : nullptr;
+}
+
+JASPControl * JASPControl::selectionDependency()
+{
+	JASPControl * host = resolvedSelectionHost();
+	if (!host || host == this)			//a host's own selection is not a dependency on itself
+		return nullptr;
+
+	const QString option = host->ownedSelectionOptionName();
+	if (option.isEmpty())
+		return nullptr;
+
+	//The FilterSelect dropdown registers itself under the option's name (see FilterSelect.qml), and
+	//binding IT is what pushes the saved filter id into the host; a host hands out its selection
+	//VariableInfo only while its selection (and so its dropdown Loader) is available, so finding no
+	//control here means the option was renamed after the form completed: no constraint, as before.
+	return form() ? form()->getControl(option) : nullptr;
+}
+
+bool JASPControl::dependsOnForTest(const QString & controlName) const
+{
+	JASPControl * other = form() ? form()->getControl(controlName) : nullptr;
+	return other && _depends.count(other) > 0;
+}
+
+int JASPControl::resolvedSelectionFilterIdForTest()
+{
+	VariableInfo * varInfo = resolvedVarInfo();
+	Filter * f = varInfo ? dynamic_cast<Filter *>(varInfo->provider()) : nullptr;
+	return f ? f->id() : -1;
 }

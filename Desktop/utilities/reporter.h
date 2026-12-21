@@ -29,7 +29,7 @@ public:
 	
 public slots:
 	void	analysesFinished();	///< Should be called whenever the last noncompleted analysis completes.
-	void	onPdfPrintingFinishedHandler(QString pdfPath);
+	void	onPdfPrintingFinishedHandler(QString pdfPath, bool ok);
 	
 private:
 	void	exportPdf();

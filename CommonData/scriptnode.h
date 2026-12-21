@@ -52,6 +52,8 @@ public:
 	/// Store node in the given slot (implementations must setParent() when node != nullptr).
 	virtual void			setSlot(int, ScriptNode *)			{}
 	/// Fresh node of the same type without children (row functions with one trailing empty slot).
+	/// For a column node "same identity" includes its outward source stamp:
+	/// a palette prototype for another dataset's column must spawn nodes that keep carrying it.
 	virtual ScriptNode	*	cloneEmpty()				const	= 0;
 
 	ScriptNode	*	parent() const { return _parent; }
@@ -167,12 +169,20 @@ public:
 	ScriptNode	*	childAt(int i)	const override { return _children.at(i); }
 
 	int				slotCount()				const override { return static_cast<int>(_children.size()); }
-	stringvec		slotDropKeys(int, ScriptConstructorMode)	const override { return ScriptConstructorRegistry::rowFunctionKeys(); }
+	stringvec		slotDropKeys(int slot, ScriptConstructorMode mode)	const override;
 	void			setSlot(int slot, ScriptNode * node) override { setChild(slot, node); }
 	ScriptNode	*	cloneEmpty()			const override;
 
 	const std::string & functionName() const { return _functionName; }
 	const std::vector<ScriptNode*> & children() const { return _children; }
+
+	///< The user-entered argument name for slot i ("" = positional). It lives with the SLOT:
+	///< replacing the expression keeps the name. Only emitted to R when non-empty.
+	std::string			childLabel(int slot)	const	{ return slot >= 0 && slot < static_cast<int>(_childLabels.size()) ? _childLabels[slot] : std::string(); }
+	void				setChildLabel(int slot, const std::string & label);
+	///< "" for an empty label; otherwise the R code that prefixes the argument expression:
+	///< the bare name when it is a valid R identifier, backtick-quoted (and escaped) otherwise.
+	static std::string	rNamedArgPrefix(const std::string & label);
 
 	void setChild(int index, ScriptNode * node);
 	void addChild(ScriptNode * node);
@@ -181,6 +191,7 @@ public:
 private:
 	std::string					_functionName;
 	std::vector<ScriptNode*>	_children;
+	std::vector<std::string>	_childLabels;	///< parallel to _children
 };
 
 class ScriptNodeColumn : public ScriptNode
@@ -195,17 +206,57 @@ public:
 	std::string		toR(const ScriptColumnTypeProvider * typeProvider = nullptr) const override;
 	stringvec		dragKeys(ScriptConstructorMode mode) const override;
 	bool			isComplete() const override { return true; }
-	ScriptNode	*	cloneEmpty() const override { return new ScriptNodeColumn(_columnName); }
+	ScriptNode	*	cloneEmpty() const override
+	{
+		// the clone must keep the outward source stamp (and the user type that
+		//carries the source column's type) - the palette spawns drag nodes through cloneEmpty.
+		//The provenance stamps of the redesigned palette ride along the same way.
+		ScriptNodeColumn * clone = new ScriptNodeColumn(_columnName, _columnTypeUser);
+		clone->setDataSetName(_dataSetName);
+		clone->setFilterName(_filterName);
+		clone->setIsFilterRef(_isFilterRef);
+		clone->setIsRowRef(_isRowRef);
+		clone->setDataSetId(_dataSetId);
+		clone->setFilterId(_filterId);
+		return clone;
+	}
 
 	const std::string & columnName() const { return _columnName; }
 	int columnTypeUser() const { return _columnTypeUser; }
 	int columnTypeDrop() const { return _columnTypeDrop; }
 	const std::string & dataSetName() const { return _dataSetName; }
+	///< the source slice's filter NAME for an outward node ("" = the dataset's
+	///  default filter - the v1 dataset-level reference). Serialized alongside dataSetName.
+	const std::string & filterName() const { return _filterName; }
+
+	///< true = the node references a FILTER as data (the filter's logical vector), not a
+	///  column. The referenced filter's NAME then lives in _filterName ONLY - _columnName
+	///  stays EMPTY, mirroring the emitted surface form "DataSet"."Filter"("logical") which
+	///  has no column segment (and keeping a ref built from this node from naming the
+	///  filter twice). _dataSetName keeps its meaning (the dataset TITLE); the ids below
+	///  are the invariant handles the view displays. Serialized as filterRef/dataSetId/filterId.
+	bool isFilterRef() const { return _isFilterRef; }
+	void setIsFilterRef(bool filterRef) { _isFilterRef = filterRef; }
+
+	///< true = the node is the "Row" pseudo-column: the referenced slice's 1-based row
+	///  numbers as data (properly filtered and sorted - the numbers the frame's row names
+	///  carry). _dataSetName/_filterName + the ids carry the slice's provenance, and the
+	///  emission composes the "DataSet name.Filter name.Row" chain. Serialized as isRowRef.
+	bool isRowRef() const { return _isRowRef; }
+	void setIsRowRef(bool rowRef) { _isRowRef = rowRef; }
+	///< invariant id of the source dataset for the display (-1 = unstamped, legacy node);
+	///  toR resolves the CURRENT title through it, so a renamed dataset still emits rightly.
+	int dataSetId() const { return _dataSetId; }
+	void setDataSetId(int id) { _dataSetId = id; }
+	///< invariant id of the referenced filter for the display (-1 = unstamped, legacy node).
+	int filterId() const { return _filterId; }
+	void setFilterId(int id) { _filterId = id; }
 
 	void setColumnName(const std::string & name) { _columnName = name; }
 	void setColumnTypeUser(int t);
 	void setColumnTypeDrop(int t);
 	void setDataSetName(const std::string & name) { _dataSetName = name; }
+	void setFilterName(const std::string & name) { _filterName = name; }
 
 	int effectiveColumnType(int actualColumnType) const;
 
@@ -213,7 +264,12 @@ private:
 	std::string	_columnName;
 	int			_columnTypeUser = -1,
 				_columnTypeDrop = -1;
-	std::string	_dataSetName;
+	std::string	_dataSetName,
+				_filterName;
+	bool		_isFilterRef	= false,
+				_isRowRef		= false;
+	int			_dataSetId		= -1,
+				_filterId		= -1;
 };
 
 class ScriptNodeLiteral : public ScriptNode

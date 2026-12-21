@@ -15,6 +15,7 @@ class DatabaseConnectionInfo : public QObject
 public:
 	DatabaseConnectionInfo(QObject * parent = nullptr)								:	QObject(parent) { init(); }
 	DatabaseConnectionInfo(const Json::Value & json, QObject * parent = nullptr)	:	QObject(parent) { init(); fromJson(json); }
+	~DatabaseConnectionInfo();
 	
 	void		init();
 

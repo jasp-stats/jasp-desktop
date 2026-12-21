@@ -75,6 +75,12 @@ GroupBoxBase
 
 	ALTNavigation.enabled:		true
 	ALTNavigation.onTagMatch:	{ contentArea.nextItemInFocusChain().forceActiveFocus(); }
+	
+	Accessible.role:			Accessible.Section
+	Accessible.name:			label.text
+	Accessible.description:		qsTr("A section of an analysis")
+	
+	
 
 	default property alias	content:			contentArea.children
 			property int	rowSpacing:			jaspTheme.rowGroupSpacing
@@ -168,6 +174,10 @@ GroupBoxBase
 		for (i = 0; i < _allAlignableFields.length; i++)
 		{
 			field = _allAlignableFields[i];
+			if (!field.visibleChanged)
+				// The child was destroyed since it was registered (dynamic form teardown): skip its dead JS wrapper.
+				continue;
+
 			if (!_childrenConnected)
 				// Do not connect visible when component is just completed: the visible value is aparently not yet set for all children.
 				// So do it with the first time it is aligned.

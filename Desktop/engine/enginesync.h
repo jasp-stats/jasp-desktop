@@ -62,13 +62,17 @@ public:
 
 	bool					activateUtilEngine() const;
 	void					setActivateUtilEngine(bool newActivateUtilEngine);
-	
+
+	//Public so tests can drive the engine's mailbox directly (Tests/testengine sends hand-built
+	//analysis requests through it); production code reaches the channel through channelSignal.
+	IPCChannel			*	channel(size_t channelNumber);
+
 public slots:
 	void		destroyEngine(EngineRepresentation * engine);
 	void		stopAndDestroyEngine(EngineRepresentation * engine);
 	int			sendFilter(			int dataSetId, const QString & generatedFilter,	const QString & filter);
 	void		sendFilterByName(	int dataSetId, const QString & name,				const QString & module);
-	void		sendRCode(			int dataSetId, const QString & rCode,				int requestId,					bool whiteListedVersion, QString module);
+	void		sendRCode(			int dataSetId, const QString & rCode,				int requestId,					bool useDataSetEnv, QString module);
 	void		computeColumn(		int dataSetId, const QString & columnName,			const QString & computeCode,	columnType columnType);
 	void		computeDataSet(		int dataSetId, const QString & computeCode,			int defaultInputFilterId);
 	void		pauseEngines(bool  unloadData = false);
@@ -93,8 +97,6 @@ public slots:
 
 signals:
 	void		engineTerminated();
-	void		filterUpdated(int requestID);
-	void		filterErrorTextChanged(			const QString & error);
 
 	void		moduleInstallationSucceeded(	const QString & moduleName);
 	void		moduleInstallationFailed(		const QString & moduleName, const QString & errorMessage);
@@ -157,8 +159,6 @@ private slots:
 	bool	anEngineIdleSoon() const;
 	bool	moduleHasEngine(const std::string & name) { return _moduleEngines.count(name); }
 	void	resetListModel()	{ beginResetModel(); endResetModel(); } // lets keep things easy here, it doesnt have to be highperf
-
-	IPCChannel * channel(size_t channelNumber);
 
 private:
 	std::vector<EngineRepresentation *> orderedEngines() const;

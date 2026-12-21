@@ -40,11 +40,11 @@ Json::Value BoundControlFilteredTableView::createJson() const
 	return result;
 }
 
-Json::Value BoundControlFilteredTableView::createMeta() const
+Json::Value BoundControlFilteredTableView::createEngineMeta() const
 {
 	ListModelFilteredDataEntry* filteredModel = qobject_cast<ListModelFilteredDataEntry*>(_tableView->tableModel());
 	
-	Json::Value meta = BoundControlTableView::createMeta(),
+	Json::Value meta = BoundControlTableView::createEngineMeta(),
 				load = Json::objectValue;
 	
 	load["filter"] = filteredModel->filterName();
@@ -70,7 +70,7 @@ void BoundControlFilteredTableView::fillTableTerms(const Json::Value &value, Lis
 		tableTerms.filterName	= firstRow.isMember("filterName") ? tq(firstRow["filterName"].asString()) : "";
 		tableTerms.colName		= tq(firstRow["colName"].asString());
 
-		for (const Json::Value& value : firstRow["dataCols"])
+		for (const Json::Value& value : _asArray(firstRow["dataCols"]))
 			tableTerms.colNames.push_back(tq(value.asString()));
 
 		const Json::Value& extraCol = firstRow["extraCol"];
@@ -81,7 +81,7 @@ void BoundControlFilteredTableView::fillTableTerms(const Json::Value &value, Lis
 	}
 }
 
-void BoundControlFilteredTableView::fillBoundValue(Json::Value &value, const ListModelTableViewBase::TableTerms &tableTerms)
+void BoundControlFilteredTableView::fillBoundValue(Json::Value &value, const ListModelTableViewBase::TableTerms &tableTerms) const
 {
 	ListModelFilteredDataEntry* filteredModel = qobject_cast<ListModelFilteredDataEntry*>(_tableView->tableModel());
 

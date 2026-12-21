@@ -35,6 +35,8 @@
 #include "upgrader/upgradeDefinitions.h"
 #include "enginedefinitions.h"
 
+class TestAll;
+
 namespace Modules
 {
 
@@ -51,6 +53,7 @@ struct ModuleException : public std::runtime_error
 
 class Description;
 class Upgrades;
+class DataLibraryDescription;
 
 ///
 /// Contains all relevant information for a single (dynamic) module
@@ -79,9 +82,6 @@ public:
 	///This constructor takes the path to an R-package as first argument, this R-package must also be a jasp-module and will be installed to the app-directory for the particular OS it runs on.
 	explicit DynamicModule(QQmlContext * context, std::string modulePackageFile, QObject *parent, bool unpack = true);
 
-	///This constructor is meant specifically for the development module and only *it*!
-	explicit DynamicModule(QObject * parent, QQmlContext * context);
-
 	///This constructor is meant specifically for development modules initialized form a libpaths
 	explicit DynamicModule(QObject *parent, QQmlContext * context, QString libpath, bool isDevMod = true);
 
@@ -99,8 +99,8 @@ public:
 	static std::wstring defaultDevelopmentModuleNameW() { return L"DevelopmentModule";		}
 	static std::string	getQmlDescriptionFilename()		{ return "Description.qml";			}
 	static std::string	getQmlUpgradesFilename()		{ return "Upgrades.qml";			}
+	static QString		getQmlDataLibraryFilename()		{ return "DataLibrary.qml";			}
 	static QFileInfo	developmentModuleFolder();
-	static void			developmentModuleFolderCreate();
 	static bool			isDescriptionFile(const std::string & filename);
 	static bool			isDescriptionFile(const QString		& filename);
 
@@ -111,6 +111,10 @@ public:
 	bool				requiresData()		const { return AnalysisEntry::requiresDataEntries(_menuEntries); }
 	const QString	&	author()			const;
 	const Version	&	version()			const;
+	const Version	&	minJaspVersion()	const { return _minJaspVersion;							}
+	const Version	&	maxJaspVersion()	const { return _maxJaspVersion;							}
+	bool				isCompatibleWithJasp(const Version & jaspVersion)	const;
+	void				checkJaspVersion()	const;
 	const QUrl		&	website()			const;
 	const QString	&	license()			const;
 	const QString	&	maintainer()		const;
@@ -130,6 +134,7 @@ public:
 	QStringList			importsRQ()			const { return tql(_importsR);					}
 	
 	std::string			getLibPathsToUse()	const;
+	std::string			getPkgMapToUse()	const;	//!<Named R vector pkg => lib dir (or "character(0)"), sent with the module-load request for the find.package map fast-path
 	void				setIsCommon(bool common);
 
 	bool				requiresModule(const std::string & moduleName) { return _importsR.count(moduleName) > 0; }
@@ -141,10 +146,14 @@ public:
 	std::string			iconFolder()										const;
 	std::string			rModuleCall(	const std::string & function)		const;
 	QString				helpFolderPath()									const;
+	QString				instFilePath(const QString & name, bool searchInRootFolder = false) const;
+
+	bool						hasDataLibrary()								const { return !dataLibraryFolder().isEmpty(); }
+	const QString			&	dataLibraryFolder()								const; ///< Canonical folder of the DataLibrary.qml of the module, empty if it has none
+	DataLibraryDescription	*	dataLibrary(QQmlContext * context);
 
 	std::string			generateModuleLoadingR(bool shouldReturnSucces = true);
 	std::string			generateModuleUnloadingR();
-	std::string			generateModuleUninstallingR();
 
 	Json::Value			requestJsonForPackageLoadingRequest();
 	Json::Value			requestJsonForPackageUninstallingRequest();
@@ -172,14 +181,18 @@ public:
 	bool installing()	const { return _installing;		}
 	bool initialized()	const { return _initialized;	}
 	bool isBundled()	const { return _bundled;		}
-	bool isLibpathDevMod() const { return _isLibpathDevMod; }
 
 	void initialize(QQmlContext * context);
 	void loadDescriptionQml(QQmlContext * context, const QString		& descriptionTxt,	const QUrl		& url);
 	void loadDESCRIPTION(		  QString		  descriptionText);
 	void loadUpgradesQML(	QQmlContext * context, const QString		& upgradesTxt,		const QUrl		& url);
 	bool hasUpgradesToApply(const std::string	& function,			const Version	& version);
-	void applyUpgrade(		const std::string	& function,			const Version	& version, Json::Value & analysesJson, UpgradeMsgs & msgs, StepsTaken & stepsTaken);
+	void applyUpgrade(		const std::string	& function,			const Version	& version, Json::Value & analysesJson, UpgradeMsgs & msgs, StepsTaken & stepsTaken, bool sparseOptions = false);
+
+	/// Brings options that were written for `fromVersion` of `function` up to date with the Upgrades.qml of this module, one Upgrade after the other.
+	/// This is what R syntax needs (AnalysisForm::upgradeRSyntaxOptions): only the module of the analysis itself is involved, so no Upgrader and no ModulesMap.
+	/// Returns whether any Upgrade was applied, `function` is then the (possibly renamed) function the options are now meant for. Throws upgradeError when an upgrade loops.
+	bool upgradeOptions(	std::string			& function,			const Version	& fromVersion, Json::Value & options, UpgradeMsgs & msgs);
 
 	void loadDescriptionFromFolder(									QQmlContext * context, const std::string & folderPath, bool onlyIfNotLoadedYet = true);
 	void loadDescriptionFromArchive(								QQmlContext * context, const std::string & archivePath);
@@ -216,9 +229,7 @@ public slots:
 
 signals:
 	void		installLogChanged();
-	void		loadLogChanged();
 	void		statusChanged();
-	void		requiredPackagesChanged();
 	void		readyForUseChanged();
 	void		loadedChanged(		bool loaded);
 	void		installedChanged(	bool installed);
@@ -228,6 +239,7 @@ signals:
 	void		bundledChanged(		bool isBundled);
 	void		registerForInstalling(const std::string & moduleName);
 	void		descriptionReloaded(Modules::DynamicModule * dynMod);
+	void		dataLibraryChanged();
 	void		importsRChanged();
 	void		errorChanged(bool error);
 	void		readyChanged(bool ready);	
@@ -246,20 +258,28 @@ private:
 						_installed			= false,
 						_isDeveloperMod		= false,
 						_isSource			= false,
-						_isLibpathDevMod	= false,
 						_initialized		= false,
 						_bundled			= false,
 						_isCommon			= false,
 						_hasWrappers		= false;
+	Version				_minJaspVersion,
+						_maxJaspVersion;
 	AnalysisEntries		_menuEntries;
 	stringset			_importsR;
 	Description		*	_description		= nullptr;
 	Upgrades		*	_upgrades			= nullptr;
+	DataLibraryDescription	*	_dataLibrary			= nullptr;
+	bool						_dataLibraryLoadTried	= false;
+	mutable QString				_dataLibraryFolder;
+	mutable bool				_dataLibraryFolderSet	= false;
 
 	static std::string			_developmentModuleName;
+
+	friend class ::TestAll; ///< marks a test module as the development module (Upgrade::isModuleDev) without a developer-mode library path
 	static const std::string	_moduleDirPostfix;
 
 	QString patchLibPathHelperFunc(QString libpath);
+	void	resetDataLibrary();
 };
 
 

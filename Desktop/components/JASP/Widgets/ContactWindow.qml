@@ -39,23 +39,9 @@ WavyWindow
 		//readOnly:		true
 		
 		onLinkActivated:	(link)=>{ messages.log("onLinkActivated got link: " + link); Qt.openUrlExternally(link) }
-		
-		MouseArea
-		{
-			id:					mouseAreaContactText
-			anchors.fill:		parent
-			acceptedButtons:	Qt.LeftButton
-			onClicked:			(event)=>{ if (event.button === Qt.LeftButton && myText.linkHovered)
-									{
-										messages.log("mouseAreaContactText got hoveredLink: " + myText.hoveredLink)
-										Qt.openUrlExternally(myText.hoveredLink)  
-									} }
-									
-			cursorShape:		myText.linkHovered ?  Qt.PointingHandCursor  : Qt.ArrowCursor
-			
-			property Item myText:	contactText
-		}
 
+		//The text itself handles link activation through onLinkActivated above: a covering MouseArea
+		//would steal hover/clicks from the Text (and linkHovered is a signal, always truthy).
 
 		MouseArea
 		{

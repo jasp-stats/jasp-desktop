@@ -17,6 +17,7 @@
 //
 
 #include "fileevent.h"
+#include "widgets/filemenu/datalibraryfilesystem.h"
 #include "exporters/exporter.h"
 #include "exporters/dataexporter.h"
 #include "exporters/resultexporter.h"
@@ -95,7 +96,7 @@ bool FileEvent::setPath(const QString & path)
 
 	if(_exporter != nullptr)
 	{
-		if (_type == Utils::FileType::unknown)
+		if (_type == Utils::FileType::unknown || _type == Utils::FileType::empty)
 		{
 			_type = _exporter->getDefaultFileType();
 			_path.append('.' + FileTypeBaseToQString(_type));
@@ -192,7 +193,7 @@ void FileEvent::chain(FileEvent *event, bool resetDataSet)
 
 bool FileEvent::isExample() const
 {
-	return path().startsWith(AppDirs::examples());
+	return DataLibraryFileSystem::isExample(path());
 }
 
 void FileEvent::setSilent(bool newSilent)
@@ -278,6 +279,9 @@ QString FileEvent::getProgressMsg() const
 		case Utils::FileType::rds:			return tr("Loading R Data File");
 		case Utils::FileType::mwx:
 		case Utils::FileType::mpx:			return tr("Loading Minitab Data Workbook File");
+		case Utils::FileType::mtw:
+		case Utils::FileType::mpj:
+		case Utils::FileType::mtp:			return tr("Loading Minitab File");
 		default:							return tr("Loading File");
 		}
 		break;

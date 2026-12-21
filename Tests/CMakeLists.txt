@@ -6,6 +6,8 @@ qt_add_executable(JASPTestBatchResult testbatchresult.cpp)
 target_link_libraries(JASPTestBatchResult PRIVATE JASPDesktopLib Qt::Test)
 qt_add_executable(JASPTestBatchInputsModel testbatchinputsmodel.cpp)
 target_link_libraries(JASPTestBatchInputsModel PRIVATE JASPDesktopLib Qt::Test)
+qt_add_executable(JASPTestSandbox testsandbox.cpp)
+target_link_libraries(JASPTestSandbox PRIVATE JASPDesktopLib Qt::Test)
 
 qt_add_executable(
   JASPTest
@@ -27,11 +29,27 @@ qt_add_executable(
 )
 
 qt_add_executable(
+  JASPTestEditing
+  ${SYSTEM_TYPE}
+  $<$<PLATFORM_ID:Darwin>:${_R_Framework}>
+  $<$<PLATFORM_ID:Windows>:${CMAKE_SOURCE_DIR}/Desktop/JASP.exe.manifest>
+  testediting.h testediting.cpp
+)
+
+qt_add_executable(
   JASPTestEngine
   ${SYSTEM_TYPE}
   $<$<PLATFORM_ID:Darwin>:${_R_Framework}>
   $<$<PLATFORM_ID:Windows>:${CMAKE_SOURCE_DIR}/Desktop/JASP.exe.manifest>
   testengine.h testengine.cpp
+)
+
+qt_add_executable(
+  JASPTestEngineImages
+  ${SYSTEM_TYPE}
+  $<$<PLATFORM_ID:Darwin>:${_R_Framework}>
+  $<$<PLATFORM_ID:Windows>:${CMAKE_SOURCE_DIR}/Desktop/JASP.exe.manifest>
+  testengineimages.h testengineimages.cpp
 )
 
 qt_add_executable(
@@ -81,14 +99,26 @@ qt_add_executable(
   $<$<PLATFORM_ID:Windows>:${CMAKE_SOURCE_DIR}/Desktop/JASP.exe.manifest>
 )
 
+qt_add_executable(
+  JASPTestJsonDiff
+  ${SYSTEM_TYPE}
+  testjsondiff.h
+  testjsondiff.cpp
+  $<$<PLATFORM_ID:Darwin>:${_R_Framework}>
+  $<$<PLATFORM_ID:Windows>:${CMAKE_SOURCE_DIR}/Desktop/JASP.exe.manifest>
+)
+
 add_dependencies(JASPTest           JASPDesktopLib)
 add_dependencies(JASPTestDebugData  JASPDesktopLib)
+add_dependencies(JASPTestEditing    JASPDesktopLib)
 add_dependencies(JASPTestEngine     JASPDesktopLib)
+add_dependencies(JASPTestEngineImages JASPDesktopLib)
 add_dependencies(JASPQuickTest      JASPDesktopLib)
 add_dependencies(JASPTestCsvPrev    JASPDesktopLib)
 add_dependencies(JASPTestDbMigration JASPDesktopLib)
 add_dependencies(JASPTestColumnEncoderContext Common)
 add_dependencies(JASPTestParsedArgs   JASPDesktopLib)
+add_dependencies(JASPTestJsonDiff     JASPDesktopLib)
 
 target_include_directories(
   JASPTest
@@ -106,7 +136,19 @@ target_include_directories(
 )
 
 target_include_directories(
+  JASPTestEditing
+  PUBLIC
+  JASPDesktopLib
+)
+
+target_include_directories(
   JASPTestEngine
+  PUBLIC
+  JASPDesktopLib
+)
+
+target_include_directories(
+  JASPTestEngineImages
   PUBLIC
   JASPDesktopLib
 )
@@ -162,6 +204,13 @@ target_link_libraries(
 )
 
 target_link_libraries(
+  JASPTestEditing
+  PUBLIC
+  JASPDesktopLib
+  Qt::Test
+)
+
+target_link_libraries(
   JASPQuickTest
   PUBLIC
   JASPDesktopLib
@@ -178,6 +227,13 @@ target_link_libraries(
 
 target_link_libraries(
   JASPTestEngine
+  PUBLIC
+  JASPDesktopLib
+  Qt::Test
+)
+
+target_link_libraries(
+  JASPTestEngineImages
   PUBLIC
   JASPDesktopLib
   Qt::Test
@@ -214,6 +270,13 @@ target_link_libraries(
   Qt6::Core
 )
 
+target_link_libraries(
+  JASPTestJsonDiff
+  PUBLIC
+  JASPDesktopLib
+  Qt::Test
+)
+
 target_compile_definitions(
   JASPTest
   PUBLIC TESTLIBRARY_DIR=${CMAKE_SOURCE_DIR}/Tests/TestLibrary
@@ -226,7 +289,17 @@ target_compile_definitions(
 )
 
 target_compile_definitions(
+  JASPTestEditing
+  PUBLIC TESTLIBRARY_DIR=${CMAKE_SOURCE_DIR}/Tests/TestLibrary
+)
+
+target_compile_definitions(
   JASPTestEngine
+  PUBLIC TESTLIBRARY_DIR=${CMAKE_SOURCE_DIR}/Tests/TestLibrary
+)
+
+target_compile_definitions(
+  JASPTestEngineImages
   PUBLIC TESTLIBRARY_DIR=${CMAKE_SOURCE_DIR}/Tests/TestLibrary
 )
 
@@ -253,15 +326,19 @@ enable_testing(true)
 
 add_test(NAME testBatchResult COMMAND JASPTestBatchResult)
 add_test(NAME testBatchInputsModel COMMAND JASPTestBatchInputsModel)
+add_test(NAME testSandbox COMMAND JASPTestSandbox)
 
 add_test(NAME testDataImport               COMMAND JASPTest)
 add_test(NAME testParsedArgs               COMMAND JASPTestParsedArgs)
 add_test(NAME testCsvPreview               COMMAND JASPTestCsvPrev)
 add_test(NAME testDbMigration              COMMAND JASPTestDbMigration)
 add_test(NAME testDebugData                COMMAND JASPTestDebugData)
+add_test(NAME testEditing                  COMMAND JASPTestEditing)
 add_test(NAME testEngine                   COMMAND JASPTestEngine)
+add_test(NAME testEngineImages             COMMAND JASPTestEngineImages)
 add_test(NAME testQuick                    COMMAND JASPQuickTest)
 add_test(NAME testColumnEncoderContext     COMMAND JASPTestColumnEncoderContext)
+add_test(NAME testJsonDiff                 COMMAND JASPTestJsonDiff)
 
 # --- RPC gate/fuzz smokes (Tests/gatetest) ---
 # These launch the full JASP app with `-platform offscreen` and drive it over its
@@ -296,6 +373,40 @@ if(BUILD_GATETEST)
 				--report ${CMAKE_CURRENT_BINARY_DIR}/gateTest.json)
 	set_tests_properties(gateTest PROPERTIES TIMEOUT 14400 LABELS gatetest
 		ENVIRONMENT "GATETEST_SCRIPT=fuzztest.py;JASP_BIN=${CMAKE_BINARY_DIR}/Desktop/JASP")
+endif()
+
+# --- Full-testmode parts (Tests/verificationtest) ---
+# The verification-project comparison runs the verification repo's own harness
+# (submodule Tests/verificationtest/jasp-verification-project, see its README);
+# the wrapper only checks prerequisites (submodule cloned, JASP built) and
+# skips gracefully when they are missing. The data-library check drives the
+# app's own compareResults testmode (`JASP --unitTest <file.jasp>`) over every
+# module bundle's Data Library examples. Both carry the `verificationtest`
+# label: exclude them from a normal run with `ctest -LE verificationtest`.
+add_test(NAME verificationProjectTest
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/verificationtest/run_verification.sh)
+set_tests_properties(verificationProjectTest PROPERTIES TIMEOUT 7200 LABELS verificationtest
+	ENVIRONMENT "JASP_BIN=${CMAKE_BINARY_DIR}/Desktop/JASP;VERIFICATION_REPORT=${CMAKE_CURRENT_BINARY_DIR}/verificationProjectTest.json")
+
+add_test(NAME dataLibraryTest
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/verificationtest/datalibrarytest.py
+			--jasp-bin ${CMAKE_BINARY_DIR}/Desktop/JASP
+			--modules-dir ${CMAKE_BINARY_DIR}/Modules
+			--report ${CMAKE_CURRENT_BINARY_DIR}/dataLibraryTest.json)
+set_tests_properties(dataLibraryTest PROPERTIES TIMEOUT 14400 LABELS verificationtest)
+
+# The orchestrator: unit-test executables + verification project + data
+# library, one consolidated report (build/fulltestmode-runs/<timestamp>/).
+add_test(NAME fullRegression
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/verificationtest/run_full_regression.sh
+			--report ${CMAKE_CURRENT_BINARY_DIR}/fullRegression.json)
+set_tests_properties(fullRegression PROPERTIES TIMEOUT 21600 LABELS verificationtest)
+
+# Multi-dataset mode logic lives in jaspBase's R; check it directly with Rscript (no package install needed).
+find_program(RSCRIPT_EXECUTABLE Rscript)
+if(RSCRIPT_EXECUTABLE)
+  add_test(NAME testMultiDataSetRLogic     COMMAND ${RSCRIPT_EXECUTABLE} --slave --file ${CMAKE_CURRENT_SOURCE_DIR}/R/test_multidataset_rlogic.R)
+  set_tests_properties(testMultiDataSetRLogic PROPERTIES ENVIRONMENT "JASP_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
 
 
