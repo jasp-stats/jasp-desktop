@@ -697,10 +697,18 @@ void AnalysisForm::bindTo(const Json::Value & defaultOptions)
 	// While the options are written, a control bound to a value must keep it although a QML binding of its
 	// default changes it, when a control that binding reads is bound after it (JASPControl::_resetBindingValue).
 	_bindingOptions = true;
-	auto endOfBinding = qScopeGuard([this]() { _bindingOptions = false; });
+	// A control that depends on one that is not bound yet waits for it (JASPControl::setInitialized). The order of
+	// sortControls ensures this for the controls of the form, but not for the controls of the rows of a list: these
+	// are bound with their list, and can depend on controls of the form that come after it (a VariablesForm in a
+	// TabView whose available list takes the variables of the main form). On a form that is already set up (R syntax,
+	// every parse of jaspSyntax), all these controls are initialized, but with the values of the previous bind.
+	_controlsToBind = std::set<const JASPControl*>(_dependsOrderedCtrls.begin(), _dependsOrderedCtrls.end());
+	auto endOfBinding = qScopeGuard([this]() { _bindingOptions = false; _controlsToBind.clear(); });
 
 	for (JASPControl* control : _dependsOrderedCtrls)
 	{
+		_controlsToBind.erase(control);
+
 		BoundControl* boundControl = control->boundControl();
 		Json::Value optionValue = Json::nullValue;
 		std::string name = control->name().toStdString();
