@@ -22,10 +22,12 @@
 #include <vector>
 #include <stdint.h>
 
+#include <QCoreApplication>
 #include <freexl.h>
 
 class Excel
 {
+	Q_DECLARE_TR_FUNCTIONS(Excel)
 public:
 	explicit Excel(const std::string &path);
 	~Excel();
