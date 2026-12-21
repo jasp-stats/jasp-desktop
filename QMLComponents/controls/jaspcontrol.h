@@ -335,6 +335,7 @@ protected:
 	void					_addExplicitDependency(const QVariant& depends);
 	void					_insertDependency(JASPControl* item);
 	bool					dependingControlsAreInitialized();
+	bool					_readyForDependents()		const;
 	void					_dropDeferredInitialization();
 	virtual void			_setInitialized(const Json::Value &value);
 	virtual QString			printLabelMD(int depth)												const;

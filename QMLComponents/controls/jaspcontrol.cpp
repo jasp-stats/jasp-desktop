@@ -929,10 +929,19 @@ bool JASPControl::dependingControlsAreInitialized()
 
 	for (JASPControl* c : _depends)
 	{
-		if (!c->initialized())
+		if (!c->_readyForDependents())
 			dependenciesAreInitialized = false;
 	}
 	return dependenciesAreInitialized;
+}
+
+bool JASPControl::_readyForDependents() const
+{
+	// While the form binds its options, a control that is not bound yet, or that waits itself for its dependencies,
+	// still has the value of a previous bind: a control depending on it must wait for it (INTERNAL-jasp#3501: the
+	// variables of an assigned list in a TabView row were removed as they were not yet in its available list, whose
+	// source was bound after the TabView).
+	return _initialized && _deferredInitialization.empty() && !(_form && _form->waitsForItsBind(this));
 }
 
 void JASPControl::setInitialized(const Json::Value &value)
@@ -947,7 +956,7 @@ void JASPControl::setInitialized(const Json::Value &value)
 	else
 	{
 		for (JASPControl* c : _depends)
-			if (!c->initialized())
+			if (!c->_readyForDependents())
 				_deferredInitialization.push_back(
 					connect(c, &JASPControl::initializedChanged, this, [this, value]() { if (dependingControlsAreInitialized()) _setInitialized(value); }));
 	}

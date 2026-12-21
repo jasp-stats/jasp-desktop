@@ -194,6 +194,8 @@ Q_INVOKABLE JASPControl	*	getControl(const QString& name)											{ return _co
 	/// True while bindTo writes options into the controls: the first set up of the form, a reopened JASP file,
 	/// or a later rebind of an initialized form (R syntax through the syntax bridge, setOptions).
 	bool					bindingOptions()		const	{ return !_initialized || _bindingOptions; }
+	/// True while bindTo has still to bind this control: its current value is the one of a previous bind.
+	bool					waitsForItsBind(const JASPControl * control)	const	{ return _controlsToBind.count(control) > 0; }
 	Q_INVOKABLE QVariant	options()				const;
 	Q_INVOKABLE void		setOptions(const QVariantMap& options);
 	//Q_INVOKABLE for the wrapper-generation qml test; Form.qml uses the
@@ -374,6 +376,7 @@ private:
 													_valueChangedEmittedButBlocked	= false;
 	QString											_info,
 													_infoBottom;
+	std::set<const JASPControl*>					_controlsToBind;				///< The controls bindTo has still to bind, see waitsForItsBind
 	struct DataSetSelectionRegistration
 	{
 		QPointer<JASPControl>	host;
