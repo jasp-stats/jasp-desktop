@@ -119,7 +119,7 @@ void sendLogCfg();
 	std::string		moduleRequested()		const { return _requestModName; }
 	void			moduleLoad();
 
-	void			setState(engineState newState);
+	void			setState(engineState newState, const std::string & reason = "");
 
 	const QString	analysisStatus() const;
 	bool			isComputingDataSet(int dataSetId) const { return _lastCompDataSetId == dataSetId && state() == engineState::computeDataSet; }
@@ -228,6 +228,7 @@ private:
 													 ///<dataset+filter (tracked in EngineSync) would close it completely.
 					_abortTime			= -1,		///<When did we tell the analysis to abort? So that we can kill it if it takes too long
 					_idleStartSecs		= -1,
+					_sendCount			= 0,		///<ENGSTATE instrumentation: how many messages this engine sent
 					_lastCompColDataSet = -1,
 					_lastCompDataSetId	= -1;
 	bool			_pauseRequested		= false,	///<should tell the engine to pause as soon as possible

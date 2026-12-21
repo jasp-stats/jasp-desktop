@@ -357,6 +357,9 @@ bool Engine::receiveMessages(int timeout)
 		try
 		{
 			_lastRequest = engineStateFromString(typeSend);
+			Log::log() << "ENGSTATE-E: engine #" << _engineNum << " recv " << engineStateToString(_lastRequest)
+					   << " (engineState " << engineStateToString(_engineState)
+					   << ", analysisStatus " << engineAnalysisStatusToString(_analysisStatus) << ")" << std::endl;
 		}
 		catch(std::exception & e)
 		{
@@ -931,8 +934,20 @@ void Engine::receiveAnalysisMessage(const Json::Value & jsonRequest)
 		case performType::abort:		_analysisStatus = Status::aborted;		break;
 		default:						_analysisStatus = Status::error;		break;
 		}
-		
+
 		Log::log(false) << engineAnalysisStatusToString(_analysisStatus) << std::endl;
+
+		//An abort for an analysis the engine is not running arrives while we are idle
+		//(_engineState stays idle here: only the run-type performs above set analysis).
+		//The main loop only reaches runAnalysis() - and its sendAbortAck() for the
+		//aborted status - from engineState analysis, so without acking here the desktop
+		//waits ENGINE_KILLTIME for an answer that never comes and then kills+restarts
+		//the engine (abort-while-idle degenerated into exactly that kill+restart loop).
+		if(_analysisStatus == Status::aborted && _engineState == engineState::idle)
+		{
+			Log::log() << "Abort received while idle, acknowledging immediately." << std::endl;
+			sendAbortAck();
+		}
 
 	}
 
@@ -1264,6 +1279,9 @@ void Engine::sendAnalysisResults()
 
 	response["results"] = _analysisResults.get("results", _analysisResults);
 	response["status"]  = analysisResultStatusToString(resultStatus);
+
+	Log::log() << "ENGSTATE-E: engine #" << _engineNum << " reply analysis #" << _analysisId << " rev " << _analysisRevision
+			   << " status " << analysisResultStatusToString(resultStatus) << std::endl;
 
 	sendString(response);
 }

@@ -1075,6 +1075,23 @@ std::set<std::string> EngineSync::processAnalysisRequests()
 						//else
 						// If the engine is being stopped it might be here	throw std::runtime_error("An engine is meant for module " + modName + " but won't process analysis " + analysis->name() + " and is also loaded, which does not make any sense.");
 					}
+					else
+					{
+						//ENGSTATE instrumentation: the silent scheduler skip - an analysis that should
+						//run but whose engine is neither idle, stopped, nor dispatchable. Log throttled
+						//(this runs every 100ms tick) so a wedge shows up as a repeating line.
+						static int64_t lastSkipLogMs = -2000;
+						int64_t nowMs = Utils::currentMillis();
+						if(nowMs - lastSkipLogMs > 2000)
+						{
+							lastSkipLogMs = nowMs;
+							Log::log() << "ENGSYNC: analysis #" << analysis->id() << " (" << modName << ", status "
+									   << Analysis::statusToString(analysis->status()) << ", rev " << analysis->revision()
+									   << ") NOT dispatched on engine #" << engine->channelNumber() << ": state="
+									   << engineStateToString(engine->state()) << " moduleLoaded=" << engine->moduleLoaded()
+									   << " stopRequested=" << engine->stopped() << std::endl;
+						}
+					}
 				}
 				else
 				{

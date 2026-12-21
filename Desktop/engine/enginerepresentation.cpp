@@ -129,11 +129,24 @@ void EngineRepresentation::sendString(const Json::Value & json)
 #endif
 	//A string goes out as is, like Engine::sendString does: sendString("") must clear the channel with an empty message,
 	//as toStyledString() would turn it into the json string "" that a freshly started engine reads as a request.
+	_sendCount++;
+	//NB: json may be a plain string (sendString("") clears the channel) or any other non-object;
+	//isMember() on a non-object throws Json::LogicError, and an exception from here escapes into
+	//EngineSync's timer slot (Application::notify -> fatalError -> wedge in headless mode).
+	std::string typeDesc;
+	if (json.isObject())
+		typeDesc = json.isMember("typeRequest") ? json["typeRequest"].asString() : "<object w/o typeRequest>";
+	else if (json.isString())
+		typeDesc = "\"" + json.asString() + "\" (raw)";
+	else
+		typeDesc = "<non-object>";
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " send #" << _sendCount << " typeRequest=" << typeDesc << std::endl;
 	channel()->send(json.isString() ? json.asString() : json.toStyledString());
 }
 
 void EngineRepresentation::resend()
 {
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " resend() of last sent message" << std::endl;
 	channel()->resend();
 }
 
@@ -242,7 +255,10 @@ void EngineRepresentation::handleEngineCrash()
 
 void EngineRepresentation::clearAnalysisInProgress()
 {
-	Log::log() << "Engine " << channelNumber() << " clears current analysis in progress (" << (_analysisInProgress ? _analysisInProgress->name() : "???" ) << ")" << std::endl;
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " clearAnalysisInProgress (analysis="
+			   << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+			   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+			   << ", while state=" << engineStateToString(_engineState) << ")" << std::endl;
 
 	disconnect(_analysisInProgressStatusConnection);
 	_analysisInProgress = nullptr;
@@ -271,7 +287,7 @@ void EngineRepresentation::setAnalysisInProgress(Analysis* analysis)
 
 	_analysisInProgress = analysis;
 
-	setState(engineState::analysis);
+	setState(engineState::analysis, "dispatch analysis #" + std::to_string(analysis->id()) + " rev " + std::to_string(analysis->revision()));
 
 	_analysisInProgressStatusConnection = connect(_analysisInProgress, &Analysis::statusChanged, this, &EngineRepresentation::analysisStatusChanged);
 
@@ -318,7 +334,14 @@ void EngineRepresentation::processReplies()
 		else if	(_pauseRequested)	sendPauseEngine();
 
 		if(_idleStartSecs < 0)
+		{
 			_idleStartSecs = Utils::currentSeconds();
+			Log::log() << "ENGSTATE: engine #" << channelNumber() << " idle-gate ENTERS, channel no longer read (stopRequested=" << _stopRequested
+					   << ", pauseRequested=" << _pauseRequested
+					   << ", analysis=" << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+					   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+					   << ", idRemoved=" << _idRemovedAnalysis << ")" << std::endl;
+		}
 
 		return;
 	}
@@ -380,6 +403,12 @@ void EngineRepresentation::processReplies()
 			}
 
 			engineState typeRequest = engineStateFromString(json.get("typeRequest", "analysis").asString());
+
+			Log::log() << "ENGSTATE: engine #" << channelNumber() << " recv " << engineStateToString(typeRequest)
+					   << " while " << engineStateToString(_engineState)
+					   << " (analysis=" << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+					   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+					   << ", idRemoved=" << _idRemovedAnalysis << ")" << std::endl;
 
 			if(_engineState == engineState::initializing)
 			{
@@ -684,7 +713,7 @@ void EngineRepresentation::runAnalysisOnProcess(Analysis *analysis)
 	Log::log() << "sending: " << json.toStyledString() << std::endl;
 #endif
 
-	channel()->send(json.toStyledString());
+	sendString(json);
 
 }
 
@@ -778,6 +807,21 @@ void EngineRepresentation::processAnalysisReply(Json::Value & json)
 		if(_pauseRequested || _analysisAborted == analysis)
 		{
 			Log::log() << "A pause was requested or some setting changed, so the analysis was aborted." << std::endl;
+			clearAnalysisInProgress();
+		}
+		else if(analysis->isEmpty())
+		{
+			//The revision was bumped desktop-side (re-run requested) while state was still
+			//analysis, so the newer request could not be dispatched yet and the engine was
+			//still working on the older one. The engine has now finished that older request
+			//(it just replied) and is idle: if we keep the in-progress bookkeeping here the
+			//scheduler can never dispatch the newer revision (willProcessAnalysis requires
+			//idle()) and the pair strands in state=analysis with an Empty tracked analysis,
+			//from where handleRunningAnalysisStatusChanges can only fire aborts (which, for
+			//an engine that is idle, used to go unanswered and degenerate into the
+			//kill+restart loop). Clearing returns the engine to idle so the newer revision
+			//is dispatched normally.
+			Log::log() << "Tracked analysis is Empty (revision bumped while undispatchable) and the engine finished the older request: clearing in-progress bookkeeping so the newer revision can be dispatched." << std::endl;
 			clearAnalysisInProgress();
 		}
 
@@ -1294,6 +1338,9 @@ void EngineRepresentation::abortAnalysisInProgress(bool restartAfterwards)
 {
 	if(_engineState == engineState::analysis && _analysisInProgress != nullptr)
 	{
+		Log::log() << "ENGSTATE: engine #" << channelNumber() << " ABORT dispatch for analysis #" << _analysisInProgress->id()
+				   << " (status was " << Analysis::statusToString(_analysisInProgress->status()) << "), restartAfterwards=" << restartAfterwards << std::endl;
+
 		if(_analysisInProgress->status() != Analysis::Status::Aborting && _analysisInProgress->status() != Analysis::Status::Aborted)
 			_analysisInProgress->setStatus(Analysis::Status::Aborting);
 
@@ -1421,10 +1468,16 @@ bool EngineRepresentation::idleSoon() const
 	}
 }
 
-void EngineRepresentation::setState(engineState newState)
+void EngineRepresentation::setState(engineState newState, const std::string & reason)
 {
 	if (_engineState == newState)
 		return;
+
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " " << engineStateToString(_engineState) << " -> " << engineStateToString(newState)
+			   << (reason.empty() ? "" : " [" + reason + "]")
+			   << " (analysis=" << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+			   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+			   << ", idRemoved=" << std::to_string(_idRemovedAnalysis) << ")" << std::endl;
 
 	_engineState = newState;
 
