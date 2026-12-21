@@ -1636,3 +1636,56 @@ void TestEditing::testEditModeShowsEditorHighlight()
 	QVERIFY(!_view->editing());
 	QTRY_VERIFY(!_view->findChild<QQuickItem*>("editHighlighter"));
 }
+
+void TestEditing::testDeletingOnlyDataSetClearsTheView()
+{
+	//Start from an empty workspace so debug.csv is the only dataset: earlier tests leave their
+	//datasets behind, and deleting one dataset among several would simply switch to another.
+	if(Workspace * oldWorkspace = DataSetPackage::pkg()->workspace())
+		while(oldWorkspace->shownDataSet())
+			oldWorkspace->deleteShownDataSet();
+
+	_loadDebugCsv();
+
+	Workspace * workspace = DataSetPackage::pkg()->workspace();
+	QVERIFY(workspace != nullptr);
+	QCOMPARE(workspace->dataSets().size(), size_t(1));
+	QCOMPARE(workspace->shownDataSet(), _dataSet);
+	QVERIFY(_view->isVisible());
+	QVERIFY(_mainWindow->dataAvailable());
+	QVERIFY(!_mainWindow->welcomePageVisible());
+
+	const int colContNormal = _dataSet->getColumnIndex("contNormal");
+	QVERIFY(colContNormal >= 0);
+	QCOMPARE(_view->shownText(0, colContNormal), QString("0.99122228"));
+	QVERIFY(_view->getColumnHeader(colContNormal) != nullptr);
+
+	DataSetTableModel * table = qobject_cast<DataSetTableModel*>(_view->model());
+	QVERIFY(table != nullptr);
+	QSignalSpy modelResetSpy(table, &QAbstractItemModel::modelReset);
+
+	//Exactly what the delete button in DataPanel.qml calls after its confirmation dialog.
+	workspace->deleteShownDataSet();
+	_dataSet = nullptr; //owned by the workspace, deleted with it
+
+	//The workspace is empty, the proxy lost its source dataset (its filter and sorted data are
+	//gone), and must still announce a reset: otherwise the view keeps its stale text items.
+	QCOMPARE(workspace->dataSets().size(), size_t(0));
+	QVERIFY(workspace->shownDataSet() == nullptr);
+	QVERIFY(table->sourceModel() == nullptr);
+	QCOMPARE(table->rowCount(), 0);
+	QCOMPARE(table->columnCount(), 0);
+	QVERIFY2(modelResetSpy.count() >= 1, "deleting the dataset must reset the table model");
+	QCOMPARE(_view->shownText(0, colContNormal), QString(""));
+
+	//No dataset and no analyses: the data panel goes away and the welcome page returns.
+	QVERIFY(!_mainWindow->dataAvailable());
+	QVERIFY(_mainWindow->welcomePageVisible());
+	QTRY_VERIFY(!_view->isVisible());
+
+	//Opening a new dataset afterwards restores the data state and the grid.
+	_loadDebugCsv();
+	QVERIFY(_mainWindow->dataAvailable());
+	QVERIFY(!_mainWindow->welcomePageVisible());
+	QCOMPARE(_view->shownText(0, _dataSet->getColumnIndex("contNormal")), QString("0.99122228"));
+}

@@ -392,6 +392,8 @@ public slots:
 			void					setShownDataSet(DataSet * dataSet);
 			void					setShownDataSet(int		  dataSetId);
 			void					deleteShownDataSet();
+			///Deletes any dataset of this workspace by id (shown or not), removing its rows and choosing a new shown dataset when needed.
+			void					deleteDataSet(int dataSetId);
 			void					showFilter(int id);
 			void					onShownFilterChanged(DataSet * data);
 			void					refreshAllCompCols(Filter * f);

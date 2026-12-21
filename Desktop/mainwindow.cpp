@@ -660,6 +660,27 @@ void MainWindow::makeConnections()
 	connect(_package,				&DataSetPackage::sendFilterByName,					_engineSync,			&EngineSync::sendFilterByName								);
 	connect(_package,				&DataSetPackage::shownDataSetChanged,				_datasetTableModel,		&DataSetTableModel::handleDataSetChange						);
 	connect(_package,				&DataSetPackage::shownDataSetChanged,				this,					&MainWindow::updateShownFilterInQmlContext					);
+	//Deleting the last dataset leaves the workspace alive with no shown dataset: clear the data
+	//state so the (now empty) data panel does not linger, returning to the welcome page when no
+	//analysis is left either. A dataset becoming populated again after such a deletion restores
+	//the data state (the 0-column placeholder created by a reset does not: FileClose keeps its
+	//welcome page).
+	connect(_package,				&DataSetPackage::shownDataSetChanged,				this,					[this](DataSet * dataSet)
+	{
+		if(dataSet)
+		{
+			if(dataSet->rowCount() > 0 && dataSet->columnCount() > 0)
+			{
+				setDataAvailable(true);
+				setWelcomePageVisible(false);
+			}
+			return;
+		}
+
+		setDataAvailable(false);
+		if(_package->workspace() && !analysesAvailable())
+			setWelcomePageVisible(true);
+	});
 	//A REAL dataset swap (the signal also re-fires from Workspace::refresh with an UNCHANGED
 	//pointer, so track it): the Flickable scroll position and the current cell belong to the
 	//PREVIOUS dataset, so reset both to the origin on a swap - otherwise a new dataset opens
@@ -1603,7 +1624,8 @@ void MainWindow::addNewDataSet()
 	newSet->setRowCount(1, false);
 	newSet->column(0)->initFromLookups(newSet->freeNewColumnName(0), 1, [](size_t){return "";}, [](size_t){return "";}, "", columnType::scale, {}, PreferencesModel::prefs()->thresholdScale(), PreferencesModel::prefs()->orderByValueByDefault());
 	
-	
+	setDataAvailable(true);
+	setWelcomePageVisible(false);
 	setDataSetWindowVisible(true);
 
 }
@@ -2525,11 +2547,12 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 		else
 		{
 			//A cancelled Open dialog must NOT reset the workspace: the user merely dismissed the dialog and expects their current
-			//data/analyses to survive. A failed open still has to, silent or not, since the loader already tore the workspace down.
-			//And so does a cancel from inside the loader itself (the csv preview, the encryption question): the loader deleted the
-			//dataset, so there is nothing left to return to and leaving it be would strand JASP on a blank page.
+			//data/analyses to survive. A cancel from inside the loader itself (the csv preview, the encryption question) leaves the
+			//workspace intact as well, so the same holds there. Only an unloaded workspace still on its empty placeholder dataset
+			//is reset, so it returns to the welcome page just as before.
+			//A failed open still has to reset the workspace since the loader already tore the workspace down.
 			//Analyses that run without data survive though, and as long as there are some the welcome page stays hidden.
-			if (!event->isCancelled() || !_package->hasDataSet())
+			if (!event->isCancelled() || !_package->hasDataSet() || !_package->isLoaded())
 			{
 				_package->reset();
 				if (!_analysesAvailable)

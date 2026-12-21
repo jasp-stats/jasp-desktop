@@ -342,10 +342,17 @@ void Workspace::setShownDataSet(int dataSetId)
 
 void Workspace::deleteShownDataSet()
 {
-	if(!_shownDataSet)
+	if(_shownDataSet)
+		deleteDataSet(_shownDataSet->id());
+}
+
+void Workspace::deleteDataSet(int dataSetId)
+{
+	DataSet * dataSet = dataSetById(dataSetId);
+	if(!dataSet)
 		return;
 
-	const int deletedId = _shownDataSet->id();
+	const bool wasShown = dataSet == _shownDataSet;
 
 	//Before the dataset leaves the workspace: unstick the consumers of its filters (see the
 	//same handling in checkForUpdates' pruning), while the reference scan can still see them.
@@ -361,34 +368,35 @@ void Workspace::deleteShownDataSet()
 	for (const auto & idDataSet : _dataSets)
 	{
 		DataSet * ds = idDataSet.second;
-		if (ds != _shownDataSet && ds->isComputed() && ds->defaultInputDataSet() && ds->defaultInputDataSet()->id() == deletedId)
+		if (ds != dataSet && ds->isComputed() && ds->defaultInputDataSet() && ds->defaultInputDataSet()->id() == dataSetId)
 		{
 			ds->setDefaultInputFilterId(-1);
 			ds->setError("The filter used as input for this computed dataset belonged to a dataset that was removed.");
 		}
 	}
 
-	_dataSets.erase(deletedId);
-	emit dataSetRemoved(deletedId);
-	_shownDataSet->dbDelete();
-	UndoStack::setCurrent(nullptr);
-	delete _shownDataSet;
-		
-	_shownDataSet = nullptr;
-	
-	DataSet * newShown = nullptr;
-	
-	for(auto & idDataSet : _dataSets)
+	_dataSets.erase(dataSetId);
+	emit dataSetRemoved(dataSetId);
+
+	dataSet->dbDelete();
+	if(wasShown)
 	{
-		newShown = idDataSet.second;
-		break;
+		UndoStack::setCurrent(nullptr);
+		delete dataSet;
+		_shownDataSet = nullptr;
+
+		if(!_dataSets.empty())
+			setShownDataSet(_dataSets.begin()->second);
+		else
+		{
+			_varInfo->setProvider(nullptr); //No dataset left: don't leave the provider pointing at a destroyed filter
+			refresh();
+		}
 	}
-	
-	if(newShown)	setShownDataSet(newShown);
 	else
 	{
-		_varInfo->setProvider(nullptr); //No dataset left: don't leave the provider pointing at a destroyed filter
-		refresh();
+		delete dataSet;
+		refresh(); //the workspace model lost a row, even though the shown dataset did not change
 	}
 }
 
