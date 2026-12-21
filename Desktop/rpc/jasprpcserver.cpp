@@ -182,7 +182,11 @@ QString JaspRpcServer::rejectionReason(const QHttpServerRequest& request) const
 					port			= ":" + QString::number(serverPort());
 	QStringList acceptedHosts;
 	for (const QString & name : { QString("127.0.0.1"), QString("localhost"), QString("[::1]"), listenHost })
-		acceptedHosts << name + port << (serverPort() == 80 ? name : QString()); // clients omit the default port
+	{
+		acceptedHosts << name + port;
+		if (serverPort() == 80)
+			acceptedHosts << name; // clients omit the default port (appending an empty string here would make a degenerate empty Host pass the contains() check below)
+	}
 	if (host.isEmpty() || !acceptedHosts.contains(host))
 		return "unexpected Host header '" + host.left(100) + "'";
 

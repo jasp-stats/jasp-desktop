@@ -545,7 +545,7 @@ std::string ColumnUtils::_convertEscapedUnicodeToUTF8(std::string hex)
 void ColumnUtils::convertEscapedUnicodeToUTF8(std::string& inputStr)
 {
 	JASPTIMER_SCOPE(ColumnUtils::convertEscapedUnicodeToUTF8);
-	
+
 	static const std::regex unicodeExpression ("<U\\+([0-9a-fA-F]{4})>");
 
 	std::smatch match;
@@ -556,6 +556,41 @@ void ColumnUtils::convertEscapedUnicodeToUTF8(std::string& inputStr)
 		std::string utf8 = _convertEscapedUnicodeToUTF8(match[1].str()); // match 1 is the first group of the regexp: that is the 4 hexadecimals.
 		auto pos = match.position(0); // position of the whole sequence in str.
 		inputStr.replace(begin + pos, begin + pos + 8, utf8); // 8 is the number of characters of '<U+FFFF>'
+		// str iterators cannot be trusted after replace. They must be recalculated from str.
+		begin = inputStr.begin() + pos;
+	}
+}
+
+// Like convertEscapedUnicodeToUTF8, but it never throws: every <U+XXXX> escape that is not
+// a valid code point (surrogates, and defensively anything else _convertEscapedUnicodeToUTF8
+// rejects) is replaced by U+FFFD instead of raising std::range_error. Valid escapes are
+// converted exactly as the throwing version would (same loop, same iterator handling), so
+// this is also the right recovery for a string that the throwing version already converted
+// partially before it hit an invalid escape.
+void ColumnUtils::sanitizeEscapedUnicodeToUTF8(std::string& inputStr)
+{
+	JASPTIMER_SCOPE(ColumnUtils::sanitizeEscapedUnicodeToUTF8);
+
+	static const std::regex unicodeExpression ("<U\\+([0-9a-fA-F]{4})>");
+	static const std::string replacementChar = "\xEF\xBF\xBD"; // U+FFFD REPLACEMENT CHARACTER
+
+	std::smatch match;
+	auto begin	= inputStr.cbegin();
+
+	while (std::regex_search(begin, inputStr.cend(), match, unicodeExpression))
+	{
+		const std::string hex = match[1].str(); // the 4 hexadecimals
+		std::string utf8;
+		try
+		{
+			utf8 = _convertEscapedUnicodeToUTF8(hex);
+		}
+		catch(const std::exception &) // surrogates, and defensively anything else
+		{
+			utf8 = replacementChar;
+		}
+		auto pos = match.position(0);
+		inputStr.replace(begin + pos, begin + pos + 8, utf8);
 		// str iterators cannot be trusted after replace. They must be recalculated from str.
 		begin = inputStr.begin() + pos;
 	}

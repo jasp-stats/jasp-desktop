@@ -113,9 +113,9 @@ ImportDataSet* MinitabOldImporter::loadFile(const std::string &locator, std::fun
 
 		progressCallback(20);
 
-		std::vector<MinitabOldImportColumn *> importColumns;
-		importColumns.reserve(colCount);
-
+		//Columns are handed to the ImportDataSet as soon as they are built (like the
+		//ReadStat importers do): the dataset owns and deletes them, so a throw mid-import
+		//(e.g. a failing mtw_read_numeric) cannot leak the already-built columns.
 		for(int32_t col = 0; col < colCount; col++)
 		{
 			MinitabOldImportColumn	* column	= nullptr;
@@ -196,18 +196,20 @@ ImportDataSet* MinitabOldImporter::loadFile(const std::string &locator, std::fun
 					column->addValue("");
 			}
 
-			importColumns.push_back(column);
+			data->addColumn(column);
 
 			progressCallback(20 + int(70 * (col + 1) / colCount));
 		}
-
-		for(MinitabOldImportColumn * column : importColumns)
-			data->addColumn(column);
 
 		data->buildDictionary();
 	}
 	catch(const std::exception &)
 	{
+		//ImportDataSet does not own its columns (Importer::importColumnFinished deletes
+		//them one by one on the success path), so on the error path they must be deleted
+		//here or every column built so far leaks.
+		for(ImportColumn * column : *data)
+			delete column;
 		delete data;
 		throw;
 	}

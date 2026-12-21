@@ -1013,8 +1013,21 @@ void Engine::sendString(Json::Value message)
 	else if(message.isString())
 		msgStr = message.asString();
 	
-	ColumnUtils::convertEscapedUnicodeToUTF8(msgStr);
-	
+	try
+	{
+		ColumnUtils::convertEscapedUnicodeToUTF8(msgStr);
+	}
+	catch(const std::exception & e)
+	{
+		//The converter throws std::range_error on surrogate <U+XXXX> escapes. This runs on
+		//R's C stack inside a module callback: an escaping exception would abort the whole
+		//engine process over one malformed string. Sanitize instead: invalid escapes become
+		//U+FFFD, and the rest of the payload (valid escapes after the invalid one) is still
+		//converted as usual.
+		Log::log() << "Engine::sendString: escaped-unicode conversion failed (" << e.what() << "); replacing invalid escapes with U+FFFD" << std::endl;
+		ColumnUtils::sanitizeEscapedUnicodeToUTF8(msgStr);
+	}
+
 	_channel->send(msgStr);
 }
 

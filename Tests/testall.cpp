@@ -15271,9 +15271,14 @@ void TestAll::testQualifiedFilterRefGrammarAndCatalog()
 	//The grammar is the reference catalog now: a chain resolves when the catalog contains it
 	//(columns win conflicts, so a real column's chain suppresses the pseudo chains), and
 	//everything is matched as whole keys - longest first, no partial bites.
+	//referenceChainCatalog() returns a fresh vector by value: pointers into the
+	//range-for temporary would dangle the moment the loop ends (the use-after-free
+	//this test used to trip over), so the catalog is pinned in a local that outlives
+	//every lookup below.
+	const std::vector<WorkspaceChainReference> chainCatalog = ws->referenceChainCatalog();
 	const auto lookup = [&](const std::string & chain) -> const WorkspaceChainReference *
 	{
-		for(const WorkspaceChainReference & ref : ws->referenceChainCatalog())
+		for(const WorkspaceChainReference & ref : chainCatalog)
 			if(ref.chain == chain)
 				return &ref;
 		return nullptr;
@@ -17588,16 +17593,28 @@ void TestAll::testSchemeHandlerUtils()
 	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/../../../etc/passwd").isEmpty());
 	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/deeper/../../../../../../etc/passwd").isEmpty());
 
-	//A symlink planted under the root may not point out of it
+	//A symlink planted under the root may not point out of it.
+	//Windows: QFile::link creates a .lnk Shell shortcut (not a reparse point), which
+	//canonicalFilePath() does not follow - the "symlink" stays a regular file INSIDE the
+	//root whose own bytes get served, so there is no escape to assert; assert that
+	//documented behavior instead. Unix gets the real refusal assertion.
 	QTemporaryDir outside;
 	QVERIFY(outside.isValid());
 	QVERIFY(_writeTextFile(outside.path() + "/secret.png", "secret"));
 	QVERIFY(QFile::link(outside.path() + "/secret.png", rootPath + "/planted.png"));
+#ifdef Q_OS_WIN
+	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "planted.png"), QFileInfo(rootPath + "/planted.png").canonicalFilePath());
+#else
 	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "planted.png").isEmpty());
+#endif
 
 	//A symlink that stays inside is fine and resolves to its target
 	QVERIFY(QFile::link(rootPath + "/sub/deeper/plot.png", rootPath + "/aliased.png"));
+#ifdef Q_OS_WIN
+	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "aliased.png"), QFileInfo(rootPath + "/aliased.png").canonicalFilePath());
+#else
 	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "aliased.png"), QFileInfo(rootPath + "/sub/deeper/plot.png").canonicalFilePath());
+#endif
 
 	//A not-yet-existing path is allowed when it is lexically contained (the caller decides
 	//existence: UrlNotFound instead of UrlInvalid)

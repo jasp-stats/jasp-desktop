@@ -119,6 +119,7 @@ private:
 	bool		processComputedDataSetQueue();
     bool		processDynamicModules();
 	stringset	processAnalysisRequests();	///< Returns modules that still need an engine
+	void		failAnalysesOfDeadModule(const std::string & modName, const QString & errorMessage);
 	
 	void		processLogCfgRequests();
 	void		processFilterScript();
@@ -153,6 +154,10 @@ private slots:
 	void	unregisterEngineForModule(	EngineRepresentation * engine, std::string modName);
 	void	stopModuleEngine(			QString moduleName);
 	void	moduleInstallationFailedHandler(	const QString & moduleName, const QString & );
+	void	moduleInstallationSucceededHandler(	const QString & moduleName);
+	void	moduleUninstallationSucceededHandler(	const QString & moduleName);
+	void	moduleLoadingSucceededHandler(	const QString & moduleName);
+	void	moduleLoadingFailedHandler(		const QString & moduleName, const QString & errorMessage);
 	
 	void	maxEngineCountChanged();
 	void	startExtraEngines(size_t num=1);
@@ -192,6 +197,8 @@ private:
 	EngineRepresentation			*	_rCmder				= nullptr;	///< For those special occassions where you just want to shout at R in a more personal manner
 	IPCChannel						*	_rCmderChannel		= nullptr;	///< The channel for shouting at R in a more personal manner
 	std::vector<int64_t>				_engineStopTimes;				///< Here we keep track of how long ago it is an engine shut down, this way we can give it a slight time between closing and starting an engine. To avoid shared memory problems on windows.
+	std::map<std::string, int>			_moduleLoadFailures;			///< Consecutive module-load failures per module (cleared on a successful load)
+	std::set<std::string>				_moduleLoadDead;				///< Modules whose load failed ModuleLoadFailureLimit times: no engines are spawned for them anymore and their queued analyses are failed
 };
 
 #endif // ENGINESYNC_H

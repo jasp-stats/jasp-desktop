@@ -22,8 +22,10 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
 #include <QStringList>
 
 #ifdef __APPLE__
@@ -33,6 +35,14 @@
 #endif
 
 static bool _thisIsATest = false;
+
+//Test-mode preference overlay: a test that explicitly writes a preference expects to
+//read its own value back, while test mode must never touch the user's real INI. Such
+//writes are kept here in memory only and shadow the hardcoded defaults in value().
+//value() is not GUI-thread-only (the data loaders read settings too), so access is
+//guarded by a mutex rather than by thread-affinity assumptions.
+static QHash<int, QVariant> _testOverrides;
+static QMutex _testOverridesMutex;
 
 void Settings::informSettingsThatThisIsATest()
 {
@@ -354,12 +364,21 @@ QVariant Settings::value(Settings::Type key) {
 	}
 	
 	if(resultXmlCompare::compareResults::theOne()->testMode() || _thisIsATest)
-  	switch(key)
+	{
+		//Explicit test writes shadow the hardcoded defaults (see _testOverrides):
+		//set-then-get round-trips inside the test, and nothing is persisted. (The
+		//EMPTY_VALUES_LIST special case above deliberately precedes the overlay: that
+		//key keeps its synthetic test value even if a test writes it.)
+		QMutexLocker lock(&_testOverridesMutex);
+		if(const auto testOverride = _testOverrides.find(int(key)); testOverride != _testOverrides.end())
+			return testOverride.value();
+		switch(key)
 		{
 				default:                        return defaultValue(key);
 				case Type::STORE_STATE_ETC:     return false; //Dont store state in the data library
 				case Type::ONBOARDING_COMPLETED: return true; //Never show the onboarding tutorial in tests: it is a modal overlay that swallows every synthesized click
 		}
+	}
 	
   QString settingStringName = Settings::Values[key].type;
 
@@ -500,6 +519,16 @@ bool Settings::isForced(const QString& settingName)
 
 bool Settings::setValue(Settings::Type key, const QVariant &value)
 {
+	if(resultXmlCompare::compareResults::theOne()->testMode() || _thisIsATest)
+	{
+		//Test-mode writes stay in the in-memory overlay (see Settings::value): the user's
+		//real INI must not be polluted by tests. isForced is deliberately not consulted:
+		//the write never reaches the INI, so an enforced setting cannot be leaked through
+		//it either.
+		QMutexLocker lock(&_testOverridesMutex);
+		_testOverrides.insert(int(key), value);
+		return true;
+	}
 	if (isForced(key))
 	{
 		// The user cannot override enforced settings; refusing the write also
@@ -516,7 +545,10 @@ bool Settings::setValue(Settings::Type key, const QVariant &value)
 bool Settings::isSet(Settings::Type key)
 {
 	if(resultXmlCompare::compareResults::theOne()->testMode() || _thisIsATest)
-		return false; //In test-mode value() always returns defaults, so nothing is ever considered set
+	{
+		QMutexLocker lock(&_testOverridesMutex);
+		return _testOverrides.contains(int(key)); //value() returns the test overlay first, then hardcoded defaults
+	}
 
 	return getSettings()->contains(Settings::Values[key].type);
 }
@@ -528,6 +560,12 @@ void Settings::sync()
 
 void Settings::remove(Settings::Type key)
 {
+	if(resultXmlCompare::compareResults::theOne()->testMode() || _thisIsATest)
+	{
+		QMutexLocker lock(&_testOverridesMutex);
+		_testOverrides.remove(int(key));
+		return;
+	}
 	getSettings()->remove(Settings::Values[key].type);
 }
 

@@ -46,6 +46,7 @@ public:
 	static std::string			doubleToLocale(	const std::string	& value);
 
 	static void					convertEscapedUnicodeToUTF8(			std::string & inputStr);
+	static void					sanitizeEscapedUnicodeToUTF8(			std::string & inputStr); ///< like convertEscapedUnicodeToUTF8, but never throws: invalid <U+XXXX> escapes become U+FFFD (for callers that cannot afford an exception, e.g. on R's C stack)
 
 	static std::string			doubleToString(			double dbl,		bool sepas = true, int precision = 10);
 	static std::string			doubleToStringMaxPrec(	double dbl,		bool sepas = true);

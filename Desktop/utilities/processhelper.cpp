@@ -23,6 +23,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QLibraryInfo>
 #include <QStringList>
 
 namespace
@@ -181,6 +182,16 @@ QProcessEnvironment ProcessHelper::buildCleanEngineEnvironment(const QProcessEnv
 		if (QFileInfo(qtBin).isDir())
 			winPath.append(qtBin);
 	}
+
+	// JASPEngine.exe links Qt directly (Qt6Core/Qt6Gui/Qt6Sql): on a dev tree the Qt DLLs
+	// are not beside the engine but in the Qt install that built it, and the host's QTDIR
+	// is not always set (e.g. RPC/gate harnesses) — the sandboxed engine then died at
+	// startup with 0xC0000135 (STATUS_DLL_NOT_FOUND). Also consult the compiled-in Qt
+	// binaries path: in an installed JASP the DLLs sit next to the engine (programDir,
+	// above) and a nonexistent built-in path is simply skipped.
+	const QString qtBinBuiltIn = QLibraryInfo::path(QLibraryInfo::BinariesPath);
+	if (!qtBinBuiltIn.isEmpty() && QFileInfo(qtBinBuiltIn).isDir() && !winPath.contains(qtBinBuiltIn))
+		winPath.append(qtBinBuiltIn);
 
 	const QString sysRoot = hostEnv.value(QStringLiteral("SystemRoot"), QStringLiteral("C:\\Windows"));
 	winPath.append(QDir(sysRoot).absoluteFilePath(QStringLiteral("System32")));

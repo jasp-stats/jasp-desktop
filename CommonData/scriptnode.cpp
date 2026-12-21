@@ -92,9 +92,22 @@ ScriptNode::Type ScriptNode::typeFromString(const std::string & str)
 	return ScriptNodeTypeFromString(str);
 }
 
-ScriptNode * ScriptNode::fromJson(const Json::Value & json, ScriptNode * parent)
+ScriptNode * ScriptNode::fromJson(const Json::Value & json, ScriptNode * parent, int depth)
 {
 	JASPTIMER_SCOPE(ScriptNode fromJson);
+
+	//fromJson recurses over the stored constructor JSON, which can come from an untrusted
+	//.jasp file: without a depth cap a deeply nested tree stack-overflows here, and the
+	//same unbounded depth also walks deleteTree() and toR() afterwards. Legit constructor
+	//scripts are shallow; anything past ScriptNodeMaxDepth is treated as malformed and
+	//dropped, like the other invalid-node cases below.
+	constexpr int ScriptNodeMaxDepth = 200;
+	if(depth > ScriptNodeMaxDepth)
+	{
+		Log::log() << "ScriptNode::fromJson: nesting deeper than " << ScriptNodeMaxDepth
+				   << " levels, dropping the rest of the tree (malformed or hostile constructor JSON?)" << std::endl;
+		return nullptr;
+	}
 
 	if(json.isNull() || !json.isObject())
 		return nullptr;
@@ -116,8 +129,8 @@ ScriptNode * ScriptNode::fromJson(const Json::Value & json, ScriptNode * parent)
 	{
 		auto * op = new ScriptNodeOperator(jsonStr(json, "operator", "+"), t == ScriptNodeType::OperatorVertical, parent);
 
-		op->setLeft(	fromJson(json.get("leftArgument", Json::nullValue),		op));
-		op->setRight(	fromJson(json.get("rightArgument", Json::nullValue),	op));
+		op->setLeft(	fromJson(json.get("leftArgument", Json::nullValue),		op, depth + 1));
+		op->setRight(	fromJson(json.get("rightArgument", Json::nullValue),	op, depth + 1));
 
 		result = op;
 		break;
@@ -155,7 +168,7 @@ ScriptNode * ScriptNode::fromJson(const Json::Value & json, ScriptNode * parent)
 		auto * func = new ScriptNodeFunction(jsonStr(json, "functionName"), args, parent);
 
 		for(size_t a = 0; a < args.size(); a++)
-			func->setArgumentValue(static_cast<int>(a), fromJson(argsJson[argSources[a]].get("argument", Json::nullValue), func));
+			func->setArgumentValue(static_cast<int>(a), fromJson(argsJson[argSources[a]].get("argument", Json::nullValue), func, depth + 1));
 
 		result = func;
 		break;
@@ -178,10 +191,10 @@ ScriptNode * ScriptNode::fromJson(const Json::Value & json, ScriptNode * parent)
 					if(itemStr == "null" || itemStr.empty())
 						rowFunc->addChild(nullptr);
 					else
-						rowFunc->addChild(fromJson(parseJsonString(itemStr), rowFunc));
+						rowFunc->addChild(fromJson(parseJsonString(itemStr), rowFunc, depth + 1));
 				}
 				else if(item.isObject())
-					rowFunc->addChild(fromJson(item, rowFunc));
+					rowFunc->addChild(fromJson(item, rowFunc, depth + 1));
 				else
 					rowFunc->addChild(nullptr);
 			}

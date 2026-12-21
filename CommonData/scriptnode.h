@@ -62,7 +62,7 @@ public:
 	std::string		toolTip() const { return _toolTip; }
 	void			setToolTip(const std::string & tip) { _toolTip = tip; }
 
-	static ScriptNode * fromJson(const Json::Value & json, ScriptNode * parent = nullptr);
+	static ScriptNode * fromJson(const Json::Value & json, ScriptNode * parent = nullptr, int depth = 0);
 	static void			deleteTree(ScriptNode * node);
 
 	std::string		nodeTypeString() const;
