@@ -35,23 +35,34 @@ if(NOT EXISTS "${MTW_FFI_SUBMODULE}/Cargo.toml")
 		"See MTW_IMPORT_NOTES.md for details.")
 endif()
 
-find_program(MTW_FFI_CARGO_EXECUTABLE cargo)
-if(NOT MTW_FFI_CARGO_EXECUTABLE AND WIN32 AND DEFINED ENV{USERPROFILE})
-	#rustup installs to %USERPROFILE%\.cargo\bin but only edits the *user* PATH: a build
-	#launched from a process that predates the install (or from a service) does not see it.
-	set(_mtw_ffi_cargo_home "$ENV{USERPROFILE}/.cargo/bin")
-	if(EXISTS "${_mtw_ffi_cargo_home}/cargo.exe")
-		set(MTW_FFI_CARGO_EXECUTABLE "${_mtw_ffi_cargo_home}/cargo.exe")
-		message(STATUS "mtw-ffi: cargo found outside the PATH at ${MTW_FFI_CARGO_EXECUTABLE}")
+#rustup installs cargo into $CARGO_HOME/bin (default ~/.cargo/bin, %USERPROFILE%\.cargo\bin on
+#Windows) but only puts that on the PATH through shell startup files (or the Windows *user* PATH).
+#A configure launched from an IDE started via the Dock/Finder/Start menu, from a process that
+#predates the install, or from a service does not see it, so look there after the PATH.
+set(_mtw_ffi_cargo_dirs)
+foreach(_mtw_ffi_env CARGO_HOME HOME USERPROFILE)
+	if(DEFINED ENV{${_mtw_ffi_env}} AND NOT "$ENV{${_mtw_ffi_env}}" STREQUAL "")
+		file(TO_CMAKE_PATH "$ENV{${_mtw_ffi_env}}" _mtw_ffi_dir)
+		if(_mtw_ffi_env STREQUAL "CARGO_HOME")
+			list(APPEND _mtw_ffi_cargo_dirs "${_mtw_ffi_dir}/bin")
+		else()
+			list(APPEND _mtw_ffi_cargo_dirs "${_mtw_ffi_dir}/.cargo/bin")
+		endif()
 	endif()
-	unset(_mtw_ffi_cargo_home)
-endif()
+endforeach()
+
+find_program(MTW_FFI_CARGO_EXECUTABLE cargo PATHS ${_mtw_ffi_cargo_dirs})
+unset(_mtw_ffi_env)
+unset(_mtw_ffi_dir)
+unset(_mtw_ffi_cargo_dirs)
+
 if(NOT MTW_FFI_CARGO_EXECUTABLE)
 	message(FATAL_ERROR
-		"cargo was not found on the PATH, but building the mtw-ffi submodule\n"
-		"(Libraries/MTW-FFI) requires a Rust toolchain.\n"
-		"Install rustup (https://rustup.rs), make sure 'cargo' is on the PATH, and re-configure.")
+		"cargo was not found on the PATH nor in $CARGO_HOME/bin or ~/.cargo/bin, but building the\n"
+		"mtw-ffi submodule (Libraries/MTW-FFI) requires a Rust toolchain.\n"
+		"Install rustup (https://rustup.rs) and re-configure, or pass -DMTW_FFI_CARGO_EXECUTABLE=<path to cargo>.")
 endif()
+message(STATUS "mtw-ffi: using cargo at ${MTW_FFI_CARGO_EXECUTABLE}")
 
 if(WIN32)
 	set(MTW_FFI_LIBRARY "${MTW_FFI_SUBMODULE}/target/release/mtw_ffi.lib")
