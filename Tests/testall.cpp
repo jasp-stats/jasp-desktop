@@ -16971,5 +16971,87 @@ void TestAll::testSyncerThreadAffinityAfterAsyncLoad()
 	QCOMPARE(ds->undoStack()->thread(), qApp->thread());
 }
 
+void TestAll::testDeferredBatchEmitsColumnTypeChanged()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds != nullptr);
+
+	Column * colA = ds->column("contNormal");
+	QVERIFY(colA != nullptr);
+	QCOMPARE(colA->type(), columnType::scale);
+	colA->setInvalidated(false);
+
+	Column * colB = ds->createColumn("colB", columnType::unknown);
+	QVERIFY(colB != nullptr);
+	colB->setRowCount(ds->rowCount());
+
+	QSignalSpy dsTypeSpy(ds, &DataSet::columnTypeChanged);
+	QSignalSpy colATypeSpy(colA, &Column::columnTypeChanged);
+
+	ds->beginBatchedToDB(/*deferModelAnnouncements=*/true);
+
+	// Change colA twice (should coalesce to one deferred DataSet::columnTypeChanged("contNormal") at batch end)
+	// and colB from unknown (wasUnknown == true: must not emit DataSet::columnTypeChanged).
+	colA->setType(columnType::ordinal);
+	colA->setType(columnType::nominal);
+	colB->setType(columnType::nominal);
+
+	// Signals are suppressed while the deferred batch is open, but invalidate() still runs.
+	QCOMPARE(dsTypeSpy.count(), 0);
+	QCOMPARE(colATypeSpy.count(), 0);
+	QVERIFY(colA->invalidated());
+
+	ds->endBatchedToDB();
+
+	QCOMPARE(dsTypeSpy.count(), 1);
+	QCOMPARE(dsTypeSpy.first().first().toString(), QString("contNormal"));
+	QVERIFY(colATypeSpy.count() >= 1);
+	QCOMPARE(colA->type(), columnType::nominal);
+}
+
+void TestAll::testFailedAsyncOpenDeletesWorkspaceBeforeCompleted()
+{
+	_pkg = new DataSetPackage(this);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString badXlsx = tempDir.filePath("corrupt_open.xlsx");
+	QVERIFY(_writeTextFile(badXlsx, "not-a-valid-xlsx-file"));
+
+	Excel::setRetryDelaysMsForTesting({10});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	AsyncLoaderThread loaderThread;
+	AsyncLoader * loader = new AsyncLoader();
+	loader->moveToThread(&loaderThread);
+	loaderThread.start();
+
+	auto stopThread = qScopeGuard([&]()
+	{
+		QMetaObject::invokeMethod(loader, "deleteLater", Qt::QueuedConnection);
+		loaderThread.quit();
+		loaderThread.wait(5000);
+	});
+
+	FileEvent * event = new FileEvent(this, FileEvent::FileOpen, /*routeThroughFileMenu=*/false);
+	QVERIFY(event->setPath(badXlsx));
+
+	std::atomic<bool> sawDataSetOnCompleted{true};
+	connect(event, &FileEvent::completed, this, [this, &sawDataSetOnCompleted]()
+	{
+		sawDataSetOnCompleted.store(_pkg->hasDataSet());
+	}, Qt::DirectConnection);
+
+	QSignalSpy completedSpy(event, &FileEvent::completed);
+	QMetaObject::invokeMethod(loader, [loader, event]() { loader->io(event); }, Qt::QueuedConnection);
+
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 10000);
+	QCOMPARE(event->isSuccessful(), false);
+	QVERIFY2(!sawDataSetOnCompleted.load(), "deleteWorkspace() must complete before FileEvent::setComplete() emits completed()");
+	QVERIFY(!_pkg->hasDataSet());
+	event->cleanUp();
+}
+
 
 QTEST_MAIN(TestAll)

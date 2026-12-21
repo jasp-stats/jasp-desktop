@@ -535,12 +535,21 @@ void Column::setType(columnType colType)
 	db().columnSetType(_id, _type);
 	incRevision();
 	
-	if(!wasUnknown && !(data() && data()->modelAnnouncementsDeferred()))
+	if(!wasUnknown)
 	{
-		emit columnTypeChanged();
-		emit data()->columnTypeChanged(nameQ());
+		if(data() && data()->modelAnnouncementsDeferred())
+		{
+			//Defer DataSet::columnTypeChanged until DataSet::endBatchedToDB() (which also updates
+			//the encoder and calls Column::refresh() to emit Column::columnTypeChanged()).
+			data()->markColumnTypeChanged(nameQ());
+		}
+		else
+		{
+			emit columnTypeChanged();
+			emit data()->columnTypeChanged(nameQ());
 
-		data()->encoder().updateColumnTypesOnly(data()->getColumnTypesMap());
+			data()->encoder().updateColumnTypesOnly(data()->getColumnTypesMap());
+		}
 
 		invalidate();
 	}

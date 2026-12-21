@@ -850,6 +850,8 @@ private slots:
 	void	testExcelDetectsEncryptedContainer();
 	void	testExcelClosesHandleOnParseError();
 	void	testSyncerThreadAffinityAfterAsyncLoad();
+	void	testDeferredBatchEmitsColumnTypeChanged();
+	void	testFailedAsyncOpenDeletesWorkspaceBeforeCompleted();
 
 	// a broken preferences QML only ever surfaced as "Received QML warnings" in a real run
 	// (twice), while every non-UI test stayed green. It clears the JASP_TEST_BACKENDLESS flag

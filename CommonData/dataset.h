@@ -143,6 +143,7 @@ public:
 			///  forwarding the per-event resets (the batch end's single reset supersedes them).
 			bool			modelAnnouncementsDeferred()	const { return _modelAnnouncementDeferred.load(std::memory_order_relaxed);	}
 			void			markModelAnnouncementDirty()		  { _modelAnnouncementDirty.store(true, std::memory_order_relaxed);			}
+			void			markColumnTypeChanged(const QString & columnName);
 			
 			void			removeColumn(	const	std::string &	name	);
 			void			removeColumn(			size_t			index	);
@@ -406,6 +407,7 @@ private:
 							_modelAnnouncementDirty		{false};
 	QMutex					_batchChangedMutex;
 	ColumnSet				_changedDuringBatch		= {};
+	QStringList				_deferredColumnTypeChanges;
 	long					_dataFileTimestamp		= 0;
 	std::string				_dataFilePath,
 							_title;

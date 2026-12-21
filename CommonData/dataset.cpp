@@ -336,12 +336,20 @@ void DataSet::dbDelete()
 	_dataSetId = -1;
 }
 
+void DataSet::markColumnTypeChanged(const QString & columnName)
+{
+	QMutexLocker lock(&_batchChangedMutex);
+	if(!_deferredColumnTypeChanges.contains(columnName))
+		_deferredColumnTypeChanges.append(columnName);
+}
+
 void DataSet::beginBatchedToDB(bool deferModelAnnouncements)
 {
 	if(_writeBatchedToDBDepth == 0)
 	{
 		QMutexLocker lock(&_batchChangedMutex);
 		_changedDuringBatch = {};
+		_deferredColumnTypeChanges.clear();
 	}
 
 	if(deferModelAnnouncements)
@@ -381,18 +389,32 @@ void DataSet::endBatchedToDB(std::function<void(float)> progressCallback, Column
 
 	//The deferred model announcements of an import/sync batch fire here, once: the whole
 	//burst (setColumnCount/setRowCount/createColumn-per-column) collapses into a single
-	//modelReset instead of one or two per column.
+	//modelReset instead of one or two per column, followed by any deferred columnTypeChanged
+	//notifications for columns whose type changed from a non-unknown type during the batch.
 	if(_writeBatchedToDBDepth == 0 && _modelAnnouncementDeferred.load(std::memory_order_relaxed))
 	{
 		_modelAnnouncementDeferred.store(false, std::memory_order_relaxed);
 		const bool dirty = _modelAnnouncementDirty.exchange(false, std::memory_order_relaxed);
-
-		if(dirty)
+		QStringList deferredTypeChanges;
 		{
+			QMutexLocker lock(&_batchChangedMutex);
+			deferredTypeChanges.swap(_deferredColumnTypeChanges);
+		}
+
+		if(dirty || !deferredTypeChanges.isEmpty())
+		{
+			auto flushAnnouncements = [this, dirty, deferredTypeChanges]()
+			{
+				if(dirty)
+					refresh();
+				for(const QString & colName : deferredTypeChanges)
+					emit columnTypeChanged(colName);
+			};
+
 			if(QThread::currentThread() == thread())
-				refresh();
+				flushAnnouncements();
 			else
-				QMetaObject::invokeMethod(this, [this]() { refresh(); }, Qt::BlockingQueuedConnection);
+				QMetaObject::invokeMethod(this, flushAnnouncements, Qt::BlockingQueuedConnection);
 		}
 	}
 }
