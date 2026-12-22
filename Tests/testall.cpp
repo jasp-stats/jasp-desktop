@@ -17620,7 +17620,7 @@ void TestAll::testSchemeHandlerUtils()
 	//existence: UrlNotFound instead of UrlInvalid)
 	const QString notThere = SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/later.png");
 	QVERIFY(!notThere.isEmpty());
-	QVERIFY(notThere.startsWith(rootPath));
+	QVERIFY(notThere.startsWith(QFileInfo(rootPath).canonicalFilePath() + '/'));
 
 	//Extensions are suffix checks on the resolved path, case-insensitive, and a ".png"
 	//substring is not enough
