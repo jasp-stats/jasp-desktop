@@ -41,7 +41,9 @@ inline QString containedPathUnderRoot(const QString & root, const QString & rela
 	if(rootCanon.isEmpty())
 		return "";
 
-	const QString cleaned = QDir::cleanPath(QDir(root).absoluteFilePath(relative));
+	//Build the path on the resolved root: when the root itself is reached through a symlink (/var on macOS),
+	//a path built on the unresolved root would never start with rootCanon.
+	const QString cleaned = QDir::cleanPath(QDir(rootCanon).absoluteFilePath(relative));
 
 	//Lexical containment first: rejects "../" traversal even for not-yet-existing files.
 	if(cleaned != rootCanon && !cleaned.startsWith(rootCanon + '/'))
