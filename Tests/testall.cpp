@@ -13643,6 +13643,27 @@ void TestAll::testCliSyncExportWaitsForAnalysesToSettle()
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
+//Saves the workspace through the real save flow and returns whether that succeeded. The event deletes
+//itself once it completed (FileEvent::cleanUp), so it may not be touched after waiting for it: the result
+//is picked up while completed() is being emitted, on the loader's thread.
+static bool saveWorkspaceAs(MainWindow * mw, const QString & jaspPath)
+{
+	enum Result { waiting, failed, saved };
+	auto result = std::make_shared<std::atomic<Result>>(waiting); //shared: the event can outlive a timed out wait
+
+	FileEvent * event = new FileEvent(mw, FileEvent::FileSave);
+	if(!event->setPath(jaspPath))
+	{
+		delete event;
+		return false;
+	}
+
+	QObject::connect(event, &FileEvent::completed, event, [event, result]() { *result = event->isSuccessful() ? saved : failed; }, Qt::DirectConnection);
+	event->starts();
+
+	return QTest::qWaitFor([result]() { return *result != waiting; }, 30000) && *result == saved;
+}
+
 void TestAll::testManualEditsSurviveSaveAndReload()
 {
 	//The reported flow: open a csv, edit a cell (which switches the external synching off), save as
@@ -13700,12 +13721,7 @@ void TestAll::testManualEditsSurviveSaveAndReload()
 	QVERIFY(DataSetPackage::pkg()->manualEdits());
 	QVERIFY(!DataSetPackage::pkg()->synchingExternally()); //the hand edit switched the synching off
 
-	FileEvent * saveEvent = new FileEvent(mw, FileEvent::FileSave);
-	QVERIFY(saveEvent->setPath(jaspPath));
-	QSignalSpy saveSpy(saveEvent, &FileEvent::completed);
-	saveEvent->starts();
-	QTRY_COMPARE_WITH_TIMEOUT(saveSpy.count(), 1, 30000);
-	QVERIFY(saveEvent->isSuccessful());
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
 
 	//Let the queued finalizeFileEvent run: in the real app the event loop keeps spinning after a
 	//save, and its setCurrentDataFile used to force the synching back on right there.
@@ -13812,12 +13828,7 @@ void TestAll::testSavedSynchingReopensWithoutReimport()
 	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
 	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000);
 
-	FileEvent * saveEvent = new FileEvent(mw, FileEvent::FileSave);
-	QVERIFY(saveEvent->setPath(jaspPath));
-	QSignalSpy saveSpy(saveEvent, &FileEvent::completed);
-	saveEvent->starts();
-	QTRY_COMPARE_WITH_TIMEOUT(saveSpy.count(), 1, 30000);
-	QVERIFY(saveEvent->isSuccessful());
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
 	QTest::qWait(1000); //let the queued finalizeFileEvent run
 
 	QVERIFY(DataSetPackage::pkg()->synchingExternally()); //no hand edits: saving keeps the synching on
@@ -13850,12 +13861,7 @@ void TestAll::testSavedSynchingReopensWithoutReimport()
 	QTRY_COMPARE_WITH_TIMEOUT(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("9"), 30000);
 
 	//Save the re-imported state, so session 3 reopens a workspace whose timestamp matches the csv:
-	FileEvent * resaveEvent = new FileEvent(mw, FileEvent::FileSave);
-	QVERIFY(resaveEvent->setPath(jaspPath));
-	QSignalSpy resaveSpy(resaveEvent, &FileEvent::completed);
-	resaveEvent->starts();
-	QTRY_COMPARE_WITH_TIMEOUT(resaveSpy.count(), 1, 30000);
-	QVERIFY(resaveEvent->isSuccessful());
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
 	QTest::qWait(1000);
 
 	delete exitSpy;
