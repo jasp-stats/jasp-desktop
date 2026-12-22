@@ -159,7 +159,7 @@ QSizeF DataSetViewBase::getColumnSize(int col)
 	
 	//A user-dragged width wins, either the in-session one or the one persisted on the column.
 	//Explicit overrides ignore the global maxColWidth cap on purpose.
-	double	totalWidth = -1;
+	int		totalWidth = -1;
 	auto	localOverride = _colWidthOverrides.find(col);
 	
 	if(localOverride != _colWidthOverrides.end())
