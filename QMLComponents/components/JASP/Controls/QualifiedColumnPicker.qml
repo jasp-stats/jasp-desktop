@@ -98,17 +98,20 @@ Popup
 		candidates = workspace ? workspace.qualifiedColumnCandidates(contextFilterId) : []
 	}
 
-	///The insertion primitive the editors share: the rendered surface form goes in verbatim at
-	///the target's cursor. Returns whether something was inserted.
+	///The insertion primitive the editors share: the rendered surface form goes in at the
+	///target's cursor followed by a trailing space so the next typed R token is separated.
+	///Only picker insertions get the space; typing the reference by hand is untouched.
+	///Returns whether something was inserted.
 	function insertCandidate(candidate)
 	{
 		if(!target || !candidate || !candidate.code || candidate.code.length === 0)
 			return false
 
-		const position = target.cursorPosition
+		const position	= target.cursorPosition
+		const inserted	= candidate.code + " "
 
-		target.insert(position, candidate.code)
-		target.cursorPosition = position + candidate.code.length //keep the caret after what we inserted
+		target.insert(position, inserted)
+		target.cursorPosition = position + inserted.length //keep the caret after what we inserted
 		target.forceActiveFocus()
 
 		return true

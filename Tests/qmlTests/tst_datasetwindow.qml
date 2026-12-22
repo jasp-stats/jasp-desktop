@@ -451,6 +451,7 @@ TestCase
 
 			keyClick(Qt.Key_Return)
 			verify(win.codeEdit.text.indexOf(columnName) >= 0, "Enter did not insert the selected reference, editor is: " + win.codeEdit.text)
+			verify(win.codeEdit.text.endsWith(" "), "The inserted reference should have a trailing space, editor is: " + win.codeEdit.text)
 		}
 		finally
 		{
