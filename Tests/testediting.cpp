@@ -1056,9 +1056,9 @@ void TestEditing::testColumnResizeDragFollowsEveryMoveAndPersists()
 	for(int step = 1; step <= 4; step++)
 	{
 		sendWindowMouseEvent(_view->window(), QEvent::MouseMove, handlePos + QPointF(24 * step, 0), Qt::LeftButton, Qt::NoButton);
-		//the handle follows the header's right edge, so mapToGlobal rounds sub-pixel start positions:
-		//allow ~1.5px slack per accumulated step
-		QVERIFY2(header->width() > widthBefore + 24 * step - 1.5,
+		//the handle follows the header's right edge, so mapToGlobal rounds sub-pixel start positions,
+		//and the dragged width itself snaps to whole pixels: allow 2px slack
+		QVERIFY2(header->width() > widthBefore + 24 * step - 2,
 				 qPrintable(QString("Move step %1: width %2 must follow the drag (from %3)").arg(step).arg(header->width()).arg(widthBefore)));
 	}
 
@@ -1071,9 +1071,9 @@ void TestEditing::testColumnResizeDragFollowsEveryMoveAndPersists()
 	QVERIFY(column != nullptr);
 
 	//The release-triggered recalculation rebuilt the items; the shown width must match what was
-	//persisted (the header width is the override width, displayWidth its truncation).
+	//persisted exactly: a fractional shown width would change when the file is loaded again.
 	QTRY_VERIFY(_view->getColumnHeader(1) != nullptr);
-	QCOMPARE(column->displayWidth(), int(_view->getColumnHeader(1)->width()));
+	QCOMPARE(_view->getColumnHeader(1)->width(), double(column->displayWidth()));
 	QCOMPARE_GT(column->displayWidth(), int(widthBefore + 90));
 
 	//And an auto-fit (the handle's doubleclick path) drops the override again, also visibly.
