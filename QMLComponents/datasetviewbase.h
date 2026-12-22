@@ -465,7 +465,7 @@ protected:
 															_selectionMaxCache		= { -1, -1 };
 	QString													_selectionStats;
 	bool													_selectionStatsQueued	= false;
-	std::map<int, double>									_colWidthOverrides;					//[col] in-session width overrides, shadowing the persisted ones
+	std::map<int, int>										_colWidthOverrides;					//[col] in-session width overrides, shadowing the persisted ones
 	int														_resizingColumn			= -1;
 	double													_resizeStartGlobalX		= 0,
 															_resizeStartWidth		= 0;

@@ -23,7 +23,6 @@
 #include <QQuickWindow>
 #include <QLocale>
 #include <algorithm>
-#include <cmath>
 #include <utility>
 
 
@@ -2083,7 +2082,7 @@ void DataSetViewBase::updateColumnResize(double globalX)
 
 	//Whole pixels only: the width is persisted as an int, and a fractional width (the auto-fit width a
 	//drag starts from usually is one) would show a different width than the one that gets stored.
-	const double newWidth = std::round(std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX)));
+	const int newWidth = qRound(std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX)));
 
 	if(_colWidthOverrides.count(_resizingColumn) && _colWidthOverrides[_resizingColumn] == newWidth)
 		return;
@@ -2158,8 +2157,7 @@ void DataSetViewBase::endColumnResize()
 	auto overrideWidth = _colWidthOverrides.find(column);
 	if(overrideWidth != _colWidthOverrides.end())
 	{
-		//updateColumnResize already snapped the override to whole pixels, so this stores exactly what is shown.
-		persistColumnWidth(column, qRound(overrideWidth->second));
+		persistColumnWidth(column, overrideWidth->second);
 
 		//Reconcile the viewport after the drag: a fast drag can have moved the right edge past the
 		//laid-out items and the in-drag updates deliberately do not maintain viewport membership.
