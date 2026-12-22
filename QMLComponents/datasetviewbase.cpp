@@ -23,6 +23,7 @@
 #include <QQuickWindow>
 #include <QLocale>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 
@@ -2080,9 +2081,11 @@ void DataSetViewBase::updateColumnResize(double globalX)
 	//Scaled like every other size in this view: a 32px minimum is unreadable at 200% uiScale.
 	const double minWidth = 32 * PreferencesModelBase::preferences()->uiScale();
 
-	double newWidth = std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX));
+	//Whole pixels only: the width is persisted as an int, and a fractional width (the auto-fit width a
+	//drag starts from usually is one) would show a different width than the one that gets stored.
+	const double newWidth = std::round(std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX)));
 
-	if(_colWidthOverrides.count(_resizingColumn) && int(_colWidthOverrides[_resizingColumn]) == int(newWidth))
+	if(_colWidthOverrides.count(_resizingColumn) && _colWidthOverrides[_resizingColumn] == newWidth)
 		return;
 
 	_colWidthOverrides[_resizingColumn] = newWidth;
@@ -2155,8 +2158,7 @@ void DataSetViewBase::endColumnResize()
 	auto overrideWidth = _colWidthOverrides.find(column);
 	if(overrideWidth != _colWidthOverrides.end())
 	{
-		//The override is a double from the drag; the stored width is an int, so round (not truncate)
-		//to the nearest pixel the user actually saw.
+		//updateColumnResize already snapped the override to whole pixels, so this stores exactly what is shown.
 		persistColumnWidth(column, qRound(overrideWidth->second));
 
 		//Reconcile the viewport after the drag: a fast drag can have moved the right edge past the
