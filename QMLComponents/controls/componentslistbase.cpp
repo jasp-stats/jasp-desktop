@@ -386,7 +386,7 @@ Json::Value ComponentsListBase::createStorageValue() const
 
 void ComponentsListBase::addItemHandler()
 {
-	if (!_sourceItems.empty())
+	if (!_sourceItems.empty() && !keepsAddedItems())
 	{
 		// The source should be called to add an item.
 		// If a resetModel was already called, set the _storedCurrentIndex to the new item
@@ -480,7 +480,7 @@ void ComponentsListBase::resetCurrentIndex()
 
 void ComponentsListBase::removeItemHandler(int index)
 {
-	if (!_sourceItems.empty())
+	if (!_sourceItems.empty() && !(keepsAddedItems() && !_termsModel->isSourceRow(index)))
 		return;
 
 	_termsModel->removeTerm(index);
@@ -504,6 +504,18 @@ void ComponentsListBase::keyValueChangedHandler(int index, QString newLabel)
 	Term newTerm(newValue, newLabel);
 	newTerm.setFilterId(term.filterId());
 	_termsModel->changeTerm(index, newTerm);
+}
+
+bool ComponentsListBase::isAddedItemKey(const QString &key) const
+{
+	auto withoutNumber = [](QString val)
+	{
+		while (!val.isEmpty() && val.back().isDigit())
+			val.chop(1);
+		return val;
+	};
+
+	return withoutNumber(key) == withoutNumber(_newItemValue);
 }
 
 QString ComponentsListBase::_changeLastNumber(const QString &val) const

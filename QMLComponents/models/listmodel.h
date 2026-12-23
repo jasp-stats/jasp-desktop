@@ -81,6 +81,7 @@ public:
 			void					setColumnsUsedForLabels(const QStringList& columns)						{ _columnsUsedForLabels = columns; }
 			void					setRowComponent(QQmlComponent* rowComponents);
 	virtual void					setUpRowControls(int startRow = 0, bool onlyRemove = false);
+	virtual	bool					isSourceRow(int row)											const;		///< false for a row the user added
 	const RowControlMap	&			getAllRowControls()												const		{ return _rowControlsMap;				}
 	Terms::RelatedValuesPerTerm		getTermsWithComponentValues()									const;
 	///< Exact row-controls access by row identity. The QString overload resolves
@@ -189,6 +190,7 @@ public slots:
 protected:
 			///< The one init write path; protected like the other _-helpers below (subclasses and
 			///  test harnesses seed models without the listView-dependent source connecting).
+			void	_moveRowsToNewKeys(const std::vector<TermRowKey>& oldKeys, const QSet<int>& rows);
 			void	_initTerms(const Terms &terms, const Terms::RelatedValuesPerTerm& allValuesMap, bool initRowControls = true);
 			void	_setTerms(const Terms& terms);
 			void	_setTerms(const Terms& terms, const Terms& parentTerms);

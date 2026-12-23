@@ -562,6 +562,14 @@ Terms SourceItem::_readAllTerms()
 	else if (_sourceListModel)
 	{
 		terms = _sourceListModel->termsEx(_sourceFilter);
+		if (!_rowControlName.isEmpty())
+			// The value of a row control may be a variable of its list: it has then the type of that variable
+			for (Term& term : terms)
+			{
+				int ind = term.size() == 1 && term.type() == columnType::unknown ? _sourceListModel->terms().indexOfValue(term.value()) : -1;
+				if (ind >= 0)
+					term.setType(_sourceListModel->terms().at(size_t(ind)).type());
+			}
 		if (_targetListControl->useSourceLevels())
 			_targetListControl->model()->setColumnsUsedForLabels(_sourceListModel->terms().values());
 		if (_noInteractions)

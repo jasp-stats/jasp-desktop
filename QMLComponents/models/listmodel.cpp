@@ -282,7 +282,7 @@ void ListModel::_connectSourceControls(SourceItem* sourceItem)
 					_rowControlsConnected.push_back(boundControl);
 				}
 			}
-			else
+			else if (sourceModel->getRowControls(TermRowKey::ofTerm(term)))	// else its rows are still being made: this list is reset again after that
 				Log::log() << "Cannot find control " << controlName << " in model " << name() << std::endl;
 		}
 }
@@ -306,7 +306,11 @@ void ListModel::_sourceRowControlValueChanged(JASPControl * control)
 			isRename = false;
 
 	if (isRename)
+	{
 		sourceVariableNamesChanged({ { oldValue, newValue } });
+		// Under its new name it may have become a variable, or be one no longer (e.g. x and log(x)): the lists that use it get its type
+		sourceVariableTypeChanged(newValue, getVariableSourceType(newValue));
+	}
 
 	sourceTermsReset();
 }
@@ -697,6 +701,11 @@ void ListModel::sourceTermsReset()
 	_initTerms(getSourceTerms(), Terms::RelatedValuesPerTerm(), false);
 }
 
+bool ListModel::isSourceRow(int) const
+{
+	return listView()->hasSource();
+}
+
 int ListModel::rowCount(const QModelIndex &) const
 {
 	return int(terms().size());
@@ -865,10 +874,33 @@ Terms ListModel::termsEx(const QStringList &filters)
 	return filterTerms(terms(), filters);
 }
 
+void ListModel::_moveRowsToNewKeys(const std::vector<TermRowKey> &oldKeys, const QSet<int> &rows)
+{
+	// The controls of a row are kept by the key of its term: when the term gets another name, they (and what the user chose in
+	// them) go with it. First take them all: two terms may have exchanged their names.
+	QMap<int, RowControls*> moved;
+	for (int row : rows)
+	{
+		_rowControlsValues.remove(oldKeys[row]);
+		if (_rowControlsMap.contains(oldKeys[row]))
+			moved[row] = _rowControlsMap.take(oldKeys[row]);
+	}
+
+	for (auto it = moved.cbegin(); it != moved.cend(); ++it)
+		_rowControlsMap[TermRowKey::ofTerm(_terms.at(size_t(it.key())))] = it.value();
+
+	for (auto it = moved.cbegin(); it != moved.cend(); ++it)
+		it.value()->resetValues(it.key(), _terms.at(size_t(it.key())), {});	// no values given: they keep their current ones
+}
+
 void ListModel::sourceVariableNamesChanged(QMap<QString, QString> map)
 {
 	QMap<QString, QString>	changedNamesMap;
 	QSet<int>				changedIndexes;
+
+	std::vector<TermRowKey>	oldKeys;
+	for (const Term& term : _terms)
+		oldKeys.push_back(TermRowKey::ofTerm(term));
 
 	QMapIterator<QString, QString> it(map);
 	while (it.hasNext())
@@ -882,6 +914,8 @@ void ListModel::sourceVariableNamesChanged(QMap<QString, QString> map)
 			changedIndexes += indexes;
 		}
 	}
+
+	_moveRowsToNewKeys(oldKeys, changedIndexes);
 
 	for (int i : changedIndexes)
 	{

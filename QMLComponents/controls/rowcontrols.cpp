@@ -54,6 +54,7 @@ void RowControls::initValues(int row, const Term& key, const QMap<QString, Json:
 	context->setContextProperty("rowLabel", key.label());
 	context->setContextProperty("rowValue", key.value());
 	context->setContextProperty("rowType", columnTypeToQString(key.type()));
+	context->setContextProperty("rowFromSource", _parentModel->isSourceRow(row));
 	// the row's filter identity travels with it: JASPControl composes its
 	//registration key (TermRowKey) from rowValue + rowFilterId, so same-name twin rows register
 	//their controls into their OWN RowControls instead of the first row's.
@@ -88,6 +89,7 @@ void RowControls::resetValues(int row, const Term &key, const QMap<QString, Json
 	_context->setContextProperty("rowLabel", key.label());
 	_context->setContextProperty("rowValue", key.value());
 	_context->setContextProperty("rowType", columnTypeToQString(key.type()));
+	_context->setContextProperty("rowFromSource", _parentModel->isSourceRow(row));
 	_context->setContextProperty("rowFilterId", key.filterId());		// see initValues
 	_context->setContextProperty("isNew", false);
 

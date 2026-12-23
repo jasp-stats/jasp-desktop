@@ -36,9 +36,18 @@ public:
 
 	virtual void	changeTerm(int index, const Term& term);
 
+	QVariant		data(const QModelIndex &index, int role = Qt::DisplayRole)													const	override;
+	bool			isSourceRow(int row)																						const	override;
+
 public slots:
 	void availableTermsResetHandler(Terms termsToAdd, Terms termsToRemove, int filterIdToUpdate)	override;
+	void sourceTermsReset()																			override;
 
+private:
+	bool			_keepsAddedItems()	const;	// see ComponentsListBase::keepsAddedItems
+	Terms			_sourceTermsThenAdded(const Terms& sourceTerms, const Terms& added);
+
+	int				_sourceRows	= 0;			// only used when added rows are kept: they follow the rows of the source
 };
 
 #endif // LISTMODELTERMSASSIGNED_H

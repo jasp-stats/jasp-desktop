@@ -45,8 +45,9 @@ import JASP
     \li \b title (string) - Title displayed above the list. Alias: label. Default: "".
 	\li \b source (var) - Source control for populating rows. Default: undefined. This can be an id or name (or an array of names/ids) of another controls.
     \li \b rSource (string) - R source for populating rows. Default: "".
-	\li \b rowComponent (Component) - One QML component (use Row or RowLayout if more items are needed), that will be repeated for each row. In each row, you can use the rowValue, rowLabel, rowType or rowIndex that gives you resp. the value, label, type (if it is a variable) and index linked to each row.
-	\li \b addItemManually (bool) - Allow user to add/remove rows via buttons. Default: false when source is set, true otherwise
+	\li \b rowComponent (Component) - One QML component (use Row or RowLayout if more items are needed), that will be repeated for each row. In each row, you can use the rowValue, rowLabel, rowType, rowIndex or rowFromSource that gives you resp. the value, label, type (if it is a variable) and index linked to each row.
+	\li \b addItemManually (bool) - Allow user to add/remove rows via buttons. Default: false when source is set, true otherwise. A list with a source leaves adding and removing to that source, unless addItemsAfterSource is set.
+	\li \b addItemsAfterSource (bool) - A list with a source also has rows the user adds, after those of the source. The rows of the source follow the source and cannot be removed; the added ones stay when the source changes. In a row, rowFromSource tells which one it is. The key (optionKey) of an added row is newItemValue with a number: choose a newItemValue that cannot be a term of the source. Default: false.
     \li \b minimumItems (int) - Minimum number of rows that must remain. Default: 0.
     \li \b maximumItems (int) - Maximum number of rows allowed (-1 for unlimited). Default: -1.
 	\li \b rows (int) - Number of grid rows. Default: equals row count. Read only.
@@ -122,7 +123,7 @@ ComponentsListBase
 	implicitHeight			: (itemTitle.visible ? itemTitle.height : 0) + itemFlickable.contentHeight + 2 * contentMargin
 	shouldStealHover		: false
 	innerControl			: itemGrid
-	addItemManually			: !source && !rSource
+	addItemManually			: (!source && !rSource) || addItemsAfterSource
 	Layout.columnSpan		: (parent && parent.hasOwnProperty('columns')) ? parent.columns : 1
 	preferredWidth			: parent.width
 	preferredHeight			: implicitHeight
