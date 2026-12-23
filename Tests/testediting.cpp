@@ -12,13 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
-#include <filesystem>
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
+#include "atomicreplace.h"
 #include "data/expanddataproxymodel.h"
 #include "qquick/datasetview.h"
 #include "mainwindow.h"
@@ -1963,13 +1957,8 @@ void TestEditing::testRapidMultiSyncInDataModeNoCrash()
 		QVERIFY(QFile::copy(sequence[i], tmp));
 
 		const int prevFinished = finishedSpy.count();
-#ifdef _WIN32
-		QVERIFY(MoveFileExW(tmp.toStdWString().c_str(), target.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
-#else
-		std::error_code ec;
-		std::filesystem::rename(tmp.toStdString(), target.toStdString(), ec);
-		QVERIFY(!ec);
-#endif
+		const QString replaceError = atomicReplace(tmp, target);
+		QVERIFY2(replaceError.isEmpty(), qPrintable(replaceError));
 
 		QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), prevFinished + 1, 30000);
 		QVERIFY2(finishedSpy.last().at(1).toBool(), qPrintable(QString("Sync #%1 failed").arg(i + 1)));
