@@ -156,7 +156,9 @@ Item
 			terms.addedList.addItem()
 			wait(150)
 			const row = terms.addedList.count - 1
-			addedControl(row, "specification").currentValue = "offsetConstant"
+			addedControl(row, "variable").currentValue = "offsetConstant"
+			wait(150)
+			compare(addedControl(row, "specification").value, "offsetConstant", "a constant is chosen in place of a variable")
 			verify(available().indexOf("") < 0, "no term while the constant has no value")
 			addedControl(row, "offsetConstant_value").value = "2"
 			verify(available().indexOf("offset(2)") >= 0, "a constant offset is a term")

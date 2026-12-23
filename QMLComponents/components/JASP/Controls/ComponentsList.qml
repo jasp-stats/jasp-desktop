@@ -118,8 +118,8 @@ ComponentsListBase
 {
 	id						: componentsList
 	background				: itemRectangle
-	implicitWidth 			: itemFlickable.contentWidth + 2 * jaspTheme.contentMargin
-	implicitHeight			: (itemTitle.visible ? itemTitle.height : 0) + itemFlickable.contentHeight + 2 * jaspTheme.contentMargin
+	implicitWidth 			: itemFlickable.contentWidth + 2 * contentMargin
+	implicitHeight			: (itemTitle.visible ? itemTitle.height : 0) + itemFlickable.contentHeight + 2 * contentMargin
 	shouldStealHover		: false
 	innerControl			: itemGrid
 	addItemManually			: !source && !rSource
@@ -147,13 +147,17 @@ ComponentsListBase
 	property string	addIcon				: "round_addition.png"
 	property string addTooltip			: qsTr("Add a row")
 	property string removeTooltip		: qsTr("Remove a row")
-	property bool   addBorder           : true
-	property double availableWidth		: itemFlickable.width - jaspTheme.scrollbarBoxWidth
+	property bool	embedded			: false		// inside another panel that scrolls: no border, background, margins or room for a scroll bar of its own
+	property bool   addBorder           : !embedded
+	readonly property double contentMargin	: embedded ? 0 : jaspTheme.contentMargin
+	readonly property double scrollBarRoom	: embedded ? 0 : jaspTheme.scrollbarBoxWidth
+	property double availableWidth		: itemFlickable.width - scrollBarRoom
 	property double availableHeight		: itemFlickable.height - jaspTheme.scrollbarBoxWidth
 
 	function rowAt(rowIndex)
 	{
-		return itemRepeater.itemAt(rowIndex).rowComponentItem
+		var item = itemRepeater.itemAt(rowIndex)
+		return item ? item.rowComponentItem : null	// no item yet: the list is being filled
 	}
 
 	Text
@@ -178,7 +182,7 @@ ComponentsListBase
 		}
 		height			: parent.height - itemTitle.y - itemTitle.height
 		width			: parent.width
-		color			: debug ? jaspTheme.debugBackgroundColor : jaspTheme.analysisBackgroundColor
+		color			: debug ? jaspTheme.debugBackgroundColor : embedded ? jaspTheme.controlBackgroundColor : jaspTheme.analysisBackgroundColor
 		border.width	: addBorder ? 1 : 0
 		border.color	: jaspTheme.borderColor
 		radius			: jaspTheme.borderRadius
@@ -221,12 +225,13 @@ ComponentsListBase
 			anchors
 			{
 				fill				: parent
-				margins				: jaspTheme.contentMargin
+				margins				: contentMargin
 			}
 			clip					: true
 			boundsBehavior			: Flickable.StopAtBounds
-			contentWidth			: itemGrid.width + jaspTheme.scrollbarBoxWidth
-			contentHeight			: (addIconItem.visible ? (addIconItem.y + addIconItem.height - 2 * jaspTheme.contentMargin) : itemGrid.y + itemGrid.height) + jaspTheme.scrollbarBoxWidth
+			contentWidth			: itemGrid.width + scrollBarRoom
+			contentHeight			: (addIconItem.visible ? (addIconItem.y + addIconItem.height - 2 * contentMargin) : itemGrid.y + itemGrid.height)
+										+ (embedded && contentWidth > width ? jaspTheme.scrollbarBoxWidth : scrollBarRoom)
 
 			Item
 			{

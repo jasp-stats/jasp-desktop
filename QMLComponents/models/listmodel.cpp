@@ -262,22 +262,24 @@ void ListModel::_connectSourceControls(SourceItem* sourceItem)
 		for (const Term & term : terms)
 		{
 			JASPControl * control = sourceModel->getRowControl(TermRowKey::ofTerm(term), controlName);	// exact row identity
-			if (control)
+			if (control && controlName == sourceItem->rowControlName())
+			{
+				// The value of this row control IS a term of this list ("list.control" source): see _sourceRowControlValueChanged.
+				// It does not need to be bound: the value may be only meant for this list.
+				if (!_sourceRowControlValues.contains(control))
+				{
+					_sourceRowControlValues[control] = control->property("value").toString();
+					connect(control, &JASPControl::boundValueChanged,	this, [this, control]() { _sourceRowControlValueChanged(control); });
+					connect(control, &QObject::destroyed,				this, [this, control]() { _sourceRowControlValues.remove(control); });
+				}
+			}
+			else if (control)
 			{
 				BoundControl * boundControl = control->boundControl();
 				if (boundControl && !_rowControlsConnected.contains(boundControl))
 				{
-					if (controlName == sourceItem->rowControlName())
-					{
-						// The value of this row control IS a term of this list ("list.control" source): see _sourceRowControlValueChanged
-						_sourceRowControlValues[control] = control->property("value").toString();
-						connect(control, &JASPControl::boundValueChanged,	this, [this, control]() { _sourceRowControlValueChanged(control); });
-						connect(control, &QObject::destroyed,				this, [this, control]() { _sourceRowControlValues.remove(control); });
-					}
-					else
-						connect(control, &JASPControl::boundValueChanged, this, &ListModel::sourceTermsReset);
+					connect(control, &JASPControl::boundValueChanged, this, &ListModel::sourceTermsReset);
 					_rowControlsConnected.push_back(boundControl);
-					
 				}
 			}
 			else

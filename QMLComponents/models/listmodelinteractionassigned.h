@@ -41,6 +41,7 @@ public slots:
 	
 protected:
 	void			_removeTerms(const Terms & termsToRemove);
+	Terms			_forbiddenInteractions(const Terms & terms) const;	///< the interactions of these terms with a term that cannot be part of one (VariablesListBase::termsWithoutInteraction)
 	///< (ORIGIN-AUTHORITATIVE): the component version of the reconcile -
 	///  interaction terms are multi-component references (their stamp was settled from the
 	///  components' stamps, Terms::crossCombinations/ffCombinations), so "the provider still

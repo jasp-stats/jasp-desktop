@@ -64,6 +64,8 @@ public:
 	void					addFactor();
 	void					removeFactor();
 	void					factorAdded(int, VariablesListBase* listView);
+	QVariantList			factorsTerms()												const;
+	void					setFactorsTerms(const QVariantList & factorsTerms);
 
 public slots:
 	void titleChangedSlot(int index, QString title);

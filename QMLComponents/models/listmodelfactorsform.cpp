@@ -136,6 +136,9 @@ void ListModelFactorsForm::addFactor()
 		terms = _factors[_factors.size() - 1].listView->model()->terms();
 		terms.setDraggable(false);
 	}
+	else
+		for (const QString & term : _factorsForm->initialTerms())
+			terms.add(Term(term, getVariableSourceType(term)));
 
 	_factors.push_back(Factor(name, title, terms));
 
@@ -165,6 +168,44 @@ void ListModelFactorsForm::removeFactor()
 		else
 			Log::log() << "No list View found when removing factor" << std::endl;
 
+	}
+}
+
+QVariantList ListModelFactorsForm::factorsTerms() const
+{
+	QVariantList result;
+
+	for (const Factor & factor : _factors)
+	{
+		QVariantList factorTerms;
+		for (const Term & term : factor.listView ? factor.listView->model()->terms() : factor.initTerms)
+			factorTerms.append(QVariant(term.components()));
+		result.append(QVariant(factorTerms));
+	}
+
+	return result;
+}
+
+void ListModelFactorsForm::setFactorsTerms(const QVariantList & factorsTerms)
+{
+	for (int i = 0; i < int(_factors.size()) && i < factorsTerms.size(); i++)
+	{
+		Terms terms;
+		for (const QVariant & termVar : factorsTerms[i].toList())
+		{
+			const QStringList	components = termVar.toStringList();
+			columnTypeVec		types;
+
+			for (const QString & component : components)
+				types.push_back(getVariableSourceType(component));
+
+			if (!components.isEmpty())
+				terms.add(Term(components, types));	// a term given twice is added once
+		}
+
+		ListModelAssignedInterface * model = _factors[i].listView ? qobject_cast<ListModelAssignedInterface*>(_factors[i].listView->model()) : nullptr;
+		if (model)	model->bindTerms(terms);	// complete: an interaction of the old terms is not kept
+		else		_factors[i].initTerms = terms;
 	}
 }
 
@@ -269,29 +310,24 @@ void ListModelFactorsForm::nestedChangedHandler()
 	if (!_factorsForm->initialized())
 		return;
 
-	if (_factorsForm->nested())
+	Terms previousTerms;
+	for (size_t i = 0; i < _factors.size(); i++)
 	{
-		for (int i = 0; i < _factors.size() - 1; i++)
-		{
-			ListModelDraggable	*currentModel = qobject_cast<ListModelDraggable*>(_factors[i].listView->model()),
-								*onderModel = qobject_cast<ListModelDraggable*>(_factors[i+1].listView->model());
+		// a factor whose list is not made yet keeps its terms in initTerms
+		Factor				&	factor		= _factors[i];
+		ListModelDraggable	*	model		= factor.listView ? qobject_cast<ListModelDraggable*>(factor.listView->model()) : nullptr;
+		const Terms				oldTerms	= model ? model->terms() : factor.initTerms;
+		Terms					newTerms	= oldTerms;
 
-			Terms newTerms = onderModel->terms();
-			newTerms.setUndraggableTerms(currentModel->terms());
-			if (!newTerms.strictlyEquals(onderModel->terms()))
-                onderModel->initTerms(newTerms);
-		}
-	}
-	else
-	{
-		// Set all terms draggable
-		for (int i = 0; i < _factors.size(); i++)
+		if (!_factorsForm->nested())	newTerms.setDraggable(true);
+		else if (i > 0)					newTerms.setUndraggableTerms(previousTerms);
+
+		if (!newTerms.strictlyEquals(oldTerms))
 		{
-			ListModelDraggable	*currentModel = qobject_cast<ListModelDraggable*>(_factors[i].listView->model());
-			Terms draggableTerms = currentModel->terms();
-			draggableTerms.setDraggable(true);
-			if (!draggableTerms.strictlyEquals(currentModel->terms()))
-                currentModel->initTerms(draggableTerms, {});
+			if (model)	model->initTerms(newTerms);
+			else		factor.initTerms = newTerms;
 		}
+
+		previousTerms = model ? model->terms() : factor.initTerms;
 	}
 }

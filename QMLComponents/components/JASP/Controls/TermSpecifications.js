@@ -47,6 +47,21 @@ function offered(catalogue, kind, wanted)
 	return names.map(function(name) { var s = find(catalogue, name); return { value: name, label: s.title || name }; });
 }
 
+// The constants offered in the variable list of an added row (a specification of kind "constant" takes no variable)
+function constantValues(catalogue, wanted)
+{
+	var values = offered(catalogue, "constant", wanted && wanted.length ? wanted : []);
+	return values.length > 0 ? [{ values: values }] : [];
+}
+function constant(catalogue, wanted, name)
+{
+	var s = name && (wanted || []).indexOf(name) >= 0 ? find(catalogue, name) : null;
+	return s && s.kind === "constant" ? s : null;
+}
+
+// An offset has no coefficient: it cannot be part of an interaction
+function isOffset(catalogue, name) { var s = find(catalogue, name); return !!s && (s.name === "offset" || s.kind === "constant"); }
+
 // A parameter field is named after its specification: specifications that share a parameter name keep their own value
 // and default, and switching back to a specification gives its values back.
 function fieldName(specificationName, parameterName) { return specificationName + "_" + parameterName; }

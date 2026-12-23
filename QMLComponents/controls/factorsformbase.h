@@ -36,6 +36,8 @@ class FactorsFormBase :  public JASPListControl, public BoundControlBase
 	Q_PROPERTY(int			startIndex				READ startIndex				WRITE setStartIndex			NOTIFY startIndexChanged		)
 	Q_PROPERTY(bool			nested					READ nested					WRITE setNested				NOTIFY nestedChanged			)
 	Q_PROPERTY(bool			allowInteraction		READ allowInteraction		WRITE setAllowInteraction	NOTIFY allowInteractionChanged	)
+	Q_PROPERTY(bool			termsAreLabels			READ termsAreLabels			WRITE setTermsAreLabels		NOTIFY termsAreLabelsChanged	)
+	Q_PROPERTY(QStringList	initialTerms			READ initialTerms			WRITE setInitialTerms		NOTIFY initialTermsChanged		)
 	Q_PROPERTY(QVariantList	factorsTitles			READ factorsTitles										NOTIFY factorsTitlesChanged		)
 	Q_PROPERTY(QVariantList	factorsItems			READ factorsItems										NOTIFY factorsItemsChanged		)
 
@@ -61,6 +63,8 @@ public:
 	Q_INVOKABLE void	removeFactor()												{ _factorsModel->removeFactor();					}
 	Q_INVOKABLE void	titleChanged(int index, QString title)						{ _factorsModel->titleChangedSlot(index, title);	}
 	Q_INVOKABLE void	factorAdded(int index, QVariant item);
+	Q_INVOKABLE QVariantList	factorsTerms()						const				{ return _factorsModel->factorsTerms();				}	///< per factor, the components of each of its terms
+	Q_INVOKABLE void			setFactorsTerms(const QVariantList & terms)				{ _factorsModel->setFactorsTerms(terms);			}	///< the same shape; the variables get the type they have in the available list
 
 	int					initNumberFactors()						const				{ return _initNumberFactors;						}
 	int					countVariables()						const				{ return initialized() ? _factorsModel->countVariables() : 0; }
@@ -70,6 +74,8 @@ public:
 	int					startIndex()							const				{ return _startIndex;		}
 	bool				nested()								const				{ return _nested;			}
 	bool				allowInteraction()						const				{ return _allowInteraction;	}
+	bool				termsAreLabels()						const				{ return _termsAreLabels;	}
+	const QStringList &	initialTerms()							const				{ return _initialTerms;		}
 	QVariantList		factorsTitles()							const;
 	QVariantList		factorsItems()							const;
 
@@ -78,6 +84,8 @@ public:
 	GENERIC_SET_FUNCTION(StartIndex			, _startIndex		, startIndexChanged			, int			)
 	GENERIC_SET_FUNCTION(Nested				, _nested			, nestedChanged				, bool			)
 	GENERIC_SET_FUNCTION(AllowInteraction	, _allowInteraction	, allowInteractionChanged	, bool			)
+	GENERIC_SET_FUNCTION(TermsAreLabels		, _termsAreLabels	, termsAreLabelsChanged		, bool			)
+	GENERIC_SET_FUNCTION(InitialTerms		, _initialTerms		, initialTermsChanged		, QStringList	)
 
 signals:
 	void initNumberFactorsChanged();
@@ -87,6 +95,8 @@ signals:
 	void startIndexChanged();
 	void nestedChanged();
 	void allowInteractionChanged();
+	void termsAreLabelsChanged();
+	void initialTermsChanged();
 	void factorsTitlesChanged();
 	void factorsItemsChanged();
 
@@ -96,6 +106,7 @@ protected slots:
 protected:
 	///< live factors-model option value; termsChangedHandler writes exactly this and
 	/// the engine generation reads the same builder (createJson stays the defaults builder).
+	columnTypeVec	_labelTypes(const Term & term)									const;
 	Json::Value		createEngineValue()												const	override;
 
 	///< (per-factor provenance, the per-term discipline): the Storage file shape.
@@ -121,7 +132,9 @@ private:
 							_baseName					= "Factor",   // dont translate it, see: https://github.com/jasp-stats/jasp-issues/issues/2947
 							_baseTitle					= tr("Factor");
 	bool					_nested						= false,
-							_allowInteraction			= false;
+							_allowInteraction			= false,
+							_termsAreLabels				= false;		///< the terms are labels (of a TermsSpecification): only one that is just a variable has a type
+	QStringList				_initialTerms;									///< the terms a new factor starts with (e.g. the intercept of a TermsSpecification)
 
 };
 

@@ -38,6 +38,7 @@ class JASPControl : public QQuickItem
 	Q_PROPERTY( bool								hasError				READ hasError				WRITE setHasError				NOTIFY hasErrorChanged				)
 	Q_PROPERTY( bool								hasWarning				READ hasWarning				WRITE setHasWarning				NOTIFY hasWarningChanged			)
 	Q_PROPERTY( bool								initialized				READ initialized											NOTIFY initializedChanged			)
+	Q_PROPERTY( bool								initializedWithValue	READ initializedWithValue									NOTIFY initializedChanged			)
 	Q_PROPERTY( bool								shouldStealHover		READ shouldStealHover		WRITE setShouldStealHover		NOTIFY shouldStealHoverChanged		)
 	Q_PROPERTY( QQuickItem						*	childControlsArea		READ childControlsArea		WRITE setChildControlsArea											)
 	Q_PROPERTY( JASPListControl					*	parentListView			READ parentListView											NOTIFY parentListViewChanged		)

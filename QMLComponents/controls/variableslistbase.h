@@ -40,6 +40,7 @@ class VariablesListBase : public JASPListControl, public BoundControl
 	Q_PROPERTY( bool				keepVariablesWhenMoved				READ keepVariablesWhenMoved				WRITE setKeepVariablesWhenMoved				NOTIFY keepVariablesWhenMovedChanged			)
 	Q_PROPERTY( bool				addInteractionsByDefault			READ addInteractionsByDefault			WRITE setAddInteractionsByDefault			NOTIFY addInteractionsByDefaultChanged			)
 	Q_PROPERTY( bool				interactionContainLowerTerms		READ addInteractionsByDefault			WRITE setInteractionContainLowerTerms		NOTIFY interactionContainLowerTermsChanged		)
+	Q_PROPERTY( QStringList			termsWithoutInteraction				READ termsWithoutInteraction			WRITE setTermsWithoutInteraction			NOTIFY termsWithoutInteractionChanged			)
 	Q_PROPERTY( QVariant			sourceWithoutDefaultInteraction		READ sourceWithoutDefaultInteraction	WRITE setSourceWithoutDefaultInteraction	NOTIFY sourceWithoutDefaultInteractionChanged	)
 	///< dataset/filter selection lives on the LIST (exactly like TextAreaBase's of
 	///  the same names): declaring an option name gives this list its own selection, whose value
@@ -90,6 +91,7 @@ public:
 	///  column matches (found by the zoo; zero effect on lists without a selection).
 	bool						containsVariables()																				const	override;
 	bool						addInteractionsByDefault()																const				{ return _addInteractionsByDefault;					}
+	const QStringList		&	termsWithoutInteraction()																const				{ return _termsWithoutInteraction;					}
 	bool						interactionContainLowerTerms()															const				{ return _interactionContainLowerTerms;				}
 	QVariant					sourceWithoutDefaultInteraction()														const				{ return _sourceWithoutDefaultInteraction;			}
 
@@ -122,6 +124,7 @@ signals:
 	void keepVariablesWhenMovedChanged();
 	void addInteractionsByDefaultChanged();
 	void interactionContainLowerTermsChanged();
+	void termsWithoutInteractionChanged();
 	void sourceWithoutDefaultInteractionChanged();
 	void dataSetSelectionOptionChanged();
 	void selectionAvailableChanged();
@@ -150,6 +153,7 @@ protected:
 	GENERIC_SET_FUNCTION(KeepVariablesWhenMoved,			_keepVariablesWhenMoved,			keepVariablesWhenMovedChanged,			bool			)
 	GENERIC_SET_FUNCTION(AddInteractionsByDefault,			_addInteractionsByDefault,			addInteractionsByDefaultChanged,		bool			)
 	GENERIC_SET_FUNCTION(InteractionContainLowerTerms,		_interactionContainLowerTerms,		interactionContainLowerTermsChanged,	bool			)
+	GENERIC_SET_FUNCTION(TermsWithoutInteraction,			_termsWithoutInteraction,			termsWithoutInteractionChanged,			QStringList		)
 	GENERIC_SET_FUNCTION(SourceWithoutDefaultInteraction,	_sourceWithoutDefaultInteraction,	sourceWithoutDefaultInteractionChanged,	QVariant		)
 
 	void						_setInitialized(const Json::Value& value = Json::nullValue)	override;
@@ -166,6 +170,7 @@ protected:
 	bool						_keepVariablesWhenMoved			= false,
 								_addInteractionsByDefault		= true,
 								_interactionContainLowerTerms	= true;
+	QStringList					_termsWithoutInteraction;		///< terms of an interaction list that can only be used on their own (e.g. the intercept or an offset of a TermsSpecification)
 
 	int							_columns				= 1;
 
