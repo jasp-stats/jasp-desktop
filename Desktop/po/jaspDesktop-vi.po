@@ -1,7 +1,8 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-09-24 10:51+0000\n"
-"Last-Translator: quocthinh1709 <hqthinh@outlook.com>\n"
+"PO-Revision-Date: 2026-12-22 13:51+0000\n"
+"Last-Translator: quocthinh1709 "
+"<quocthinh1709@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Vietnamese <https://hosted.weblate.org/projects/jasp/"
 "jaspdesktop/vi/>\n"
 "Language: vi\n"
@@ -9,7 +10,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 2026.10.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Qt-Contexts: true\n"
 
 msgctxt "ComponentsList|"
@@ -1062,10 +1063,9 @@ msgctxt "FilterWindow|"
 msgid "variance"
 msgstr "phương sai"
 
-#, fuzzy
 msgctxt "FilterWindow|"
 msgid "summation"
-msgstr "phép tính tổng"
+msgstr "phép lấy tổng"
 
 msgctxt "FilterWindow|"
 msgid "product of values"
@@ -1136,7 +1136,6 @@ msgctxt "FilterWindow|"
 msgid "Filter is already applied"
 msgstr "Bộ lọc đã được áp dụng"
 
-#, fuzzy
 msgctxt "FilterWindow|"
 msgid "Open Documentation"
 msgstr "Mở tài liệu hướng dẫn"
@@ -1335,7 +1334,6 @@ msgctxt "SubjectivePriors|"
 msgid "scale"
 msgstr "tỷ lệ"
 
-#, fuzzy
 msgctxt "SubjectivePriors|"
 msgid "Informed"
 msgstr "Có thông tin"
@@ -1348,7 +1346,6 @@ msgctxt "SubjectivePriors|"
 msgid "scale:"
 msgstr "tỷ lệ:"
 
-#, fuzzy
 msgctxt "SubjectivePriors|"
 msgid "Normal"
 msgstr "Phân phối chuẩn"
@@ -1373,7 +1370,6 @@ msgctxt "SubjectivePriors|"
 msgid "Raw effect size (Dienes)"
 msgstr "Kích thước hiệu ứng thô (Dienes)"
 
-#, fuzzy
 msgctxt "SubjectivePriors|"
 msgid "Uniform"
 msgstr "Phân phối đều"
@@ -1386,7 +1382,6 @@ msgctxt "SubjectivePriors|"
 msgid "upper bound:"
 msgstr "giới hạn trên:"
 
-#, fuzzy
 msgctxt "SubjectivePriors|"
 msgid "Half-normal"
 msgstr "Phân phối nửa chuẩn"
@@ -1564,10 +1559,9 @@ msgctxt "JASPControl|"
 msgid "Button"
 msgstr "Nút"
 
-#, fuzzy
 msgctxt "JASPControl|"
 msgid "Factors Form"
-msgstr "Biểu mẫu yếu tố"
+msgstr "Biểu mẫu nhân tố"
 
 msgctxt "JASPControl|"
 msgid "List of Components"
@@ -2402,193 +2396,194 @@ msgid ""
 "A RadioButton inside RadioButtonGroup element (name: %1) does not have any "
 "name"
 msgstr ""
+"Một RadioButton bên trong phần tử RadioButtonGroup (tên: %1) không có tên"
 
 #, qt-format
 msgctxt "RadioButtonsGroupBase|"
 msgid "No radio button corresponding to name %1"
-msgstr ""
+msgstr "Không có nút chọn đơn nào tương ứng với tên %1"
 
 #, qt-format
 msgctxt "RowControls|"
 msgid "A row component in %1 does not have a name"
-msgstr ""
+msgstr "Một thành phần hàng trong %1 không có tên"
 
 #, qt-format
 msgctxt "RowControls|"
 msgid "2 row components in %1 have the same name"
-msgstr ""
+msgstr "Có 2 thành phần hàng trong %1 có cùng tên"
 
 msgctxt "SortMenuModel|"
 msgid "None"
-msgstr ""
+msgstr "Không có"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by name"
-msgstr ""
+msgstr "Sắp xếp theo tên"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by name A-Z"
-msgstr ""
+msgstr "Sắp xếp theo tên A-Z"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by name Z-A"
-msgstr ""
+msgstr "Sắp xếp theo tên Z-A"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by type"
-msgstr ""
+msgstr "Sắp xếp theo loại"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by date"
-msgstr ""
+msgstr "Sắp xếp theo ngày"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by size"
-msgstr ""
+msgstr "Sắp xếp theo kích thước"
 
 msgctxt "SortMenuModel|"
 msgid "SortMenuModel not called with a sortable parent"
-msgstr ""
+msgstr "SortMenuModel không được gọi với thành phần cha có thể sắp xếp"
 
 msgctxt "TextAreaBase|"
 msgid "Model applied"
-msgstr ""
+msgstr "Đã áp dụng mô hình"
 
 msgctxt "TextInputBase|"
 msgid "The expression did not return a number."
-msgstr ""
+msgstr "Biểu thức không trả về một số."
 
 msgctxt "TextInputBase|"
 msgid "Integer Field"
-msgstr ""
+msgstr "Trường số nguyên"
 
 msgctxt "TextInputBase|"
 msgid "Percentage Field"
-msgstr ""
+msgstr "Trường phần trăm"
 
 msgctxt "TextInputBase|"
 msgid "Doubles Field"
-msgstr ""
+msgstr "Trường số thực"
 
 msgctxt "TextInputBase|"
 msgid "Add Column Field"
-msgstr ""
+msgstr "Trường thêm cột"
 
 msgctxt "TextInputBase|"
 msgid "Add Computed Column Field"
-msgstr ""
+msgstr "Trường thêm cột tính toán"
 
 msgctxt "TextInputBase|"
 msgid "Formula Field"
-msgstr ""
+msgstr "Trường công thức"
 
 msgctxt "TextInputBase|"
 msgid "Text Field"
-msgstr ""
+msgstr "Trường văn bản"
 
 #, qt-format
 msgctxt "TextInputBase|"
 msgid "The value (%1) must be %2"
-msgstr ""
+msgstr "Giá trị (%1) phải là %2"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "Source model of %1 must be from a Factor List"
-msgstr ""
+msgstr "Mô hình nguồn của %1 phải từ một Danh sách nhân tố"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "Wrong kind of source for VariableList %1"
-msgstr ""
+msgstr "Loại nguồn không đúng cho VariableList %1"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "No related list found for VariablesList %1"
-msgstr ""
+msgstr "Không tìm thấy danh sách liên quan cho VariablesList %1"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "Wrong kind of related list (%1) found for VariablesList %2"
-msgstr ""
+msgstr "Tìm thấy loại danh sách liên quan không đúng (%1) cho VariablesList %2"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "No name given for the source of %1"
-msgstr ""
+msgstr "Chưa đặt tên cho nguồn của %1"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "No source given for %1"
-msgstr ""
+msgstr "Chưa chỉ định nguồn cho %1"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Cannot find component %1 for the source of %2"
-msgstr ""
+msgstr "Không tìm thấy thành phần %1 cho nguồn của %2"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Standardizes the variable"
-msgstr ""
+msgstr "Chuẩn hóa biến"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns true if string contains substring at least once"
-msgstr ""
+msgstr "trả về true nếu chuỗi chứa chuỗi con ít nhất một lần"
 
 msgctxt "FilterWindow|"
 msgid "Standardizes the variable"
-msgstr ""
+msgstr "Chuẩn hóa biến"
 
 msgctxt "FilterWindow|"
 msgid "returns true if string contains substring at least once"
-msgstr ""
+msgstr "trả về true nếu chuỗi chứa chuỗi con ít nhất một lần"
 
 msgctxt "PlotEditingAxis|"
 msgid "Title"
-msgstr ""
+msgstr "Tiêu đề"
 
 msgctxt "PlotEditingAxis|"
 msgid "Specify sequence"
-msgstr ""
+msgstr "Chỉ định dãy giá trị"
 
 msgctxt "PlotEditingAxis|"
 msgid "from"
-msgstr ""
+msgstr "từ"
 
 msgctxt "PlotEditingAxis|"
 msgid "to"
-msgstr ""
+msgstr "đến"
 
 msgctxt "PlotEditingAxis|"
 msgid "steps"
-msgstr ""
+msgstr "bước"
 
 msgctxt "PlotEditingAxis|"
 msgid "Based on data"
-msgstr ""
+msgstr "Dựa trên dữ liệu"
 
 msgctxt "PlotEditingAxis|"
 msgid "Based on ticks"
-msgstr ""
+msgstr "Dựa trên vạch chia"
 
 msgctxt "PlotEditingAxis|"
 msgid "Set manually"
-msgstr ""
+msgstr "Đặt thủ công"
 
 msgctxt "PlotEditingAxis|"
 msgid "Lower limit"
-msgstr ""
+msgstr "Giới hạn dưới"
 
 msgctxt "PlotEditingAxis|"
 msgid "Upper limit"
-msgstr ""
+msgstr "Giới hạn trên"
 
 msgctxt "PlotEditor|"
 msgid "x-axis"
-msgstr ""
+msgstr "trục x"
 
 msgctxt "PlotEditor|"
 msgid "y-axis"
-msgstr ""
+msgstr "trục y"
 
 #, qt-format
 msgctxt "EngineRepresentation|"
@@ -2601,81 +2596,89 @@ msgid ""
 "If the problem persists, please report the message above at: https://jasp-"
 "stats.org/bug-reports"
 msgstr ""
+"Rất tiếc, không thể chỉnh sửa biểu đồ. Thông báo lỗi: %1 Nếu sự cố vẫn tiếp "
+"diễn, vui lòng báo cáo thông báo trên tại: https://jasp-stats.org/bug-reports"
 
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "Loading upgrades for module %1 failed"
-msgstr ""
+msgstr "Tải bản nâng cấp cho mô-đun %1 thất bại"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "An error occured trying to initialize a module from dir %1, the error was: %2"
-msgstr ""
+msgstr "Đã xảy ra lỗi khi khởi tạo mô-đun từ thư mục %1, lỗi là: %2"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "An error occured trying to load module %1, the error was: '%2'"
-msgstr ""
+msgstr "Đã xảy ra lỗi khi tải mô-đun %1, lỗi là: '%2'"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "The installation of Module %1 failed with the following errormessage:\n"
 "%2"
-msgstr ""
+msgstr "Quá trình cài đặt Mô-đun %1 thất bại với thông báo lỗi: %2"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Select a folder"
-msgstr ""
+msgstr "Chọn một thư mục"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "To install a development module you need to select the folder you want to "
 "watch and load, you can do this under the filemenu, Preferences->Advanced."
 msgstr ""
+"Để cài đặt mô-đun phát triển, bạn cần chọn thư mục muốn theo dõi và tải "
+"trong menu Tệp, Tùy chọn->Nâng cao."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Problem initializing module"
-msgstr ""
+msgstr "Sự cố khi khởi tạo mô-đun"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "There was a problem loading the developer module:\n"
 "\n"
 msgstr ""
+"Đã xảy ra sự cố khi tải mô-đun phát triển:\n"
+"\n"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Missing files or folders"
-msgstr ""
+msgstr "Thiếu tệp hoặc thư mục"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "The selected folder cannot be installed as a developer module because it "
 "does not contain all the necessary files and folders."
 msgstr ""
+"Không thể cài đặt thư mục đã chọn làm mô-đun phát triển vì thiếu các tệp và "
+"thư mục cần thiết."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Create a inst/Description.qml file."
-msgstr ""
+msgstr "Tạo tệp inst/Description.qml."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Create a R directory containing your analysis code."
-msgstr ""
+msgstr "Tạo thư mục R chứa mã phân tích của bạn."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Create a inst/qml directory containing your optionsforms."
-msgstr ""
+msgstr "Tạo thư mục inst/qml chứa các biểu mẫu tùy chọn."
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "Create a inst/icons directory containing the icons for your ribbonbuttons."
-msgstr ""
+msgstr "Tạo thư mục inst/icons chứa biểu tượng cho các nút trên thanh công cụ."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "Missing %1"
-msgstr ""
+msgstr "Thiếu %1"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2684,6 +2687,9 @@ msgid ""
 "it your module cannot work, make sure to put it back. For now your old %2 "
 "file will be kept."
 msgstr ""
+"Bạn dường như đã xóa %1 khỏi thư mục mô-đun phát triển. Nếu thiếu nó mô-đun "
+"sẽ không hoạt động, hãy đảm bảo khôi phục lại. Hiện tại tệp %2 cũ của bạn sẽ "
+"được giữ lại."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2693,11 +2699,14 @@ msgid ""
 "installed is a bit of a mystery and thus the development module shall be "
 "uninstalled now"
 msgstr ""
+"Bạn dường như chưa từng có %1 trong thư mục mô-đun phát triển. Nếu thiếu nó "
+"mô-đun sẽ không hoạt động, hãy đảm bảo tạo một tệp mới. Mô-đun phát triển sẽ "
+"được gỡ cài đặt ngay bây giờ."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "%1 was removed!"
-msgstr ""
+msgstr "%1 đã bị xóa!"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2705,11 +2714,13 @@ msgid ""
 "You seem to have removed %1 but this file is required for your module to "
 "work. The development module is going to be uninstalled now."
 msgstr ""
+"Bạn dường như đã xóa %1 nhưng tệp này là bắt buộc để mô-đun hoạt động. Mô-"
+"đun phát triển sẽ được gỡ cài đặt ngay bây giờ."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "Missing folder %1"
-msgstr ""
+msgstr "Thiếu thư mục %1"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2718,6 +2729,9 @@ msgid ""
 "directory. Without it your module cannot work, make sure to put it back. For "
 "now your old folder will be kept."
 msgstr ""
+"Bạn dường như đã xóa thư mục %1 khỏi thư mục mô-đun phát triển. Nếu thiếu nó "
+"mô-đun sẽ không hoạt động, hãy đảm bảo khôi phục lại. Hiện tại thư mục cũ "
+"của bạn sẽ được giữ lại."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2727,15 +2741,18 @@ msgid ""
 "you installed is a bit of a mystery and thus the development module shall be "
 "uninstalled now"
 msgstr ""
+"Bạn dường như chưa từng có thư mục %1 trong thư mục mô-đun phát triển. Nếu "
+"thiếu nó mô-đun sẽ không hoạt động, hãy đảm bảo tạo một thư mục mới. Mô-đun "
+"phát triển sẽ được gỡ cài đặt ngay bây giờ."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Loading module description encountered a problem"
-msgstr ""
+msgstr "Tải mô tả mô-đun gặp sự cố"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "<i>Could not load the description of the module in archive: '%1'</i>"
-msgstr ""
+msgstr "<i>Không thể tải mô tả của mô-đun trong tệp lưu trữ: '%1'</i>"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2744,11 +2761,14 @@ msgid ""
 "maintained by %5.</i><br><i>See website for further details: <a "
 "href=\"http://%6\">%6</a></i><br>"
 msgstr ""
+"<h3>%1</h3><i>Phiên bản %2</i><br><p>%3</p><br><br><i>Được tạo bởi %4 và duy "
+"trì bởi %5.</i><br><i>Xem trang web để biết thêm chi tiết: <a href=\"http://"
+"%6\">%6</a></i><br>"
 
 #, qt-format
 msgctxt "ListModelTableViewBase|"
 msgid "Column number in source is bigger than the number of columns of %1"
-msgstr ""
+msgstr "Số cột trong nguồn lớn hơn số cột của %1"
 
 #, qt-format
 msgctxt "Modules::Upgrade|"
@@ -2756,6 +2776,8 @@ msgid ""
 "Wrong Upgrade being applied, was looking for function '%1' but this upgrade "
 "is for: '%2'"
 msgstr ""
+"Áp dụng sai bản nâng cấp, đang tìm hàm '%1' nhưng bản nâng cấp này dành cho: "
+"'%2'"
 
 #, qt-format
 msgctxt "Modules::Upgrade|"
@@ -2763,6 +2785,8 @@ msgid ""
 "Wrong Upgrade being applied, was looking for version '%1' but this upgrade "
 "is for: '%2' or lower"
 msgstr ""
+"Áp dụng sai bản nâng cấp, đang tìm phiên bản '%1' nhưng bản nâng cấp này "
+"dành cho: '%2' trở xuống"
 
 #, qt-format
 msgctxt "Modules::Upgrade|"
@@ -2774,128 +2798,132 @@ msgid ""
 "This should definitely not happen, perhaps the module author of '%2' can be "
 "of assistance"
 msgstr ""
+"Hủy nâng cấp vì phát hiện vòng lặp! Nếu chọn %1 thì cuối cùng lại quay về "
+"chính nó. Điều này không nên xảy ra, tác giả mô-đun '%2' có thể hỗ trợ bạn."
 
 msgctxt "JASPControl|"
 msgid "Factor Level List"
-msgstr ""
+msgstr "Danh sách mức nhân tố"
 
 msgctxt "VariablesFormBase|"
 msgid "Only 1 Available Variables list can be set in a VariablesForm"
-msgstr ""
+msgstr "Chỉ có thể thiết lập 1 danh sách Biến khả dụng trong một VariablesForm"
 
 msgctxt "VariablesFormBase|"
 msgid "There is no Available List in the Variables Form"
-msgstr ""
+msgstr "Không có Danh sách khả dụng nào trong Biểu mẫu biến"
 
 msgctxt "FactorLevelList|"
 msgid "Factor"
-msgstr ""
+msgstr "Nhân tố"
 
 msgctxt "FactorLevelList|"
 msgid "Level"
-msgstr ""
+msgstr "Mức"
 
 msgctxt "FactorLevelList|"
 msgid "New Factor"
-msgstr ""
+msgstr "Nhân tố mới"
 
 msgctxt "FactorLevelList|"
 msgid "New Level"
-msgstr ""
+msgstr "Mức mới"
 
 msgctxt "PrefsAdvanced|"
 msgid "Remember enabled modules"
-msgstr ""
+msgstr "Ghi nhớ các mô-đun đã bật"
 
 msgctxt "PrefsAdvanced|"
 msgid "Use default PAT for Github"
-msgstr ""
+msgstr "Dùng PAT mặc định cho GitHub"
 
 msgctxt "PrefsAdvanced|"
 msgid ""
 "Either use the bundled GITHUB_PAT or, if available, use the one set in "
 "environment variables."
 msgstr ""
+"Sử dụng GITHUB_PAT đi kèm hoặc dùng giá trị được thiết lập trong biến môi "
+"trường nếu có."
 
 msgctxt "PrefsAdvanced|"
 msgid "Private GITHUB_PAT:"
-msgstr ""
+msgstr "GITHUB_PAT cá nhân:"
 
 msgctxt "PrefsUI|"
 msgid "R, JAGS, or lavaan code:"
-msgstr ""
+msgstr "Mã R, JAGS hoặc lavaan:"
 
 msgctxt "PrefsUI|"
 msgid "Result & help:"
-msgstr ""
+msgstr "Kết quả & trợ giúp:"
 
 msgctxt "PrefsUI|"
 msgid "Light theme"
-msgstr ""
+msgstr "Giao diện sáng"
 
 msgctxt "PrefsUI|"
 msgid "Dark theme"
-msgstr ""
+msgstr "Giao diện tối"
 
 msgctxt "PrefsUI|"
 msgid "Preferred language"
-msgstr ""
+msgstr "Ngôn ngữ ưu tiên"
 
 msgctxt "PrefsUI|"
 msgid "Safe graphics mode"
-msgstr ""
+msgstr "Chế độ đồ họa an toàn"
 
 msgctxt "PrefsUI|"
 msgid "Disable animations"
-msgstr ""
+msgstr "Tắt hiệu ứng hoạt ảnh"
 
 msgctxt "PrefsUI|"
 msgid "Use native file dialogs"
-msgstr ""
+msgstr "Sử dụng hộp thoại tệp gốc của hệ thống"
 
 msgctxt "ModulesMenu|"
 msgid "Select a developer module by clicking here"
-msgstr ""
+msgstr "Chọn một mô-đun phát triển bằng cách nhấp vào đây"
 
 msgctxt "RibbonBar|"
 msgid "Show main menu"
-msgstr ""
+msgstr "Hiển thị menu chính"
 
 msgctxt "RibbonBar|"
 msgid "Show modules menu"
-msgstr ""
+msgstr "Hiển thị menu mô-đun"
 
 msgctxt "jasp-qml-style-example|"
 msgid "A nice grouping of elements"
-msgstr ""
+msgstr "Nhóm các phần tử gọn gàng"
 
 msgctxt "jasp-qml-style-example|"
 msgid "You can enter an integer here: "
-msgstr ""
+msgstr "Bạn có thể nhập một số nguyên tại đây: "
 
 msgctxt "jasp-qml-style-example|"
 msgid "This is an incredibly useful tooltip right?"
-msgstr ""
+msgstr "Đây là một chú giải công cụ cực kỳ hữu ích phải không?"
 
 msgctxt "jasp-qml-style-example|"
 msgid "The first checkbox"
-msgstr ""
+msgstr "Hộp kiểm đầu tiên"
 
 msgctxt "jasp-qml-style-example|"
 msgid "The second checkbox"
-msgstr ""
+msgstr "Hộp kiểm thứ hai"
 
 msgctxt "jasp-qml-style-example|"
 msgid "The last checkbox"
-msgstr ""
+msgstr "Hộp kiểm cuối cùng"
 
 msgctxt "jasp-qml-style-example|"
 msgid "Variables"
-msgstr ""
+msgstr "Biến"
 
 msgctxt "jasp-qml-style-example|"
 msgid "Split"
-msgstr ""
+msgstr "Phân tách"
 
 msgctxt "KnownIssues|"
 msgid ""
@@ -2903,6 +2931,8 @@ msgid ""
 "probably could not connect to the server. Don't worry, JASP will work fine "
 "it just might not tell you about a few small known issues."
 msgstr ""
+"JASP gặp sự cố khi tải danh sách lỗi đã biết cho phiên bản này, có thể do "
+"không kết nối được máy chủ. Đừng lo, JASP vẫn hoạt động bình thường."
 
 msgctxt "KnownIssues|"
 msgid ""
@@ -2910,6 +2940,8 @@ msgid ""
 "isn't necessarily a problem but if it keeps occuring you could contact the "
 "JASP team for assistance."
 msgstr ""
+"JASP gặp sự cố khi nạp danh sách lỗi đã biết cho phiên bản này. Nếu sự cố "
+"tiếp diễn, hãy liên hệ nhóm JASP để được hỗ trợ."
 
 #, qt-format
 msgctxt "KnownIssues|"
@@ -2918,6 +2950,8 @@ msgid ""
 "this isn't necessarily a problem but if it keeps occuring you could contact "
 "the JASP team for assistance."
 msgstr ""
+"JASP gặp sự cố ('%1') khi nạp danh sách lỗi đã biết cho phiên bản này. Nếu "
+"sự cố tiếp diễn, hãy liên hệ nhóm JASP để được hỗ trợ."
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -2925,19 +2959,22 @@ msgid ""
 "No default spreadsheet editor for file %1. Do you want to export the data "
 "into a CSV file and start the default spreadsheet editor for this CSV file?"
 msgstr ""
+"Không có trình chỉnh sửa bảng tính mặc định cho tệp %1. Bạn có muốn xuất dữ "
+"liệu sang tệp CSV và mở bằng trình chỉnh sửa bảng tính mặc định không?"
 
 msgctxt "MainWindow|"
 msgid "Generate Data File as CSV"
-msgstr ""
+msgstr "Tạo tệp dữ liệu dạng CSV"
 
 msgctxt "MainWindow|"
 msgid "Cancel"
-msgstr ""
+msgstr "Hủy"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "Initializing module during JASP startup failed, should the module be removed?"
 msgstr ""
+"Khởi tạo mô-đun khi khởi động JASP thất bại, bạn có muốn gỡ bỏ mô-đun không?"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2947,81 +2984,85 @@ msgid ""
 "\n"
 "Should the module be removed?"
 msgstr ""
+"Khởi tạo mô-đun khi khởi động JASP thất bại với thông báo: %1 Bạn có muốn gỡ "
+"bỏ mô-đun không?"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "Initializing module %1 failed"
-msgstr ""
+msgstr "Khởi tạo mô-đun %1 thất bại"
 
 msgctxt "RibbonModel|"
 msgid "Execute R code in a console"
-msgstr ""
+msgstr "Thực thi mã R trong bảng điều khiển"
 
 msgctxt "TableView|"
 msgid "Add to the left"
-msgstr ""
+msgstr "Thêm vào bên trái"
 
 msgctxt "TableView|"
 msgid "Add to the right"
-msgstr ""
+msgstr "Thêm vào bên phải"
 
 msgctxt "TableView|"
 msgid "Delete"
-msgstr ""
+msgstr "Xóa"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns the sign of values"
-msgstr ""
+msgstr "trả về dấu của các giá trị"
 
 msgctxt "OSFLogin|"
 msgid ""
 "<sup>*</sup>OSF account login only, ORCID or institutional login are not "
 "supported."
 msgstr ""
+"<sup>*</sup>Chỉ hỗ trợ đăng nhập bằng tài khoản OSF; không hỗ trợ ORCID hoặc "
+"đăng nhập qua tổ chức."
 
 msgctxt "PrefsAdvanced|"
 msgid "Clear installed modules and packages"
-msgstr ""
+msgstr "Xóa các mô-đun và gói đã cài đặt"
 
 msgctxt "PrefsData|"
 msgid "Windows workaround"
-msgstr ""
+msgstr "Cách khắc phục trên Windows"
 
 msgctxt "PrefsData|"
 msgid "See documentation for more information "
-msgstr ""
+msgstr "Xem tài liệu hướng dẫn để biết thêm thông tin "
 
 msgctxt "PrefsUI|"
 msgid "User Interface Options"
-msgstr ""
+msgstr "Tùy chọn giao diện người dùng"
 
 msgctxt "FilterWindow|"
 msgid "returns the sign of values"
-msgstr ""
+msgstr "trả về dấu của các giá trị"
 
 msgctxt "PlotEditingAxis|"
 msgid "Label"
-msgstr ""
+msgstr "Nhãn"
 
 msgctxt "PlotEditingAxis|"
 msgid "Tick #"
-msgstr ""
+msgstr "Vạch chia #"
 
 msgctxt "PlotEditingAxis|"
 msgid "Insert tick left"
-msgstr ""
+msgstr "Chèn vạch chia bên trái"
 
 msgctxt "PlotEditingAxis|"
 msgid "Insert tick right"
-msgstr ""
+msgstr "Chèn vạch chia bên phải"
 
 msgctxt "PlotEditingAxis|"
 msgid "Delete tick"
-msgstr ""
+msgstr "Xóa vạch chia"
 
 msgctxt "MainWindow|"
 msgid "Clean user installed modules and pkgs"
-msgstr ""
+msgstr "Dọn dẹp mô-đun và gói do người dùng cài đặt"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -3030,58 +3071,61 @@ msgid ""
 "\n"
 "Make sure to restart JASP afterwards!"
 msgstr ""
+"Việc dọn dẹp mô-đun và gói sẽ đảm bảo bạn chỉ sử dụng các thành phần đi kèm "
+"JASP. Hãy khởi động lại JASP sau khi hoàn tất!"
 
 msgctxt "MainWindow|"
 msgid "Clean"
-msgstr ""
+msgstr "Dọn dẹp"
 
 msgctxt "PrefsData|"
 msgid "<i>On Linux the default spreadsheet editor is always used.</i>"
 msgstr ""
+"<i>Trên Linux, trình chỉnh sửa bảng tính mặc định luôn được sử dụng.</i>"
 
 msgctxt "PlotEditor|"
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
 msgctxt "PlotEditor|"
 msgid "Cancel"
-msgstr ""
+msgstr "Hủy"
 
 msgctxt "PlotEditor|"
 msgid "Reset defaults"
-msgstr ""
+msgstr "Khôi phục mặc định"
 
 msgctxt "PlotEditingAxis|"
 msgid "Show title"
-msgstr ""
+msgstr "Hiển thị tiêu đề"
 
 msgctxt "PlotEditingAxis|"
 msgid "Show axis"
-msgstr ""
+msgstr "Hiển thị trục"
 
 msgctxt "PlotEditingAxis|"
 msgid "Ticks:"
-msgstr ""
+msgstr "Các vạch chia:"
 
 msgctxt "PlotEditingAxis|"
 msgid "Position"
-msgstr ""
+msgstr "Vị trí"
 
 msgctxt "PlotEditingAxis|"
 msgid "Advanced"
-msgstr ""
+msgstr "Nâng cao"
 
 msgctxt "PlotEditingAxis|"
 msgid "Parse title as R expression"
-msgstr ""
+msgstr "Phân tích tiêu đề dưới dạng biểu thức R"
 
 msgctxt "PlotEditingAxis|"
 msgid "Limits:"
-msgstr ""
+msgstr "Giới hạn:"
 
 msgctxt "PlotEditor|"
 msgid "Save image as"
-msgstr ""
+msgstr "Lưu hình ảnh thành"
 
 #, qt-format
 msgctxt "EngineRepresentation|"
@@ -3094,30 +3138,33 @@ msgid ""
 "If the problem persists, please report the message above at: https://jasp-"
 "stats.org/bug-reports"
 msgstr ""
+"Rất tiếc, không thể thay đổi kích thước biểu đồ. Thông báo lỗi: %1 Nếu sự cố "
+"vẫn tiếp diễn, vui lòng báo cáo thông báo trên tại: https://jasp-stats.org/"
+"bug-reports"
 
 msgctxt "EngineRepresentation|"
 msgid "Error editing plot"
-msgstr ""
+msgstr "Lỗi chỉnh sửa biểu đồ"
 
 msgctxt "PlotEditor|"
 msgid "Open Documentation"
-msgstr ""
+msgstr "Mở tài liệu hướng dẫn"
 
 msgctxt "AboutWindow|"
 msgid "Open Source Components"
-msgstr ""
+msgstr "Thành phần mã nguồn mở"
 
 msgctxt "PrefsUI|"
 msgid "Help us translate or improve JASP in your language"
-msgstr ""
+msgstr "Giúp chúng tôi dịch hoặc cải thiện JASP sang ngôn ngữ của bạn"
 
 msgctxt "ErrorMessage|"
 msgid "Don't show again"
-msgstr ""
+msgstr "Không hiển thị lại"
 
 msgctxt "Database|"
 msgid "Database"
-msgstr ""
+msgstr "Cơ sở dữ liệu"
 
 msgctxt "Database|"
 msgid ""
@@ -3137,100 +3184,111 @@ msgid ""
 "For a local or toy database this is probably overkill, but use your own "
 "judgement."
 msgstr ""
+"<i>Cảnh báo!</i> <br><br> JASP lưu mật khẩu cơ sở dữ liệu trong tệp jasp; "
+"tuy không đọc được trực tiếp nhưng vẫn có thể trích xuất. Nếu bạn <b>chia sẻ "
+"tệp này</b>, người nhận có thể trích xuất mật khẩu đó. <br><br> Nếu kết nối "
+"đến cơ sở dữ liệu thực tế hoặc truy cập qua mạng: <br> Chúng tôi <b>khuyến "
+"nghị mạnh mẽ</b> bạn tạo một tài khoản riêng cho JASP với <i>ít quyền nhất</"
+"i> có thể. <br><br> Với cơ sở dữ liệu cục bộ hoặc thử nghiệm thì điều này có "
+"thể không cần thiết, hãy tự cân nhắc."
 
 msgctxt "Database|"
 msgid "Hostname"
-msgstr ""
+msgstr "Tên máy chủ"
 
 msgctxt "Database|"
 msgid "Port"
-msgstr ""
+msgstr "Cổng"
 
 msgctxt "Database|"
 msgid "Name"
-msgstr ""
+msgstr "Tên"
 
 msgctxt "Database|"
 msgid "Browse"
-msgstr ""
+msgstr "Duyệt"
 
 msgctxt "Database|"
 msgid "Username"
-msgstr ""
+msgstr "Tên người dùng"
 
 msgctxt "Database|"
 msgid "Password"
-msgstr ""
+msgstr "Mật khẩu"
 
 msgctxt "Database|"
 msgid "Remember me"
-msgstr ""
+msgstr "Ghi nhớ đăng nhập"
 
 msgctxt "Database|"
 msgid "Connect to database"
-msgstr ""
+msgstr "Kết nối cơ sở dữ liệu"
 
 msgctxt "Database|"
 msgid "Query"
-msgstr ""
+msgstr "Truy vấn"
 
 msgctxt "Database|"
 msgid "Execute"
-msgstr ""
+msgstr "Thực thi"
 
 msgctxt "Database|"
 msgid "Preview data"
-msgstr ""
+msgstr "Xem trước dữ liệu"
 
 msgctxt "Database|"
 msgid "Load into JASP"
-msgstr ""
+msgstr "Tải vào JASP"
 
 msgctxt "Database|"
 msgid "Synching interval in minutes: "
-msgstr ""
+msgstr "Khoảng thời gian đồng bộ (phút): "
 
 msgctxt "Database|"
 msgid ""
 "0 means no automatic synching, but you can still synch manually by pressing "
 "Ctrl/Cmd+Y"
 msgstr ""
+"0 nghĩa là không tự động đồng bộ, nhưng bạn vẫn có thể đồng bộ thủ công bằng "
+"Ctrl/Cmd+Y"
 
 msgctxt "QObject|"
 msgid ""
 "JASP thinks it's connected to the database but the QSqlDatabase isn't "
 "opened..."
 msgstr ""
+"JASP cho rằng đã kết nối cơ sở dữ liệu nhưng QSqlDatabase chưa được mở..."
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Query failed with: '%1'"
-msgstr ""
+msgstr "Truy vấn thất bại với lỗi: '%1'"
 
 msgctxt "QObject|"
 msgid "Query wasn't a SELECT-like statement and returned nothing."
 msgstr ""
+"Truy vấn không phải là câu lệnh dạng SELECT và không trả về kết quả nào."
 
 msgctxt "QObject|"
 msgid "No active result found, maybe there is something wrong with your query?"
-msgstr ""
+msgstr "Không tìm thấy kết quả hoạt động, có thể truy vấn của bạn bị lỗi?"
 
 msgctxt "DataSetPackage|"
 msgid "Database Password"
-msgstr ""
+msgstr "Mật khẩu cơ sở dữ liệu"
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "The databaseconnection needs a password for user '%1'"
-msgstr ""
+msgstr "Kết nối cơ sở dữ liệu yêu cầu mật khẩu cho người dùng '%1'"
 
 msgctxt "DataSetPackage|"
 msgid "The databaseconnection needs a password"
-msgstr ""
+msgstr "Kết nối cơ sở dữ liệu yêu cầu mật khẩu"
 
 msgctxt "DataSetPackage|"
 msgid "Connection failed"
-msgstr ""
+msgstr "Kết nối thất bại"
 
 #, qt-format
 msgctxt "DataSetPackage|"
@@ -3238,60 +3296,64 @@ msgid ""
 "Could not connect to database because of '%1', want to try a different "
 "password?"
 msgstr ""
+"Không thể kết nối cơ sở dữ liệu vì lỗi '%1', bạn có muốn thử mật khẩu khác "
+"không?"
 
 msgctxt "DataSetPackage|"
 msgid "Could not connect to the database so synchronizing will be disabled."
-msgstr ""
+msgstr "Không thể kết nối cơ sở dữ liệu nên tính năng đồng bộ sẽ bị tắt."
 
 #, qt-format
 msgctxt "DatabaseImporter|"
 msgid ""
 "Failed to connect to database %1 at %2 with user %3, last error was: '%4'"
 msgstr ""
+"Kết nối thất bại đến cơ sở dữ liệu %1 tại %2 với người dùng %3, lỗi gần nhất "
+"là: '%4'"
 
 msgctxt "DatabaseFileMenu|"
 msgid "Choose a database driver..."
-msgstr ""
+msgstr "Chọn trình điều khiển cơ sở dữ liệu..."
 
 msgctxt "DatabaseFileMenu|"
 msgid "IBM DB2"
-msgstr ""
+msgstr "IBM DB2"
 
 msgctxt "DatabaseFileMenu|"
 msgid "MySQL Driver"
-msgstr ""
+msgstr "Trình điều khiển MySQL"
 
 msgctxt "DatabaseFileMenu|"
 msgid "Oracle Call Interface Driver"
-msgstr ""
+msgstr "Trình điều khiển Oracle Call Interface"
 
 msgctxt "DatabaseFileMenu|"
 msgid "ODBC Driver (includes Microsoft SQL Server)"
-msgstr ""
+msgstr "Trình điều khiển ODBC (bao gồm Microsoft SQL Server)"
 
 msgctxt "DatabaseFileMenu|"
 msgid "PostgreSQL Driver"
-msgstr ""
+msgstr "Trình điều khiển PostgreSQL"
 
 msgctxt "DatabaseFileMenu|"
 msgid "SQLite version 3 or above"
-msgstr ""
+msgstr "SQLite phiên bản 3 trở lên"
 
 msgctxt "DatabaseFileMenu|"
 msgid "Not connected to database!"
-msgstr ""
+msgstr "Chưa kết nối cơ sở dữ liệu!"
 
 msgctxt "ResourceButtons|"
 msgid "Database"
-msgstr ""
+msgstr "Cơ sở dữ liệu"
 
 msgctxt "PrefsResults|"
 msgid "Use exponent notation"
-msgstr ""
+msgstr "Dùng ký hiệu số mũ"
 
 msgctxt "ColumnsModel|"
 msgid "which can be used in numerical comparisons and mathematical operations."
-msgstr ""
+msgstr "có thể dùng trong các phép so sánh số và phép toán học."
 
 msgctxt "ColumnsModel|"
 msgid ""
@@ -3299,6 +3361,9 @@ msgid ""
 "comparisons. Not in mathematical operations as subtraction etc, to do so: "
 "try converting to scalar first."
 msgstr ""
+"chỉ có thể dùng trong các phép so sánh (không) bằng, lớn hơn và nhỏ hơn; "
+"không dùng trong phép trừ hay các phép toán khác. Để làm vậy, hãy thử chuyển "
+"sang kiểu thang đo khoảng/tỷ lệ (Scale) trước."
 
 msgctxt "ColumnsModel|"
 msgid ""
@@ -3306,18 +3371,25 @@ msgid ""
 "than comparisons or mathematical operations, to do so: try converting to "
 "ordinal or scalar first."
 msgstr ""
+"chỉ có thể dùng trong các phép so sánh (không) bằng; không dùng trong phép "
+"so sánh lớn hơn/nhỏ hơn hoặc phép toán học. Để làm vậy, hãy thử chuyển sang "
+"kiểu thứ bậc (Ordinal) hoặc Scale trước."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Logit transform (i.e., the inverse of the standard logit function, or log-"
 "odds transform) converts numbers between 0 and 1 to the real line."
 msgstr ""
+"Phép biến đổi logit (tức hàm nghịch đảo của hàm logit chuẩn, hoặc phép biến "
+"đổi log-odds) chuyển đổi các số trong khoảng 0 đến 1 sang trục số thực."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Inverse logit transform (i.e., the standard logit function) converts numbers "
 "on the real line to numbers between 0 and 1."
 msgstr ""
+"Phép biến đổi logit nghịch đảo (tức hàm logit chuẩn) chuyển đổi các số trên "
+"trục số thực sang các số trong khoảng 0 đến 1."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
@@ -3325,64 +3397,68 @@ msgid ""
 "stabilize variance and attempt to make the data more normal distribution-"
 "like."
 msgstr ""
+"Phép biến đổi Box-Cox hai tham số (biến đổi các giá trị lớn hơn -shift) nhằm "
+"ổn định phương sai và làm cho dữ liệu gần với phân phối chuẩn hơn."
 
 msgctxt "ComputeColumnWindow|"
 msgid "Inverse two-parameter Box-Cox transform."
-msgstr ""
+msgstr "Phép biến đổi Box-Cox hai tham số nghịch đảo."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Yeo-Johnson transform (transforms any real values) to stabilize variance and "
 "attempt to make the data more normal distribution-like."
 msgstr ""
+"Phép biến đổi Yeo-Johnson (biến đổi mọi giá trị thực) nhằm ổn định phương "
+"sai và làm cho dữ liệu gần với phân phối chuẩn hơn."
 
 msgctxt "PrefsData|"
 msgid "Show missing values as: "
-msgstr ""
+msgstr "Hiển thị giá trị khuyết là: "
 
 msgctxt "PrefsUI|"
 msgid "If disabled will switch the textrendering to native."
-msgstr ""
+msgstr "Nếu tắt sẽ chuyển chế độ hiển thị văn bản về mặc định của hệ thống."
 
 msgctxt "Database|"
 msgid "Select database"
-msgstr ""
+msgstr "Chọn cơ sở dữ liệu"
 
 msgctxt "Database|"
 msgid "DB driver"
-msgstr ""
+msgstr "Trình điều khiển CSDL"
 
 msgctxt "EnginesWindow|"
 msgid "Engines Overview"
-msgstr ""
+msgstr "Tổng quan các tiến trình (Engines)"
 
 msgctxt "EnginesWindow|"
 msgid "Right and middle mouse button to kill an engine."
-msgstr ""
+msgstr "Nhấp chuột phải và chuột giữa để dừng một tiến trình."
 
 msgctxt "PrefsAdvanced|"
 msgid "Maximum number of engines: "
-msgstr ""
+msgstr "Số tiến trình tối đa: "
 
 msgctxt "PrefsAdvanced|"
 msgid "Show engines"
-msgstr ""
+msgstr "Hiển thị các tiến trình"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Select an exisiting folder"
-msgstr ""
+msgstr "Chọn một thư mục hiện có"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Show R syntax"
-msgstr ""
+msgstr "Hiển thị cú pháp R"
 
 msgctxt "MainPage|"
 msgid "Hide input options"
-msgstr ""
+msgstr "Ẩn tùy chọn đầu vào"
 
 msgctxt "MainPage|"
 msgid "Show input options"
-msgstr ""
+msgstr "Hiển thị tùy chọn đầu vào"
 
 msgctxt "RCommanderWindow|"
 msgid ""
@@ -3391,6 +3467,9 @@ msgid ""
 "and filtered as 'filteredData'.\n"
 "You can also paste syntax-mode JASP analyses here."
 msgstr ""
+"Nhập mã R của bạn tại đây. Dữ liệu chưa lọc khả dụng dưới tên 'data' và đã "
+"lọc là 'filteredData'. Bạn cũng có thể dán các phân tích JASP dạng cú pháp "
+"vào đây."
 
 msgctxt "RCommanderWindow|"
 msgid ""
@@ -3398,59 +3477,61 @@ msgid ""
 "\n"
 "You can also paste syntax-mode JASP analyses here."
 msgstr ""
+"Nhập mã R của bạn tại đây. Bạn cũng có thể dán các phân tích JASP dạng cú "
+"pháp vào đây."
 
 msgctxt "RCommanderWindow|"
 msgid "Add analysis"
-msgstr ""
+msgstr "Thêm phân tích"
 
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "Loading upgrades gave the following error(s): %1"
-msgstr ""
+msgstr "Tải bản nâng cấp gặp (các) lỗi sau: %1"
 
 #, qt-format
 msgctxt "FormulaBase|"
 msgid "Could not find term %1 in Formula"
-msgstr ""
+msgstr "Không tìm thấy số hạng %1 trong Công thức"
 
 #, qt-format
 msgctxt "FormulaBase|"
 msgid "Source %1 in Formula not found"
-msgstr ""
+msgstr "Không tìm thấy nguồn %1 trong Công thức"
 
 #, qt-format
 msgctxt "FormulaBase|"
 msgid "Source %1 in Formula is not a Variables List"
-msgstr ""
+msgstr "Nguồn %1 trong Công thức không phải là Danh sách biến"
 
 #, qt-format
 msgctxt "FormulaSource|"
 msgid "Cannot find item %1 given in Formula description"
-msgstr ""
+msgstr "Không tìm thấy mục %1 được nêu trong mô tả Công thức"
 
 msgctxt "FormulaSource|"
 msgid "No source found in Formula randomEffects"
-msgstr ""
+msgstr "Không tìm thấy nguồn trong randomEffects của Công thức"
 
 msgctxt "FormulaSource|"
 msgid "randomEffects in Formula can be used only with a ComponentsList item"
-msgstr ""
+msgstr "randomEffects trong Công thức chỉ có thể dùng với mục ComponentsList"
 
 msgctxt "FormulaSource|"
 msgid "No source found in Formula"
-msgstr ""
+msgstr "Không tìm thấy nguồn trong Công thức"
 
 msgctxt "PrefsUI|"
 msgid "Reporting mode"
-msgstr ""
+msgstr "Chế độ báo cáo"
 
 msgctxt "PrefsUI|"
 msgid "Whether JASP should run in reporting mode or not."
-msgstr ""
+msgstr "Xác định JASP có chạy ở chế độ báo cáo hay không."
 
 msgctxt "Reporter|"
 msgid "No datafile"
-msgstr ""
+msgstr "Không có tệp dữ liệu"
 
 msgctxt "Reporter|"
 msgid ""
@@ -3460,48 +3541,50 @@ msgid ""
 "\n"
 "Would you like to continue anyway?"
 msgstr ""
+"JASP được khởi động ở chế độ báo cáo, nhưng tệp jasp chưa liên kết với tệp "
+"dữ liệu nào nên không thể cập nhật... Bạn vẫn muốn tiếp tục chứ?"
 
 msgctxt "OSF|"
 msgid "Unknown error"
-msgstr ""
+msgstr "Lỗi không xác định"
 
 msgctxt "FormulaSource|"
 msgid "No name given in Formula description"
-msgstr ""
+msgstr "Chưa đặt tên trong mô tả Công thức"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "Control with label '%1' has no name"
-msgstr ""
+msgstr "Điều khiển có nhãn '%1' chưa có tên"
 
 msgctxt "JASPControl|"
 msgid "A control has no name"
-msgstr ""
+msgstr "Một điều khiển chưa có tên"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "Option name '%1' is a reserved word"
-msgstr ""
+msgstr "Tên tùy chọn '%1' là từ khóa dành riêng"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "2 controls have the same name: %1"
-msgstr ""
+msgstr "Có 2 điều khiển trùng tên: %1"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "A control and a formula have the same name '%1'"
-msgstr ""
+msgstr "Một điều khiển và một công thức trùng tên '%1'"
 
 #, qt-format
 msgctxt "RSyntax|"
 msgid "Formula with name '%1' is defined twice"
-msgstr ""
+msgstr "Công thức có tên '%1' bị định nghĩa hai lần"
 
 #, qt-format
 msgctxt "RSyntax|"
 msgid "A control and a formula have the same name '%1'"
-msgstr ""
+msgstr "Một điều khiển và một công thức trùng tên '%1'"
 
 msgctxt "RCommander|"
 msgid "Analysis not found"
@@ -3678,253 +3761,253 @@ msgstr ""
 
 msgctxt "FilterWindow|"
 msgid "Would you like to save your changes to the Filter?"
-msgstr ""
+msgstr "Bạn có muốn lưu các thay đổi đối với Bộ lọc không?"
 
 msgctxt "FilterWindow|"
 msgid "Your changes will be lost if you don't save them."
-msgstr ""
+msgstr "Các thay đổi sẽ bị mất nếu bạn không lưu."
 
 #, qt-format
 msgctxt "MainWindow|"
 msgid "Would you like to save your changes to %1 file?"
-msgstr ""
+msgstr "Bạn có muốn lưu các thay đổi đối với tệp %1 không?"
 
 msgctxt "MainWindow|"
 msgid "Your changes will be lost if you don't save them."
-msgstr ""
+msgstr "Các thay đổi sẽ bị mất nếu bạn không lưu."
 
 msgctxt "PrefsUI|"
 msgid "Use Qt's text rendering"
-msgstr ""
+msgstr "Dùng trình kết xuất văn bản của Qt"
 
 msgctxt "PrefsUI|"
 msgid "Accessibility options"
-msgstr ""
+msgstr "Tùy chọn trợ năng"
 
 msgctxt "PrefsUI|"
 msgid "ALT-Navigation mode"
-msgstr ""
+msgstr "Chế độ điều hướng ALT"
 
 msgctxt "PrefsUI|"
 msgid "Whether ALT-Navigation mode is active or not."
-msgstr ""
+msgstr "Xác định chế độ điều hướng ALT có đang bật hay không."
 
 msgctxt "MainPage|"
 msgid "Bold"
-msgstr ""
+msgstr "In đậm"
 
 msgctxt "MainPage|"
 msgid "Italic"
-msgstr ""
+msgstr "In nghiêng"
 
 msgctxt "MainPage|"
 msgid "Underline"
-msgstr ""
+msgstr "Gạch chân"
 
 msgctxt "MainPage|"
 msgid "Link"
-msgstr ""
+msgstr "Liên kết"
 
 msgctxt "MainPage|"
 msgid "Formula"
-msgstr ""
+msgstr "Công thức"
 
 msgctxt "MainPage|"
 msgid "Code Block"
-msgstr ""
+msgstr "Khối mã"
 
 msgctxt "MainPage|"
 msgid "Header"
-msgstr ""
+msgstr "Tiêu đề"
 
 msgctxt "MainPage|"
 msgid "Ordered List"
-msgstr ""
+msgstr "Danh sách có thứ tự"
 
 msgctxt "MainPage|"
 msgid "Unordered List"
-msgstr ""
+msgstr "Danh sách không thứ tự"
 
 msgctxt "MainPage|"
 msgid "Background Color"
-msgstr ""
+msgstr "Màu nền"
 
 msgctxt "MainPage|"
 msgid "Subscript"
-msgstr ""
+msgstr "Chỉ số dưới"
 
 msgctxt "MainPage|"
 msgid "Superscript"
-msgstr ""
+msgstr "Chỉ số trên"
 
 msgctxt "MainPage|"
 msgid "Blockquote"
-msgstr ""
+msgstr "Trích dẫn khối"
 
 msgctxt "MainPage|"
 msgid "Add Indent"
-msgstr ""
+msgstr "Tăng thụt lề"
 
 msgctxt "MainPage|"
 msgid "Remove Indent"
-msgstr ""
+msgstr "Giảm thụt lề"
 
 msgctxt "MainPage|"
 msgid "Font Size"
-msgstr ""
+msgstr "Cỡ chữ"
 
 msgctxt "MainPage|"
 msgid "Clear Formatting"
-msgstr ""
+msgstr "Xóa định dạng"
 
 msgctxt "MainPage|"
 msgid "Click here to add text"
-msgstr ""
+msgstr "Nhấp vào đây để thêm văn bản"
 
 msgctxt "MainPage|"
 msgid "Copied to clipboard"
-msgstr ""
+msgstr "Đã sao chép vào bảng nhớ tạm"
 
 msgctxt "MainPage|"
 msgid "Citations copied to clipboard"
-msgstr ""
+msgstr "Đã sao chép trích dẫn vào bảng nhớ tạm"
 
 msgctxt "MainPage|"
 msgid "LaTeX code copied to clipboard"
-msgstr ""
+msgstr "Đã sao chép mã LaTeX vào bảng nhớ tạm"
 
 msgctxt "MainPage|"
 msgid "Introduction:"
-msgstr ""
+msgstr "Giới thiệu:"
 
 msgctxt "MainPage|"
 msgid "Conclusion:"
-msgstr ""
+msgstr "Kết luận:"
 
 msgctxt "DataTableView|"
 msgid "Change to data editing mode"
-msgstr ""
+msgstr "Chuyển sang chế độ chỉnh sửa dữ liệu"
 
 msgctxt "DataTableView|"
 msgid "Cmd"
-msgstr ""
+msgstr "Cmd"
 
 msgctxt "DataTableView|"
 msgid "Ctrl"
-msgstr ""
+msgstr "Ctrl"
 
 msgctxt "DataTableView|"
 msgid "Select All"
-msgstr ""
+msgstr "Chọn tất cả"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+A"
-msgstr ""
+msgstr "%1+A"
 
 msgctxt "DataTableView|"
 msgid "Cut"
-msgstr ""
+msgstr "Cắt"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+X"
-msgstr ""
+msgstr "%1+X"
 
 msgctxt "DataTableView|"
 msgid "Copy"
-msgstr ""
+msgstr "Sao chép"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+C"
-msgstr ""
+msgstr "%1+C"
 
 msgctxt "DataTableView|"
 msgid "Paste"
-msgstr ""
+msgstr "Dán"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+V"
-msgstr ""
+msgstr "%1+V"
 
 msgctxt "DataTableView|"
 msgid "Clear cells"
-msgstr ""
+msgstr "Xóa nội dung ô"
 
 msgctxt "DataTableView|"
 msgid "Del"
-msgstr ""
+msgstr "Del"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "Undo: %1"
-msgstr ""
+msgstr "Hoàn tác: %1"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+Z"
-msgstr ""
+msgstr "%1+Z"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "Redo: %1"
-msgstr ""
+msgstr "Làm lại: %1"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+Shift+Z"
-msgstr ""
+msgstr "%1+Shift+Z"
 
 msgctxt "DataTableView|"
 msgid "Select column"
-msgstr ""
+msgstr "Chọn cột"
 
 msgctxt "DataTableView|"
 msgid "Insert column before"
-msgstr ""
+msgstr "Chèn cột trước"
 
 msgctxt "DataTableView|"
 msgid "Insert column after"
-msgstr ""
+msgstr "Chèn cột sau"
 
 msgctxt "DataTableView|"
 msgid "Delete column"
-msgstr ""
+msgstr "Xóa cột"
 
 msgctxt "DataTableView|"
 msgid "Select row"
-msgstr ""
+msgstr "Chọn hàng"
 
 msgctxt "DataTableView|"
 msgid "Delete row"
-msgstr ""
+msgstr "Xóa hàng"
 
 msgctxt "FilterWindow|"
 msgid "Close filter window"
-msgstr ""
+msgstr "Đóng cửa sổ bộ lọc"
 
 msgctxt "RenameColumnDialog|"
 msgid "Rename column"
-msgstr ""
+msgstr "Đổi tên cột"
 
 msgctxt "RenameColumnDialog|"
 msgid "Rename"
-msgstr ""
+msgstr "Đổi tên"
 
 #, qt-format
 msgctxt "RenameColumnDialog|"
 msgid "Rename column %1 to %2"
-msgstr ""
+msgstr "Đổi tên cột %1 thành %2"
 
 msgctxt "RenameColumnDialog|"
 msgid "Close without renaming column"
-msgstr ""
+msgstr "Đóng mà không đổi tên cột"
 
 msgctxt "VariablesWindow|"
 msgid "Close variable window"
-msgstr ""
+msgstr "Đóng cửa sổ biến"
 
 msgctxt "ColumnModel|"
 msgid "Value"

@@ -1,775 +1,814 @@
 msgid ""
 msgstr ""
-"Last-Translator: Automatically generated\n"
-"Language-Team: none\n"
+"Last-Translator: Rauno Salupere <rauno.salupere@gmail.com>\n"
+"Language-Team: Estonian <https://hosted.weblate.org/projects/jasp/"
+"jaspdesktop/et/>\n"
 "Language: et\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 "X-Qt-Contexts: true\n"
+"PO-Revision-Date: 2026-12-22 13:51+0000\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 msgctxt "ComponentsList|"
 msgid "Add a row"
-msgstr ""
+msgstr "Lisa rida"
 
 msgctxt "ComponentsList|"
 msgid "Remove a row"
-msgstr ""
+msgstr "Eemalda rida"
 
 msgctxt "FileSelector|"
 msgid "Save file to:"
-msgstr ""
+msgstr "Salvesta fail asukohta:"
 
 msgctxt "FileSelector|"
 msgid "Load file from:"
-msgstr ""
+msgstr "Laadi fail asukohast:"
 
 msgctxt "FileSelector|"
 msgid "Select file to save"
-msgstr ""
+msgstr "Vali salvestatav fail"
 
 msgctxt "FileSelector|"
 msgid "Select file to load"
-msgstr ""
+msgstr "Vali laaditav fail"
 
 msgctxt "FileSelector|"
 msgid "Browse"
-msgstr ""
+msgstr "Sirvi"
 
 msgctxt "Form|"
 msgid ""
 "This analysis was created with an older version of JASP (or a dynamic module)"
 msgstr ""
+"See analüüs on loodud JASP-i vanema versiooniga (või dünaamilise mooduliga)"
 
 msgctxt "Form|"
 msgid ", refreshing could give a slightly different result."
-msgstr ""
+msgstr ", värskendamine võib anda veidi erineva tulemuse."
 
 msgctxt "Form|"
 msgid ""
 ", to keep your notes where they are it is highly recommended to first "
 "refresh your analyses!"
 msgstr ""
+", märkmete paigal hoidmiseks on tungivalt soovitatav analüüsid esmalt "
+"värskendada!"
 
 msgctxt "InputListView|"
 msgid "New Value"
-msgstr ""
+msgstr "Uus väärtus"
 
 msgctxt "TableView|"
 msgid "Row #"
-msgstr ""
+msgstr "Rida nr"
 
 msgctxt "TabView|"
 msgid "Add a tab"
-msgstr ""
+msgstr "Lisa vahekaart"
 
 msgctxt "TabView|"
 msgid "Remove this tab"
-msgstr ""
+msgstr "Eemalda see vahekaart"
 
 msgctxt "TabView|"
 msgid "New tab"
-msgstr ""
+msgstr "Uus vahekaart"
 
 msgctxt "TextArea|"
 msgid "⌘ + Enter to apply"
-msgstr ""
+msgstr "Rakendamiseks ⌘ + Enter"
 
 msgctxt "TextArea|"
 msgid "Ctrl + Enter to apply"
-msgstr ""
+msgstr "Rakendamiseks Ctrl + Enter"
 
 #, qt-format
 msgctxt "TextField|"
 msgid "Restoring last correct value: %1"
-msgstr ""
+msgstr "Taastatakse viimane korrektne väärtus: %1"
 
 msgctxt "AboutWindow|"
 msgid "About JASP"
-msgstr ""
+msgstr "JASP-ist"
 
 msgctxt "AboutWindow|"
 msgid "Version:"
-msgstr ""
+msgstr "Versioon:"
 
 msgctxt "AboutWindow|"
 msgid "Built on:"
-msgstr ""
+msgstr "Koostatud:"
 
 msgctxt "AboutWindow|"
 msgid "Source:"
-msgstr ""
+msgstr "Lähtekood:"
 
 msgctxt "AboutWindow|"
 msgid "Access the sources here"
-msgstr ""
+msgstr "Lähtekood on siin"
 
 msgctxt "AboutWindow|"
 msgid "Download:"
-msgstr ""
+msgstr "Allalaadimine:"
 
 msgctxt "AboutWindow|"
 msgid "Citation:"
-msgstr ""
+msgstr "Viitamine:"
 
 msgctxt "AboutWindow|"
 msgid "Select All"
-msgstr ""
+msgstr "Vali kõik"
 
 msgctxt "AboutWindow|"
 msgid "Copy Selection"
-msgstr ""
+msgstr "Kopeeri valik"
 
 msgctxt "AboutWindow|"
 msgid "BibTeX"
-msgstr ""
+msgstr "BibTeX"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Drag to reorder the analyses"
-msgstr ""
+msgstr "Lohistage analüüside järjestuse muutmiseks"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Edit the title of this analysis"
-msgstr ""
+msgstr "Muuda selle analüüsi pealkirja"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Duplicate this analysis"
-msgstr ""
+msgstr "Tee sellest analüüsist koopia"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Show info for this analysis"
-msgstr ""
+msgstr "Näita selle analüüsi teavet"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Remove this analysis"
-msgstr ""
+msgstr "Eemalda see analüüs"
 
 msgctxt "BasicThreeButtonTableView|"
 msgid "Add"
-msgstr ""
+msgstr "Lisa"
 
 msgctxt "BasicThreeButtonTableView|"
 msgid "Delete"
-msgstr ""
+msgstr "Kustuta"
 
 msgctxt "BasicThreeButtonTableView|"
 msgid "Reset"
-msgstr ""
+msgstr "Lähtesta"
 
 msgctxt "BayesFactorType|"
 msgid "Bayes Factor"
-msgstr ""
+msgstr "Bayesi faktor"
 
 msgctxt "BayesFactorType|"
 msgid ""
 "Bayes factor to quantify evidence for the alternative hypothesis relative to "
 "the null hypothesis."
 msgstr ""
+"Bayesi faktor, mis mõõdab tõendust alternatiivse hüpoteesi kasuks võrreldes "
+"nullhüpoteesiga."
 
 msgctxt "BayesFactorType|"
 msgid ""
 "Bayes factor to quantify evidence for the null hypothesis relative to the "
 "alternative hypothesis."
 msgstr ""
+"Bayesi faktor, mis mõõdab tõendust nullhüpoteesi kasuks võrreldes "
+"alternatiivse hüpoteesiga."
 
 msgctxt "BayesFactorType|"
 msgid "Natural logarithm of BF10."
-msgstr ""
+msgstr "BF10 naturaallogaritm."
 
 msgctxt "Chi2TestTableView|"
 msgid "Add Column"
-msgstr ""
+msgstr "Lisa veerg"
 
 msgctxt "Chi2TestTableView|"
 msgid "Delete Column"
-msgstr ""
+msgstr "Kustuta veerg"
 
 msgctxt "Chi2TestTableView|"
 msgid "Reset"
-msgstr ""
+msgstr "Lähtesta"
 
 msgctxt "ComputeColumnWindow|"
 msgid "absolute value"
-msgstr ""
+msgstr "absoluutväärtus"
 
 msgctxt "ComputeColumnWindow|"
 msgid "standard deviation"
-msgstr ""
+msgstr "standardhälve"
 
 msgctxt "ComputeColumnWindow|"
 msgid "variance"
-msgstr ""
+msgstr "dispersioon"
 
 msgctxt "ComputeColumnWindow|"
 msgid "summation"
-msgstr ""
+msgstr "summa"
 
 msgctxt "ComputeColumnWindow|"
 msgid "product of values"
-msgstr ""
+msgstr "väärtuste korrutis"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns minimum of values"
-msgstr ""
+msgstr "tagastab väärtuste miinimumi"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns maximum of values"
-msgstr ""
+msgstr "tagastab väärtuste maksimumi"
 
 msgctxt "ComputeColumnWindow|"
 msgid "mean"
-msgstr ""
+msgstr "keskmine"
 
 msgctxt "ComputeColumnWindow|"
 msgid "rounds y to n decimals"
-msgstr ""
+msgstr "ümardab y n kümnendkohani"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns number of elements in y"
-msgstr ""
+msgstr "tagastab y elementide arvu"
 
 msgctxt "ComputeColumnWindow|"
 msgid "median"
-msgstr ""
+msgstr "mediaan"
 
 msgctxt "ComputeColumnWindow|"
 msgid "natural logarithm"
-msgstr ""
+msgstr "naturaallogaritm"
 
 msgctxt "ComputeColumnWindow|"
 msgid "base 2 logarithm"
-msgstr ""
+msgstr "logaritm alusel 2"
 
 msgctxt "ComputeColumnWindow|"
 msgid "base 10 logarithm"
-msgstr ""
+msgstr "kümnendlogaritm"
 
 msgctxt "ComputeColumnWindow|"
 msgid "logarithm of y in 'base'"
-msgstr ""
+msgstr "y logaritm alusel 'base'"
 
 msgctxt "ComputeColumnWindow|"
 msgid "exponential"
-msgstr ""
+msgstr "eksponentfunktsioon"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Fisher's Z-transform (i.e., the inverse hyperbolic tangent) to transform "
 "correlations, numbers between -1 and 1 to the real line"
 msgstr ""
+"Fisheri Z-teisendus (st hüperboolse tangensi pöördfunktsioon) "
+"korrelatsioonide ehk arvude vahemikust -1 kuni 1 teisendamiseks reaalarvudeks"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Inverse Fisher's Z-transform (i.e., the hyperbolic tangent) to transform "
 "real numbers to numbers between -1 and 1"
 msgstr ""
+"Fisheri Z-pöördteisendus (st hüperboolne tangens) reaalarvude teisendamiseks "
+"arvudeks vahemikus -1 kuni 1"
 
 msgctxt "ComputeColumnWindow|"
 msgid "break your data up in numBreaks levels"
-msgstr ""
+msgstr "jaotab andmed numBreaks tasemeks"
 
 msgctxt "ComputeColumnWindow|"
 msgid "replace any missing values (NA) in column by the value in replaceWith"
-msgstr ""
+msgstr "asendab veeru kõik puuduvad väärtused (NA) väärtusega replaceWith"
 
 msgctxt "ComputeColumnWindow|"
 msgid "if-else statement"
-msgstr ""
+msgstr "if-else-lause"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a Gaussian distribution with specified mean and standard "
 "deviation sd"
 msgstr ""
+"genereerib andmed Gaussi jaotusest etteantud keskmise (mean) ja "
+"standardhälbega sd"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from t distribution with degrees of freedom df and non-"
 "centrality parameter ncp"
 msgstr ""
+"genereerib andmed t-jaotusest vabadusastmete arvuga df ja "
+"mittetsentraalsusparameetriga ncp"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a chi-squared distribution with degrees of freedom df "
 "and non-centrality parameter ncp"
 msgstr ""
+"genereerib andmed hii-ruut-jaotusest vabadusastmete arvuga df ja "
+"mittetsentraalsusparameetriga ncp"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from an F distribution with specified degrees of freedoms "
 "df1, df2 and non-centrality parameter ncp"
 msgstr ""
+"genereerib andmed F-jaotusest etteantud vabadusastmete arvudega df1, df2 ja "
+"mittetsentraalsusparameetriga ncp"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a binomial distribution with specified trials and "
 "probability prob"
 msgstr ""
+"genereerib andmed binoomjaotusest etteantud katsete arvu trials ja "
+"tõenäosusega prob"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a negative binomial distribution with specified trials "
 "and probability prob"
 msgstr ""
+"genereerib andmed negatiivsest binoomjaotusest etteantud katsete arvu trials "
+"ja tõenäosusega prob"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a geometric distribution with specified probability prob"
-msgstr ""
+msgstr "genereerib andmed geomeetrilisest jaotusest etteantud tõenäosusega prob"
 
 msgctxt "ComputeColumnWindow|"
 msgid "generates data from a Poisson distribution with specified rate lambda"
-msgstr ""
+msgstr "genereerib andmed Poissoni jaotusest etteantud määraga lambda"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a beta distribution with specified shapes alpha and beta"
 msgstr ""
+"genereerib andmed beetajaotusest etteantud kujuparameetritega alpha ja beta"
 
 msgctxt "ComputeColumnWindow|"
 msgid "generates data from a uniform distribution between min and max"
-msgstr ""
+msgstr "genereerib andmed ühtlasest jaotusest vahemikus min kuni max"
 
 msgctxt "ComputeColumnWindow|"
 msgid "generates data from a gamma distribution with specified shape and scale"
-msgstr ""
+msgstr "genereerib andmed gammajaotusest etteantud kuju- ja skaalaparameetriga"
 
 msgctxt "ComputeColumnWindow|"
 msgid "generates data from an exponential distribution with specified rate"
-msgstr ""
+msgstr "genereerib andmed eksponentjaotusest etteantud määraga"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a log-normal distribution with specified logarithmic "
 "mean meanLog and standard deviation sdLog"
 msgstr ""
+"genereerib andmed lognormaaljaotusest etteantud logaritmilise keskmise "
+"meanLog ja standardhälbega sdLog"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "generates data from a Weibull distribution with specified shape and scale"
 msgstr ""
+"genereerib andmed Weibulli jaotusest etteantud kuju- ja skaalaparameetriga"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Show generated R code"
-msgstr ""
+msgstr "Näita genereeritud R-koodi"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Compute column"
-msgstr ""
+msgstr "Arvuta veerg"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Click to compute column"
-msgstr ""
+msgstr "Klõpsake veeru arvutamiseks"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Open Documentation"
-msgstr ""
+msgstr "Ava dokumentatsioon"
 
 msgctxt "ContrastsList|"
 msgid "none"
-msgstr ""
+msgstr "puudub"
 
 msgctxt "ContrastsList|"
 msgid "deviation"
-msgstr ""
+msgstr "hälve"
 
 msgctxt "ContrastsList|"
 msgid "simple"
-msgstr ""
+msgstr "lihtne"
 
 msgctxt "ContrastsList|"
 msgid "difference"
-msgstr ""
+msgstr "erinevus"
 
 msgctxt "ContrastsList|"
 msgid "Helmert"
-msgstr ""
+msgstr "Helmert"
 
 msgctxt "ContrastsList|"
 msgid "repeated"
-msgstr ""
+msgstr "korduv"
 
 msgctxt "ContrastsList|"
 msgid "polynomial"
-msgstr ""
+msgstr "polünomiaalne"
 
 msgctxt "ContrastsList|"
 msgid "custom"
-msgstr ""
+msgstr "kohandatud"
 
 msgctxt "ContrastsList|"
 msgid "Factors"
-msgstr ""
+msgstr "Faktorid"
 
 #, qt-format
 msgctxt "ContrastsList|"
 msgid "Custom for %1"
-msgstr ""
+msgstr "Kohandatud: %1"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Create Computed Column"
-msgstr ""
+msgstr "Loo arvutatud veerg"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Name:"
-msgstr ""
+msgstr "Nimi:"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Column name is already used, please choose a different one."
-msgstr ""
+msgstr "Veeru nimi on juba kasutusel, palun valige muu nimi."
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Define column through R code"
-msgstr ""
+msgstr "Määrab veeru R-koodiga"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Define column through drag and drop formulas"
-msgstr ""
+msgstr "Määrab veeru lohistatavate valemitega"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Scale"
-msgstr ""
+msgstr "Arvuline"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Ordinal"
-msgstr ""
+msgstr "Ordinaalne"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Nominal"
-msgstr ""
+msgstr "Nominaalne"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Text"
-msgstr ""
+msgstr "Tekst"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Open Documentation"
-msgstr ""
+msgstr "Ava dokumentatsioon"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Create Column"
-msgstr ""
+msgstr "Loo veerg"
 
 #, qt-format
 msgctxt "CreateComputeColumnDialog|"
 msgid "Click here to create your new computed column '%1'"
-msgstr ""
+msgstr "Klõpsake siin, et luua uus arvutatud veerg '%1'"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Enter a valid (unused) name for computed column"
-msgstr ""
+msgstr "Sisestage arvutatud veerule sobiv (kasutamata) nimi"
 
 msgctxt "CreateComputeColumnDialog|"
 msgid "Close without creating a computed column"
-msgstr ""
+msgstr "Sulge ilma arvutatud veergu loomata"
 
 msgctxt "CustomContrastsTableView|"
 msgid "Add Contrast"
-msgstr ""
+msgstr "Lisa kontrast"
 
 msgctxt "CustomContrastsTableView|"
 msgid "Delete Contrast"
-msgstr ""
+msgstr "Kustuta kontrast"
 
 msgctxt "CustomContrastsTableView|"
 msgid "Reset"
-msgstr ""
+msgstr "Lähtesta"
 
 msgctxt "DataTableView|"
 msgid "Hide filter"
-msgstr ""
+msgstr "Peida filter"
 
 msgctxt "DataTableView|"
 msgid "Show filter"
-msgstr ""
+msgstr "Näita filtrit"
 
 msgctxt "DataTableView|"
 msgid "Add computed column"
-msgstr ""
+msgstr "Lisa arvutatud veerg"
 
 #, qt-format
 msgctxt "BreadCrumbs|"
 msgid "Back to %1"
-msgstr ""
+msgstr "Tagasi: %1"
 
 msgctxt "BreadCrumbs|"
 msgid "You are here"
-msgstr ""
+msgstr "Te olete siin"
 
 msgctxt "Computer|"
 msgid "Recent Folders"
-msgstr ""
+msgstr "Hiljutised kaustad"
 
 msgctxt "Computer|"
 msgid "Browse"
-msgstr ""
+msgstr "Sirvi"
 
 msgctxt "CurrentFile|"
 msgid "Current data file for synchronization"
-msgstr ""
+msgstr "Praegune sünkroniseeritav andmefail"
 
 msgctxt "DataLibrary|"
 msgid "Data Library"
-msgstr ""
+msgstr "Andmeteek"
 
 msgctxt "ListItem|"
 msgid "Synchronize with this Data File"
-msgstr ""
+msgstr "Sünkroniseeri selle andmefailiga"
 
 msgctxt "ListItem|"
 msgid "Navigate to folder"
-msgstr ""
+msgstr "Ava kaust"
 
 msgctxt "ListItem|"
 msgid "Open JASP file"
-msgstr ""
+msgstr "Ava JASP-fail"
 
 msgctxt "ListItem|"
 msgid "Open data file"
-msgstr ""
+msgstr "Ava andmefail"
 
 msgctxt "MenuHeader|"
 msgid "Show info about these preferences"
-msgstr ""
+msgstr "Näita teavet nende eelistuste kohta"
 
 msgctxt "OSF|"
 msgid "Open Science Framework"
-msgstr ""
+msgstr "Open Science Framework"
 
 msgctxt "OSF|"
 msgid "Logout"
-msgstr ""
+msgstr "Logi välja"
 
 msgctxt "OSF|"
 msgid "Create Folder"
-msgstr ""
+msgstr "Loo kaust"
 
 msgctxt "OSF|"
 msgid "Foldername"
-msgstr ""
+msgstr "Kausta nimi"
 
 msgctxt "OSF|"
 msgid "Filename"
-msgstr ""
+msgstr "Faili nimi"
 
 msgctxt "OSF|"
 msgid "Save"
-msgstr ""
+msgstr "Salvesta"
 
 msgctxt "OSFLogin|"
 msgid "OSF"
-msgstr ""
+msgstr "OSF"
 
 msgctxt "OSFLogin|"
 msgid "Sign in with your OSF account to continue"
-msgstr ""
+msgstr "Jätkamiseks logige sisse oma OSF-i kontoga"
 
 msgctxt "OSFLogin|"
 msgid "Sign in"
-msgstr ""
+msgstr "Logi sisse"
 
 msgctxt "OSFLogin|"
 msgid "Remember me"
-msgstr ""
+msgstr "Jäta mind meelde"
 
 msgctxt "OSFLogin|"
 msgid "About the OSF"
-msgstr ""
+msgstr "OSF-ist"
 
 msgctxt "OSFLogin|"
 msgid "Register"
-msgstr ""
+msgstr "Registreeru"
 
 msgctxt "PrefsAdvanced|"
 msgid "Advanced Preferences"
-msgstr ""
+msgstr "Täpsemad eelistused"
 
 msgctxt "PrefsAdvanced|"
 msgid "Modules options"
-msgstr ""
+msgstr "Moodulite valikud"
 
 msgctxt "PrefsAdvanced|"
 msgid ""
 "Continue where you left of the next time JASP starts.\n"
 "Enabling this option makes JASP remember which Modules you've enabled."
 msgstr ""
+"JASP jätkab järgmisel käivitamisel sealt, kus pooleli jäi.\n"
+"Selle valiku lubamisel jätab JASP meelde, milliseid mooduleid olete lubanud."
 
 msgctxt "PrefsAdvanced|"
 msgid "To use JASP Modules enable this option."
-msgstr ""
+msgstr "JASP-i moodulite kasutamiseks lubage see valik."
 
 msgctxt "PrefsAdvanced|"
 msgid "Browse to your JASP Module folder."
-msgstr ""
+msgstr "Valige oma JASP-i moodulite kaust."
 
 msgctxt "PrefsAdvanced|"
 msgid "Change the CRAN repository: "
-msgstr ""
+msgstr "Muuda CRAN-i hoidlat: "
 
 msgctxt "PrefsAdvanced|"
 msgid "Generate markdown files for help"
-msgstr ""
+msgstr "Genereeri abi jaoks markdown-failid"
 
 msgctxt "PrefsAdvanced|"
 msgid ""
 "Enabling this will generate markdown helpfile from the info at qml options."
-msgstr ""
+msgstr "Selle lubamisel genereeritakse qml-valikute teabest markdown-abifail."
 
 msgctxt "PrefsAdvanced|"
 msgid "Logging options"
-msgstr ""
+msgstr "Logimise valikud"
 
 msgctxt "PrefsAdvanced|"
 msgid "Log to file"
-msgstr ""
+msgstr "Logi faili"
 
 msgctxt "PrefsAdvanced|"
 msgid "To store debug-logs of JASP in a file, check this box."
-msgstr ""
+msgstr "JASP-i silumislogide faili salvestamiseks märkige see ruut."
 
 msgctxt "PrefsAdvanced|"
 msgid "Max logfiles to keep: "
-msgstr ""
+msgstr "Säilitatavate logifailide maksimumarv: "
 
 msgctxt "PrefsAdvanced|"
 msgid "Show logs"
-msgstr ""
+msgstr "Näita logisid"
 
 msgctxt "PrefsAdvanced|"
 msgid "Engine options"
-msgstr ""
+msgstr "Mootori valikud"
 
 msgctxt "PrefsData|"
 msgid "Data Preferences"
-msgstr ""
+msgstr "Andmete eelistused"
 
 msgctxt "PrefsData|"
 msgid "Use default spreadsheet editor"
-msgstr ""
+msgstr "Kasuta vaikimisi andmetabeli redaktorit"
 
 msgctxt "PrefsData|"
 msgid "Select custom editor"
-msgstr ""
+msgstr "Vali kohandatud redaktor"
 
 msgctxt "PrefsMissingValues|"
 msgid "Missing Value List"
-msgstr ""
+msgstr "Puuduvate väärtuste loend"
 
 msgctxt "PrefsMissingValues|"
 msgid "Remove missing value"
-msgstr ""
+msgstr "Eemalda puuduv väärtus"
 
 msgctxt "PrefsMissingValues|"
 msgid "Reset"
-msgstr ""
+msgstr "Lähtesta"
 
 msgctxt "PrefsResults|"
 msgid "Results Preferences"
-msgstr ""
+msgstr "Tulemuste eelistused"
 
 msgctxt "PrefsResults|"
 msgid "Table options"
-msgstr ""
+msgstr "Tabeli valikud"
 
 msgctxt "PrefsResults|"
 msgid "Display exact p-values"
-msgstr ""
+msgstr "Kuva täpsed p-väärtused"
 
 msgctxt "PrefsResults|"
 msgid "Fix the number of decimals"
-msgstr ""
+msgstr "Fikseeri kümnendkohtade arv"
 
 msgctxt "PrefsResults|"
 msgid "Plot options"
-msgstr ""
+msgstr "Graafiku valikud"
 
 msgctxt "PrefsResults|"
 msgid "Use PPI of screen in plots: "
-msgstr ""
+msgstr "Kasuta graafikutes ekraani PPI-d: "
 
 msgctxt "PrefsResults|"
 msgid "Use the Pixels Per Inch of your screen to render your plots."
 msgstr ""
+"Kasutab graafikute kuvamiseks teie ekraani pikslitihedust (pikslit tolli "
+"kohta)."
 
 msgctxt "PrefsResults|"
 msgid "Custom PPI: "
-msgstr ""
+msgstr "Kohandatud PPI: "
 
 msgctxt "PrefsResults|"
 msgid "Image background color"
-msgstr ""
+msgstr "Pildi taustavärv"
 
 msgctxt "PrefsResults|"
 msgid "White"
-msgstr ""
+msgstr "Valge"
 
 msgctxt "PrefsResults|"
 msgid ""
 "This makes the background of all plots white, quite useful if you want to "
 "use it in LaTeX or submit it to a journal."
 msgstr ""
+"See muudab kõigi graafikute tausta valgeks, mis on kasulik, kui soovite "
+"graafikut kasutada LaTeX-is või esitada ajakirjale."
 
 msgctxt "PrefsResults|"
 msgid "Transparent"
-msgstr ""
+msgstr "Läbipaistev"
 
 msgctxt "PrefsResults|"
 msgid ""
 "This makes the background of all plots transparent, quite useful if you want "
 "to use it seamlessly on any background that isn't white."
 msgstr ""
+"See muudab kõigi graafikute tausta läbipaistvaks, mis on kasulik, kui "
+"soovite graafikut sujuvalt kasutada mis tahes mittevalgel taustal."
 
 msgctxt "PrefsUI|"
 msgid "Fonts"
-msgstr ""
+msgstr "Kirjatüübid"
 
 msgctxt "PrefsUI|"
 msgid "Interface:"
-msgstr ""
+msgstr "Liides:"
 
 #, qt-format
 msgctxt "PrefsUI|"
 msgid "default: %1"
-msgstr ""
+msgstr "vaikimisi: %1"
 
 msgctxt "PrefsUI|"
 msgid "Themes"
-msgstr ""
+msgstr "Teemad"
 
 msgctxt "PrefsUI|"
 msgid ""
 "Switches to a light theme, this is the default and original flavour of JASP."
-msgstr ""
+msgstr "Lülitub heledale teemale; see on JASP-i vaikimisi ja algne välimus."
 
 msgctxt "PrefsUI|"
 msgid ""
 "Switches to a dark theme, makes JASP a lot easier on the eyes for those "
 "night owls out there."
-msgstr ""
+msgstr "Lülitub tumedale teemale, mis on öökullidele tunduvalt silmasõbralikum."
 
 msgctxt "PrefsUI|"
 msgid "Miscellaneous options"
-msgstr ""
+msgstr "Muud valikud"
 
 msgctxt "PrefsUI|"
 msgid "Zoom (%): "
-msgstr ""
+msgstr "Suurendus (%): "
 
 msgctxt "PrefsUI|"
 msgid ""
 "Increase or decrease the size of the interface elements (text, buttons, etc)."
 msgstr ""
+"Suurendab või vähendab liidese elementide (teksti, nuppude jms) suurust."
 
 msgctxt "PrefsUI|"
 msgid "Scroll speed (pix/s): "
-msgstr ""
+msgstr "Kerimiskiirus (px/s): "
 
 msgctxt "PrefsUI|"
 msgid ""
 "Set the speed with which you can scroll in the options, dataviewer and other "
 "places."
-msgstr ""
+msgstr "Määrab kerimise kiiruse valikutes, andmevaates ja mujal."
 
 msgctxt "PrefsUI|"
 msgid ""
@@ -778,15 +817,24 @@ msgid ""
 "glitches, cannot see results or anything even) might fix them.\n"
 "Analyses will still be just as fast though."
 msgstr ""
+"Lülitub graafika „turvalisemale“ režiimile ehk tarkvaralisele "
+"renderdamisele.\n"
+"Liides muutub aeglasemaks, kuid kui teil on probleeme (kummalised vead, "
+"tulemusi või üldse midagi pole näha), võib see neid lahendada.\n"
+"Analüüsid on endiselt sama kiired."
 
 msgctxt "PrefsUI|"
 msgid ""
 "Turns off all animations, this is implied when \"Safe Graphics Mode\" is on."
 msgstr ""
+"Lülitab kõik animatsioonid välja; see kehtib automaatselt, kui „Turvaline "
+"graafikarežiim“ on sees."
 
 msgctxt "PrefsUI|"
 msgid "Already disabled animations because \"Safe Graphics Mode\" is on"
 msgstr ""
+"Animatsioonid on juba välja lülitatud, sest „Turvaline graafikarežiim“ on "
+"sees"
 
 msgctxt "PrefsUI|"
 msgid ""
@@ -794,584 +842,592 @@ msgid ""
 "made by Qt. This might solve some problems on Windows where JASP crashes on "
 "pressing \"Browse\"."
 msgstr ""
+"Kui see on välja lülitatud, ei kasutata operatsioonisüsteemi failidialooge, "
+"vaid Qt omi. See võib lahendada mõned Windowsi probleemid, kus JASP jookseb „"
+"Sirvi“ vajutamisel kokku."
 
 msgctxt "RecentFiles|"
 msgid "Recent Files"
-msgstr ""
+msgstr "Hiljutised failid"
 
 msgctxt "ComputedColumnsConstructor|"
 msgid "Computed columns code clear(ed)"
-msgstr ""
+msgstr "Arvutatud veergude kood on tühjendatud"
 
 msgctxt "ComputedColumnsConstructor|"
 msgid "Computed columns code applied"
-msgstr ""
+msgstr "Arvutatud veergude kood on rakendatud"
 
 msgctxt "ComputedColumnsConstructor|"
 msgid "Please enter all arguments - see fields marked in red."
-msgstr ""
+msgstr "Palun sisestage kõik argumendid – vt punasega märgitud välju."
 
 msgctxt "ComputedColumnsConstructor|"
 msgid "Only one formula per computed column allowed."
-msgstr ""
+msgstr "Ühe arvutatud veeru kohta on lubatud ainult üks valem."
 
 msgctxt "ComputedColumnsConstructor|"
 msgid "Welcome to the drag and drop computed column constructor!"
-msgstr ""
+msgstr "Tere tulemast lohistatavate arvutatud veergude koostajasse!"
 
 msgctxt "DropTrash|"
 msgid "Dump unwanted snippets here; double-click to erase the entire slate"
-msgstr ""
+msgstr "Lohistage mittevajalikud lõigud siia; topeltklõps tühjendab kogu tööala"
 
 msgctxt "OperatorSelector|"
 msgid "Addition"
-msgstr ""
+msgstr "Liitmine"
 
 msgctxt "OperatorSelector|"
 msgid "Subtraction"
-msgstr ""
+msgstr "Lahutamine"
 
 msgctxt "OperatorSelector|"
 msgid "Multiplication"
-msgstr ""
+msgstr "Korrutamine"
 
 msgctxt "OperatorSelector|"
 msgid "Division"
-msgstr ""
+msgstr "Jagamine"
 
 msgctxt "OperatorSelector|"
 msgid "Power (2^3 returns 8)"
-msgstr ""
+msgstr "Astendamine (2^3 annab 8)"
 
 msgctxt "OperatorSelector|"
 msgid "Square root"
-msgstr ""
+msgstr "Ruutjuur"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Modulo: returns the remainder of a division. 3%2 returns 1"
-msgstr ""
+msgstr "Jäägiga jagamine: tagastab jagamise jäägi. 3%2 annab 1"
 
 msgctxt "OperatorSelector|"
 msgid "returns logicals and can be the root of a filter formula"
-msgstr ""
+msgstr "tagastab tõeväärtused ja võib olla filtrivalemi juur"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Equality: %1"
-msgstr ""
+msgstr "Võrdsus: %1"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Inequality: %1"
-msgstr ""
+msgstr "Mittevõrdsus: %1"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Less than: %1"
-msgstr ""
+msgstr "Väiksem kui: %1"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Less than or equal to: %1"
-msgstr ""
+msgstr "Väiksem või võrdne: %1"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Greater than: %1"
-msgstr ""
+msgstr "Suurem kui: %1"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Greater than or equal to: %1"
-msgstr ""
+msgstr "Suurem või võrdne: %1"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "And: %1"
-msgstr ""
+msgstr "Ja: %1"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "Or: %1"
-msgstr ""
+msgstr "Või: %1"
 
 msgctxt "OperatorSelector|"
 msgid "Split: applies filter separately to each subgroup"
-msgstr ""
+msgstr "Jaota: rakendab filtri igale alamrühmale eraldi"
 
 #, qt-format
 msgctxt "OperatorSelector|"
 msgid "not: %1"
-msgstr ""
+msgstr "mitte: %1"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Addition"
-msgstr ""
+msgstr "Liitmine"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Subtraction"
-msgstr ""
+msgstr "Lahutamine"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Multiplication"
-msgstr ""
+msgstr "Korrutamine"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Division"
-msgstr ""
+msgstr "Jagamine"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Power (2^3 returns 8)"
-msgstr ""
+msgstr "Astendamine (2^3 annab 8)"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Square root"
-msgstr ""
+msgstr "Ruutjuur"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Modulo: returns the remainder of a division. 3%2 returns 1"
-msgstr ""
+msgstr "Jäägiga jagamine: tagastab jagamise jäägi. 3%2 annab 1"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "returns logicals"
-msgstr ""
+msgstr "tagastab tõeväärtused"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Equality: %1"
-msgstr ""
+msgstr "Võrdsus: %1"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Inequality: %1"
-msgstr ""
+msgstr "Mittevõrdsus: %1"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Less than: %1"
-msgstr ""
+msgstr "Väiksem kui: %1"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Less than or equal to: %1"
-msgstr ""
+msgstr "Väiksem või võrdne: %1"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Greater than: %1"
-msgstr ""
+msgstr "Suurem kui: %1"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Greater than or equal to: %1"
-msgstr ""
+msgstr "Suurem või võrdne: %1"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "And: %1"
-msgstr ""
+msgstr "Ja: %1"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Or: %1"
-msgstr ""
+msgstr "Või: %1"
 
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Split: applies filter separately to each subgroup"
-msgstr ""
+msgstr "Jaota: rakendab filtri igale alamrühmale eraldi"
 
 #, qt-format
 msgctxt "OperatorSelectorComputedColumns|"
 msgid "Not: %1"
-msgstr ""
+msgstr "Mitte: %1"
 
 msgctxt "FilterWindow|"
 msgid "absolute value"
-msgstr ""
+msgstr "absoluutväärtus"
 
 msgctxt "FilterWindow|"
 msgid "standard deviation"
-msgstr ""
+msgstr "standardhälve"
 
 msgctxt "FilterWindow|"
 msgid "variance"
-msgstr ""
+msgstr "dispersioon"
 
 msgctxt "FilterWindow|"
 msgid "summation"
-msgstr ""
+msgstr "summa"
 
 msgctxt "FilterWindow|"
 msgid "product of values"
-msgstr ""
+msgstr "väärtuste korrutis"
 
 msgctxt "FilterWindow|"
 msgid "returns minimum of values"
-msgstr ""
+msgstr "tagastab väärtuste miinimumi"
 
 msgctxt "FilterWindow|"
 msgid "returns maximum of values"
-msgstr ""
+msgstr "tagastab väärtuste maksimumi"
 
 msgctxt "FilterWindow|"
 msgid "mean"
-msgstr ""
+msgstr "keskmine"
 
 msgctxt "FilterWindow|"
 msgid "rounds y to n decimals"
-msgstr ""
+msgstr "ümardab y n kümnendkohani"
 
 msgctxt "FilterWindow|"
 msgid "returns number of elements in y"
-msgstr ""
+msgstr "tagastab y elementide arvu"
 
 msgctxt "FilterWindow|"
 msgid "median"
-msgstr ""
+msgstr "mediaan"
 
 msgctxt "FilterWindow|"
 msgid "if-else statement"
-msgstr ""
+msgstr "if-else-lause"
 
 msgctxt "FilterWindow|"
 msgid "Filter Changed"
-msgstr ""
+msgstr "Filter muutus"
 
 msgctxt "FilterWindow|"
 msgid "There are unapplied changes to your filter; what would you like to do?"
-msgstr ""
+msgstr "Filtris on rakendamata muudatusi; mida soovite teha?"
 
 msgctxt "FilterWindow|"
 msgid "Switch to the R filter"
-msgstr ""
+msgstr "Lülitu R-filtrile"
 
 msgctxt "FilterWindow|"
 msgid "Hide rows that were filtered out."
-msgstr ""
+msgstr "Peida välja filtreeritud read."
 
 msgctxt "FilterWindow|"
 msgid "Show rows that were filtered out."
-msgstr ""
+msgstr "Näita välja filtreeritud ridu."
 
 msgctxt "FilterWindow|"
 msgid "Apply pass-through filter"
-msgstr ""
+msgstr "Rakenda läbilaskev filter"
 
 msgctxt "FilterWindow|"
 msgid "Filter applied"
-msgstr ""
+msgstr "Filter on rakendatud"
 
 msgctxt "FilterWindow|"
 msgid "Click to apply filter"
-msgstr ""
+msgstr "Klõpsake filtri rakendamiseks"
 
 msgctxt "FilterWindow|"
 msgid "Filter is already applied"
-msgstr ""
+msgstr "Filter on juba rakendatud"
 
 msgctxt "FilterWindow|"
 msgid "Open Documentation"
-msgstr ""
+msgstr "Ava dokumentatsioon"
 
 msgctxt "FilterWindow|"
 msgid "Hide filter"
-msgstr ""
+msgstr "Peida filter"
 
 msgctxt "FilterWindow|"
 msgid "Reset all checkmarks on all labels"
-msgstr ""
+msgstr "Eemaldab kõigi siltide kõik linnukesed"
 
 msgctxt "FilterWindow|"
 msgid "Switch to the drag and drop filter"
-msgstr ""
+msgstr "Lülitu lohistatavale filtrile"
 
 msgctxt "FilterWindow|"
 msgid "Reset to default filter"
-msgstr ""
+msgstr "Lähtesta vaikimisi filtrile"
 
 msgctxt "HelpWindow|"
 msgid "JASP Help"
-msgstr ""
+msgstr "JASP-i abi"
 
 msgctxt "HelpWindow|"
 msgid "Search for:"
-msgstr ""
+msgstr "Otsi:"
 
 msgctxt "JagsTableView|"
 msgid "Add Data"
-msgstr ""
+msgstr "Lisa andmed"
 
 msgctxt "JagsTableView|"
 msgid "Delete Data"
-msgstr ""
+msgstr "Kustuta andmed"
 
 msgctxt "JagsTableView|"
 msgid "Reset"
-msgstr ""
+msgstr "Lähtesta"
 
 msgctxt "MainPage|"
 msgid "Hide data"
-msgstr ""
+msgstr "Peida andmed"
 
 msgctxt "MainPage|"
 msgid "Show data"
-msgstr ""
+msgstr "Näita andmeid"
 
 msgctxt "MainPage|"
 msgid "Resize data/results"
-msgstr ""
+msgstr "Muuda andmete/tulemuste suurust"
 
 msgctxt "MainPage|"
 msgid "Drag to show data"
-msgstr ""
+msgstr "Lohistage andmete näitamiseks"
 
 msgctxt "MainPage|"
 msgid "Results"
-msgstr ""
+msgstr "Tulemused"
 
 msgctxt "ModulesMenu|"
 msgid "Install Module"
-msgstr ""
+msgstr "Paigalda moodul"
 
 msgctxt "ModulesMenu|"
 msgid "Install a module"
-msgstr ""
+msgstr "Paigalda moodul"
 
 msgctxt "ModulesMenu|"
 msgid "Install Developer Module"
-msgstr ""
+msgstr "Paigalda arendaja moodul"
 
 msgctxt "ModulesMenu|"
 msgid "Installing Developer Module"
-msgstr ""
+msgstr "Arendaja mooduli paigaldamine"
 
 msgctxt "ModulesMenu|"
 msgid "Select a Developer Module"
-msgstr ""
+msgstr "Vali arendaja moodul"
 
 msgctxt "ModulesMenu|"
 msgid "Install selected developer module"
-msgstr ""
+msgstr "Paigalda valitud arendaja moodul"
 
 msgctxt "ModulesMenu|"
 msgid "Installing developer module now"
-msgstr ""
+msgstr "Arendaja moodulit paigaldatakse"
 
 msgctxt "ModulesMenu|"
 msgid "Ready"
-msgstr ""
+msgstr "Valmis"
 
 #, qt-format
 msgctxt "ModulesMenu|"
 msgid "Installing: %1\n"
-msgstr ""
+msgstr "Paigaldamine: %1\n"
 
 #, qt-format
 msgctxt "ModulesMenu|"
 msgid "Loading: %1\n"
-msgstr ""
+msgstr "Laadimine: %1\n"
 
 msgctxt "ModulesMenu|"
 msgid "Loaded and ready for use!"
-msgstr ""
+msgstr "Laaditud ja kasutusvalmis!"
 
 msgctxt "ModulesMenu|"
 msgid "Error occurred!"
-msgstr ""
+msgstr "Tekkis viga!"
 
 msgctxt "ModulesMenu|"
 msgid "Not ready for use?"
-msgstr ""
+msgstr "Pole kasutusvalmis?"
 
 msgctxt "ModulesMenu|"
 msgid "Uninstall module "
-msgstr ""
+msgstr "Eemalda moodul "
 
 msgctxt "RCommanderWindow|"
 msgid "R in JASP"
-msgstr ""
+msgstr "R JASP-is"
 
 msgctxt "RCommanderWindow|"
 msgid "Welcome to R in JASP!"
-msgstr ""
+msgstr "Tere tulemast kasutama R-i JASP-is!"
 
 msgctxt "RCommanderWindow|"
 msgid "Run code"
-msgstr ""
+msgstr "Käivita kood"
 
 msgctxt "RCommanderWindow|"
 msgid "Pressing Ctrl+Enter or F5 will also run the code"
-msgstr ""
+msgstr "Koodi käivitab ka Ctrl+Enter või F5"
 
 msgctxt "RCommanderWindow|"
 msgid "Clear output"
-msgstr ""
+msgstr "Tühjenda väljund"
 
 msgctxt "RCommanderWindow|"
 msgid "Cleared..."
-msgstr ""
+msgstr "Tühjendatud..."
 
 msgctxt "SaveDiscardCancelDialog|"
 msgid "Changes were made"
-msgstr ""
+msgstr "Tehti muudatusi"
 
 msgctxt "SaveDiscardCancelDialog|"
 msgid "There are unapplied changes; what would you like to do?"
-msgstr ""
+msgstr "On rakendamata muudatusi; mida soovite teha?"
 
 msgctxt "SaveDiscardCancelDialog|"
 msgid "Apply"
-msgstr ""
+msgstr "Rakenda"
 
 msgctxt "SaveDiscardCancelDialog|"
 msgid "Discard"
-msgstr ""
+msgstr "Hülga"
 
 msgctxt "SaveDiscardCancelDialog|"
 msgid "Cancel"
-msgstr ""
+msgstr "Tühista"
 
 msgctxt "SetSeed|"
 msgid "Repeatability"
-msgstr ""
+msgstr "Korratavus"
 
 msgctxt "SetSeed|"
 msgid "Set seed:"
-msgstr ""
+msgstr "Määra seeme:"
 
 msgctxt "SimpleTableView|"
 msgid "Add Column"
-msgstr ""
+msgstr "Lisa veerg"
 
 msgctxt "SimpleTableView|"
 msgid "Delete Column"
-msgstr ""
+msgstr "Kustuta veerg"
 
 msgctxt "SimpleTableView|"
 msgid "Reset"
-msgstr ""
+msgstr "Lähtesta"
 
 msgctxt "SortMenuButton|"
 msgid "Sort the items"
-msgstr ""
+msgstr "Sordi elemendid"
 
 msgctxt "SubjectivePriors|"
 msgid "Prior"
-msgstr ""
+msgstr "Eeljaotus"
 
 msgctxt "SubjectivePriors|"
 msgid "Standardized effect size"
-msgstr ""
+msgstr "Standarditud efekti suurus"
 
 msgctxt "SubjectivePriors|"
 msgid "Default"
-msgstr ""
+msgstr "Vaikimisi"
 
 msgctxt "SubjectivePriors|"
 msgid "Cauchy"
-msgstr ""
+msgstr "Cauchy"
 
 msgctxt "SubjectivePriors|"
 msgid "scale"
-msgstr ""
+msgstr "arvuline"
 
 msgctxt "SubjectivePriors|"
 msgid "Informed"
-msgstr ""
+msgstr "Informatiivne"
 
 msgctxt "SubjectivePriors|"
 msgid "location:"
-msgstr ""
+msgstr "asukoht:"
 
 msgctxt "SubjectivePriors|"
 msgid "scale:"
-msgstr ""
+msgstr "skaala:"
 
 msgctxt "SubjectivePriors|"
 msgid "Normal"
-msgstr ""
+msgstr "Normaalne"
 
 msgctxt "SubjectivePriors|"
 msgid "mean:"
-msgstr ""
+msgstr "keskmine:"
 
 msgctxt "SubjectivePriors|"
 msgid "std:"
-msgstr ""
+msgstr "standardhälve:"
 
 msgctxt "SubjectivePriors|"
 msgid "t"
-msgstr ""
+msgstr "t"
 
 msgctxt "SubjectivePriors|"
 msgid "df:"
-msgstr ""
+msgstr "df:"
 
 msgctxt "SubjectivePriors|"
 msgid "Raw effect size (Dienes)"
-msgstr ""
+msgstr "Mittestandarditud efekti suurus (Dienes)"
 
 msgctxt "SubjectivePriors|"
 msgid "Uniform"
-msgstr ""
+msgstr "Ühtlane"
 
 msgctxt "SubjectivePriors|"
 msgid "lower bound:"
-msgstr ""
+msgstr "alumine piir:"
 
 msgctxt "SubjectivePriors|"
 msgid "upper bound:"
-msgstr ""
+msgstr "ülemine piir:"
 
 msgctxt "SubjectivePriors|"
 msgid "Half-normal"
-msgstr ""
+msgstr "Poolnormaalne"
 
 msgctxt "WelcomePage|"
 msgid "Welcome to JASP"
-msgstr ""
+msgstr "Tere tulemast JASP-i"
 
 msgctxt "WelcomePage|"
 msgid "A Fresh Way to Do Statistics: Free, Friendly, and Flexible"
-msgstr ""
+msgstr "Värske lähenemine statistikale: tasuta, sõbralik ja paindlik"
 
 msgctxt "WelcomePage|"
 msgid "Free:"
-msgstr ""
+msgstr "Tasuta:"
 
 msgctxt "WelcomePage|"
 msgid "Friendly:"
-msgstr ""
+msgstr "Sõbralik:"
 
 msgctxt "WelcomePage|"
 msgid "Flexible:"
-msgstr ""
+msgstr "Paindlik:"
 
 msgctxt "WelcomePage|"
 msgid ""
 "JASP has an intuitive interface that was designed with the user in mind."
 msgstr ""
+"JASP-il on intuitiivne kasutajaliides, mis on loodud kasutajat silmas "
+"pidades."
 
 msgctxt "WelcomePage|"
 msgid ""
 "JASP offers standard analysis procedures in both their classical and "
 "Bayesian manifestations."
 msgstr ""
+"JASP pakub standardseid analüüsiprotseduure nii klassikalisel kui ka Bayesi "
+"kujul."
 
 msgctxt "WelcomePage|"
 msgid "So open a data file and take JASP for a spin!"
-msgstr ""
+msgstr "Avage siis andmefail ja proovige JASP-i!"
 
 msgctxt "WelcomePage|"
 msgid "Click to get latest version"
-msgstr ""
+msgstr "Klõpsake uusima versiooni saamiseks"
 
 #, qt-format
 msgctxt "Analysis|"
 msgid "Could not find edit options of plot %1 so plot editing will not work..."
 msgstr ""
+"Graafiku %1 muutmisvalikuid ei leitud, seega graafiku muutmine ei tööta..."
 
 #, qt-format
 msgctxt "Analysis|"
@@ -1379,11 +1435,13 @@ msgid ""
 "Could not find set edit options of plot %1 so plot editing will not remember "
 "anything (if it evens works)..."
 msgstr ""
+"Graafiku %1 muutmisvalikuid ei õnnestunud määrata, seega graafiku muutmine "
+"ei jäta midagi meelde (kui see üldse töötab)..."
 
 #, qt-format
 msgctxt "AnalysisForm|"
 msgid "2 controls have the same name: %1"
-msgstr ""
+msgstr "2 juhtelemendil on sama nimi: %1"
 
 #, qt-format
 msgctxt "AnalysisForm|"
@@ -1391,6 +1449,7 @@ msgid ""
 "Component %1 was loaded with the wrong type of value and has been reset to "
 "its default value."
 msgstr ""
+"Komponent %1 laaditi vale tüüpi väärtusega ja lähtestati vaikeväärtusele."
 
 #, qt-format
 msgctxt "AnalysisForm|"
@@ -1398,235 +1457,239 @@ msgid ""
 "These components were loaded with the wrong type of value and have been "
 "reset to their default values:%1"
 msgstr ""
+"Need komponendid laaditi vale tüüpi väärtusega ja lähtestati "
+"vaikeväärtustele:%1"
 
 msgctxt "AnalysisForm|"
 msgid ""
 "Many components were loaded with the wrong type of value and have been reset "
 "to their default values."
 msgstr ""
+"Paljud komponendid laaditi vale tüüpi väärtusega ja lähtestati "
+"vaikeväärtustele."
 
 msgctxt "AnalysisForm|"
 msgid "The file probably comes from an older version of JASP."
-msgstr ""
+msgstr "Fail pärineb tõenäoliselt JASP-i vanemast versioonist."
 
 msgctxt "AnalysisForm|"
 msgid ""
 "That means that the results currently displayed do not correspond to the "
 "options selected."
-msgstr ""
+msgstr "See tähendab, et praegu kuvatud tulemused ei vasta valitud valikutele."
 
 msgctxt "AnalysisForm|"
 msgid "Refreshing the analysis may change the results."
-msgstr ""
+msgstr "Analüüsi värskendamine võib tulemusi muuta."
 
 msgctxt "AnalysisForm|"
 msgid "Table"
-msgstr ""
+msgstr "Tabel"
 
 msgctxt "AnalysisForm|"
 msgid "Plot"
-msgstr ""
+msgstr "Graafik"
 
 msgctxt "AnalysisForm|"
 msgid "Collection"
-msgstr ""
+msgstr "Kogum"
 
 msgctxt "AnalysisForm|"
 msgid "Result"
-msgstr ""
+msgstr "Tulemus"
 
 msgctxt "AnalysisForm|"
 msgid "Output"
-msgstr ""
+msgstr "Väljund"
 
 msgctxt "JASPControl|"
 msgid "Option"
-msgstr ""
+msgstr "Valik"
 
 msgctxt "JASPControl|"
 msgid "Section"
-msgstr ""
+msgstr "Jaotis"
 
 msgctxt "JASPControl|"
 msgid "CheckBox"
-msgstr ""
+msgstr "Märkeruut"
 
 msgctxt "JASPControl|"
 msgid "Switch"
-msgstr ""
+msgstr "Lüliti"
 
 msgctxt "JASPControl|"
 msgid "Entry Field"
-msgstr ""
+msgstr "Sisestusväli"
 
 msgctxt "JASPControl|"
 msgid "Radio Button"
-msgstr ""
+msgstr "Raadionupp"
 
 msgctxt "JASPControl|"
 msgid "Radio Buttons"
-msgstr ""
+msgstr "Raadionupud"
 
 msgctxt "JASPControl|"
 msgid "Input ListView"
-msgstr ""
+msgstr "Sisestusloend"
 
 msgctxt "JASPControl|"
 msgid "TableView"
-msgstr ""
+msgstr "Tabelivaade"
 
 msgctxt "JASPControl|"
 msgid "Slider"
-msgstr ""
+msgstr "Liugur"
 
 msgctxt "JASPControl|"
 msgid "TextArea"
-msgstr ""
+msgstr "Tekstiala"
 
 msgctxt "JASPControl|"
 msgid "Button"
-msgstr ""
+msgstr "Nupp"
 
 msgctxt "JASPControl|"
 msgid "Factors Form"
-msgstr ""
+msgstr "Faktorite vorm"
 
 msgctxt "JASPControl|"
 msgid "List of Components"
-msgstr ""
+msgstr "Komponentide loend"
 
 msgctxt "JASPControl|"
 msgid "Group Box"
-msgstr ""
+msgstr "Rühmakast"
 
 msgctxt "JASPDoubleValidator|"
 msgid "The value must be "
-msgstr ""
+msgstr "Väärtus peab olema "
 
 #, qt-format
 msgctxt "JASPDoubleValidator|"
 msgid "&#8805; %1"
-msgstr ""
+msgstr "&#8805; %1"
 
 #, qt-format
 msgctxt "JASPDoubleValidator|"
 msgid "&gt; %1"
-msgstr ""
+msgstr "&gt; %1"
 
 msgctxt "JASPDoubleValidator|"
 msgid " and "
-msgstr ""
+msgstr " ja "
 
 #, qt-format
 msgctxt "JASPDoubleValidator|"
 msgid "&#8804; %1"
-msgstr ""
+msgstr "&#8804; %1"
 
 #, qt-format
 msgctxt "JASPDoubleValidator|"
 msgid "&lt; %1"
-msgstr ""
+msgstr "&lt; %1"
 
 msgctxt "JASPDoubleValidator|"
 msgid "No validation error"
-msgstr ""
+msgstr "Valideerimisviga puudub"
 
 msgctxt "KnownIssues|"
 msgid "Problem loading known issues"
-msgstr ""
+msgstr "Teadaolevate probleemide laadimisel tekkis viga"
 
 msgctxt "AsyncLoader|"
 msgid "Loading Data Set"
-msgstr ""
+msgstr "Andmestiku laadimine"
 
 msgctxt "AsyncLoader|"
 msgid "Saving Data Set"
-msgstr ""
+msgstr "Andmestiku salvestamine"
 
 msgctxt "AsyncLoader|"
 msgid "Exporting Result Set"
-msgstr ""
+msgstr "Tulemuste eksportimine"
 
 msgctxt "AsyncLoader|"
 msgid "Exporting Data Set"
-msgstr ""
+msgstr "Andmestiku eksportimine"
 
 msgctxt "AsyncLoader|"
 msgid "Sync Data Set"
-msgstr ""
+msgstr "Andmestiku sünkroniseerimine"
 
 msgctxt "ColumnsModel|"
 msgid "The '"
-msgstr ""
+msgstr "Veerg '"
 
 msgctxt "ColumnsModel|"
 msgid "'-column "
-msgstr ""
+msgstr "' "
 
 #, qt-format
 msgctxt "FileEvent|"
 msgid "Importing Data from %1"
-msgstr ""
+msgstr "Andmete importimine asukohast %1"
 
 msgctxt "FileEvent|"
 msgid "Importing SPSS File"
-msgstr ""
+msgstr "SPSS-faili importimine"
 
 msgctxt "FileEvent|"
 msgid "Importing SAS File"
-msgstr ""
+msgstr "SAS-faili importimine"
 
 msgctxt "FileEvent|"
 msgid "Importing STATA File"
-msgstr ""
+msgstr "STATA-faili importimine"
 
 msgctxt "FileEvent|"
 msgid "Loading JASP File"
-msgstr ""
+msgstr "JASP-faili laadimine"
 
 msgctxt "FileEvent|"
 msgid "Loading File"
-msgstr ""
+msgstr "Faili laadimine"
 
 msgctxt "FileEvent|"
 msgid "Saving JASP File"
-msgstr ""
+msgstr "JASP-faili salvestamine"
 
 msgctxt "FileEvent|"
 msgid "Exporting Results"
-msgstr ""
+msgstr "Tulemuste eksportimine"
 
 msgctxt "FileEvent|"
 msgid "Exporting Data"
-msgstr ""
+msgstr "Andmete eksportimine"
 
 msgctxt "FileEvent|"
 msgid "Synchronizing Data"
-msgstr ""
+msgstr "Andmete sünkroniseerimine"
 
 msgctxt "FileEvent|"
 msgid "Processing File"
-msgstr ""
+msgstr "Faili töötlemine"
 
 msgctxt "EngineRepresentation|"
 msgid "The engine crashed while trying to run this analysis..."
-msgstr ""
+msgstr "Mootor jooksis selle analüüsi käivitamisel kokku..."
 
 msgctxt "EngineRepresentation|"
 msgid "The engine crashed while trying to run the filter..."
-msgstr ""
+msgstr "Mootor jooksis filtri käivitamisel kokku..."
 
 msgctxt "EngineRepresentation|"
 msgid "The engine crashed while trying to compute this column..."
-msgstr ""
+msgstr "Mootor jooksis selle veeru arvutamisel kokku..."
 
 msgctxt "EngineRepresentation|"
 msgid "The engine crashed while trying to run rscript..."
-msgstr ""
+msgstr "Mootor jooksis rscripti käivitamisel kokku..."
 
 msgctxt "EngineRepresentation|"
 msgid "Error saving plot"
-msgstr ""
+msgstr "Viga graafiku salvestamisel"
 
 #, qt-format
 msgctxt "EngineRepresentation|"
@@ -1639,44 +1702,53 @@ msgid ""
 "If the problem persists, please report the message above at: https://jasp-"
 "stats.org/bug-reports"
 msgstr ""
+"Kahjuks ei õnnestunud graafikut salvestada.\n"
+"\n"
+"Veateade:\n"
+"%1\n"
+"\n"
+"Kui probleem püsib, teatage palun ülaltoodud teatest aadressil: https://jasp-"
+"stats.org/bug-reports"
 
 msgctxt "EngineRepresentation|"
 msgid "Error resizing plot"
-msgstr ""
+msgstr "Viga graafiku suuruse muutmisel"
 
 msgctxt "MessageForwarder|"
 msgid "Yes"
-msgstr ""
+msgstr "Jah"
 
 msgctxt "MessageForwarder|"
 msgid "No"
-msgstr ""
+msgstr "Ei"
 
 msgctxt "MessageForwarder|"
 msgid "Cancel"
-msgstr ""
+msgstr "Tühista"
 
 msgctxt "MessageForwarder|"
 msgid "Save"
-msgstr ""
+msgstr "Salvesta"
 
 msgctxt "MessageForwarder|"
 msgid "Don't Save"
-msgstr ""
+msgstr "Ära salvesta"
 
 msgctxt "MainWindow|"
 msgid "Datafile changed"
-msgstr ""
+msgstr "Andmefail muutus"
 
 msgctxt "MainWindow|"
 msgid ""
 "The datafile that was used by this JASP file was modified. Do you want to "
 "reload the analyses with this new data?"
 msgstr ""
+"Selle JASP-faili kasutatud andmefaili on muudetud. Kas soovite analüüsid "
+"uute andmetega uuesti laadida?"
 
 msgctxt "MainWindow|"
 msgid "Version incompatibility"
-msgstr ""
+msgstr "Versioonide ühildumatus"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1685,6 +1757,10 @@ msgid ""
 "\n"
 "Refresh all analyses?"
 msgstr ""
+"Teie analüüsid on loodud JASP-i vanemas versioonis; piltide PPI muutmiseks "
+"tuleb need esmalt värskendada.\n"
+"\n"
+"Kas värskendada kõik analüüsid?"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1693,10 +1769,14 @@ msgid ""
 "\n"
 "Refresh the analysis?"
 msgstr ""
+"See analüüs on loodud JASP-i vanemas versioonis; pildi salvestamiseks tuleb "
+"see esmalt värskendada.\n"
+"\n"
+"Kas värskendada analüüsi?"
 
 msgctxt "MainWindow|"
 msgid "Save JASP Image"
-msgstr ""
+msgstr "Salvesta JASP-i pilt"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1704,6 +1784,9 @@ msgid ""
 "Encapsulated PostScript (*.eps);;300 dpi Tagged Image File (*.tiff);;"
 "PowerPoint (*.pptx);;Scalable Vector Graphics (*.svg)"
 msgstr ""
+"Portable Network Graphics (*.png);;Portable Document Format (*.pdf)"
+";;Encapsulated PostScript (*.eps);;300 dpi Tagged Image File (*.tiff)"
+";;PowerPoint (*.pptx);;Scalable Vector Graphics (*.svg)"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1712,6 +1795,10 @@ msgid ""
 "\n"
 "Refresh the analysis?"
 msgstr ""
+"See analüüs on loodud JASP-i vanemas versioonis; pildi suuruse muutmiseks "
+"tuleb see esmalt värskendada.\n"
+"\n"
+"Kas värskendada analüüsi?"
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -1719,10 +1806,12 @@ msgid ""
 "Unable to open file because:\n"
 "%1"
 msgstr ""
+"Faili ei õnnestunud avada, sest:\n"
+"%1"
 
 msgctxt "MainWindow|"
 msgid "Save failed"
-msgstr ""
+msgstr "Salvestamine ebaõnnestus"
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -1731,20 +1820,23 @@ msgid ""
 "\n"
 "%1"
 msgstr ""
+"Faili ei õnnestunud salvestada.\n"
+"\n"
+"%1"
 
 msgctxt "MainWindow|"
 msgid "Do you have a GitHub account?"
-msgstr ""
+msgstr "Kas teil on GitHubi konto?"
 
 msgctxt "MainWindow|"
 msgid ""
 "To be able to report the bug you need to have a GitHub account, do you have "
 "such an account?"
-msgstr ""
+msgstr "Veast teatamiseks on vaja GitHubi kontot. Kas teil on selline konto?"
 
 msgctxt "MainWindow|"
 msgid "Join GitHub"
-msgstr ""
+msgstr "Liitu GitHubiga"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1756,10 +1848,17 @@ msgid ""
 "\n"
 "Please fill in all missing information there."
 msgstr ""
+"Avame teie veebibrauseris kaks lehte.\n"
+"Teine on GitHubi leht „Join GitHub“, kus saate GitHubis konto "
+"registreerida.\n"
+"Esimene on sisselogimisleht, mis viib pärast uue GitHubi kontoga "
+"sisselogimist osaliselt täidetud veateateni.\n"
+"\n"
+"Palun täitke seal kogu puuduv teave."
 
 msgctxt "MainWindow|"
 msgid "GitHub couldn't be openend for you"
-msgstr ""
+msgstr "GitHubi ei õnnestunud teie jaoks avada"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1767,10 +1866,13 @@ msgid ""
 "You can still report the bug by going to https://github.com/jasp-stats/jasp-"
 "issues/issues"
 msgstr ""
+"GitHubi suunamisel läks midagi valesti..\n"
+"Veast saab siiski teatada aadressil https://github.com/jasp-stats/jasp-"
+"issues/issues"
 
 msgctxt "MainWindow|"
 msgid "Error"
-msgstr ""
+msgstr "Viga"
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -1778,14 +1880,16 @@ msgid ""
 "JASP has experienced an unexpected internal error:\n"
 "%1"
 msgstr ""
+"JASP-is tekkis ootamatu sisemine viga:\n"
+"%1"
 
 msgctxt "MainWindow|"
 msgid "Report"
-msgstr ""
+msgstr "Aruanne"
 
 msgctxt "MainWindow|"
 msgid "Exit"
-msgstr ""
+msgstr "Välju"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1794,6 +1898,10 @@ msgid ""
 "synchronize the data when the file is saved. Does this data file exist "
 "already, or do you want to generate it?"
 msgstr ""
+"JASP käivitati ilma seotud andmefailita (csv-, sav- või ods-fail). Andmete "
+"muutmiseks käivitab JASP selle faili põhjal andmetabeli redaktori ja "
+"sünkroniseerib andmed faili salvestamisel. Kas see andmefail on juba olemas "
+"või soovite selle luua?"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1801,6 +1909,9 @@ msgid ""
 "edit the data, JASP needs this file on your computer. Does this data file "
 "also exist on your computer, or do you want to generate it?"
 msgstr ""
+"JASP käivitati võrgus asuva andmefailiga (csv-, sav- või ods-fail). Andmete "
+"muutmiseks vajab JASP seda faili teie arvutis. Kas see andmefail on ka teie "
+"arvutis olemas või soovite selle luua?"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -1808,22 +1919,25 @@ msgid ""
 "But to edit the data, JASP needs to write to the data file. Does the same "
 "file also exist on your computer, or do you want to generate it?"
 msgstr ""
+"JASP käivitati kirjutuskaitstud andmefailiga (tõenäoliselt näidete hulgast). "
+"Andmete muutmiseks peab JASP saama andmefaili kirjutada. Kas sama fail on ka "
+"teie arvutis olemas või soovite selle luua?"
 
 msgctxt "MainWindow|"
 msgid "Start Spreadsheet Editor"
-msgstr ""
+msgstr "Käivita andmetabeli redaktor"
 
 msgctxt "MainWindow|"
 msgid "Generate Data File"
-msgstr ""
+msgstr "Loo andmefail"
 
 msgctxt "MainWindow|"
 msgid "Find Data File"
-msgstr ""
+msgstr "Otsi andmefail"
 
 msgctxt "MainWindow|"
 msgid "Start Editor"
-msgstr ""
+msgstr "Käivita redaktor"
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -1831,6 +1945,8 @@ msgid ""
 "Unable to start the editor : %1. Please check your editor settings in the "
 "preference menu."
 msgstr ""
+"Redaktorit ei õnnestunud käivitada: %1. Palun kontrollige redaktori seadeid "
+"eelistuste menüüs."
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -1838,19 +1954,21 @@ msgid ""
 "No default spreadsheet editor for file %1. Use Preferences to set the right "
 "editor."
 msgstr ""
+"Failile %1 pole määratud vaikimisi andmetabeli redaktorit. Määrake sobiv "
+"redaktor eelistustes."
 
 msgctxt "MainWindow|"
 msgid "Remove All Analyses"
-msgstr ""
+msgstr "Eemalda kõik analüüsid"
 
 msgctxt "MainWindow|"
 msgid "Do you really want to remove all analyses?"
-msgstr ""
+msgstr "Kas soovite tõesti kõik analüüsid eemaldada?"
 
 #, qt-format
 msgctxt "RibbonModel|"
 msgid "Loading bundled module %1 failed"
-msgstr ""
+msgstr "Kaasasoleva mooduli %1 laadimine ebaõnnestus"
 
 #, qt-format
 msgctxt "RibbonModel|"
@@ -1859,19 +1977,22 @@ msgid ""
 "\n"
 "%2"
 msgstr ""
+"Kaasasoleva mooduli %1 laadimine ebaõnnestus järgmise veaga:\n"
+"\n"
+"%2"
 
 msgctxt "Modules::Upgrader|"
 msgid "Error Loading Upgrades"
-msgstr ""
+msgstr "Viga uuenduste laadimisel"
 
 #, qt-format
 msgctxt "Modules::Upgrader|"
 msgid "While loading upgrades for %1 an error was encountered: %2"
-msgstr ""
+msgstr "Mooduli %1 uuenduste laadimisel ilmnes viga: %2"
 
 msgctxt "Modules::Upgrader|"
 msgid "Upgrades couldn't be read"
-msgstr ""
+msgstr "Uuendusi ei õnnestunud lugeda"
 
 msgctxt "Modules::Upgrader|"
 msgid ""
@@ -1880,10 +2001,14 @@ msgid ""
 "might not be understood properly and some analyses might fail to load "
 "entirely."
 msgstr ""
+"Vanemate JASP-failide lugemiseks vajalikke uuendusi ei õnnestunud lugeda...\n"
+"JASP-i saab endiselt kasutada ja isegi (mõningaid) vanemaid faile avada, "
+"kuid osa valikuid ei pruugita õigesti mõista ja mõne analüüsi laadimine võib "
+"täielikult ebaõnnestuda."
 
 msgctxt "OnlineDataManager|"
 msgid "File Changed"
-msgstr ""
+msgstr "Fail muutus"
 
 msgctxt "OnlineDataManager|"
 msgid ""
@@ -1891,115 +2016,118 @@ msgid ""
 "\n"
 "Would you like to override the online file?"
 msgstr ""
+"Selle faili võrgukoopia on pärast avamist muutunud.\n"
+"\n"
+"Kas soovite võrgus oleva faili üle kirjutada?"
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Initiating upload of "
-msgstr ""
+msgstr "Alustatakse üleslaadimist: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Initiating download of "
-msgstr ""
+msgstr "Alustatakse allalaadimist: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Initiating making new file "
-msgstr ""
+msgstr "Alustatakse uue faili loomist: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Initiating making new folder "
-msgstr ""
+msgstr "Alustatakse uue kausta loomist: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Initiating osf action "
-msgstr ""
+msgstr "Alustatakse OSF-i toimingut: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Upload of "
-msgstr ""
+msgstr "Üleslaadimine: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Download of "
-msgstr ""
+msgstr "Allalaadimine: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Creating new file "
-msgstr ""
+msgstr "Uue faili loomine: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Creating new folder "
-msgstr ""
+msgstr "Uue kausta loomine: "
 
 msgctxt "OnlineDataNodeOSF|"
 msgid "Osf action "
-msgstr ""
+msgstr "OSF-i toiming: "
 
 #, qt-format
 msgctxt "OnlineDataNodeOSF|"
 msgid "%1 %2 failed because %3"
-msgstr ""
+msgstr "%1 %2 ebaõnnestus, sest %3"
 
 msgctxt "OnlineDataNodeOSF|"
 msgid " in progress"
-msgstr ""
+msgstr " on pooleli"
 
 msgctxt "ResultMenuModel|"
 msgid "Collapse"
-msgstr ""
+msgstr "Ahenda"
 
 msgctxt "ResultMenuModel|"
 msgid "Edit Title"
-msgstr ""
+msgstr "Muuda pealkirja"
 
 msgctxt "ResultMenuModel|"
 msgid "Copy"
-msgstr ""
+msgstr "Kopeeri"
 
 msgctxt "ResultMenuModel|"
 msgid "Copy LaTeX"
-msgstr ""
+msgstr "Kopeeri LaTeX"
 
 msgctxt "ResultMenuModel|"
 msgid "Copy Citations"
-msgstr ""
+msgstr "Kopeeri viited"
 
 msgctxt "ResultMenuModel|"
 msgid "Save Image As"
-msgstr ""
+msgstr "Salvesta pilt nimega"
 
 msgctxt "ResultMenuModel|"
 msgid "Edit Image"
-msgstr ""
+msgstr "Muuda pilti"
 
 msgctxt "ResultMenuModel|"
 msgid "Add Note"
-msgstr ""
+msgstr "Lisa märkus"
 
 msgctxt "ResultMenuModel|"
 msgid "Duplicate"
-msgstr ""
+msgstr "Tee koopia"
 
 msgctxt "ResultMenuModel|"
 msgid "Remove"
-msgstr ""
+msgstr "Eemalda"
 
 msgctxt "ResultMenuModel|"
 msgid "Remove All"
-msgstr ""
+msgstr "Eemalda kõik"
 
 msgctxt "ResultMenuModel|"
 msgid "Refresh All"
-msgstr ""
+msgstr "Värskenda kõiki"
 
 msgctxt "ResultMenuModel|"
 msgid "Show Dependencies"
-msgstr ""
+msgstr "Näita sõltuvusi"
 
 msgctxt "ResultMenuModel|"
 msgid "Export Results"
-msgstr ""
+msgstr "Ekspordi tulemused"
 
 msgctxt "ResultsJsInterface|"
 msgid "Results Warning"
-msgstr ""
+msgstr "Tulemuste hoiatus"
 
 msgctxt "HelpModel|"
 msgid ""
@@ -2010,67 +2138,73 @@ msgid ""
 "\n"
 "Additional documentation will be available in future releases of JASP."
 msgstr ""
+"Varsti tulekul!\n"
+"========\n"
+"\n"
+"Selle analüüsi kohta praegu abiteavet pole.\n"
+"\n"
+"Täiendav dokumentatsioon lisandub JASP-i tulevastes versioonides."
 
 msgctxt "QObject|"
 msgid "valid R code"
-msgstr ""
+msgstr "kehtiv R-kood"
 
 #, qt-format
 msgctxt "ComboBoxBase|"
 msgid "Unknown option %1 in DropDown %2"
-msgstr ""
+msgstr "Tundmatu valik %1 rippmenüüs %2"
 
 msgctxt "ActionButtons|"
 msgid "Open"
-msgstr ""
+msgstr "Ava"
 
 msgctxt "ActionButtons|"
 msgid "Save"
-msgstr ""
+msgstr "Salvesta"
 
 msgctxt "ActionButtons|"
 msgid "Save As"
-msgstr ""
+msgstr "Salvesta nimega"
 
 msgctxt "ActionButtons|"
 msgid "Export Results"
-msgstr ""
+msgstr "Ekspordi tulemused"
 
 msgctxt "ActionButtons|"
 msgid "Export Data"
-msgstr ""
+msgstr "Ekspordi andmed"
 
 msgctxt "ActionButtons|"
 msgid "Sync Data"
-msgstr ""
+msgstr "Sünkroniseeri andmed"
 
 msgctxt "ActionButtons|"
 msgid "Close"
-msgstr ""
+msgstr "Sulge"
 
 msgctxt "ActionButtons|"
 msgid "Preferences"
-msgstr ""
+msgstr "Eelistused"
 
 msgctxt "ActionButtons|"
 msgid "About"
-msgstr ""
+msgstr "Teave"
 
 msgctxt "DataLibraryBreadCrumbsListModel|"
 msgid "Categories"
-msgstr ""
+msgstr "Kategooriad"
 
 msgctxt "FileMenu|"
 msgid "File Types"
-msgstr ""
+msgstr "Failitüübid"
 
 msgctxt "FileMenu|"
 msgid "Failed to open file from OSF"
-msgstr ""
+msgstr "Faili avamine OSF-ist ebaõnnestus"
 
 msgctxt "FileMenu|"
 msgid "No associated data file"
-msgstr ""
+msgstr "Seotud andmefail puudub"
 
 msgctxt "FileMenu|"
 msgid ""
@@ -2078,34 +2212,37 @@ msgid ""
 "Do you want to search for such a data file on your computer?\n"
 "NB: You can also set this data file via menu File/Sync Data."
 msgstr ""
+"JASP-il pole seotud andmefaili, millega sünkroniseerida.\n"
+"Kas soovite sellist andmefaili oma arvutist otsida?\n"
+"NB! Andmefaili saab määrata ka menüüs Fail/Sünkroniseeri andmed."
 
 msgctxt "FileMenu|"
 msgid "Find Data File"
-msgstr ""
+msgstr "Otsi andmefail"
 
 msgctxt "FileMenu|"
 msgid "Data File"
-msgstr ""
+msgstr "Andmefail"
 
 msgctxt "OSF|"
 msgid "Username and/or password are not correct. Please try again."
-msgstr ""
+msgstr "Kasutajanimi ja/või parool on vale. Palun proovige uuesti."
 
 msgctxt "OSF|"
 msgid "OSF service not available. Please check your internet connection."
-msgstr ""
+msgstr "OSF-i teenus pole saadaval. Palun kontrollige internetiühendust."
 
 msgctxt "OSF|"
 msgid "Connection Timeout error. Please check your internet connection."
-msgstr ""
+msgstr "Ühenduse ajalõpu viga. Palun kontrollige internetiühendust."
 
 msgctxt "OSF|"
 msgid "OSF Error"
-msgstr ""
+msgstr "OSF-i viga"
 
 msgctxt "OSF|"
 msgid "Projects"
-msgstr ""
+msgstr "Projektid"
 
 msgctxt "OSF|"
 msgid ""
@@ -2113,10 +2250,13 @@ msgid ""
 "\n"
 "To add a new project please use the online OSF services."
 msgstr ""
+"Projektide loendisse ei saa faile lisada.\n"
+"\n"
+"Uue projekti lisamiseks kasutage palun OSF-i veebiteenust."
 
 msgctxt "OSF|"
 msgid "Data Providers"
-msgstr ""
+msgstr "Andmeallikad"
 
 msgctxt "OSF|"
 msgid ""
@@ -2125,107 +2265,115 @@ msgid ""
 "To add a new data provider (eg. google drive) please use the online OSF "
 "services."
 msgstr ""
+"Projekti andmeallikate loendisse ei saa faile lisada.\n"
+"\n"
+"Uue andmeallika (nt Google Drive) lisamiseks kasutage palun OSF-i "
+"veebiteenust."
 
 #, qt-format
 msgctxt "OSF|"
 msgid "Files cannot be added to '%1' for an unknown reason."
-msgstr ""
+msgstr "Asukohta '%1' ei saa tundmatul põhjusel faile lisada."
 
 msgctxt "OSF|"
 msgid "File Types"
-msgstr ""
+msgstr "Failitüübid"
 
 msgctxt "OSF|"
 msgid "Failed to open file from OSF"
-msgstr ""
+msgstr "Faili avamine OSF-ist ebaõnnestus"
 
 msgctxt "OSF|"
 msgid "An error occured and the folder could not be created."
-msgstr ""
+msgstr "Tekkis viga ja kausta ei õnnestunud luua."
 
 msgctxt "OSF|"
 msgid ""
 "A new folder cannot be added to the projects list.<br>To add a new project "
 "please use the online OSF services."
 msgstr ""
+"Projektide loendisse ei saa uut kausta lisada.<br>Uue projekti lisamiseks "
+"kasutage palun OSF-i veebiteenust."
 
 msgctxt "OSF|"
 msgid ""
 "A new folder cannot be added to a projects data providers list.<br>To add a "
 "new data provider (eg. google drive) please use the online OSF services."
 msgstr ""
+"Projekti andmeallikate loendisse ei saa uut kausta lisada.<br>Uue "
+"andmeallika (nt Google Drive) lisamiseks kasutage palun OSF-i veebiteenust."
 
 #, qt-format
 msgctxt "OSF|"
 msgid "A new folder cannot be added to '%1' for an unknown reason."
-msgstr ""
+msgstr "Asukohta '%1' ei saa tundmatul põhjusel uut kausta lisada."
 
 msgctxt "OSF|"
 msgid "Folder"
-msgstr ""
+msgstr "Kaust"
 
 msgctxt "OSF|"
 msgid "Login"
-msgstr ""
+msgstr "Sisselogimine"
 
 msgctxt "OSF|"
 msgid "User or password cannot be empty."
-msgstr ""
+msgstr "Kasutajanimi ega parool ei tohi olla tühi."
 
 msgctxt "OSF|"
 msgid "Entry name cannot be empty."
-msgstr ""
+msgstr "Kirje nimi ei tohi olla tühi."
 
 #, qt-format
 msgctxt "OSF|"
 msgid "%1 name can only contain the following characters A-Z a-z 0-9 _ %2"
-msgstr ""
+msgstr "%1 nimi võib sisaldada ainult järgmisi märke: A-Z a-z 0-9 _ %2"
 
 msgctxt "ResourceButtons|"
 msgid "Recent Files"
-msgstr ""
+msgstr "Hiljutised failid"
 
 msgctxt "ResourceButtons|"
 msgid "Current File"
-msgstr ""
+msgstr "Praegune fail"
 
 msgctxt "ResourceButtons|"
 msgid "Computer"
-msgstr ""
+msgstr "Arvuti"
 
 msgctxt "ResourceButtons|"
 msgid "OSF"
-msgstr ""
+msgstr "OSF"
 
 msgctxt "ResourceButtons|"
 msgid "Data Library"
-msgstr ""
+msgstr "Andmeteek"
 
 msgctxt "ResourceButtons|"
 msgid "Data"
-msgstr ""
+msgstr "Andmed"
 
 msgctxt "ResourceButtons|"
 msgid "Results"
-msgstr ""
+msgstr "Tulemused"
 
 msgctxt "ResourceButtons|"
 msgid "Interface"
-msgstr ""
+msgstr "Liides"
 
 msgctxt "ResourceButtons|"
 msgid "Advanced"
-msgstr ""
+msgstr "Täpsemalt"
 
 #, qt-format
 msgctxt "ListModelCustomContrasts|"
 msgid "Contrast %1"
-msgstr ""
+msgstr "Kontrast %1"
 
 #, qt-format
 msgctxt "ListModelLayersAssigned|"
 msgid "Layer %1"
-msgstr ""
+msgstr "Kiht %1"
 
 #, qt-format
 msgctxt "RadioButtonsGroupBase|"
@@ -2233,193 +2381,196 @@ msgid ""
 "A RadioButton inside RadioButtonGroup element (name: %1) does not have any "
 "name"
 msgstr ""
+"RadioButtonGroup-elemendi (nimi: %1) sees oleval RadioButtonil pole nime"
 
 #, qt-format
 msgctxt "RadioButtonsGroupBase|"
 msgid "No radio button corresponding to name %1"
-msgstr ""
+msgstr "Nimele %1 vastavat raadionuppu pole"
 
 #, qt-format
 msgctxt "RowControls|"
 msgid "A row component in %1 does not have a name"
-msgstr ""
+msgstr "Elemendi %1 rea komponendil pole nime"
 
 #, qt-format
 msgctxt "RowControls|"
 msgid "2 row components in %1 have the same name"
-msgstr ""
+msgstr "Elemendi %1 kahel rea komponendil on sama nimi"
 
 msgctxt "SortMenuModel|"
 msgid "None"
-msgstr ""
+msgstr "Puudub"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by name"
-msgstr ""
+msgstr "Sordi nime järgi"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by name A-Z"
-msgstr ""
+msgstr "Sordi nime järgi A-Z"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by name Z-A"
-msgstr ""
+msgstr "Sordi nime järgi Z-A"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by type"
-msgstr ""
+msgstr "Sordi tüübi järgi"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by date"
-msgstr ""
+msgstr "Sordi kuupäeva järgi"
 
 msgctxt "SortMenuModel|"
 msgid "Sort by size"
-msgstr ""
+msgstr "Sordi suuruse järgi"
 
 msgctxt "SortMenuModel|"
 msgid "SortMenuModel not called with a sortable parent"
-msgstr ""
+msgstr "SortMenuModel ei kutsutud välja sorditava vanemaga"
 
 msgctxt "TextAreaBase|"
 msgid "Model applied"
-msgstr ""
+msgstr "Mudel on rakendatud"
 
 msgctxt "TextInputBase|"
 msgid "The expression did not return a number."
-msgstr ""
+msgstr "Avaldis ei tagastanud arvu."
 
 msgctxt "TextInputBase|"
 msgid "Integer Field"
-msgstr ""
+msgstr "Täisarvuväli"
 
 msgctxt "TextInputBase|"
 msgid "Percentage Field"
-msgstr ""
+msgstr "Protsendiväli"
 
 msgctxt "TextInputBase|"
 msgid "Doubles Field"
-msgstr ""
+msgstr "Reaalarvuväli"
 
 msgctxt "TextInputBase|"
 msgid "Add Column Field"
-msgstr ""
+msgstr "Veeru lisamise väli"
 
 msgctxt "TextInputBase|"
 msgid "Add Computed Column Field"
-msgstr ""
+msgstr "Arvutatud veeru lisamise väli"
 
 msgctxt "TextInputBase|"
 msgid "Formula Field"
-msgstr ""
+msgstr "Valemiväli"
 
 msgctxt "TextInputBase|"
 msgid "Text Field"
-msgstr ""
+msgstr "Tekstiväli"
 
 #, qt-format
 msgctxt "TextInputBase|"
 msgid "The value (%1) must be %2"
-msgstr ""
+msgstr "Väärtus (%1) peab olema %2"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "Source model of %1 must be from a Factor List"
-msgstr ""
+msgstr "%1 lähtemudel peab pärinema faktorite loendist"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "Wrong kind of source for VariableList %1"
-msgstr ""
+msgstr "Tunnuste loendi %1 allikas on vale tüüpi"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "No related list found for VariablesList %1"
-msgstr ""
+msgstr "Tunnuste loendile %1 ei leitud seotud loendit"
 
 #, qt-format
 msgctxt "VariablesListBase|"
 msgid "Wrong kind of related list (%1) found for VariablesList %2"
-msgstr ""
+msgstr "Tunnuste loendile %2 leiti vale tüüpi seotud loend (%1)"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "No name given for the source of %1"
-msgstr ""
+msgstr "%1 allikale pole nime antud"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "No source given for %1"
-msgstr ""
+msgstr "%1 jaoks pole allikat antud"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Cannot find component %1 for the source of %2"
-msgstr ""
+msgstr "%2 allika jaoks ei leitud komponenti %1"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Standardizes the variable"
-msgstr ""
+msgstr "Standardib tunnuse"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns true if string contains substring at least once"
 msgstr ""
+"tagastab tõese väärtuse, kui string sisaldab alamstringi vähemalt üks kord"
 
 msgctxt "FilterWindow|"
 msgid "Standardizes the variable"
-msgstr ""
+msgstr "Standardib tunnuse"
 
 msgctxt "FilterWindow|"
 msgid "returns true if string contains substring at least once"
 msgstr ""
+"tagastab tõese väärtuse, kui string sisaldab alamstringi vähemalt üks kord"
 
 msgctxt "PlotEditingAxis|"
 msgid "Title"
-msgstr ""
+msgstr "Pealkiri"
 
 msgctxt "PlotEditingAxis|"
 msgid "Specify sequence"
-msgstr ""
+msgstr "Määra jada"
 
 msgctxt "PlotEditingAxis|"
 msgid "from"
-msgstr ""
+msgstr "alates"
 
 msgctxt "PlotEditingAxis|"
 msgid "to"
-msgstr ""
+msgstr "kuni"
 
 msgctxt "PlotEditingAxis|"
 msgid "steps"
-msgstr ""
+msgstr "sammud"
 
 msgctxt "PlotEditingAxis|"
 msgid "Based on data"
-msgstr ""
+msgstr "Andmete põhjal"
 
 msgctxt "PlotEditingAxis|"
 msgid "Based on ticks"
-msgstr ""
+msgstr "Jaotismärkide põhjal"
 
 msgctxt "PlotEditingAxis|"
 msgid "Set manually"
-msgstr ""
+msgstr "Määra käsitsi"
 
 msgctxt "PlotEditingAxis|"
 msgid "Lower limit"
-msgstr ""
+msgstr "Alampiir"
 
 msgctxt "PlotEditingAxis|"
 msgid "Upper limit"
-msgstr ""
+msgstr "Ülempiir"
 
 msgctxt "PlotEditor|"
 msgid "x-axis"
-msgstr ""
+msgstr "x-telg"
 
 msgctxt "PlotEditor|"
 msgid "y-axis"
-msgstr ""
+msgstr "y-telg"
 
 #, qt-format
 msgctxt "EngineRepresentation|"
@@ -2432,22 +2583,29 @@ msgid ""
 "If the problem persists, please report the message above at: https://jasp-"
 "stats.org/bug-reports"
 msgstr ""
+"Kahjuks ei õnnestunud graafikut muuta.\n"
+"\n"
+"Veateade:\n"
+"%1\n"
+"\n"
+"Kui probleem püsib, teatage palun ülaltoodud teatest aadressil: https://jasp-"
+"stats.org/bug-reports"
 
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "Loading upgrades for module %1 failed"
-msgstr ""
+msgstr "Mooduli %1 uuenduste laadimine ebaõnnestus"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "An error occured trying to initialize a module from dir %1, the error was: %2"
-msgstr ""
+msgstr "Mooduli lähtestamisel kaustast %1 tekkis viga: %2"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "An error occured trying to load module %1, the error was: '%2'"
-msgstr ""
+msgstr "Mooduli %1 laadimisel tekkis viga: '%2'"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2455,6 +2613,7 @@ msgid ""
 "Something went wrong removing files for module %1 at path '%2' and the error "
 "was: %3"
 msgstr ""
+"Mooduli %1 failide eemaldamisel asukohast '%2' läks midagi valesti, viga: %3"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2462,58 +2621,66 @@ msgid ""
 "The installation of Module %1 failed with the following errormessage:\n"
 "%2"
 msgstr ""
+"Mooduli %1 paigaldamine ebaõnnestus järgmise veateatega:\n"
+"%2"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Select a folder"
-msgstr ""
+msgstr "Vali kaust"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "To install a development module you need to select the folder you want to "
 "watch and load, you can do this under the filemenu, Preferences->Advanced."
 msgstr ""
+"Arendusmooduli paigaldamiseks tuleb valida kaust, mida jälgida ja laadida; "
+"seda saab teha failimenüüs: Eelistused->Täpsemalt."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Problem initializing module"
-msgstr ""
+msgstr "Viga mooduli lähtestamisel"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "There was a problem loading the developer module:\n"
 "\n"
 msgstr ""
+"Arendaja mooduli laadimisel tekkis probleem:\n"
+"\n"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Missing files or folders"
-msgstr ""
+msgstr "Puuduvad failid või kaustad"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "The selected folder cannot be installed as a developer module because it "
 "does not contain all the necessary files and folders."
 msgstr ""
+"Valitud kausta ei saa arendaja moodulina paigaldada, sest selles pole kõiki "
+"vajalikke faile ja kaustu."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Create a inst/Description.qml file."
-msgstr ""
+msgstr "Looge fail inst/Description.qml."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Create a R directory containing your analysis code."
-msgstr ""
+msgstr "Looge R-kaust, mis sisaldab teie analüüsikoodi."
 
 msgctxt "Modules::DynamicModules|"
 msgid "Create a inst/qml directory containing your optionsforms."
-msgstr ""
+msgstr "Looge kaust inst/qml, mis sisaldab teie valikuvorme."
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "Create a inst/icons directory containing the icons for your ribbonbuttons."
-msgstr ""
+msgstr "Looge kaust inst/icons, mis sisaldab teie lindinuppude ikoone."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "Missing %1"
-msgstr ""
+msgstr "Puudub: %1"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2522,6 +2689,9 @@ msgid ""
 "it your module cannot work, make sure to put it back. For now your old %2 "
 "file will be kept."
 msgstr ""
+"Näib, et olete arendusmooduli kaustast eemaldanud %1. Ilma selleta ei saa "
+"moodul töötada, pange see kindlasti tagasi. Seni säilitatakse teie vana fail "
+"%2."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2531,11 +2701,14 @@ msgid ""
 "installed is a bit of a mystery and thus the development module shall be "
 "uninstalled now"
 msgstr ""
+"Näib, et teie arendusmooduli kaustas pole kunagi olnud faili %1. Ilma "
+"selleta ei saa moodul töötada, looge see kindlasti. Kuidas te mooduli "
+"paigaldasite, on omajagu mõistatus, seega eemaldatakse arendusmoodul nüüd"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "%1 was removed!"
-msgstr ""
+msgstr "%1 eemaldati!"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2543,11 +2716,13 @@ msgid ""
 "You seem to have removed %1 but this file is required for your module to "
 "work. The development module is going to be uninstalled now."
 msgstr ""
+"Näib, et olete eemaldanud %1, kuid see fail on mooduli toimimiseks vajalik. "
+"Arendusmoodul eemaldatakse nüüd."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "Missing folder %1"
-msgstr ""
+msgstr "Puudub kaust %1"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2556,6 +2731,9 @@ msgid ""
 "directory. Without it your module cannot work, make sure to put it back. For "
 "now your old folder will be kept."
 msgstr ""
+"Näib, et olete arendusmooduli kaustast eemaldanud kausta %1. Ilma selleta ei "
+"saa moodul töötada, pange see kindlasti tagasi. Seni säilitatakse teie vana "
+"kaust."
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2565,15 +2743,18 @@ msgid ""
 "you installed is a bit of a mystery and thus the development module shall be "
 "uninstalled now"
 msgstr ""
+"Näib, et teie arendusmooduli kaustas pole kunagi olnud kausta %1. Ilma "
+"selleta ei saa moodul töötada, looge see kindlasti. Kuidas te mooduli "
+"paigaldasite, on omajagu mõistatus, seega eemaldatakse arendusmoodul nüüd"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Loading module description encountered a problem"
-msgstr ""
+msgstr "Mooduli kirjelduse laadimisel tekkis probleem"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "<i>Could not load the description of the module in archive: '%1'</i>"
-msgstr ""
+msgstr "<i>Arhiivis '%1' oleva mooduli kirjeldust ei õnnestunud laadida</i>"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2582,11 +2763,13 @@ msgid ""
 "maintained by %5.</i><br><i>See website for further details: <a "
 "href=\"http://%6\">%6</a></i><br>"
 msgstr ""
+"<h3>%1</h3><i>Versioon %2</i><br><p>%3</p><br><br><i>Loonud %4, haldab %5.</"
+"i><br><i>Lisateave veebisaidil: <a href=\"http://%6\">%6</a></i><br>"
 
 #, qt-format
 msgctxt "ListModelTableViewBase|"
 msgid "Column number in source is bigger than the number of columns of %1"
-msgstr ""
+msgstr "Allika veeru number on suurem kui %1 veergude arv"
 
 #, qt-format
 msgctxt "Modules::Upgrade|"
@@ -2594,6 +2777,8 @@ msgid ""
 "Wrong Upgrade being applied, was looking for function '%1' but this upgrade "
 "is for: '%2'"
 msgstr ""
+"Rakendatakse vale uuendust: otsiti funktsiooni '%1', kuid see uuendus on "
+"mõeldud: '%2'"
 
 #, qt-format
 msgctxt "Modules::Upgrade|"
@@ -2601,6 +2786,8 @@ msgid ""
 "Wrong Upgrade being applied, was looking for version '%1' but this upgrade "
 "is for: '%2' or lower"
 msgstr ""
+"Rakendatakse vale uuendust: otsiti versiooni '%1', kuid see uuendus on "
+"mõeldud: '%2' või vanemale"
 
 #, qt-format
 msgctxt "Modules::Upgrade|"
@@ -2612,128 +2799,135 @@ msgid ""
 "This should definitely not happen, perhaps the module author of '%2' can be "
 "of assistance"
 msgstr ""
+"Uuendamine katkestati, sest tuvastati tsükkel!\n"
+"\n"
+"Kui valitakse %1, jõutakse lõpuks sinna uuesti.\n"
+"\n"
+"Seda ei tohiks kindlasti juhtuda; võib-olla saab aidata mooduli '%2' autor"
 
 msgctxt "JASPControl|"
 msgid "Factor Level List"
-msgstr ""
+msgstr "Faktori tasemete loend"
 
 msgctxt "VariablesFormBase|"
 msgid "Only 1 Available Variables list can be set in a VariablesForm"
-msgstr ""
+msgstr "Tunnuste vormis saab määrata ainult ühe saadaolevate tunnuste loendi"
 
 msgctxt "VariablesFormBase|"
 msgid "There is no Available List in the Variables Form"
-msgstr ""
+msgstr "Tunnuste vormis puudub saadaolevate tunnuste loend"
 
 msgctxt "FactorLevelList|"
 msgid "Factor"
-msgstr ""
+msgstr "Faktor"
 
 msgctxt "FactorLevelList|"
 msgid "Level"
-msgstr ""
+msgstr "Tase"
 
 msgctxt "FactorLevelList|"
 msgid "New Factor"
-msgstr ""
+msgstr "Uus faktor"
 
 msgctxt "FactorLevelList|"
 msgid "New Level"
-msgstr ""
+msgstr "Uus tase"
 
 msgctxt "PrefsAdvanced|"
 msgid "Remember enabled modules"
-msgstr ""
+msgstr "Jäta lubatud moodulid meelde"
 
 msgctxt "PrefsAdvanced|"
 msgid "Use default PAT for Github"
-msgstr ""
+msgstr "Kasuta GitHubi jaoks vaikimisi PAT-i"
 
 msgctxt "PrefsAdvanced|"
 msgid ""
 "Either use the bundled GITHUB_PAT or, if available, use the one set in "
 "environment variables."
 msgstr ""
+"Kasutab kaasasolevat GITHUB_PAT-i või, kui see on saadaval, "
+"keskkonnamuutujates määratud väärtust."
 
 msgctxt "PrefsAdvanced|"
 msgid "Private GITHUB_PAT:"
-msgstr ""
+msgstr "Privaatne GITHUB_PAT:"
 
 msgctxt "PrefsUI|"
 msgid "R, JAGS, or lavaan code:"
-msgstr ""
+msgstr "R-, JAGS- või lavaan-kood:"
 
 msgctxt "PrefsUI|"
 msgid "Result & help:"
-msgstr ""
+msgstr "Tulemused ja abi:"
 
 msgctxt "PrefsUI|"
 msgid "Light theme"
-msgstr ""
+msgstr "Hele teema"
 
 msgctxt "PrefsUI|"
 msgid "Dark theme"
-msgstr ""
+msgstr "Tume teema"
 
 msgctxt "PrefsUI|"
 msgid "Preferred language"
-msgstr ""
+msgstr "Eelistatud keel"
 
 msgctxt "PrefsUI|"
 msgid "Safe graphics mode"
-msgstr ""
+msgstr "Turvaline graafikarežiim"
 
 msgctxt "PrefsUI|"
 msgid "Disable animations"
-msgstr ""
+msgstr "Lülita animatsioonid välja"
 
 msgctxt "PrefsUI|"
 msgid "Use native file dialogs"
-msgstr ""
+msgstr "Kasuta süsteemi failidialooge"
 
 msgctxt "ModulesMenu|"
 msgid "Select a developer module by clicking here"
-msgstr ""
+msgstr "Klõpsake siin arendaja mooduli valimiseks"
 
 msgctxt "RibbonBar|"
 msgid "Show main menu"
-msgstr ""
+msgstr "Näita peamenüüd"
 
 msgctxt "RibbonBar|"
 msgid "Show modules menu"
-msgstr ""
+msgstr "Näita moodulite menüüd"
 
 msgctxt "jasp-qml-style-example|"
 msgid "A nice grouping of elements"
-msgstr ""
+msgstr "Kena elementide rühmitus"
 
 msgctxt "jasp-qml-style-example|"
 msgid "You can enter an integer here: "
-msgstr ""
+msgstr "Siia saab sisestada täisarvu: "
 
 msgctxt "jasp-qml-style-example|"
 msgid "This is an incredibly useful tooltip right?"
-msgstr ""
+msgstr "See on uskumatult kasulik kohtspikker, eks?"
 
 msgctxt "jasp-qml-style-example|"
 msgid "The first checkbox"
-msgstr ""
+msgstr "Esimene märkeruut"
 
 msgctxt "jasp-qml-style-example|"
 msgid "The second checkbox"
-msgstr ""
+msgstr "Teine märkeruut"
 
 msgctxt "jasp-qml-style-example|"
 msgid "The last checkbox"
-msgstr ""
+msgstr "Viimane märkeruut"
 
 msgctxt "jasp-qml-style-example|"
 msgid "Variables"
-msgstr ""
+msgstr "Tunnused"
 
 msgctxt "jasp-qml-style-example|"
 msgid "Split"
-msgstr ""
+msgstr "Jaota"
 
 msgctxt "KnownIssues|"
 msgid ""
@@ -2741,6 +2935,10 @@ msgid ""
 "probably could not connect to the server. Don't worry, JASP will work fine "
 "it just might not tell you about a few small known issues."
 msgstr ""
+"JASP-il tekkis selle versiooni teadaolevate probleemide allalaadimisel "
+"tõrge; tõenäoliselt ei saanud see serveriga ühendust. Ärge muretsege: JASP "
+"töötab korralikult, see lihtsalt ei pruugi teile mõnest väikesest "
+"teadaolevast probleemist teada anda."
 
 msgctxt "KnownIssues|"
 msgid ""
@@ -2748,6 +2946,9 @@ msgid ""
 "isn't necessarily a problem but if it keeps occuring you could contact the "
 "JASP team for assistance."
 msgstr ""
+"JASP-il tekkis selle versiooni teadaolevate probleemide laadimisel tõrge. "
+"See pole tingimata probleem, kuid kui see kordub, võite abi saamiseks "
+"pöörduda JASP-i meeskonna poole."
 
 #, qt-format
 msgctxt "KnownIssues|"
@@ -2756,6 +2957,9 @@ msgid ""
 "this isn't necessarily a problem but if it keeps occuring you could contact "
 "the JASP team for assistance."
 msgstr ""
+"JASP-il tekkis selle versiooni teadaolevate probleemide laadimisel tõrge "
+"('%1'). See pole tingimata probleem, kuid kui see kordub, võite abi "
+"saamiseks pöörduda JASP-i meeskonna poole."
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -2763,19 +2967,24 @@ msgid ""
 "No default spreadsheet editor for file %1. Do you want to export the data "
 "into a CSV file and start the default spreadsheet editor for this CSV file?"
 msgstr ""
+"Failile %1 pole vaikimisi andmetabeli redaktorit. Kas soovite andmed CSV-"
+"faili eksportida ja käivitada selle CSV-faili jaoks vaikimisi andmetabeli "
+"redaktori?"
 
 msgctxt "MainWindow|"
 msgid "Generate Data File as CSV"
-msgstr ""
+msgstr "Loo andmefail CSV-vormingus"
 
 msgctxt "MainWindow|"
 msgid "Cancel"
-msgstr ""
+msgstr "Tühista"
 
 msgctxt "Modules::DynamicModules|"
 msgid ""
 "Initializing module during JASP startup failed, should the module be removed?"
 msgstr ""
+"Mooduli lähtestamine JASP-i käivitamisel ebaõnnestus. Kas moodul tuleks "
+"eemaldada?"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -2785,81 +2994,87 @@ msgid ""
 "\n"
 "Should the module be removed?"
 msgstr ""
+"Mooduli lähtestamine JASP-i käivitamisel ebaõnnestus järgmise teatega:\n"
+"%1\n"
+"\n"
+"Kas moodul tuleks eemaldada?"
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
 msgid "Initializing module %1 failed"
-msgstr ""
+msgstr "Mooduli %1 lähtestamine ebaõnnestus"
 
 msgctxt "RibbonModel|"
 msgid "Execute R code in a console"
-msgstr ""
+msgstr "Käivitab R-koodi konsoolis"
 
 msgctxt "TableView|"
 msgid "Add to the left"
-msgstr ""
+msgstr "Lisa vasakule"
 
 msgctxt "TableView|"
 msgid "Add to the right"
-msgstr ""
+msgstr "Lisa paremale"
 
 msgctxt "TableView|"
 msgid "Delete"
-msgstr ""
+msgstr "Kustuta"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns the sign of values"
-msgstr ""
+msgstr "tagastab väärtuste märgi"
 
 msgctxt "OSFLogin|"
 msgid ""
 "<sup>*</sup>OSF account login only, ORCID or institutional login are not "
 "supported."
 msgstr ""
+"<sup>*</sup>Ainult OSF-i kontoga sisselogimine; ORCID-i või asutuse kaudu "
+"sisselogimist ei toetata."
 
 msgctxt "PrefsAdvanced|"
 msgid "Clear installed modules and packages"
-msgstr ""
+msgstr "Eemalda paigaldatud moodulid ja paketid"
 
 msgctxt "PrefsData|"
 msgid "Windows workaround"
-msgstr ""
+msgstr "Windowsi lahendus"
 
 msgctxt "PrefsData|"
 msgid "See documentation for more information "
-msgstr ""
+msgstr "Lisateavet vt dokumentatsioonist "
 
 msgctxt "PrefsUI|"
 msgid "User Interface Options"
-msgstr ""
+msgstr "Kasutajaliidese valikud"
 
 msgctxt "FilterWindow|"
 msgid "returns the sign of values"
-msgstr ""
+msgstr "tagastab väärtuste märgi"
 
 msgctxt "PlotEditingAxis|"
 msgid "Label"
-msgstr ""
+msgstr "Silt"
 
 msgctxt "PlotEditingAxis|"
 msgid "Tick #"
-msgstr ""
+msgstr "Jaotismärk nr"
 
 msgctxt "PlotEditingAxis|"
 msgid "Insert tick left"
-msgstr ""
+msgstr "Lisa jaotismärk vasakule"
 
 msgctxt "PlotEditingAxis|"
 msgid "Insert tick right"
-msgstr ""
+msgstr "Lisa jaotismärk paremale"
 
 msgctxt "PlotEditingAxis|"
 msgid "Delete tick"
-msgstr ""
+msgstr "Kustuta jaotismärk"
 
 msgctxt "MainWindow|"
 msgid "Clean user installed modules and pkgs"
-msgstr ""
+msgstr "Eemaldab kasutaja paigaldatud moodulid ja paketid"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -2868,58 +3083,62 @@ msgid ""
 "\n"
 "Make sure to restart JASP afterwards!"
 msgstr ""
+"Moodulite ja pakettide eemaldamisel kasutatakse ainult JASP-iga kaasas "
+"olevaid mooduleid ja pakette. \n"
+"\n"
+"Taaskäivitage seejärel kindlasti JASP!"
 
 msgctxt "MainWindow|"
 msgid "Clean"
-msgstr ""
+msgstr "Puhasta"
 
 msgctxt "PrefsData|"
 msgid "<i>On Linux the default spreadsheet editor is always used.</i>"
-msgstr ""
+msgstr "<i>Linuxis kasutatakse alati vaikimisi andmetabeli redaktorit.</i>"
 
 msgctxt "PlotEditor|"
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
 msgctxt "PlotEditor|"
 msgid "Cancel"
-msgstr ""
+msgstr "Tühista"
 
 msgctxt "PlotEditor|"
 msgid "Reset defaults"
-msgstr ""
+msgstr "Lähtesta vaikeväärtused"
 
 msgctxt "PlotEditingAxis|"
 msgid "Show title"
-msgstr ""
+msgstr "Näita pealkirja"
 
 msgctxt "PlotEditingAxis|"
 msgid "Show axis"
-msgstr ""
+msgstr "Näita telge"
 
 msgctxt "PlotEditingAxis|"
 msgid "Ticks:"
-msgstr ""
+msgstr "Jaotismärgid:"
 
 msgctxt "PlotEditingAxis|"
 msgid "Position"
-msgstr ""
+msgstr "Asukoht"
 
 msgctxt "PlotEditingAxis|"
 msgid "Advanced"
-msgstr ""
+msgstr "Täpsemalt"
 
 msgctxt "PlotEditingAxis|"
 msgid "Parse title as R expression"
-msgstr ""
+msgstr "Tõlgenda pealkirja R-avaldisena"
 
 msgctxt "PlotEditingAxis|"
 msgid "Limits:"
-msgstr ""
+msgstr "Piirid:"
 
 msgctxt "PlotEditor|"
 msgid "Save image as"
-msgstr ""
+msgstr "Salvesta pilt nimega"
 
 #, qt-format
 msgctxt "EngineRepresentation|"
@@ -2932,30 +3151,37 @@ msgid ""
 "If the problem persists, please report the message above at: https://jasp-"
 "stats.org/bug-reports"
 msgstr ""
+"Kahjuks ei õnnestunud graafiku suurust muuta.\n"
+"\n"
+"Veateade:\n"
+"%1\n"
+"\n"
+"Kui probleem püsib, teatage palun ülaltoodud teatest aadressil: https://jasp-"
+"stats.org/bug-reports"
 
 msgctxt "EngineRepresentation|"
 msgid "Error editing plot"
-msgstr ""
+msgstr "Viga graafiku muutmisel"
 
 msgctxt "PlotEditor|"
 msgid "Open Documentation"
-msgstr ""
+msgstr "Ava dokumentatsioon"
 
 msgctxt "AboutWindow|"
 msgid "Open Source Components"
-msgstr ""
+msgstr "Avatud lähtekoodiga komponendid"
 
 msgctxt "PrefsUI|"
 msgid "Help us translate or improve JASP in your language"
-msgstr ""
+msgstr "Aidake JASP-i teie keelde tõlkida või tõlget parandada"
 
 msgctxt "ErrorMessage|"
 msgid "Don't show again"
-msgstr ""
+msgstr "Ära enam näita"
 
 msgctxt "Database|"
 msgid "Database"
-msgstr ""
+msgstr "Andmebaas"
 
 msgctxt "Database|"
 msgid ""
@@ -2975,100 +3201,118 @@ msgid ""
 "For a local or toy database this is probably overkill, but use your own "
 "judgement."
 msgstr ""
+"<i>Hoiatus!</i>\n"
+"<br><br>\n"
+"JASP salvestab teie andmebaasi parooli JASP-failidesse; kuigi see pole otse "
+"loetav, on seda lihtne välja võtta.\n"
+"Kui te <b>jagate seda faili</b>, võivad saajad ja kõik, kellega nemad faili "
+"jagavad, mõningase vaevaga parooli kätte saada.\n"
+"<br><br>\n"
+"Kui proovite ühenduda tootmisandmebaasi või isegi lihtsalt võrgu kaudu "
+"ligipääsetava andmebaasiga:\n"
+"<br>\n"
+"<b>Soovitame tungivalt</b> luua andmebaasis JASP-i jaoks eraldi kasutaja, "
+"millel on nii <i>vähe õigusi</i> kui võimalik.\n"
+"<br><br>\n"
+"Kohaliku või katsetamiseks mõeldud andmebaasi puhul on see ilmselt liialdus, "
+"kuid otsustage ise."
 
 msgctxt "Database|"
 msgid "Hostname"
-msgstr ""
+msgstr "Hostinimi"
 
 msgctxt "Database|"
 msgid "Port"
-msgstr ""
+msgstr "Port"
 
 msgctxt "Database|"
 msgid "Name"
-msgstr ""
+msgstr "Nimi"
 
 msgctxt "Database|"
 msgid "Browse"
-msgstr ""
+msgstr "Sirvi"
 
 msgctxt "Database|"
 msgid "Username"
-msgstr ""
+msgstr "Kasutajanimi"
 
 msgctxt "Database|"
 msgid "Password"
-msgstr ""
+msgstr "Parool"
 
 msgctxt "Database|"
 msgid "Remember me"
-msgstr ""
+msgstr "Jäta mind meelde"
 
 msgctxt "Database|"
 msgid "Connect to database"
-msgstr ""
+msgstr "Ühenda andmebaasiga"
 
 msgctxt "Database|"
 msgid "Query"
-msgstr ""
+msgstr "Päring"
 
 msgctxt "Database|"
 msgid "Execute"
-msgstr ""
+msgstr "Käivita"
 
 msgctxt "Database|"
 msgid "Preview data"
-msgstr ""
+msgstr "Andmete eelvaade"
 
 msgctxt "Database|"
 msgid "Load into JASP"
-msgstr ""
+msgstr "Laadi JASP-i"
 
 msgctxt "Database|"
 msgid "Synching interval in minutes: "
-msgstr ""
+msgstr "Sünkroniseerimise ajavahemik minutites: "
 
 msgctxt "Database|"
 msgid ""
 "0 means no automatic synching, but you can still synch manually by pressing "
 "Ctrl/Cmd+Y"
 msgstr ""
+"0 tähendab, et automaatset sünkroniseerimist ei toimu, kuid käsitsi saab "
+"sünkroniseerida klahvidega Ctrl/Cmd+Y"
 
 msgctxt "QObject|"
 msgid ""
 "JASP thinks it's connected to the database but the QSqlDatabase isn't "
 "opened..."
 msgstr ""
+"JASP arvab, et on andmebaasiga ühendatud, kuid QSqlDatabase pole avatud..."
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Query failed with: '%1'"
-msgstr ""
+msgstr "Päring ebaõnnestus: '%1'"
 
 msgctxt "QObject|"
 msgid "Query wasn't a SELECT-like statement and returned nothing."
-msgstr ""
+msgstr "Päring polnud SELECT-tüüpi lause ega tagastanud midagi."
 
 msgctxt "QObject|"
 msgid "No active result found, maybe there is something wrong with your query?"
-msgstr ""
+msgstr "Aktiivset tulemust ei leitud; võib-olla on päringus viga?"
 
 msgctxt "DataSetPackage|"
 msgid "Database Password"
-msgstr ""
+msgstr "Andmebaasi parool"
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "The databaseconnection needs a password for user '%1'"
-msgstr ""
+msgstr "Andmebaasiühendus vajab kasutaja '%1' parooli"
 
 msgctxt "DataSetPackage|"
 msgid "The databaseconnection needs a password"
-msgstr ""
+msgstr "Andmebaasiühendus vajab parooli"
 
 msgctxt "DataSetPackage|"
 msgid "Connection failed"
-msgstr ""
+msgstr "Ühendus ebaõnnestus"
 
 #, qt-format
 msgctxt "DataSetPackage|"
@@ -3076,60 +3320,66 @@ msgid ""
 "Could not connect to database because of '%1', want to try a different "
 "password?"
 msgstr ""
+"Andmebaasiga ei õnnestunud ühendust luua (põhjus: '%1'). Kas soovite "
+"proovida teist parooli?"
 
 msgctxt "DataSetPackage|"
 msgid "Could not connect to the database so synchronizing will be disabled."
 msgstr ""
+"Andmebaasiga ei õnnestunud ühendust luua, seega sünkroniseerimine "
+"lülitatakse välja."
 
 #, qt-format
 msgctxt "DatabaseImporter|"
 msgid ""
 "Failed to connect to database %1 at %2 with user %3, last error was: '%4'"
 msgstr ""
+"Ühenduse loomine andmebaasiga %1 aadressil %2 kasutajana %3 ebaõnnestus, "
+"viimane viga: '%4'"
 
 msgctxt "DatabaseFileMenu|"
 msgid "Choose a database driver..."
-msgstr ""
+msgstr "Vali andmebaasi draiver..."
 
 msgctxt "DatabaseFileMenu|"
 msgid "IBM DB2"
-msgstr ""
+msgstr "IBM DB2"
 
 msgctxt "DatabaseFileMenu|"
 msgid "MySQL Driver"
-msgstr ""
+msgstr "MySQL-i draiver"
 
 msgctxt "DatabaseFileMenu|"
 msgid "Oracle Call Interface Driver"
-msgstr ""
+msgstr "Oracle Call Interface'i draiver"
 
 msgctxt "DatabaseFileMenu|"
 msgid "ODBC Driver (includes Microsoft SQL Server)"
-msgstr ""
+msgstr "ODBC-draiver (sh Microsoft SQL Server)"
 
 msgctxt "DatabaseFileMenu|"
 msgid "PostgreSQL Driver"
-msgstr ""
+msgstr "PostgreSQL-i draiver"
 
 msgctxt "DatabaseFileMenu|"
 msgid "SQLite version 3 or above"
-msgstr ""
+msgstr "SQLite versioon 3 või uuem"
 
 msgctxt "DatabaseFileMenu|"
 msgid "Not connected to database!"
-msgstr ""
+msgstr "Andmebaasiga pole ühendust!"
 
 msgctxt "ResourceButtons|"
 msgid "Database"
-msgstr ""
+msgstr "Andmebaas"
 
 msgctxt "PrefsResults|"
 msgid "Use exponent notation"
-msgstr ""
+msgstr "Kasuta eksponentkuju"
 
 msgctxt "ColumnsModel|"
 msgid "which can be used in numerical comparisons and mathematical operations."
-msgstr ""
+msgstr "mida saab kasutada arvulistes võrdlustes ja matemaatilistes tehetes."
 
 msgctxt "ColumnsModel|"
 msgid ""
@@ -3137,6 +3387,9 @@ msgid ""
 "comparisons. Not in mathematical operations as subtraction etc, to do so: "
 "try converting to scalar first."
 msgstr ""
+"mida saab kasutada ainult (mitte)võrdsuse ning suurem-kui ja väiksem-kui "
+"võrdlustes. Mitte matemaatilistes tehetes, nagu lahutamine jms; selleks "
+"proovige see esmalt teisendada arvuliseks."
 
 msgctxt "ColumnsModel|"
 msgid ""
@@ -3144,18 +3397,25 @@ msgid ""
 "than comparisons or mathematical operations, to do so: try converting to "
 "ordinal or scalar first."
 msgstr ""
+"mida saab kasutada ainult (mitte)võrdsuse võrdlustes. Mitte suurem/väiksem-"
+"kui võrdlustes ega matemaatilistes tehetes; selleks proovige see esmalt "
+"teisendada ordinaalseks või arvuliseks."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Logit transform (i.e., the inverse of the standard logit function, or log-"
 "odds transform) converts numbers between 0 and 1 to the real line."
 msgstr ""
+"Logit-teisendus (st standardse logit-funktsiooni pöördfunktsioon ehk log-"
+"šansside teisendus) teisendab arvud vahemikust 0 kuni 1 reaalarvudeks."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Inverse logit transform (i.e., the standard logit function) converts numbers "
 "on the real line to numbers between 0 and 1."
 msgstr ""
+"Logit-pöördteisendus (st standardne logit-funktsioon) teisendab reaalarvud "
+"arvudeks vahemikus 0 kuni 1."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
@@ -3163,10 +3423,13 @@ msgid ""
 "stabilize variance and attempt to make the data more normal distribution-"
 "like."
 msgstr ""
+"Kaheparameetriline Box-Coxi teisendus (teisendab väärtusi, mis on suuremad "
+"kui -shift) dispersiooni stabiliseerimiseks ja andmete normaaljaotusele "
+"lähendamiseks."
 
 msgctxt "ComputeColumnWindow|"
 msgid "Inverse two-parameter Box-Cox transform."
-msgstr ""
+msgstr "Kaheparameetrilise Box-Coxi teisenduse pöördteisendus."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
@@ -3174,60 +3437,65 @@ msgid ""
 "stabilize variance and attempt to make the data more normal distribution-"
 "like."
 msgstr ""
+"Kaheparameetriline astmeteisendus (teisendab väärtusi, mis on suuremad kui -"
+"shift) dispersiooni stabiliseerimiseks ja andmete normaaljaotusele "
+"lähendamiseks."
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
 "Yeo-Johnson transform (transforms any real values) to stabilize variance and "
 "attempt to make the data more normal distribution-like."
 msgstr ""
+"Yeo-Johnsoni teisendus (teisendab mis tahes reaalarvulisi väärtusi) "
+"dispersiooni stabiliseerimiseks ja andmete normaaljaotusele lähendamiseks."
 
 msgctxt "PrefsData|"
 msgid "Show missing values as: "
-msgstr ""
+msgstr "Näita puuduvaid väärtusi kujul: "
 
 msgctxt "PrefsUI|"
 msgid "If disabled will switch the textrendering to native."
-msgstr ""
+msgstr "Kui see on välja lülitatud, kasutatakse süsteemi tekstirenderdust."
 
 msgctxt "Database|"
 msgid "Select database"
-msgstr ""
+msgstr "Vali andmebaas"
 
 msgctxt "Database|"
 msgid "DB driver"
-msgstr ""
+msgstr "Andmebaasi draiver"
 
 msgctxt "EnginesWindow|"
 msgid "Engines Overview"
-msgstr ""
+msgstr "Mootorite ülevaade"
 
 msgctxt "EnginesWindow|"
 msgid "Right and middle mouse button to kill an engine."
-msgstr ""
+msgstr "Mootori sulgemiseks klõpsake hiire parema või keskmise nupuga."
 
 msgctxt "PrefsAdvanced|"
 msgid "Maximum number of engines: "
-msgstr ""
+msgstr "Mootorite maksimumarv: "
 
 msgctxt "PrefsAdvanced|"
 msgid "Show engines"
-msgstr ""
+msgstr "Näita mootoreid"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Select an exisiting folder"
-msgstr ""
+msgstr "Vali olemasolev kaust"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Show R syntax"
-msgstr ""
+msgstr "Näita R-süntaksit"
 
 msgctxt "MainPage|"
 msgid "Hide input options"
-msgstr ""
+msgstr "Peida sisendvalikud"
 
 msgctxt "MainPage|"
 msgid "Show input options"
-msgstr ""
+msgstr "Näita sisendvalikuid"
 
 msgctxt "RCommanderWindow|"
 msgid ""
@@ -3236,6 +3504,10 @@ msgid ""
 "and filtered as 'filteredData'.\n"
 "You can also paste syntax-mode JASP analyses here."
 msgstr ""
+"Sisestage siia oma R-kood.\n"
+"Andmed on filtreerimata kujul saadaval nimega 'data'\n"
+"ja filtreeritud kujul nimega 'filteredData'.\n"
+"Siia saab kleepida ka süntaksirežiimis JASP-i analüüse."
 
 msgctxt "RCommanderWindow|"
 msgid ""
@@ -3243,59 +3515,62 @@ msgid ""
 "\n"
 "You can also paste syntax-mode JASP analyses here."
 msgstr ""
+"Sisestage siia oma R-kood.\n"
+"\n"
+"Siia saab kleepida ka süntaksirežiimis JASP-i analüüse."
 
 msgctxt "RCommanderWindow|"
 msgid "Add analysis"
-msgstr ""
+msgstr "Lisa analüüs"
 
 #, qt-format
 msgctxt "Modules::DynamicModule|"
 msgid "Loading upgrades gave the following error(s): %1"
-msgstr ""
+msgstr "Uuenduste laadimisel tekkisid järgmised vead: %1"
 
 #, qt-format
 msgctxt "FormulaBase|"
 msgid "Could not find term %1 in Formula"
-msgstr ""
+msgstr "Valemist ei leitud liiget %1"
 
 #, qt-format
 msgctxt "FormulaBase|"
 msgid "Source %1 in Formula not found"
-msgstr ""
+msgstr "Valemis olevat allikat %1 ei leitud"
 
 #, qt-format
 msgctxt "FormulaBase|"
 msgid "Source %1 in Formula is not a Variables List"
-msgstr ""
+msgstr "Valemis olev allikas %1 pole tunnuste loend"
 
 #, qt-format
 msgctxt "FormulaSource|"
 msgid "Cannot find item %1 given in Formula description"
-msgstr ""
+msgstr "Valemi kirjelduses antud elementi %1 ei leitud"
 
 msgctxt "FormulaSource|"
 msgid "No source found in Formula randomEffects"
-msgstr ""
+msgstr "Valemis randomEffects allikat ei leitud"
 
 msgctxt "FormulaSource|"
 msgid "randomEffects in Formula can be used only with a ComponentsList item"
-msgstr ""
+msgstr "Valemis saab randomEffects kasutada ainult ComponentsList-elemendiga"
 
 msgctxt "FormulaSource|"
 msgid "No source found in Formula"
-msgstr ""
+msgstr "Valemis allikat ei leitud"
 
 msgctxt "PrefsUI|"
 msgid "Reporting mode"
-msgstr ""
+msgstr "Aruandlusrežiim"
 
 msgctxt "PrefsUI|"
 msgid "Whether JASP should run in reporting mode or not."
-msgstr ""
+msgstr "Kas JASP peaks töötama aruandlusrežiimis või mitte."
 
 msgctxt "Reporter|"
 msgid "No datafile"
-msgstr ""
+msgstr "Andmefail puudub"
 
 msgctxt "Reporter|"
 msgid ""
@@ -3305,998 +3580,1008 @@ msgid ""
 "\n"
 "Would you like to continue anyway?"
 msgstr ""
+"JASP käivitati aruandlusrežiimis, kuid JASP-fail pole andmefailiga seotud.\n"
+"Seetõttu ei saa uuendusi tulla...\n"
+"\n"
+"Kas soovite siiski jätkata?"
 
 msgctxt "OSF|"
 msgid "Unknown error"
-msgstr ""
+msgstr "Tundmatu viga"
 
 msgctxt "FormulaSource|"
 msgid "No name given in Formula description"
-msgstr ""
+msgstr "Valemi kirjelduses pole nime antud"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "Control with label '%1' has no name"
-msgstr ""
+msgstr "Sildiga '%1' juhtelemendil pole nime"
 
 msgctxt "JASPControl|"
 msgid "A control has no name"
-msgstr ""
+msgstr "Juhtelemendil pole nime"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "Option name '%1' is a reserved word"
-msgstr ""
+msgstr "Valiku nimi '%1' on reserveeritud sõna"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "2 controls have the same name: %1"
-msgstr ""
+msgstr "2 juhtelemendil on sama nimi: %1"
 
 #, qt-format
 msgctxt "JASPControl|"
 msgid "A control and a formula have the same name '%1'"
-msgstr ""
+msgstr "Juhtelemendil ja valemil on sama nimi '%1'"
 
 #, qt-format
 msgctxt "RSyntax|"
 msgid "Formula with name '%1' is defined twice"
-msgstr ""
+msgstr "Nimega '%1' valem on defineeritud kaks korda"
 
 #, qt-format
 msgctxt "RSyntax|"
 msgid "A control and a formula have the same name '%1'"
-msgstr ""
+msgstr "Juhtelemendil ja valemil on sama nimi '%1'"
 
 msgctxt "RCommander|"
 msgid "Analysis not found"
-msgstr ""
+msgstr "Analüüsi ei leitud"
 
 msgctxt "RCommander|"
 msgid "Not an analysis function: <module name>::<analysis name>(...)"
-msgstr ""
+msgstr "Pole analüüsifunktsioon: <module name>::<analysis name>(...)"
 
 msgctxt "RCommander|"
 msgid "R is (re)starting"
-msgstr ""
+msgstr "R (taas)käivitub"
 
 #, qt-format
 msgctxt "RCommander|"
 msgid "R is installing or loading a module %1"
-msgstr ""
+msgstr "R paigaldab või laadib moodulit %1"
 
 msgctxt "RCommander|"
 msgid "R stopped"
-msgstr ""
+msgstr "R peatus"
 
 msgctxt "RCommander|"
 msgid "R awaits commands"
-msgstr ""
+msgstr "R ootab käske"
 
 msgctxt "JASPControl|"
 msgid "Variables List"
-msgstr ""
+msgstr "Tunnuste loend"
 
 msgctxt "JASPControl|"
 msgid "DropDown"
-msgstr ""
+msgstr "Rippmenüü"
 
 msgctxt "JASPControl|"
 msgid "Tab View"
-msgstr ""
+msgstr "Vahekaardivaade"
 
 msgctxt "JASPControl|"
 msgid "Variables Form"
-msgstr ""
+msgstr "Tunnuste vorm"
 
 msgctxt "Form|"
 msgid "Show all options"
-msgstr ""
+msgstr "Näita kõiki valikuid"
 
 msgctxt "RibbonModel|"
 msgid "R console"
-msgstr ""
+msgstr "R-konsool"
 
 msgctxt "RCommander|"
 msgid " and "
-msgstr ""
+msgstr " ja "
 
 msgctxt "RCommander|"
 msgid "has unselected module"
-msgstr ""
+msgstr "eemaldas mooduli valiku"
 
 msgctxt "RCommander|"
 msgid "has selected module "
-msgstr ""
+msgstr "valis mooduli "
 
 msgctxt "CurrentDataFile|"
 msgid "Click on the file below to synchronize or use %1"
-msgstr ""
+msgstr "Klõpsake sünkroniseerimiseks allolevat faili või kasutage %1"
 
 #, qt-format
 msgctxt "ListModelAssignedInterface|"
 msgid "This variable has been removed, because it is not allowed: %1"
-msgstr ""
+msgstr "See tunnus eemaldati, sest see pole lubatud: %1"
 
 #, qt-format
 msgctxt "ListModelAssignedInterface|"
 msgid "These variables have been removed, because they are not allowed: %1"
-msgstr ""
+msgstr "Need tunnused eemaldati, sest need pole lubatud: %1"
 
 msgctxt "PrefsData|"
 msgid "Assume CSV is the selected codepage, when no BOM is specified."
-msgstr ""
+msgstr "Kui BOM pole määratud, eeldatakse, et CSV on valitud koodilehega."
 
 msgctxt "PrefsData|"
 msgid "Choose codepage here"
-msgstr ""
+msgstr "Valige siin koodileht"
 
 #, qt-format
 msgctxt "Analysis|"
 msgid "Copy of %1"
-msgstr ""
+msgstr "%1 (koopia)"
 
 msgctxt "AnalysisFormExpander|"
 msgid "Hide R Syntax"
-msgstr ""
+msgstr "Peida R-süntaks"
 
 msgctxt "Form|"
 msgid "Generate Wrapper"
-msgstr ""
+msgstr "Genereeri ümbris"
 
 msgctxt "Computer|"
 msgid "Save"
-msgstr ""
+msgstr "Salvesta"
 
 msgctxt "Computer|"
 msgid "JASP Files"
-msgstr ""
+msgstr "JASP-failid"
 
 msgctxt "Computer|"
 msgid "Export Result as HTML or PDF"
-msgstr ""
+msgstr "Ekspordi tulemused HTML- või PDF-failina"
 
 msgctxt "Computer|"
 msgid "HTML Files"
-msgstr ""
+msgstr "HTML-failid"
 
 msgctxt "Computer|"
 msgid "Portable Document Format"
-msgstr ""
+msgstr "Portable Document Format"
 
 msgctxt "Computer|"
 msgid "Export Data as CSV"
-msgstr ""
+msgstr "Ekspordi andmed CSV-failina"
 
 msgctxt "Computer|"
 msgid "CSV Files"
-msgstr ""
+msgstr "CSV-failid"
 
 msgctxt "Computer|"
 msgid "Sync Data"
-msgstr ""
+msgstr "Sünkroniseeri andmed"
 
 msgctxt "Computer|"
 msgid "Data Files"
-msgstr ""
+msgstr "Andmefailid"
 
 msgctxt "JASPListControl|"
 msgid "<no choice>"
-msgstr ""
+msgstr "<valik puudub>"
 
 msgctxt "ListModelInputValue|"
 msgid "New Value"
-msgstr ""
+msgstr "Uus väärtus"
 
 #, qt-format
 msgctxt "ListModelTableViewBase|"
 msgid "Row %1"
-msgstr ""
+msgstr "Rida %1"
 
 msgctxt "PrefsResults|"
 msgid "Miscellaneous options"
-msgstr ""
+msgstr "Muud valikud"
 
 msgctxt "PrefsResults|"
 msgid "Show R syntax"
-msgstr ""
+msgstr "Näita R-süntaksit"
 
 msgctxt "PrefsResults|"
 msgid "Add R syntax for each analysis"
-msgstr ""
+msgstr "Lisab iga analüüsi juurde R-süntaksi"
 
 msgctxt "ResultMenuModel|"
 msgid "Show R Syntax"
-msgstr ""
+msgstr "Näita R-süntaksit"
 
 msgctxt "ResultMenuModel|"
 msgid "Hide R Syntax"
-msgstr ""
+msgstr "Peida R-süntaks"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Would you like to save your changes to the Computed Column?"
-msgstr ""
+msgstr "Kas soovite arvutatud veeru muudatused salvestada?"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Your changes will be lost if you don't save them."
-msgstr ""
+msgstr "Kui muudatusi ei salvesta, lähevad need kaotsi."
 
 msgctxt "FilterWindow|"
 msgid "Would you like to save your changes to the Filter?"
-msgstr ""
+msgstr "Kas soovite filtri muudatused salvestada?"
 
 msgctxt "FilterWindow|"
 msgid "Your changes will be lost if you don't save them."
-msgstr ""
+msgstr "Kui muudatusi ei salvesta, lähevad need kaotsi."
 
 #, qt-format
 msgctxt "MainWindow|"
 msgid "Would you like to save your changes to %1 file?"
-msgstr ""
+msgstr "Kas soovite faili %1 muudatused salvestada?"
 
 msgctxt "MainWindow|"
 msgid "Your changes will be lost if you don't save them."
-msgstr ""
+msgstr "Kui muudatusi ei salvesta, lähevad need kaotsi."
 
 msgctxt "PrefsUI|"
 msgid "Use Qt's text rendering"
-msgstr ""
+msgstr "Kasuta Qt tekstirenderdust"
 
 msgctxt "PrefsUI|"
 msgid "Accessibility options"
-msgstr ""
+msgstr "Hõlbustusvalikud"
 
 msgctxt "PrefsUI|"
 msgid "ALT-Navigation mode"
-msgstr ""
+msgstr "ALT-navigeerimisrežiim"
 
 msgctxt "PrefsUI|"
 msgid "Whether ALT-Navigation mode is active or not."
-msgstr ""
+msgstr "Kas ALT-navigeerimisrežiim on sisse lülitatud või mitte."
 
 msgctxt "MainPage|"
 msgid "Bold"
-msgstr ""
+msgstr "Paks"
 
 msgctxt "MainPage|"
 msgid "Italic"
-msgstr ""
+msgstr "Kaldkiri"
 
 msgctxt "MainPage|"
 msgid "Underline"
-msgstr ""
+msgstr "Allajoonitud"
 
 msgctxt "MainPage|"
 msgid "Link"
-msgstr ""
+msgstr "Link"
 
 msgctxt "MainPage|"
 msgid "Formula"
-msgstr ""
+msgstr "Valem"
 
 msgctxt "MainPage|"
 msgid "Code Block"
-msgstr ""
+msgstr "Koodiplokk"
 
 msgctxt "MainPage|"
 msgid "Header"
-msgstr ""
+msgstr "Pealkiri"
 
 msgctxt "MainPage|"
 msgid "Ordered List"
-msgstr ""
+msgstr "Nummerdatud loend"
 
 msgctxt "MainPage|"
 msgid "Unordered List"
-msgstr ""
+msgstr "Täpploend"
 
 msgctxt "MainPage|"
 msgid "Background Color"
-msgstr ""
+msgstr "Taustavärv"
 
 msgctxt "MainPage|"
 msgid "Subscript"
-msgstr ""
+msgstr "Alaindeks"
 
 msgctxt "MainPage|"
 msgid "Superscript"
-msgstr ""
+msgstr "Ülaindeks"
 
 msgctxt "MainPage|"
 msgid "Blockquote"
-msgstr ""
+msgstr "Tsitaat"
 
 msgctxt "MainPage|"
 msgid "Add Indent"
-msgstr ""
+msgstr "Suurenda taanet"
 
 msgctxt "MainPage|"
 msgid "Remove Indent"
-msgstr ""
+msgstr "Vähenda taanet"
 
 msgctxt "MainPage|"
 msgid "Font Size"
-msgstr ""
+msgstr "Kirjasuurus"
 
 msgctxt "MainPage|"
 msgid "Clear Formatting"
-msgstr ""
+msgstr "Eemalda vormindus"
 
 msgctxt "MainPage|"
 msgid "Click here to add text"
-msgstr ""
+msgstr "Klõpsake siin teksti lisamiseks"
 
 msgctxt "MainPage|"
 msgid "Copied to clipboard"
-msgstr ""
+msgstr "Kopeeritud lõikelauale"
 
 msgctxt "MainPage|"
 msgid "Citations copied to clipboard"
-msgstr ""
+msgstr "Viited kopeeritud lõikelauale"
 
 msgctxt "MainPage|"
 msgid "LaTeX code copied to clipboard"
-msgstr ""
+msgstr "LaTeX-kood kopeeritud lõikelauale"
 
 msgctxt "MainPage|"
 msgid "Introduction:"
-msgstr ""
+msgstr "Sissejuhatus:"
 
 msgctxt "MainPage|"
 msgid "Conclusion:"
-msgstr ""
+msgstr "Kokkuvõte:"
 
 msgctxt "DataTableView|"
 msgid "Change to data editing mode"
-msgstr ""
+msgstr "Lülitu andmete muutmise režiimile"
 
 msgctxt "DataTableView|"
 msgid "Cmd"
-msgstr ""
+msgstr "Cmd"
 
 msgctxt "DataTableView|"
 msgid "Ctrl"
-msgstr ""
+msgstr "Ctrl"
 
 msgctxt "DataTableView|"
 msgid "Select All"
-msgstr ""
+msgstr "Vali kõik"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+A"
-msgstr ""
+msgstr "%1+A"
 
 msgctxt "DataTableView|"
 msgid "Cut"
-msgstr ""
+msgstr "Lõika"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+X"
-msgstr ""
+msgstr "%1+X"
 
 msgctxt "DataTableView|"
 msgid "Copy"
-msgstr ""
+msgstr "Kopeeri"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+C"
-msgstr ""
+msgstr "%1+C"
 
 msgctxt "DataTableView|"
 msgid "Paste"
-msgstr ""
+msgstr "Kleebi"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+V"
-msgstr ""
+msgstr "%1+V"
 
 msgctxt "DataTableView|"
 msgid "Clear cells"
-msgstr ""
+msgstr "Tühjenda lahtrid"
 
 msgctxt "DataTableView|"
 msgid "Del"
-msgstr ""
+msgstr "Del"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "Undo: %1"
-msgstr ""
+msgstr "Võta tagasi: %1"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+Z"
-msgstr ""
+msgstr "%1+Z"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "Redo: %1"
-msgstr ""
+msgstr "Tee uuesti: %1"
 
 #, qt-format
 msgctxt "DataTableView|"
 msgid "%1+Shift+Z"
-msgstr ""
+msgstr "%1+Shift+Z"
 
 msgctxt "DataTableView|"
 msgid "Select column"
-msgstr ""
+msgstr "Vali veerg"
 
 msgctxt "DataTableView|"
 msgid "Insert column before"
-msgstr ""
+msgstr "Lisa veerg ette"
 
 msgctxt "DataTableView|"
 msgid "Insert column after"
-msgstr ""
+msgstr "Lisa veerg taha"
 
 msgctxt "DataTableView|"
 msgid "Delete column"
-msgstr ""
+msgstr "Kustuta veerg"
 
 msgctxt "DataTableView|"
 msgid "Select row"
-msgstr ""
+msgstr "Vali rida"
 
 msgctxt "DataTableView|"
 msgid "Delete row"
-msgstr ""
+msgstr "Kustuta rida"
 
 msgctxt "FilterWindow|"
 msgid "Close filter window"
-msgstr ""
+msgstr "Sulge filtri aken"
 
 msgctxt "RenameColumnDialog|"
 msgid "Rename column"
-msgstr ""
+msgstr "Nimeta veerg ümber"
 
 msgctxt "RenameColumnDialog|"
 msgid "Rename"
-msgstr ""
+msgstr "Nimeta ümber"
 
 #, qt-format
 msgctxt "RenameColumnDialog|"
 msgid "Rename column %1 to %2"
-msgstr ""
+msgstr "Nimeta veerg %1 ümber: %2"
 
 msgctxt "RenameColumnDialog|"
 msgid "Close without renaming column"
-msgstr ""
+msgstr "Sulge veergu ümber nimetamata"
 
 msgctxt "VariablesWindow|"
 msgid "Close variable window"
-msgstr ""
+msgstr "Sulge tunnuse aken"
 
 msgctxt "ColumnModel|"
 msgid "Value"
-msgstr ""
+msgstr "Väärtus"
 
 msgctxt "ColumnModel|"
 msgid "Label"
-msgstr ""
+msgstr "Silt"
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "Column %1"
-msgstr ""
+msgstr "Veerg %1"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Set value to '%1' at row %2 column '%3'"
-msgstr ""
+msgstr "Määra rea %2 veeru '%3' väärtuseks '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Insert computed column '%1'"
-msgstr ""
+msgstr "Lisa arvutatud veerg '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Insert column '%1'"
-msgstr ""
+msgstr "Lisa veerg '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Remove column '%1'"
-msgstr ""
+msgstr "Eemalda veerg '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Remove row %1"
-msgstr ""
+msgstr "Eemalda rida %1"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Set label for value '%1' of column '%2' from '%3' to '%4'"
-msgstr ""
+msgstr "Muuda veeru '%2' väärtuse '%1' silt '%3' sildiks '%4'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Filter rows having label '%1' in column '%2'"
-msgstr ""
+msgstr "Filtreeri read, mille veerus '%2' on silt '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Remove filter for rows having label '%1' in column '%2'"
-msgstr ""
+msgstr "Eemalda filter ridadelt, mille veerus '%2' on silt '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Move up label '%1' of column '%2'"
-msgstr ""
+msgstr "Liiguta veeru '%2' silt '%1' üles"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Move down label '%1' of column '%2'"
-msgstr ""
+msgstr "Liiguta veeru '%2' silt '%1' alla"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Move up labels of column '%1'"
-msgstr ""
+msgstr "Liiguta veeru '%1' sildid üles"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Move down labels of column '%1'"
-msgstr ""
+msgstr "Liiguta veeru '%1' sildid alla"
 
 msgctxt "QObject|"
 msgid "Change drag and drop filter"
-msgstr ""
+msgstr "Muuda lohistatavat filtrit"
 
 msgctxt "QObject|"
 msgid "Change R filter"
-msgstr ""
+msgstr "Muuda R-filtrit"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Create a computed column with name '%1'"
-msgstr ""
+msgstr "Loo arvutatud veerg nimega '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Set code to computed column with name '%1'"
-msgstr ""
+msgstr "Määra arvutatud veerule nimega '%1' kood"
 
 msgctxt "MainWindow|"
 msgid ""
 "JASP has an associated data file, but you edited it. Would you like to "
 "reload from the associated data or generate a new file?"
 msgstr ""
+"JASP-il on seotud andmefail, kuid te muutsite andmeid. Kas soovite seotud "
+"andmed uuesti laadida või luua uue faili?"
 
 msgctxt "MainWindow|"
 msgid "Reload Data File"
-msgstr ""
+msgstr "Laadi andmefail uuesti"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Waiting for initialization (of the engine) of module: %1"
-msgstr ""
+msgstr "Oodatakse mooduli %1 (mootori) lähtestamist"
 
 msgctxt "RibbonModel|"
 msgid "Insert column before"
-msgstr ""
+msgstr "Lisa veerg ette"
 
 msgctxt "RibbonModel|"
 msgid "Insert column after"
-msgstr ""
+msgstr "Lisa veerg taha"
 
 msgctxt "RibbonModel|"
 msgid "Delete column"
-msgstr ""
+msgstr "Kustuta veerg"
 
 msgctxt "RibbonModel|"
 msgid "Delete row"
-msgstr ""
+msgstr "Kustuta rida"
 
 msgctxt "RibbonModel|"
 msgid "Clear cells"
-msgstr ""
+msgstr "Tühjenda lahtrid"
 
 msgctxt "RibbonModel|"
 msgid "Undo"
-msgstr ""
+msgstr "Võta tagasi"
 
 msgctxt "RibbonModel|"
 msgid "Redo"
-msgstr ""
+msgstr "Tee uuesti"
 
 msgctxt "RibbonModel|"
 msgid "Analyses"
-msgstr ""
+msgstr "Analüüsid"
 
 msgctxt "RibbonModel|"
 msgid "Switch JASP to analyses mode"
-msgstr ""
+msgstr "Lülita JASP analüüsirežiimi"
 
 msgctxt "RibbonModel|"
 msgid "Edit Data"
-msgstr ""
+msgstr "Muuda andmeid"
 
 msgctxt "RibbonModel|"
 msgid "Switch JASP to data editing mode"
-msgstr ""
+msgstr "Lülita JASP andmete muutmise režiimi"
 
 msgctxt "RibbonModel|"
 msgid "New Data"
-msgstr ""
+msgstr "Uued andmed"
 
 msgctxt "RibbonModel|"
 msgid "Open a workspace without data"
-msgstr ""
+msgstr "Ava tööruum ilma andmeteta"
 
 msgctxt "RibbonModel|"
 msgid "Insert"
-msgstr ""
+msgstr "Lisa"
 
 msgctxt "RibbonModel|"
 msgid "Insert empty columns or rows"
-msgstr ""
+msgstr "Lisa tühje veerge või ridu"
 
 msgctxt "RibbonModel|"
 msgid "Remove"
-msgstr ""
+msgstr "Eemalda"
 
 msgctxt "RibbonModel|"
 msgid "Remove columns or rows"
-msgstr ""
+msgstr "Eemalda veerge või ridu"
 
 msgctxt "RibbonModel|"
 msgid "Synchronisation"
-msgstr ""
+msgstr "Sünkroniseerimine"
 
 msgctxt "RibbonModel|"
 msgid "Turn external data synchronisation on"
-msgstr ""
+msgstr "Lülita välisandmete sünkroniseerimine sisse"
 
 msgctxt "RibbonModel|"
 msgid "Turn external data synchronisation off"
-msgstr ""
+msgstr "Lülita välisandmete sünkroniseerimine välja"
 
 msgctxt "DataTableView|"
 msgid "Insert row above"
-msgstr ""
+msgstr "Lisa rida ülespoole"
 
 msgctxt "DataTableView|"
 msgid "Insert row below"
-msgstr ""
+msgstr "Lisa rida allapoole"
 
 msgctxt "ColorPalette|"
 msgid "Color palette"
-msgstr ""
+msgstr "Värvipalett"
 
 msgctxt "ColorPalette|"
 msgid "Colorblind"
-msgstr ""
+msgstr "Värvipimedatele"
 
 msgctxt "ColorPalette|"
 msgid "Colorblind #2"
-msgstr ""
+msgstr "Värvipimedatele #2"
 
 msgctxt "ColorPalette|"
 msgid "Colorblind #3"
-msgstr ""
+msgstr "Värvipimedatele #3"
 
 msgctxt "ColorPalette|"
 msgid "Viridis"
-msgstr ""
+msgstr "Viridis"
 
 msgctxt "ColorPalette|"
 msgid "ggplot2"
-msgstr ""
+msgstr "ggplot2"
 
 msgctxt "ColorPalette|"
 msgid "Gray"
-msgstr ""
+msgstr "Hall"
 
 msgctxt "ColorPalette|"
 msgid "Blue"
-msgstr ""
+msgstr "Sinine"
 
 msgctxt "ColorPalette|"
 msgid "Sports teams: NBA"
-msgstr ""
+msgstr "Spordimeeskonnad: NBA"
 
 msgctxt "ColorPalette|"
 msgid "Grand Budapest"
-msgstr ""
+msgstr "Grand Budapest"
 
 msgctxt "RibbonModel|"
 msgid "Insert row above"
-msgstr ""
+msgstr "Lisa rida ülespoole"
 
 msgctxt "RibbonModel|"
 msgid "Insert row below"
-msgstr ""
+msgstr "Lisa rida allapoole"
 
 #, qt-format
 msgctxt "RibbonModel|"
 msgid "Undo changes, %1+Z"
-msgstr ""
+msgstr "Võta muudatused tagasi, %1+Z"
 
 #, qt-format
 msgctxt "RibbonModel|"
 msgid "Redo changes, %1+shift+Z or %1+Y"
-msgstr ""
+msgstr "Tee muudatused uuesti, %1+shift+Z või %1+Y"
 
 #, qt-format
 msgctxt "RibbonModel|"
 msgid "Undo %2 (%1+Z)"
-msgstr ""
+msgstr "Võta tagasi: %2 (%1+Z)"
 
 #, qt-format
 msgctxt "RibbonModel|"
 msgid "Redo %2 (%1+shift+Z or %1+Y)"
-msgstr ""
+msgstr "Tee uuesti: %2 (%1+shift+Z või %1+Y)"
 
 msgctxt "RibbonModel|"
 msgid "Open datafile with default spreadsheet editor"
-msgstr ""
+msgstr "Ava andmefail vaikimisi andmetabeli redaktoriga"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Remove %1 columns from '%2'"
-msgstr ""
+msgstr "Eemalda %1 veergu asukohast '%2'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Remove rows %1 to %2"
-msgstr ""
+msgstr "Eemalda read %1 kuni %2"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Copy columns '%1' to '%2'"
-msgstr ""
+msgstr "Kopeeri veerud '%1' asukohta '%2'"
 
 msgctxt "ContactWindow|"
 msgid "Contact JASP"
-msgstr ""
+msgstr "Võta JASP-iga ühendust"
 
 msgctxt "Supporters|"
 msgid "JASP is supported by the following institutions:"
-msgstr ""
+msgstr "JASP-i toetavad järgmised asutused:"
 
 msgctxt "Supporters|"
 msgid "Suggest your institution join the JASP Community"
-msgstr ""
+msgstr "Soovitage oma asutusel JASP-i kogukonnaga liituda"
 
 msgctxt "WavyWindow|"
 msgid "About JASP"
-msgstr ""
+msgstr "JASP-ist"
 
 msgctxt "WavyWindow|"
 msgid "Close"
-msgstr ""
+msgstr "Sulge"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Copy column '%1' into column number '%2'"
-msgstr ""
+msgstr "Kopeeri veerg '%1' veeru numbrile '%2'"
 
 msgctxt "ActionButtons|"
 msgid "Contact"
-msgstr ""
+msgstr "Kontakt"
 
 msgctxt "AboutModel|"
 msgid ""
 "This program is provided AS IS with NO WARRANTY OF ANY KIND, INCLUDING THE "
 "WARRANTY OF DESIGN, MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE."
 msgstr ""
+"Seda programmi pakutakse SELLISENA, NAGU SEE ON, ILMA IGASUGUSE GARANTIITA, "
+"SEALHULGAS DISAINI, KAUBANDUSLIKU SOBIVUSE JA KONKREETSEKS OTSTARBEKS "
+"SOBIVUSE GARANTIITA."
 
 #, qt-format
 msgctxt "MainWindow|"
 msgid "and %1"
-msgstr ""
+msgstr "ja %1"
 
 msgctxt "PrefsData|"
 msgid "Reset with standard values"
-msgstr ""
+msgstr "Lähtesta standardväärtustega"
 
 msgctxt "PrefsData|"
 msgid "Reset missing values with the standard JASP missing values"
-msgstr ""
+msgstr "Lähtesta puuduvad väärtused JASP-i standardsete puuduvate väärtustega"
 
 msgctxt "PrefsMissingValues|"
 msgid "Add a missing value"
-msgstr ""
+msgstr "Lisa puuduv väärtus"
 
 msgctxt "PrefsMissingValues|"
 msgid "Set current workspace with these values"
-msgstr ""
+msgstr "Määrab praegusele tööruumile need väärtused"
 
 msgctxt "PrefsMissingValues|"
 msgid "Set the current workspace missing values with these values"
-msgstr ""
+msgstr "Määrab praeguse tööruumi puuduvad väärtused nendeks väärtusteks"
 
 msgctxt "LabelEditorWindow|"
 msgid "Edit the labels here or choose which values should be filtered out."
-msgstr ""
+msgstr "Muutke siin silte või valige, millised väärtused välja filtreerida."
 
 msgctxt "LabelEditorWindow|"
 msgid "Filter"
-msgstr ""
+msgstr "Filter"
 
 msgctxt "LabelEditorWindow|"
 msgid "Value"
-msgstr ""
+msgstr "Väärtus"
 
 msgctxt "LabelEditorWindow|"
 msgid "Label"
-msgstr ""
+msgstr "Silt"
 
 msgctxt "LabelEditorWindow|"
 msgid "Move selected labels up"
-msgstr ""
+msgstr "Liiguta valitud silte üles"
 
 msgctxt "LabelEditorWindow|"
 msgid "Move selected labels down"
-msgstr ""
+msgstr "Liiguta valitud silte alla"
 
 msgctxt "LabelEditorWindow|"
 msgid "Reverse order of all labels"
-msgstr ""
+msgstr "Pööra kõigi siltide järjestus ümber"
 
 msgctxt "LabelEditorWindow|"
 msgid "Reset all filter checkmarks for this column"
-msgstr ""
+msgstr "Eemaldab selle veeru kõik filtrilinnukesed"
 
 msgctxt "LabelEditorWindow|"
 msgid "Reset all filter checkmarks for all columns"
-msgstr ""
+msgstr "Eemaldab kõigi veergude kõik filtrilinnukesed"
 
 msgctxt "MainPage|"
 msgid "Image"
-msgstr ""
+msgstr "Pilt"
 
 msgctxt "ModulesMenu|"
 msgid "Workspace settings"
-msgstr ""
+msgstr "Tööruumi seaded"
 
 #, qt-format
 msgctxt "ModulesMenu|"
 msgid "Name: %1"
-msgstr ""
+msgstr "Nimi: %1"
 
 msgctxt "ModulesMenu|"
 msgid "Description: "
-msgstr ""
+msgstr "Kirjeldus: "
 
 msgctxt "ModulesMenu|"
 msgid "Reset missing values with the ones set in Data Preferences"
-msgstr ""
+msgstr "Lähtesta puuduvad väärtused andmete eelistustes määratud väärtustega"
 
 msgctxt "RibbonBar|"
 msgid "Show workspace settings"
-msgstr ""
+msgstr "Näita tööruumi seadeid"
 
 msgctxt "VariablesWindow|"
 msgid "Use custom values"
-msgstr ""
+msgstr "Kasuta kohandatud väärtusi"
 
 msgctxt "VariablesWindow|"
 msgid "Reset missing values with the ones set in your workspace"
-msgstr ""
+msgstr "Lähtesta puuduvad väärtused tööruumis määratud väärtustega"
 
 msgctxt "QObject|"
 msgid "Not computed"
-msgstr ""
+msgstr "Arvutamata"
 
 msgctxt "QObject|"
 msgid "Computed with R code"
-msgstr ""
+msgstr "Arvutatud R-koodiga"
 
 msgctxt "QObject|"
 msgid "Computed with drag-and-drop"
-msgstr ""
+msgstr "Arvutatud lohistamisega"
 
 msgctxt "QObject|"
 msgid "Column generated by analysis"
-msgstr ""
+msgstr "Analüüsi genereeritud veerg"
 
 msgctxt "QObject|"
 msgid "Column added by analysis"
-msgstr ""
+msgstr "Analüüsi lisatud veerg"
 
 msgctxt "QObject|"
 msgid "Scale"
-msgstr ""
+msgstr "Arvuline"
 
 msgctxt "QObject|"
 msgid "Ordinal"
-msgstr ""
+msgstr "Ordinaalne"
 
 msgctxt "QObject|"
 msgid "Nominal"
-msgstr ""
+msgstr "Nominaalne"
 
 msgctxt "ColumnModel|"
 msgid "Computed column definition"
-msgstr ""
+msgstr "Arvutatud veeru definitsioon"
 
 msgctxt "ColumnModel|"
 msgid "Label editor"
-msgstr ""
+msgstr "Siltide redaktor"
 
 msgctxt "ColumnModel|"
 msgid "Missing values"
-msgstr ""
+msgstr "Puuduvad väärtused"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Change column name of '%1' from '%2' to '%3'"
-msgstr ""
+msgstr "Muuda veeru '%1' nimi '%2' nimeks '%3'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Change column title of '%1' from '%2' to '%3'"
-msgstr ""
+msgstr "Muuda veeru '%1' pealkiri '%2' pealkirjaks '%3'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Change column description of '%1' from '%2' to '%3'"
-msgstr ""
+msgstr "Muuda veeru '%1' kirjeldus '%2' kirjelduseks '%3'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Set computed type of '%1' from '%2' to '%3'"
-msgstr ""
+msgstr "Muuda veeru '%1' arvutustüüp '%2' tüübiks '%3'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Change workspace description from '%1' to '%2'"
-msgstr ""
+msgstr "Muuda tööruumi kirjeldus '%1' kirjelduseks '%2'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Use custom empty values for column '%1'"
-msgstr ""
+msgstr "Kasuta veerus '%1' kohandatud tühje väärtusi"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Use default empty values for column '%1'"
-msgstr ""
+msgstr "Kasuta veerus '%1' vaikimisi tühje väärtusi"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Set empty values for column '%1'"
-msgstr ""
+msgstr "Määra veeru '%1' tühjad väärtused"
 
 msgctxt "QObject|"
 msgid "Set workspace empty values"
-msgstr ""
+msgstr "Määra tööruumi tühjad väärtused"
 
 msgctxt "PrefsMissingValues|"
 msgid "Show workspace missing values"
-msgstr ""
+msgstr "Näita tööruumi puuduvaid väärtusi"
 
 msgctxt "PrefsMissingValues|"
 msgid "Opens the settings for workspace missing values"
-msgstr ""
+msgstr "Avab tööruumi puuduvate väärtuste seaded"
 
 msgctxt "MainPage|"
 msgid "Embed web video"
-msgstr ""
+msgstr "Manusta veebivideo"
 
 msgctxt "MainPage|"
 msgid "Unsupported video services"
-msgstr ""
+msgstr "Toetamata videoteenused"
 
 msgctxt "MainPage|"
 msgid "JASP only allows the following videoservices:"
-msgstr ""
+msgstr "JASP lubab ainult järgmisi videoteenuseid:"
 
 msgctxt "MainPage|"
 msgid ""
 "Contact the JASP team to request adding another videoservice to the list."
 msgstr ""
+"Mõne muu videoteenuse loendisse lisamiseks võtke ühendust JASP-i meeskonnaga."
 
 msgctxt "CommunityWindow|"
 msgid "JASP Community"
-msgstr ""
+msgstr "JASP-i kogukond"
 
 #, qt-format
 msgctxt "MainWindow|"
@@ -4319,303 +4604,329 @@ msgid ""
 "\n"
 "For individual donations: please visit <a href=\"%8\">the JASP website</a>.\n"
 msgstr ""
+"<h3>Kontakt</h3>\n"
+"<a href=\"%1\">Funktsioonisoovide</a> ja <a href=\"%2\">veateadete</a> "
+"jaoks: palun postitage probleem meie GitHubi lehele, <a href=\"%3\">nagu "
+"siin selgitatud.</a>\n"
+"Nii jõuate otse JASP-i tarkvaraarendajateni.\n"
+"\n"
+"Statistikaküsimuste jaoks: palun postitage küsimus <a href=\"%4\">JASP-i "
+"foorumisse.</a>\n"
+"\n"
+"Teave JASP-i kogukonna kohta: palun lugege <a href=\"%5\">teavet JASP-i "
+"veebisaidil</a>\n"
+"\n"
+"Kui soovite, et lisaksime teie asutuse <a href=\"%6\">JASP-i "
+"maailmakaardile</a>, saatke palun e-kiri aadressile <a href=\"%7\">"
+"communications@jasp-stats.org</a>.\n"
+"\n"
+"Isiklike annetuste jaoks: palun külastage <a href=\"%8\">JASP-i veebisaiti</"
+"a>.\n"
 
 msgctxt "ActionButtons|"
 msgid "Community"
-msgstr ""
+msgstr "Kogukond"
 
 msgctxt "ColumnBasicInfo|"
 msgid "Name: "
-msgstr ""
+msgstr "Nimi: "
 
 msgctxt "ColumnBasicInfo|"
 msgid "Column type: "
-msgstr ""
+msgstr "Veeru tüüp: "
 
 msgctxt "ColumnBasicInfo|"
 msgid "Computed type: "
-msgstr ""
+msgstr "Arvutustüüp: "
 
 msgctxt "ColumnBasicInfo|"
 msgid "Show parent analysis"
-msgstr ""
+msgstr "Näita lähteanalüüsi"
 
 msgctxt "ColumnBasicInfo|"
 msgid "Long name: "
-msgstr ""
+msgstr "Pikk nimi: "
 
 msgctxt "ColumnBasicInfo|"
 msgid "<Fill in a more descriptive name of the column>"
-msgstr ""
+msgstr "<Sisestage veerule kirjeldavam nimi>"
 
 msgctxt "ColumnBasicInfo|"
 msgid "Close variable window"
-msgstr ""
+msgstr "Sulge tunnuse aken"
 
 msgctxt "ColumnBasicInfo|"
 msgid "Description: "
-msgstr ""
+msgstr "Kirjeldus: "
 
 msgctxt "ColumnModel|"
 msgid "Column definition"
-msgstr ""
+msgstr "Veeru definitsioon"
 
 msgctxt "ComputeColumnWindow|"
 msgid "returns a boolean vector with TRUE for each missing value in y"
 msgstr ""
+"tagastab tõeväärtusvektori, milles on TRUE iga y-i puuduva väärtuse kohta"
 
 msgctxt "FilterWindow|"
 msgid ""
 "Combine with not-operator to filter out rows with missing values (NA) for a "
 "column."
 msgstr ""
+"Kombineerige eitusoperaatoriga, et filtreerida välja read, kus veerus on "
+"puuduvad väärtused (NA)."
 
 msgctxt "FilterModel|"
 msgid "No data loaded!"
-msgstr ""
+msgstr "Andmeid pole laaditud!"
 
 #, qt-format
 msgctxt "FilterModel|"
 msgid "Data has %1 rows, %2 (%3%4%) passed through filter"
-msgstr ""
+msgstr "Andmetes on %1 rida, filtri läbis %2 (%3%4%)"
 
 msgctxt "PrefsData|"
 msgid "External spreadsheet editor (for data synchronization)"
-msgstr ""
+msgstr "Väline andmetabeli redaktor (andmete sünkroniseerimiseks)"
 
 msgctxt "PrefsData|"
 msgid ""
 "If a variable has more distinct integer values than this it will be "
 "interpreted as scale."
 msgstr ""
+"Kui tunnusel on sellest rohkem erinevaid täisarvulisi väärtusi, "
+"tõlgendatakse seda arvulisena."
 
 msgctxt "PrefsData|"
 msgid "Reset types of loaded variables"
-msgstr ""
+msgstr "Lähtesta laaditud tunnuste tüübid"
 
 msgctxt "PrefsData|"
 msgid "Missing values setting"
-msgstr ""
+msgstr "Puuduvate väärtuste seade"
 
 msgctxt "AboutWindow|"
 msgid "Copied to clipboard"
-msgstr ""
+msgstr "Kopeeritud lõikelauale"
 
 msgctxt "AboutWindow|"
 msgid "Copy debug information"
-msgstr ""
+msgstr "Kopeeri silumisteave"
 
 msgctxt "MainPage|"
 msgid "Search in results:"
-msgstr ""
+msgstr "Otsi tulemustest:"
 
 msgctxt "MainPage|"
 msgid "Close search bar"
-msgstr ""
+msgstr "Sulge otsinguriba"
 
 msgctxt "MainPage|"
 msgid "Font Color"
-msgstr ""
+msgstr "Kirja värv"
 
 msgctxt "MainPage|"
 msgid "Input LaTeX here:"
-msgstr ""
+msgstr "Sisestage siia LaTeX:"
 
 msgctxt "MainPage|"
 msgid "Press `Cmd/Ctrl + Enter` to apply;"
-msgstr ""
+msgstr "Rakendamiseks vajutage `Cmd/Ctrl + Enter`;"
 
 msgctxt "MainPage|"
 msgid "Click to apply formula"
-msgstr ""
+msgstr "Klõpsake valemi rakendamiseks"
 
 msgctxt "MainPage|"
 msgid "Click to edit this formula"
-msgstr ""
+msgstr "Klõpsake selle valemi muutmiseks"
 
 #, qt-format
 msgctxt "FactorsForm|"
 msgid "Add a %1"
-msgstr ""
+msgstr "Lisa %1"
 
 #, qt-format
 msgctxt "FactorsForm|"
 msgid "Remove last %1"
-msgstr ""
+msgstr "Eemalda viimane %1"
 
 msgctxt "FactorsFormBase|"
 msgid "Factor"
-msgstr ""
+msgstr "Faktor"
 
 msgctxt "DataTableView|"
 msgid "Insert constructor column before"
-msgstr ""
+msgstr "Lisa koostaja veerg ette"
 
 msgctxt "DataTableView|"
 msgid "Insert constructor column after"
-msgstr ""
+msgstr "Lisa koostaja veerg taha"
 
 msgctxt "DataTableView|"
 msgid "Insert R column before"
-msgstr ""
+msgstr "Lisa R-veerg ette"
 
 msgctxt "DataTableView|"
 msgid "Insert R column after"
-msgstr ""
+msgstr "Lisa R-veerg taha"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Click here to change column type"
-msgstr ""
+msgstr "Klõpsake siin veeru tüübi muutmiseks"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Add column"
-msgstr ""
+msgstr "Lisa veerg"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Computed by an analysis"
-msgstr ""
+msgstr "Analüüsi arvutatud"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Doubleclick here to change variable settings"
-msgstr ""
+msgstr "Topeltklõpsake siin tunnuse seadete muutmiseks"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Doubleclick here to close variable window"
-msgstr ""
+msgstr "Topeltklõpsake siin tunnuse akna sulgemiseks"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Click here to change selected variable"
-msgstr ""
+msgstr "Klõpsake siin valitud tunnuse muutmiseks"
 
 msgctxt "DataTableViewRowHeader|"
 msgid "Click here to select the row, hold shift for selecting multiple."
 msgstr ""
+"Klõpsake siin rea valimiseks; mitme rea valimiseks hoidke all tõstuklahvi."
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Set original value  from '%3' to '%4' for label '%1' of column '%2'"
-msgstr ""
+msgstr "Muuda veeru '%2' sildi '%1' algväärtus '%3' väärtuseks '%4'"
 
 msgctxt "RibbonModel|"
 msgid "Insert constructor column before"
-msgstr ""
+msgstr "Lisa koostaja veerg ette"
 
 msgctxt "RibbonModel|"
 msgid "Insert constructor column after"
-msgstr ""
+msgstr "Lisa koostaja veerg taha"
 
 msgctxt "RibbonModel|"
 msgid "Insert R column before"
-msgstr ""
+msgstr "Lisa R-veerg ette"
 
 msgctxt "RibbonModel|"
 msgid "Insert R column after"
-msgstr ""
+msgstr "Lisa R-veerg taha"
 
 msgctxt "DataTableView|"
 msgid "Reverse values"
-msgstr ""
+msgstr "Pööra väärtused ümber"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Computed column has error:<br>"
-msgstr ""
+msgstr "Arvutatud veerus on viga:<br>"
 
 msgctxt "LabelEditorWindow|"
 msgid "Reverse order of all numerical values"
-msgstr ""
+msgstr "Pööra kõigi arvuliste väärtuste järjestus ümber"
 
 msgctxt "DataSetPackage|"
 msgid "Changing column type failed"
-msgstr ""
+msgstr "Veeru tüübi muutmine ebaõnnestus"
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "The column '%1' is generated by an analysis and its type is fixed."
-msgstr ""
+msgstr "Veeru '%1' on genereerinud analüüs ja selle tüüp on fikseeritud."
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Set type to '%1' for column(s) '%2'"
-msgstr ""
+msgstr "Määra veeru (veergude) '%2' tüübiks '%1'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Reverse values of column(s) '%1'"
-msgstr ""
+msgstr "Pööra veeru (veergude) '%1' väärtused ümber"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Reverse labels of column '%1'"
-msgstr ""
+msgstr "Pööra veeru '%1' sildid ümber"
 
 msgctxt "DataTableView|"
 msgid "Order labels by values"
-msgstr ""
+msgstr "Järjesta sildid väärtuste järgi"
 
 msgctxt "WelcomePage|"
 msgid ""
 "JASP is an open-source project with structural support from the <a "
 "href=\"dummyLink\">University of Amsterdam &amp; others</a>."
 msgstr ""
+"JASP on avatud lähtekoodiga projekt, mida toetavad struktuurselt <a "
+"href=\"dummyLink\">Amsterdami Ülikool &amp; teised</a>."
 
 msgctxt "WelcomePage|"
 msgid "Report bugs"
-msgstr ""
+msgstr "Teata vigadest"
 
 msgctxt "WelcomePage|"
 msgid "Request features"
-msgstr ""
+msgstr "Soovita funktsioone"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Insert %2 cols at %1"
-msgstr ""
+msgstr "Lisa %2 veergu kohale %1"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Insert %2 rows at %1"
-msgstr ""
+msgstr "Lisa %2 rida kohale %1"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Paste values at row '%1' column '%2'"
-msgstr ""
+msgstr "Kleebi väärtused reale '%1' veergu '%2'"
 
 msgctxt "DataSetView|"
 msgid "Cutting all data"
-msgstr ""
+msgstr "Kõigi andmete väljalõikamine"
 
 msgctxt "TableViewBase|"
 msgid "Mutinomial Chi2 Table"
-msgstr ""
+msgstr "Multinomiaalse hii-ruut-testi tabel"
 
 msgctxt "TableViewBase|"
 msgid "JAGS Table"
-msgstr ""
+msgstr "JAGS-i tabel"
 
 msgctxt "TableViewBase|"
 msgid "Custom Contrasts Table"
-msgstr ""
+msgstr "Kohandatud kontrastide tabel"
 
 msgctxt "TableViewBase|"
 msgid "Filterd Data Entry Table"
-msgstr ""
+msgstr "Filtreeritud andmete sisestustabel"
 
 msgctxt "TableViewBase|"
 msgid "Grid Table"
-msgstr ""
+msgstr "Ruudustikutabel"
 
 msgctxt "TableViewBase|"
 msgid "Table"
-msgstr ""
+msgstr "Tabel"
 
 msgctxt "TextInputBase|"
 msgid "Double Field"
-msgstr ""
+msgstr "Reaalarvuväli"
 
 msgctxt "PrefsData|"
 msgid "Import settings"
-msgstr ""
+msgstr "Importimise seaded"
 
 msgctxt "PrefsData|"
 msgid ""
@@ -4623,20 +4934,24 @@ msgid ""
 "scalars. Think 1 million+ rows of random floating point numbers.\n"
 "If you find that loading of such a file is slow you can disable this option."
 msgstr ""
+"See võib aeglustada väga suurte, paljude arvuliste väärtustega andmestike "
+"laadimist. Mõelge näiteks 1 miljonile või enamale juhuslike ujukomaarvudega "
+"reale.\n"
+"Kui sellise faili laadimine on aeglane, võite selle valiku välja lülitada."
 
 msgctxt "PrefsData|"
 msgid "Threshold for Scale"
-msgstr ""
+msgstr "Arvulise tunnuse lävend"
 
 #, qt-format
 msgctxt "ExpandDataProxyModel|"
 msgid "Remove %1 rows"
-msgstr ""
+msgstr "Eemalda %1 rida"
 
 #, qt-format
 msgctxt "ExpandDataProxyModel|"
 msgid "Remove %1 columns"
-msgstr ""
+msgstr "Eemalda %1 veergu"
 
 #, qt-format
 msgctxt "CommunityWindow|"
@@ -4662,68 +4977,90 @@ msgid ""
 "\n"
 "<a href=\"%6\">Click here for the current list of educators</a>\n"
 msgstr ""
+"<h3>Kogukond</h3>\n"
+"JASP-i kogukonda kuuluvad kõrgkoolid toetavad ühiselt JASP-i hooldust ja "
+"edasiarendust, pakkudes sellega hindamatut haridusteenust nii oma "
+"üliõpilastele kui ka teiste asutuste üliõpilastele üle maailma.\n"
+"\n"
+"Kui teie asutus ei ole veel JASP-i kogukonna liige, võite <a href=\"%1\">"
+"soovitada sellel liituda</a>.\n"
+"Allpool on haridusasutused, mis aitasid selle väljalaske teoks teha:\n"
+"\n"
+"<i><b>Kuldtaseme haridusasutused:</b></i>\n"
+"%2\n"
+"                 \n"
+"<i><b>Hõbetaseme haridusasutused:</b></i>\n"
+"%3\n"
+"\n"
+"<i><b>Pronkstaseme haridusasutused:</b></i>\n"
+"%4\n"
+"\n"
+"<a href=\"%6\">Klõpsake siin haridusasutuste ajakohase loendi nägemiseks</a>"
+"\n"
 
 msgctxt "PrefsData|"
 msgid "Order labels by value by default"
-msgstr ""
+msgstr "Järjesta sildid vaikimisi väärtuse järgi"
 
 msgctxt "ResizeDataDialog|"
 msgid "Resize Data"
-msgstr ""
+msgstr "Muuda andmete suurust"
 
 msgctxt "ResizeDataDialog|"
 msgid "Columns"
-msgstr ""
+msgstr "Veerud"
 
 msgctxt "ResizeDataDialog|"
 msgid "Rows"
-msgstr ""
+msgstr "Read"
 
 msgctxt "ResizeDataDialog|"
 msgid "Resize"
-msgstr ""
+msgstr "Muuda suurust"
 
 msgctxt "ResizeDataDialog|"
 msgid "Resize data to set values"
-msgstr ""
+msgstr "Muuda andmete suurus määratud väärtustele"
 
 msgctxt "ResizeDataDialog|"
 msgid "Close without resizing data"
-msgstr ""
+msgstr "Sulge andmete suurust muutmata"
 
 msgctxt "WelcomePage|"
 msgid "Ask a question"
-msgstr ""
+msgstr "Esita küsimus"
 
 msgctxt "WelcomePage|"
 msgid "Visit the website"
-msgstr ""
+msgstr "Külasta veebisaiti"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Toggle autosorting labels by values for column(s) '%1'"
 msgstr ""
+"Lülita veeru (veergude) '%1' siltide automaatne sortimine väärtuste järgi "
+"sisse/välja"
 
 msgctxt "RibbonModel|"
 msgid "Resize Data"
-msgstr ""
+msgstr "Muuda andmete suurust"
 
 msgctxt "RibbonModel|"
 msgid "Resize your dataset"
-msgstr ""
+msgstr "Muuda andmestiku suurust"
 
 #, qt-format
 msgctxt "DataSetView|"
 msgid "Resize data to %1 rows and %2 columns"
-msgstr ""
+msgstr "Muuda andmete suurus: %1 rida ja %2 veergu"
 
 msgctxt "PrefsUI|"
 msgid "Check for updates"
-msgstr ""
+msgstr "Kontrolli uuendusi"
 
 msgctxt "PrefsUI|"
 msgid "Daily automatic check for updates & known issues"
-msgstr ""
+msgstr "Igapäevane automaatne uuenduste ja teadaolevate probleemide kontroll"
 
 msgctxt "PrefsUI|"
 msgid ""
@@ -4738,6 +5075,16 @@ msgid ""
 "you *in the analysis* that there is something you should take into account. "
 "Luckily we almost never need to use it."
 msgstr ""
+"Uuenduste hankimisel ei jaga JASP teie andmeid, isegi mitte seda, millist "
+"JASP-i versiooni te kasutate.\n"
+"Serveriga jagatakse teie IP-aadressi, kuid see on interneti toimimiseks "
+"vajalik.\n"
+"\n"
+"Allalaaditavat teadaolevate probleemide loendit kasutatakse harva, enamasti "
+"on probleemid kirjas lehel [jasp-issues](https://github.com/jasp-stats/jasp-"
+"issues/issues). Kui aga selgub, et analüüsi on sattunud tõsine viga, näitab "
+"see *analüüsis endas*, et midagi tuleb arvesse võtta. Õnneks pole meil seda "
+"peaaegu kunagi vaja läinud."
 
 #, qt-format
 msgctxt "DataSetPackage|"
@@ -4746,11 +5093,14 @@ msgid ""
 "As a '%3' it looks like: %4\n"
 "%5"
 msgstr ""
+"Kokku on %1 taset, millest %2 on arvulise väärtusega.\n"
+"Tüübina '%3' näeb see välja nii: %4\n"
+"%5"
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "Implicit missing values: %1"
-msgstr ""
+msgstr "Kaudsed puuduvad väärtused: %1"
 
 #, qt-format
 msgctxt "DataSetPackage|"
@@ -4758,10 +5108,12 @@ msgid ""
 "There are %1 total levels.\n"
 "As a '%2' it looks like: %3"
 msgstr ""
+"Kokku on %1 taset.\n"
+"Tüübina '%2' näeb see välja nii: %3"
 
 msgctxt "MainWindow|"
 msgid "Check for updates"
-msgstr ""
+msgstr "Kontrolli uuendusi"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -4775,43 +5127,54 @@ msgid ""
 "\n"
 "This setting can always be changed in the Interface Preferences."
 msgstr ""
+"Kas JASP peaks meie serverist uuendusi kontrollima ja teile uuest "
+"versioonist teada andma?\n"
+"\n"
+"Uuenduste hankimisel ei jaga JASP teie andmeid, isegi mitte seda, millist "
+"JASP-i versiooni te kasutate.\n"
+"Meie serveriga jagatakse teie IP-aadressi, kuid see on interneti toimimiseks "
+"vajalik.\n"
+"\n"
+"Seda seadet saab alati muuta liidese eelistustes."
 
 msgctxt "MainWindow|"
 msgid "Yes"
-msgstr ""
+msgstr "Jah"
 
 msgctxt "MainWindow|"
 msgid "No"
-msgstr ""
+msgstr "Ei"
 
 #, qt-format
 msgctxt "ListModelTermsAssigned|"
 msgid "Only %1 variables are allowed"
-msgstr ""
+msgstr "Lubatud on ainult tunnused tüübiga %1"
 
 msgctxt "VariableInfo|"
 msgid "Scale"
-msgstr ""
+msgstr "Arvuline"
 
 msgctxt "VariableInfo|"
 msgid "Ordinal"
-msgstr ""
+msgstr "Ordinaalne"
 
 msgctxt "VariableInfo|"
 msgid "Nominal"
-msgstr ""
+msgstr "Nominaalne"
 
 msgctxt "VariableInfo|"
 msgid "Unknown"
-msgstr ""
+msgstr "Tundmatu"
 
 msgctxt "ColumnBasicInfo|"
 msgid "<First fill in the column name>"
-msgstr ""
+msgstr "<Sisestage esmalt veeru nimi>"
 
 msgctxt "PrefsData|"
 msgid "Maximum allowed levels for scale when used as nominal/ordinal"
 msgstr ""
+"Arvulise tunnuse tasemete lubatud maksimumarv nominaalse/ordinaalse "
+"tunnusena kasutamisel"
 
 msgctxt "PrefsData|"
 msgid ""
@@ -4819,103 +5182,107 @@ msgid ""
 "scale variable is used, JASP checks whether the number of levels of this "
 "variable exceeds this maximum."
 msgstr ""
+"Analüüside puhul, mis aktsepteerivad mõne tunnuse jaoks ainult nominaalseid "
+"või ordinaalseid tunnuseid, kontrollib JASP arvulise tunnuse kasutamisel, "
+"kas selle tunnuse tasemete arv ületab seda maksimumi."
 
 msgctxt "AsyncLoader|"
 msgid "Loading New Data Set"
-msgstr ""
+msgstr "Uue andmestiku laadimine"
 
 msgctxt "ActionButtons|"
 msgid "New"
-msgstr ""
+msgstr "Uus"
 
 msgctxt "FileEvent|"
 msgid "Importing Excel File"
-msgstr ""
+msgstr "Exceli faili importimine"
 
 #, qt-format
 msgctxt "Computer|"
 msgid "All Data Sets %1"
-msgstr ""
+msgstr "Kõik andmestikud %1"
 
 #, qt-format
 msgctxt "Computer|"
 msgid "JASP Files %1"
-msgstr ""
+msgstr "JASP-failid %1"
 
 #, qt-format
 msgctxt "Computer|"
 msgid "CSV Text Files %1"
-msgstr ""
+msgstr "CSV-tekstifailid %1"
 
 #, qt-format
 msgctxt "Computer|"
 msgid "Spreadsheet Files %1"
-msgstr ""
+msgstr "Andmetabelifailid %1"
 
 #, qt-format
 msgctxt "Computer|"
 msgid "SPSS Files %1"
-msgstr ""
+msgstr "SPSS-failid %1"
 
 #, qt-format
 msgctxt "Computer|"
 msgid "Stata Files %1"
-msgstr ""
+msgstr "Stata-failid %1"
 
 #, qt-format
 msgctxt "Computer|"
 msgid "SAS Files %1"
-msgstr ""
+msgstr "SAS-failid %1"
 
 msgctxt "ColorPalette|"
 msgid "JASP"
-msgstr ""
+msgstr "JASP"
 
 msgctxt "PrefsResults|"
 msgid "PDF Settings"
-msgstr ""
+msgstr "PDF-i seaded"
 
 msgctxt "PrefsResults|"
 msgid "Orientation"
-msgstr ""
+msgstr "Suund"
 
 msgctxt "PrefsResults|"
 msgid "Portrait"
-msgstr ""
+msgstr "Püstpaigutus"
 
 msgctxt "PrefsResults|"
 msgid "Landscape"
-msgstr ""
+msgstr "Rõhtpaigutus"
 
 msgctxt "PrefsResults|"
 msgid "Page size"
-msgstr ""
+msgstr "Lehe suurus"
 
 msgctxt "FilterConstructor|"
 msgid "Filter cleared\n"
-msgstr ""
+msgstr "Filter on tühjendatud\n"
 
 msgctxt "FilterConstructor|"
 msgid "Filter applied\n"
-msgstr ""
+msgstr "Filter on rakendatud\n"
 
 msgctxt "FilterConstructor|"
 msgid "Please enter all arguments - see fields marked in red.\n"
-msgstr ""
+msgstr "Palun sisestage kõik argumendid – vt punasega märgitud välju.\n"
 
 msgctxt "FilterConstructor|"
 msgid ""
 "Formula does not return a set of logical values, and therefore cannot be "
 "used in the filter.\n"
 msgstr ""
+"Valem ei tagasta tõeväärtuste hulka, seega ei saa seda filtris kasutada.\n"
 
 msgctxt "FilterConstructor|"
 msgid "Welcome to the drag and drop filter!\n"
-msgstr ""
+msgstr "Tere tulemast lohistatava filtri juurde!\n"
 
 msgctxt "JASPColumn|"
 msgid "Click icon to change column type"
-msgstr ""
+msgstr "Klõpsake ikooni veeru tüübi muutmiseks"
 
 msgctxt "FilterModel|"
 msgid ""
@@ -4927,34 +5294,41 @@ msgid ""
 "& perhapsAnotherFilter'\n"
 "Click the (i) icon in the lower right corner for further help.\n"
 msgstr ""
+"Ülal on kood, mille JASP genereerib nii väärtuste filtreerimiseks kui ka "
+"lohistatava filtri jaoks.\n"
+"See vaiketulemus salvestatakse nimega 'generatedFilter' ning selle saab "
+"asendada kohandatud filtriga või sellega kombineerida.\n"
+"Kombineerimiseks lisage tingimusi märgiga '&': 'generatedFilter & "
+"customFilter & perhapsAnotherFilter'\n"
+"Lisaabi saamiseks klõpsake paremas alanurgas ikooni (i).\n"
 
 msgctxt "TextInputBase|"
 msgid "Column-name-is-free field"
-msgstr ""
+msgstr "Vaba veerunime väli"
 
 #, qt-format
 msgctxt "TextInputBase|"
 msgid "Column '%1' already exists and is not created by this analysis."
-msgstr ""
+msgstr "Veerg '%1' on juba olemas ja seda pole loonud see analüüs."
 
 #, qt-format
 msgctxt "ListModelFilteredDataEntry|"
 msgid "Filter had error '%1'"
-msgstr ""
+msgstr "Filtris tekkis viga '%1'"
 
 msgctxt "LabelEditorWindow|"
 msgid "Automatically order labels by their value"
-msgstr ""
+msgstr "Järjestab sildid automaatselt nende väärtuse järgi"
 
 #, qt-format
 msgctxt "JASPListControl|"
 msgid "Minimum number of levels is %1. Variable %2 has only %3 levels"
-msgstr ""
+msgstr "Tasemete minimaalne arv on %1. Tunnusel %2 on ainult %3 taset"
 
 #, qt-format
 msgctxt "JASPListControl|"
 msgid "Maximum number of levels is %1. Variable %2 has %3 levels."
-msgstr ""
+msgstr "Tasemete maksimaalne arv on %1. Tunnusel %2 on %3 taset."
 
 #, qt-format
 msgctxt "JASPListControl|"
@@ -4964,6 +5338,10 @@ msgid ""
 "either change its type, or change 'Maximum allowed levels for scale' in "
 "Preferences / Data menu"
 msgstr ""
+"Arvulist tunnust %1 püütakse teisendada tüübiks %2, kuid selle tasemete arv "
+"%3 ületab maksimumi %4. Kui soovite seda tunnust siiski kasutada, muutke "
+"selle tüüpi või muutke menüüs Eelistused / Andmed seadet 'Arvulise tunnuse "
+"tasemete lubatud maksimumarv'"
 
 #, qt-format
 msgctxt "JASPListControl|"
@@ -4971,6 +5349,8 @@ msgid ""
 "Minimum number of numeric values is %1. Variable %2 has only %3 different "
 "numeric values"
 msgstr ""
+"Arvuliste väärtuste minimaalne arv on %1. Tunnusel %2 on ainult %3 erinevat "
+"arvulist väärtust"
 
 #, qt-format
 msgctxt "JASPListControl|"
@@ -4978,92 +5358,97 @@ msgid ""
 "Maximum number of numeric values is %1. Variable %2 has %3 different numeric "
 "values"
 msgstr ""
+"Arvuliste väärtuste maksimaalne arv on %1. Tunnusel %2 on %3 erinevat "
+"arvulist väärtust"
 
 msgctxt "PrefsAdvanced|"
 msgid "Developer mode"
-msgstr ""
+msgstr "Arendajarežiim"
 
 msgctxt "PrefsAdvanced|"
 msgid "Development module"
-msgstr ""
+msgstr "Arendusmoodul"
 
 msgctxt "PrefsAdvanced|"
 msgid ""
 "Load modules from a binary in an R-library instead of installing it from "
 "sources."
 msgstr ""
+"Laadib moodulid R-teegis olevast binaarfailist, selle asemel et paigaldada "
+"neid lähtekoodist."
 
 msgctxt "PrefsAdvanced|"
 msgid "Source folder:"
-msgstr ""
+msgstr "Lähtekaust:"
 
 msgctxt "PrefsAdvanced|"
 msgid "Choose the R library where you installed the development module"
-msgstr ""
+msgstr "Valige R-teek, kuhu arendusmoodul paigaldati"
 
 msgctxt "PrefsAdvanced|"
 msgid "Module name:"
-msgstr ""
+msgstr "Mooduli nimi:"
 
 msgctxt "PrefsAdvanced|"
 msgid "Enter the (package)name of the development module you want to load"
-msgstr ""
+msgstr "Sisestage laaditava arendusmooduli (paketi) nimi"
 
 msgctxt "ModulesMenu|"
 msgid "Select a developer module by filling in the relevant preferences"
-msgstr ""
+msgstr "Valige arendaja moodul, täites vastavad eelistused"
 
 msgctxt "ModulesMenu|"
 msgid "Refresh developer module "
-msgstr ""
+msgstr "Värskenda arendaja moodulit "
 
 msgctxt "ExcelImporter|"
 msgid "0 valid columns were read from the file, please check your data file."
-msgstr ""
+msgstr "Failist loeti 0 kehtivat veergu, palun kontrollige andmefaili."
 
 msgctxt "PrefsUI|"
 msgid "Ribbon scale (%): "
-msgstr ""
+msgstr "Lindi suurendus (%): "
 
 msgctxt "PrefsUI|"
 msgid "Set the scale of height of the ribbon."
-msgstr ""
+msgstr "Määrab lindi kõrguse suurenduse."
 
 msgctxt "TabView|"
 msgid "Double click to edit this name"
-msgstr ""
+msgstr "Topeltklõpsake selle nime muutmiseks"
 
 msgctxt "PrefsUI|"
 msgid "Choose language"
-msgstr ""
+msgstr "Vali keel"
 
 msgctxt "PrefsUI|"
 msgid "Use an alternative language and territory dependent display for numbers"
 msgstr ""
+"Kasutab arvude kuvamiseks alternatiivset keele- ja piirkonnapõhist vormingut"
 
 msgctxt "PrefsUI|"
 msgid "Use the locale specified below for display of numbers and currency."
-msgstr ""
+msgstr "Kasutab arvude ja vääringu kuvamiseks allpool määratud lokaati."
 
 msgctxt "PrefsUI|"
 msgid "Alt. language"
-msgstr ""
+msgstr "Alt. keel"
 
 msgctxt "PrefsUI|"
 msgid "Alt. territory"
-msgstr ""
+msgstr "Alt. piirkond"
 
 msgctxt "JASPColumn|"
 msgid "Column description: "
-msgstr ""
+msgstr "Veeru kirjeldus: "
 
 msgctxt "VariablesList|"
 msgid "Click icon to change column type"
-msgstr ""
+msgstr "Klõpsake ikooni veeru tüübi muutmiseks"
 
 msgctxt "VariablesList|"
 msgid "Column description: "
-msgstr ""
+msgstr "Veeru kirjeldus: "
 
 #, qt-format
 msgctxt "Modules::DynamicModules|"
@@ -5071,10 +5456,12 @@ msgid ""
 "To install a development module you need to select and existing folder, you "
 "selected '%1' but it doesn't exist."
 msgstr ""
+"Arendusmooduli paigaldamiseks tuleb valida olemasolev kaust; valisite '%1', "
+"kuid seda pole olemas."
 
 msgctxt "MainPage|"
 msgid "Remove this note"
-msgstr ""
+msgstr "Eemalda see märkus"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -5082,263 +5469,286 @@ msgid ""
 "For this: open the file menu (the blue hamburger button left top), navigate "
 "to Advanced Preferences and check the 'Log to file' checkbox."
 msgstr ""
+"Logifaile pole saadaval. Lisateabe saamiseks lülitage logimine sisse. "
+"Selleks avage failimenüü (sinine hamburgerinupp üleval vasakul), minge "
+"jaotisse Täpsemad eelistused ja märkige ruut 'Logi faili'."
 
 msgctxt "MainWindow|"
 msgid "Please drag and drop these log files into this issue: "
-msgstr ""
+msgstr "Palun lohistage need logifailid sellesse veateatesse: "
 
 msgctxt "ComputeColumnWindow|"
 msgid "Select a filter to use for this computed column"
-msgstr ""
+msgstr "Valige selle arvutatud veeru jaoks kasutatav filter"
 
 msgctxt "LabelEditorWindow|"
 msgid "Remove"
-msgstr ""
+msgstr "Eemalda"
 
 msgctxt "LabelEditorWindow|"
 msgid "Add new level:"
-msgstr ""
+msgstr "Lisa uus tase:"
 
 msgctxt "LabelEditorWindow|"
 msgid "Add a level that's missing from the data"
-msgstr ""
+msgstr "Lisab taseme, mis andmetest puudub"
 
 msgctxt "LabelEditorWindow|"
 msgid ""
 "Keeping levels, so all levels are passed to the analysis, both filtered out "
 "ones and those added later manually."
 msgstr ""
+"Tasemed säilitatakse, seega edastatakse analüüsile kõik tasemed – nii välja "
+"filtreeritud kui ka hiljem käsitsi lisatud."
 
 msgctxt "LabelEditorWindow|"
 msgid ""
 "Dropping levels, so only those levels in the (possibly filtered) data get "
 "sent to the analysis."
 msgstr ""
+"Tasemed jäetakse välja, seega edastatakse analüüsile ainult (võimalik et "
+"filtreeritud) andmetes olevad tasemed."
 
 msgctxt "LabelEditorWindow|"
 msgid "Turn automatically ordering off to reverse order of all labels"
 msgstr ""
+"Kõigi siltide järjestuse ümberpööramiseks lülitage automaatne järjestamine "
+"välja"
 
 msgctxt "LabelEditorWindow|"
 msgid "Turn automatically ordering off to move labels up manually"
 msgstr ""
+"Siltide käsitsi üles liigutamiseks lülitage automaatne järjestamine välja"
 
 msgctxt "LabelEditorWindow|"
 msgid "Turn automatically ordering off to move labels down manually"
 msgstr ""
+"Siltide käsitsi alla liigutamiseks lülitage automaatne järjestamine välja"
 
 msgctxt "QObject|"
 msgid "No filter"
-msgstr ""
+msgstr "Filter puudub"
 
 msgctxt "QObject|"
 msgid "Use filter"
-msgstr ""
+msgstr "Kasuta filtrit"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Change column compute filter of '%1' from '%2' to '%3'"
-msgstr ""
+msgstr "Muuda veeru '%1' arvutusfilter '%2' filtriks '%3'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Change column drop levels of '%1' from '%2' to '%3'"
-msgstr ""
+msgstr "Muuda veeru '%1' tasemete väljajätmise seade '%2' seadeks '%3'"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Delete label %1 of column '%2'"
-msgstr ""
+msgstr "Kustuta veeru '%2' silt %1"
 
 #, qt-format
 msgctxt "QObject|"
 msgid "Adding value + label '%1' + '%2' to column '%3'"
-msgstr ""
+msgstr "Väärtuse ja sildi '%1' + '%2' lisamine veergu '%3'"
 
 msgctxt "PrefsAdvanced|"
 msgid "Sandbox engines"
-msgstr ""
+msgstr "Mootorite liivakast"
 
 msgctxt "PrefsAdvanced|"
 msgid "Strengthen security on Windows by isolating Engines running R-code"
-msgstr ""
+msgstr "Tugevdab Windowsis turvalisust, isoleerides R-koodi käitavad mootorid"
 
 msgctxt "PrefsUI|"
 msgid "Use thousands separators"
-msgstr ""
+msgstr "Kasuta tuhandeliste eraldajaid"
 
 msgctxt "PrefsUI|"
 msgid "Disable to remove thousands separators from all numbers."
-msgstr ""
+msgstr "Lülitage välja, et eemaldada kõigist arvudest tuhandeliste eraldajad."
 
 msgctxt "PreferencesModel|"
 msgid "Select a file..."
-msgstr ""
+msgstr "Vali fail..."
 
 msgctxt "PreferencesModel|"
 msgid "Select a folder..."
-msgstr ""
+msgstr "Vali kaust..."
 
 msgctxt "PreferencesModel|"
 msgid "Select a R-library..."
-msgstr ""
+msgstr "Vali R-teek..."
 
 msgctxt "PreferencesModel|"
 msgid "Safe Graphics mode changed"
-msgstr ""
+msgstr "Turvaline graafikarežiim muutus"
 
 msgctxt "PreferencesModel|"
 msgid ""
 "You've changed the Safe Graphics mode of JASP, for this option to take "
 "effect you need to restart JASP"
 msgstr ""
+"Muutsite JASP-i turvalist graafikarežiimi; selle valiku jõustumiseks tuleb "
+"JASP taaskäivitada"
 
 msgctxt "PreferencesModel|"
 msgid "Text rendering setting changed"
-msgstr ""
+msgstr "Tekstirenderduse seade muutus"
 
 msgctxt "PreferencesModel|"
 msgid ""
 "The textrendering setting has been changed, this will only take full effect "
 "after JASP is restarted."
 msgstr ""
+"Tekstirenderduse seadet on muudetud; see jõustub täielikult alles pärast "
+"JASP-i taaskäivitamist."
 
 msgctxt "PreferencesModel|"
 msgid "Engine Sandbox setting changed"
-msgstr ""
+msgstr "Mootorite liivakasti seade muutus"
 
 msgctxt "PreferencesModel|"
 msgid ""
 "The Engine Sandbox setting has been changed, this will only take full effect "
 "after JASP is restarted."
 msgstr ""
+"Mootorite liivakasti seadet on muudetud; see jõustub täielikult alles pärast "
+"JASP-i taaskäivitamist."
 
 msgctxt "MessageForwarder|"
 msgid "Sandbox warning"
-msgstr ""
+msgstr "Liivakasti hoiatus"
 
 msgctxt "MessageForwarder|"
 msgid ""
 "You want to save a file outside of the sandbox directory! We will correct "
 "the path to: "
-msgstr ""
+msgstr "Soovite salvestada faili väljaspool liivakasti kausta! Parandame tee: "
 
 msgctxt "MessageForwarder|"
 msgid ""
 "You want to load a file outside of the sandbox directory! This will fail "
 "please move the file to: "
 msgstr ""
+"Soovite laadida faili väljaspool liivakasti kausta! See ebaõnnestub, palun "
+"teisaldage fail asukohta: "
 
 msgctxt "MessageForwarder|"
 msgid ""
 "The jasp engine is running in security sandbox mode and only has access to: "
 msgstr ""
+"JASP-i mootor töötab turvalises liivakastirežiimis ja sellel on juurdepääs "
+"ainult asukohale: "
 
 msgctxt "ComputeColumnWindow|"
 msgid "Rowwise mean"
-msgstr ""
+msgstr "Reakaupa keskmine"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Rowwise sum"
-msgstr ""
+msgstr "Reakaupa summa"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Rowwise standard deviation"
-msgstr ""
+msgstr "Reakaupa standardhälve"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Rowwise variance"
-msgstr ""
+msgstr "Reakaupa dispersioon"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Rowwise median"
-msgstr ""
+msgstr "Reakaupa mediaan"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Rowwise minimum"
-msgstr ""
+msgstr "Reakaupa miinimum"
 
 msgctxt "ComputeColumnWindow|"
 msgid "Rowwise maximum"
-msgstr ""
+msgstr "Reakaupa maksimum"
 
 msgctxt "PrefsAdvanced|"
 msgid "Use a configuration file."
-msgstr ""
+msgstr "Kasuta konfiguratsioonifaili."
 
 msgctxt "PrefsAdvanced|"
 msgid "Use remote configuration file."
-msgstr ""
+msgstr "Kasuta kaugkonfiguratsioonifaili."
 
 msgctxt "PrefsAdvanced|"
 msgid "Use the remote configuration file pointed to by URL"
-msgstr ""
+msgstr "Kasutab URL-iga viidatud kaugkonfiguratsioonifaili"
 
 msgctxt "PrefsAdvanced|"
 msgid "Configuration URL: "
-msgstr ""
+msgstr "Konfiguratsiooni URL: "
 
 msgctxt "PrefsAdvanced|"
 msgid "Select configuration file"
-msgstr ""
+msgstr "Vali konfiguratsioonifail"
 
 msgctxt "PrefsAdvanced|"
 msgid "Select configuration file."
-msgstr ""
+msgstr "Vali konfiguratsioonifail."
 
 msgctxt "FilterWindow|"
 msgid "Rowwise mean"
-msgstr ""
+msgstr "Reakaupa keskmine"
 
 msgctxt "FilterWindow|"
 msgid "Rowwise sum"
-msgstr ""
+msgstr "Reakaupa summa"
 
 msgctxt "FilterWindow|"
 msgid "Rowwise standard deviation"
-msgstr ""
+msgstr "Reakaupa standardhälve"
 
 msgctxt "FilterWindow|"
 msgid "Rowwise variance"
-msgstr ""
+msgstr "Reakaupa dispersioon"
 
 msgctxt "FilterWindow|"
 msgid "Rowwise median"
-msgstr ""
+msgstr "Reakaupa mediaan"
 
 msgctxt "FilterWindow|"
 msgid "Rowwise minimum"
-msgstr ""
+msgstr "Reakaupa miinimum"
 
 msgctxt "FilterWindow|"
 msgid "Rowwise maximum"
-msgstr ""
+msgstr "Reakaupa maksimum"
 
 msgctxt "PrefsUI|"
 msgid "Should JASP open its window maximized on startup?"
-msgstr ""
+msgstr "Kas JASP peaks käivitumisel avama akna maksimeerituna?"
 
 msgctxt "PrefsAdvanced|"
 msgid ""
 "This will erase the 'renv', 'Modules' and development Module folders in the "
 "appdata."
 msgstr ""
+"See kustutab rakenduse andmetest kaustad 'renv', 'Modules' ja "
+"arendusmoodulite kaustad."
 
 msgctxt "PrefsAdvanced|"
 msgid "Enable renv mode"
-msgstr ""
+msgstr "Luba renv-režiim"
 
 msgctxt "PrefsAdvanced|"
 msgid "Project library:"
-msgstr ""
+msgstr "Projekti teek:"
 
 msgctxt "PrefsAdvanced|"
 msgid "Configuration file options"
-msgstr ""
+msgstr "Konfiguratsioonifaili valikud"
 
 msgctxt "PrefsUI|"
 msgid "Start maximized"
-msgstr ""
+msgstr "Käivita maksimeerituna"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -5346,58 +5756,64 @@ msgid ""
 "\n"
 "We would be grateful if you could report this error to the JASP team."
 msgstr ""
+"JASP-is tekkis tõsine viga ja see ei saa enam arvutada.\n"
+"\n"
+"Oleksime tänulikud, kui teataksite sellest veast JASP-i meeskonnale."
 
 msgctxt "MainWindow|"
 msgid "Salvage"
-msgstr ""
+msgstr "Päästa"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Install complete"
-msgstr ""
+msgstr "Paigaldamine lõpetatud"
 
 msgctxt "Modules::DynamicModules|"
 msgid "Completed installation of Bundles: "
-msgstr ""
+msgstr "Lõpetati kimpude paigaldamine: "
 
 msgctxt "QObject|"
 msgid "Security Sandbox Failure"
-msgstr ""
+msgstr "Turvaliivakasti tõrge"
 
 msgctxt "QObject|"
 msgid ""
 "Failed to activate Security Sandbox. Your system does not allow security "
 "sandboxing. Do you wish to continue without it? (probably fine)"
 msgstr ""
+"Turvaliivakasti ei õnnestunud aktiveerida. Teie süsteem ei luba "
+"turvaliivakasti kasutada. Kas soovite jätkata ilma selleta? (tõenäoliselt "
+"pole probleemi)"
 
 msgctxt "QObject|"
 msgid "Continue"
-msgstr ""
+msgstr "Jätka"
 
 msgctxt "QObject|"
 msgid "Exit"
-msgstr ""
+msgstr "Välju"
 
 #, qt-format
 msgctxt "ComboBoxBase|"
 msgid "Possible values are: %1"
-msgstr ""
+msgstr "Võimalikud väärtused: %1"
 
 #, qt-format
 msgctxt "ImportDataSet|"
 msgid "Originally imported into %1 on %2"
-msgstr ""
+msgstr "Algselt imporditud asukohta %1 kuupäeval %2"
 
 msgctxt "FileEvent|"
 msgid "Loading R Data File"
-msgstr ""
+msgstr "R-andmefaili laadimine"
 
 msgctxt "RDataImporter|"
 msgid "0 valid columns were read from the file, please check your data file."
-msgstr ""
+msgstr "Failist loeti 0 kehtivat veergu, palun kontrollige andmefaili."
 
 msgctxt "MainWindow|"
 msgid "Salvaging"
-msgstr ""
+msgstr "Päästmine"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -5411,52 +5827,60 @@ msgid ""
 "Analyses or computed columns and the like will not function anymore until "
 "you restart JASP."
 msgstr ""
+"Meil on väga kahju, et JASP-is tekkis saatuslik viga.\n"
+"Et saaksite sellest segadusest midagi päästa või taastada, jääb JASP "
+"osaliselt töövõimeliseks.\n"
+"\n"
+"Näiteks saate salvestada praeguse tööruumi või proovida muuta mõnda seadet, "
+"et probleemi järgmisel korral vältida.\n"
+"\n"
+"Analüüsid, arvutatud veerud jms ei tööta enne JASP-i taaskäivitamist."
 
 #, qt-format
 msgctxt "Computer|"
 msgid "R Data files %1"
-msgstr ""
+msgstr "R-andmefailid %1"
 
 msgctxt "ModelTermsList|"
 msgid "Model Terms"
-msgstr ""
+msgstr "Mudeli liikmed"
 
 msgctxt "ModelTermsList|"
 msgid "Add to null model"
-msgstr ""
+msgstr "Lisa nullmudelisse"
 
 msgctxt "MainWindow|"
 msgid "Open file"
-msgstr ""
+msgstr "Ava fail"
 
 #, qt-format
 msgctxt "MainWindow|"
 msgid "Cannot access file %1"
-msgstr ""
+msgstr "Failile %1 puudub juurdepääs"
 
 #, qt-format
 msgctxt "MainWindow|"
 msgid "File %1 is not found."
-msgstr ""
+msgstr "Faili %1 ei leitud."
 
 #, qt-format
 msgctxt "MainWindow|"
 msgid "JASP does not support this file type %1."
-msgstr ""
+msgstr "JASP ei toeta failitüüpi %1."
 
 msgctxt "PrefsResults|"
 msgid "Store analysis state and plot in jasp-files"
-msgstr ""
+msgstr "Salvesta JASP-failidesse analüüsi olek ja graafik"
 
 msgctxt "PrefsResults|"
 msgid ""
 "Enabling this can cause filesize of jaspfiles to increase, sometimes by a "
 "lot."
-msgstr ""
+msgstr "Selle lubamisel võib JASP-failide suurus kasvada, mõnikord tunduvalt."
 
 msgctxt "MainWindow|"
 msgid "Stored without state"
-msgstr ""
+msgstr "Salvestatud ilma olekuta"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -5465,6 +5889,10 @@ msgid ""
 "\n"
 "Refresh the analysis?"
 msgstr ""
+"See analüüs salvestati ilma olekuta; pildi salvestamiseks tuleb see esmalt "
+"värskendada.\n"
+"\n"
+"Kas värskendada analüüsi?"
 
 msgctxt "MainWindow|"
 msgid ""
@@ -5473,26 +5901,30 @@ msgid ""
 "\n"
 "Refresh the analysis?"
 msgstr ""
+"See analüüs salvestati ilma olekuta; pildi suuruse muutmiseks tuleb see "
+"esmalt värskendada.\n"
+"\n"
+"Kas värskendada analüüsi?"
 
 msgctxt "AutoSaves|"
 msgid "Recovery"
-msgstr ""
+msgstr "Taastamine"
 
 msgctxt "AutoSaves|"
 msgid "No recovery files found"
-msgstr ""
+msgstr "Taastefaile ei leitud"
 
 msgctxt "AutoSaves|"
 msgid "Recovery files are deleted after a month"
-msgstr ""
+msgstr "Taastefailid kustutatakse kuu aja pärast"
 
 msgctxt "PrefsData|"
 msgid "Save settings"
-msgstr ""
+msgstr "Salvestamise seaded"
 
 msgctxt "PrefsData|"
 msgid "Automatically save a backup of your workspace"
-msgstr ""
+msgstr "Salvesta tööruumist automaatselt varukoopia"
 
 msgctxt "PrefsData|"
 msgid ""
@@ -5500,52 +5932,56 @@ msgid ""
 "logs. If JASP crashes with otherwise unsaved changes this backup will make "
 "sure you don't lose all your work."
 msgstr ""
+"Selle lubamisel salvestatakse tööruumi koopia logide kõrval olevasse kausta. "
+"Kui JASP jookseb kokku ja muudatused on salvestamata, tagab see varukoopia, "
+"et te ei kaota kogu oma tööd."
 
 msgctxt "PrefsData|"
 msgid "Autosave interval in minutes"
-msgstr ""
+msgstr "Automaatsalvestuse ajavahemik minutites"
 
 msgctxt "PrefsData|"
 msgid "Interval in minutes between autosaves."
-msgstr ""
+msgstr "Automaatsalvestuste vaheline ajavahemik minutites."
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "%1 autosaved"
-msgstr ""
+msgstr "%1 salvestati automaatselt"
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "Full path: %1"
-msgstr ""
+msgstr "Täielik tee: %1"
 
 msgctxt "DataSetPackage|"
 msgid "Unsaved workspace"
-msgstr ""
+msgstr "Salvestamata tööruum"
 
 #, qt-format
 msgctxt "DataSetPackage|"
 msgid "Unsaved workspace of datafile %1"
-msgstr ""
+msgstr "Andmefaili %1 salvestamata tööruum"
 
 msgctxt "DataSetPackage|"
 msgid "Autosave"
-msgstr ""
+msgstr "Automaatsalvestus"
 
 msgctxt "FileEvent|"
 msgid "Saving autosave JASP File"
-msgstr ""
+msgstr "Automaatsalvestuse JASP-faili salvestamine"
 
 #, qt-format
 msgctxt "AutoSaveFileSystem|"
 msgid "Saved at %1"
-msgstr ""
+msgstr "Salvestatud %1"
 
 #, qt-format
 msgctxt "AutoSaveFileSystem|"
 msgid "Saved %1 seconds ago, might still be loaded in another JASP."
 msgstr ""
+"Salvestatud %1 sekundit tagasi, võib olla veel avatud mõnes teises JASP-is."
 
 msgctxt "ResourceButtons|"
 msgid "Recovery"
-msgstr ""
+msgstr "Taastamine"
