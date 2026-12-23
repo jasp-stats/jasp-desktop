@@ -428,6 +428,39 @@ TestCase
 		}
 	}
 
+	function test_r_code_reference_picker_inserts_selected_column()
+	{
+		//The R-code pane's "Insert reference" picker must receive the window's workspace (an
+		//unqualified `workspace: workspace` bound to the picker's own still-null property, so
+		//the popup always opened with an empty candidate list) and Enter must insert into codeEdit.
+		var shown = useType(computedDataSetTypeRCode)
+		try
+		{
+			win.codeEdit.text = ""
+			win.refPicker.openForInsertion()
+			verify(win.refPicker.candidates.length > 0, "The picker has no candidates")
+			compare(win.refPicker.visibleCandidates.length, win.refPicker.candidates.length)
+
+			var search = findChild(win.refPicker.contentItem, "qualifiedColumnPickerSearchField")
+			verify(search !== null, "No search field in the picker")
+			verify(search.activeFocus, "The search field did not take focus")
+
+			var columnName = win.refPicker.candidates[0].columnName
+			search.text = columnName
+			verify(win.refPicker.visibleCandidates.length > 0, "Typing the column name filtered out every candidate")
+
+			keyClick(Qt.Key_Return)
+			verify(win.codeEdit.text.indexOf(columnName) >= 0, "Enter did not insert the selected reference, editor is: " + win.codeEdit.text)
+			verify(win.codeEdit.text.endsWith(" "), "The inserted reference should have a trailing space, editor is: " + win.codeEdit.text)
+		}
+		finally
+		{
+			win.refPicker.close()
+			win.codeEdit.text = ""
+			resetType(shown)
+		}
+	}
+
 	function test_wide_to_long_single_id_column_regression()
 	{
 		//User-reported crash-adjacent bug: toggling ONE id column in wide-to-long never

@@ -112,6 +112,7 @@ FocusScope
 	property alias wideToLongIdList:		wideToLongIdList
 	property alias wideToLongGroupsRepeater:	wideToLongGroupsRepeater
 	property alias mergeInputsRepeater:			mergeInputsRepeater
+	property alias refPicker:					refPicker
 
 // One filter bar per recipe pane (not per list): a name-contains field plus one toggle per
 // column type, shared by every ColumnSelectList in the pane - the lists bind their filter
@@ -1351,7 +1352,9 @@ component ColumnSelectList: ColumnLayout
 	{
 		id:					refPicker
 		target:				codeEdit
-		workspace:			workspace
+		//qualify with the window id: an unqualified `workspace` would bind to the picker's own
+		//(still null) workspace property instead of DataSetWindow's.
+		workspace:			dataSetWindow.workspace
 		contextFilterId:	shownDataSet && shownDataSet.defaultInputFilterId >= 0 ? shownDataSet.defaultInputFilterId : -1
 	}
 }

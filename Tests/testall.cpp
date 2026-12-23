@@ -12636,7 +12636,7 @@ void TestAll::testCrossDataSetColumnChurnPropagates()
 	QVERIFY(beta);
 	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
 
-	//Explicit titles (the default is "DataSet <id>"): the chains below must be written
+	//Explicit titles (the default is "Untitled Dataset <id>"): the chains below must be written
 	//exactly as the catalog emits them, and a clean title keeps that readable.
 	alpha->setTitle("Alpha");
 	beta->setTitle("Beta");

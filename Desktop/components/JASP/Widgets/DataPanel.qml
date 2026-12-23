@@ -191,7 +191,7 @@ Rectangle
 						{
 							if (messages.showYesNoQML(
 								qsTr("Delete dataset"),
-								qsTr("Are you sure you want to delete the dataset '%1'? This cannot be undone.").arg(entryDataSetName),
+								qsTr("Are you sure you want to delete the dataset '%1'? This cannot be undone.").arg(dataSetDisplayName),
 								qsTr("Delete"),
 								qsTr("Cancel")))
 							{
