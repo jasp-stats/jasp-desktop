@@ -210,15 +210,17 @@ RowLayout
 
 	// The option, for R: the term, unless it is just the variable. Set explicitly, never by a binding: options bound later
 	// (a file, R syntax, RPC) write the field, and the row writes it back each time, whatever the order of these writes.
+	// It does so at once: R syntax reads the options as soon as they are bound.
 	readonly property string labelOption: computedLabel === variableName ? "" : computedLabel
 	function syncOption()			{ if (String(optionField.value) !== labelOption) optionField.value = labelOption; }
 	onLabelOptionChanged:			syncOption()
 
 	TextField
 	{
-		id:				optionField
-		name:			"label"
-		visible:		false
-		onValueChanged:	Qt.callLater(row.syncOption)
+		id:							optionField
+		name:						"label"
+		visible:					false
+		hasUserInteractiveValue:	false	// a loaded label never replaces the one of the row
+		onInitializedChanged:		row.syncOption()
 	}
 }

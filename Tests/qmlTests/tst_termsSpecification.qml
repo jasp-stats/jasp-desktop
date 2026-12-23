@@ -317,5 +317,28 @@ Item
 			compare(keys(), JSON.stringify(["TestDoubles", "TestLetters", "(term) 1"]), "every variable has its row, in order; the row of an unknown variable goes")
 			compare(String(addedControl(0, "power_exponent").value), "3")
 		}
+
+		// R syntax reads the options as soon as they are bound: nothing that comes later can give them their labels
+		function test_e_optionsOfRSyntaxHaveTheirLabels()
+		{
+			const expected	= ["log(TestDoubles)", "TestLetters (reference B)", "TestDoubles^3", "offset(2)"],
+				  rows		= [ { value: "TestDoubles", specification: "log" }, { value: "TestLetters", specification: "treatment", treatment_referenceLevel: "B" },
+								{ value: "(term) 1", variable: "TestDoubles", specification: "power", power_exponent: "3" },
+								{ value: "(term) 2", variable: "offsetConstant", specification: "offsetConstant", offsetConstant_value: "2" } ],
+				  labels	= rows => {
+					  const parsed = JSON.parse(jaspForm.parseOptionsToJson(JSON.stringify({ predictorsTS: ["TestDoubles", "TestLetters"], termsTS: rows,
+						  modelsTS: [ { name: "Factor1", title: "Model 1", components: ["(Intercept)", "log(TestDoubles)", "TestDoubles^3"] } ] })))
+					  verify(parsed.ok, parsed.error)
+					  return JSON.stringify(parsed.options.termsTS.map(row => row.label))
+				  }
+
+			compare(labels(rows), JSON.stringify(expected), "no labels given")
+			compare(labels(rows), JSON.stringify(expected), "the same options again")
+			compare(labels(rows.map(row => Object.assign({ label: "" }, row))), JSON.stringify(expected), "empty labels")
+			compare(labels(rows.map(row => Object.assign({ label: "wrong" }, row))), JSON.stringify(expected), "a label that is not the one of the row")
+			compare(labels(rows.map(row => Object.assign({}, row, row.value === "TestDoubles" ? { specification: "none" } : {}))),
+					JSON.stringify([""].concat(expected.slice(1))), "a term that is just its variable has no label")
+			wait(150)
+		}
 	}
 }
