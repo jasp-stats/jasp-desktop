@@ -63,6 +63,7 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(bool			windowsNoBomNative		READ windowsNoBomNative			WRITE setWindowsNoBomNative			NOTIFY windowsNoBomNativeChanged		)
 	Q_PROPERTY(int			windowsChosenCodePage	READ windowsChosenCodePage		WRITE setWindowsChosenCodePage		NOTIFY windowsChosenCodePageChanged		)
 	Q_PROPERTY(bool			dbShowWarning			READ dbShowWarning				WRITE setDbShowWarning				NOTIFY dbShowWarningChanged				)
+	Q_PROPERTY(bool			askRecoveryFiles		READ askRecoveryFiles			WRITE setAskRecoveryFiles			NOTIFY askRecoveryFilesChanged			)
 	Q_PROPERTY(QString		dataLabelNA				READ dataLabelNA				WRITE setDataLabelNA				NOTIFY dataLabelNAChanged				)
 	Q_PROPERTY(bool			guiQtTextRender			READ guiQtTextRender			WRITE setGuiQtTextRender			NOTIFY guiQtTextRenderChanged			)
 	Q_PROPERTY(bool			showAllROptions			READ showAllROptions			WRITE setShowAllROptions			NOTIFY showAllROptionsChanged			)
@@ -105,6 +106,7 @@ class PreferencesModel : public PreferencesModelBase
 	Q_PROPERTY(QString		rpcServerIp				READ rpcServerIp				WRITE setRpcServerIp				NOTIFY rpcServerIpChanged				)
 	Q_PROPERTY(int			rpcServerPort			READ rpcServerPort				WRITE setRpcServerPort				NOTIFY rpcServerPortChanged				)
 	Q_PROPERTY(bool			rpcServerAllowBrowsers	READ rpcServerAllowBrowsers		WRITE setRpcServerAllowBrowsers		NOTIFY rpcServerAllowBrowsersChanged	)
+	Q_PROPERTY(bool			autostatReportEnabled	READ autostatReportEnabled		WRITE setAutostatReportEnabled		NOTIFY autostatReportEnabledChanged		)
 
 	Q_PROPERTY(bool			syncDroppedDatafile		READ syncDroppedDatafile		WRITE setSyncDroppedDatafile		NOTIFY syncDroppedDatafileChanged		)
 	Q_PROPERTY(QString		currencyCode			READ currencyCode													NOTIFY currencyChanged					)
@@ -178,6 +180,7 @@ public:
 	bool			windowsNoBomNative()					const;
 	int				windowsChosenCodePage()					const;
 	bool			dbShowWarning()							const;
+	bool			askRecoveryFiles()						const;
 	QString			dataLabelNA()							const;
 	bool			guiQtTextRender()						const;
 	bool			reportingMode()							const override;
@@ -261,6 +264,8 @@ public:
 	void	setRpcServerPort(int v);
 	bool	rpcServerAllowBrowsers() const;
 	void	setRpcServerAllowBrowsers(bool v);
+	bool	autostatReportEnabled() const;
+	void	setAutostatReportEnabled(bool v);
 
 	bool	syncDroppedDatafile() const;
 		
@@ -321,6 +326,7 @@ public:
 	void setWindowsNoBomNative(			bool		windowsNoBomNative);
 	void setWindowsChosenCodePage(		int			windowsChosenCodePage);
 	void setDbShowWarning(				bool		dbShowWarning);
+	void setAskRecoveryFiles(			bool		askRecoveryFiles);
 	void setDataLabelNA(				QString		dataLabelNA);
 	void setGuiQtTextRender(			bool		newGuiQtTextRender);
 	void onGuiQtTextRenderChanged(		bool		newGuiQtTextRenderSetting);
@@ -378,17 +384,16 @@ signals:
 	void useNativeFileDialogChanged(	bool		useNativeFileDialog);
 	void disableAnimationsChanged(		bool		disableAnimations);
 	void generateMarkdownChanged(		bool		generateMarkdown);
-	void lcCtypeChanged();
 	void restartAllEngines();
 	void maxEnginesChanged(				int			maxEngines);
 	void windowsNoBomNativeChanged(		bool		windowsNoBomNative);
 	void windowsChosenCodePageChanged(	int			windowsChosenCodePage);
 	void dbShowWarningChanged(			bool		dbShowWarning);
+	void askRecoveryFilesChanged(		bool		askRecoveryFiles);
 	void maxEnginesAdminChanged();
 	void dataLabelNAChanged(			QString		dataLabelNA);
 	void guiQtTextRenderChanged(		bool		guiQtTextRender);
 	void showRSyntaxInResultsChanged(	bool		showRSyntax);
-	void aboutToChangeEmptyValues(		QStringList newValues);
 	void orderByValueByDefaultChanged(	bool		orderByValueByDefault);
 	void checkUpdatesAskUserChanged(	bool		checkAsk);
 	void checkUpdatesChanged(			bool		check);
@@ -421,6 +426,7 @@ signals:
 	void rpcServerIpChanged(			QString		rpcServerIp);
 	void rpcServerPortChanged(			int			rpcServerPort);
 	void rpcServerAllowBrowsersChanged(bool		rpcServerAllowBrowsers);
+	void autostatReportEnabledChanged(	bool		autostatReportEnabled);
 
 	void syncDroppedDatafileChanged(	bool		syncDroppedDatafile);
 

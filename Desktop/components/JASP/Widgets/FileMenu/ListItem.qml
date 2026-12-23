@@ -40,17 +40,14 @@ FocusScope
 	property bool mainPressed:		descriptionMouseArea.pressed || fileEntryMouseArea.pressed
 	property bool allPressed:		mainPressed || firstFileOrFolderMouseArea.pressed || datafileMouseArea.pressed
 	property bool hasBreadCrumbs:	false
-	///A folder of the Data Library (such as the folder of a module) with a short description shows it in small letters under its name, instead of in a box below.
-	///A description that does not fit on one line (such as the one of a book) stays in the box.
-	property bool compactFolder:	hasBreadCrumbs && model.type === 3 && model.description !== "" && !model.description.includes("<br")
-									&& folderDescriptionMetrics.advanceWidth <= width - (0.75 * 40 + 30) * preferencesModel.uiScale //minus the folder icon and the margins (not from rectTitle, whose height depends on compactFolder)
-
-	TextMetrics
-	{
-		id:				folderDescriptionMetrics
-		font:			folderDescription.font
-		text:			model.description
-	}
+	///An entry of the Data Library (a folder or a file) shows its description in small letters under its name, beside its icon,
+	///also when it takes several lines, instead of in a box below the icon.
+	property bool compact:			hasBreadCrumbs && model.description !== ""
+	///The height of a row without a description: the icon keeps this size, also when the description makes the row higher.
+	readonly property real rowHeight:	40 * preferencesModel.uiScale
+	///A compact entry with an associated data file keeps its data file button (with its icon and the name) at full row height, the description goes below it.
+	///Without a data file the name takes just one line of text, with the description right under it.
+	readonly property bool compactTitleRow:	compact && model.associated_datafile === ""
 
 	onAllHoveredChanged:	if(allHovered) { ListView.currentIndex = index; forceActiveFocus(); }
 
@@ -75,7 +72,7 @@ FocusScope
 	Rectangle
 	{
 		id:					rectTitle
-		height:				!compactFolder ? 40 * preferencesModel.uiScale : Math.max(40 * preferencesModel.uiScale, rectTitleAndDataFile.height + folderDescription.contentHeight + 8 * preferencesModel.uiScale)
+		height:				!compact ? rowHeight : Math.max(rowHeight, rectTitleAndDataFile.height + compactDescription.anchors.topMargin + compactDescription.contentHeight + 8 * preferencesModel.uiScale)
 		width:				parent.width
 		anchors.left:		parent.left
 		anchors.right:		parent.right
@@ -97,10 +94,11 @@ FocusScope
 		{
 			id :				firstFileOrFolderImage
 
-			height:					model.type==folderModelType ? 0.75 * rectTitle.height : 0.95 * rectTitle.height  //Tune folder image to file image (wtih topmargin in svg)
+			height:					model.type==folderModelType ? 0.75 * rowHeight : 0.95 * rowHeight  //Tune folder image to file image (with topmargin in svg)
 			width:					height
 			anchors.left:			rectTitle.left
-			anchors.verticalCenter: parent.verticalCenter
+			anchors.top:			parent.top
+			anchors.topMargin:		(rowHeight - height) / 2 //Centered in the first row: a long description grows the entry downwards, beside the icon
 			anchors.leftMargin:		model.type==folderModelType ? 5 * preferencesModel.uiScale : 0
 
 			fillMode:	Image.PreserveAspectFit
@@ -183,10 +181,10 @@ FocusScope
 			{
 				id :			associatedDatafileImage
 
-				height:			0.95 * parent.height
+				height:			hasBreadCrumbs ? firstFileOrFolderImage.height : 0.95 * parent.height //In the Data Library as big as the icon of the JASP file
 				width:			model.associated_datafile === "" ? 0 : height
 				anchors.left:	parent.left
-				anchors.top:	parent.top
+				anchors.verticalCenter:	parent.verticalCenter
 
 
 				fillMode:		Image.PreserveAspectFit
@@ -227,7 +225,7 @@ FocusScope
 			{
 				id:					textTitle
 
-				height:				compactFolder ? implicitHeight + 6 * preferencesModel.uiScale : hasBreadCrumbs ?  rectTitle.height : rectTitle.height / 2
+				height:				compactTitleRow ? implicitHeight + 6 * preferencesModel.uiScale : compact ? rowHeight - 2 : hasBreadCrumbs ?  rectTitle.height : rectTitle.height / 2
 				anchors.top:		parent.top
 				anchors.left:		associatedDatafileImage.right
 				anchors.right:		parent.right
@@ -237,23 +235,24 @@ FocusScope
 				color:					jaspTheme.textEnabled
 				font:					jaspTheme.font
 				horizontalAlignment:	Text.AlignLeft
-				verticalAlignment:		compactFolder ? Text.AlignBottom : Text.AlignVCenter
+				verticalAlignment:		compactTitleRow ? Text.AlignBottom : Text.AlignVCenter
 				elide:					Text.ElideMiddle
 			}
 		}
 
 		Text
 		{
-			id:						folderDescription
-			visible:				compactFolder
+			id:						compactDescription
+			visible:				compact
 
 			anchors.top:			rectTitleAndDataFile.bottom
+			anchors.topMargin:		compactTitleRow ? 0 : 4 * preferencesModel.uiScale
 			anchors.left:			rectTitleAndDataFile.left
 			anchors.right:			parent.right
 			anchors.leftMargin:		10 * preferencesModel.uiScale
 			anchors.rightMargin:	10 * preferencesModel.uiScale
 
-			text:					compactFolder ? model.description : ""
+			text:					compact ? model.description : ""
 			color:					jaspTheme.textEnabled
 			font.family:			jaspTheme.font.family
 			font.pixelSize:			Math.round(jaspTheme.font.pixelSize * 0.85)
@@ -316,7 +315,7 @@ FocusScope
 		radius:				jaspTheme.borderRadius
 
 		color:				rectTitleAndDescripton.color//allHovered ? jaspTheme.buttonColorHovered : jaspTheme.buttonColor
-		visible:			model.description !== "" && !compactFolder
+		visible:			model.description !== "" && !compact
 
 		Text
 		{

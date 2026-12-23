@@ -21,7 +21,11 @@ QByteArray JASPControl::_mouseAreaDef = "\
 	import QtQuick.Controls\n\
 	MouseArea {\n\
 	z:					5\n\
-	anchors.fill:		parent.mouseAreaZone\n\
+	// Guard `parent`: the area is created (and, during reparenting, re-created) without a visual\n\
+	// parent now and then, and an unguarded `parent.mouseAreaZone` then evaluates this binding\n\
+	// with a null parent, producing the TypeError 'Cannot read property mouseAreaZone of null'.\n\
+	// With no parent there is nothing to fill yet; the binding re-evaluates once it has one.\n\
+	anchors.fill:		parent ? parent.mouseAreaZone : null\n\
 	acceptedButtons:	Qt.NoButton\n\
 	ToolTip.text:		parent ? parent.toolTip : ''\n\
 	ToolTip.visible:	ToolTip.text && containsMouse\n\
@@ -60,16 +64,13 @@ JASPControl::JASPControl(QQuickItem *parent) : QQuickItem(parent)
 	connect(this, &JASPControl::infoChanged,			[this] () { if (_toolTip.isEmpty())		setToolTip(info());				});
 	connect(this, &JASPControl::toolTipChanged,			[this] () { setShouldStealHover(		!_toolTip.isEmpty());			});
 	connect(this, &JASPControl::indentChanged,			[this] () { QQmlProperty(this, "Layout.leftMargin", qmlContext(this)).write( (indent() && JaspTheme::currentTheme()) ? JaspTheme::currentTheme()->indentationLength() : 0); });
-	connect(this, &JASPControl::debugChanged,			[this] () { _setBackgroundColor(); _setVisible(); } );
-	connect(this, &JASPControl::parentDebugChanged,		[this] () { _setBackgroundColor(); _setVisible(); } );
+	connect(this, &JASPControl::debugChanged,			[this] () { _setBackgroundColor(); setVisibleByDebug(); } );
+	connect(this, &JASPControl::parentDebugChanged,		[this] () { _setBackgroundColor(); setVisibleByDebug(); } );
 	connect(this, &JASPControl::boundValueChanged,		this,		&JASPControl::_resetBindingValue);
 	connect(this, &JASPControl::activeFocusChanged,		this,		&JASPControl::_setFocus);
 	connect(this, &JASPControl::activeFocusChanged,		this,		&JASPControl::_notifyFormOfActiveFocus);
-							 
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
-							 
-	if(pref)
-		connect(pref, &PreferencesModelBase::developerModeChanged, this, [this](){ _setVisible(); });
+	// A QML binding on visible (e.g. `visible: bayesian`) may show again a control hidden by debug: hide it again.
+	connect(this, &QQuickItem::visibleChanged,			this,		[this] () { if (isVisible() && _isHiddenByDebug()) setVisible(false); });
 }
 
 JASPControl::~JASPControl()
@@ -148,16 +149,22 @@ void JASPControl::_setBackgroundColor()
 		background()->setProperty("color", JaspTheme::currentTheme()->debugBackgroundColor());
 }
 
-void JASPControl::_setVisible()
+bool JASPControl::_isHiddenByDebug() const
 {
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
-	bool isDeveloperMode = pref ? pref->developerMode() : false;
+	return (debug() || parentDebug()) && !(_form && _form->showDebugControls());
+}
 
-	if (!isDeveloperMode && (debug() || parentDebug()))
-		setVisible(false);
-								 
-	if(isDeveloperMode && (debug() || parentDebug()))
-		setVisible(true);
+void JASPControl::setVisibleByDebug()
+{
+	// Debug controls are shown only in the forms of the module loaded in developer mode.
+	// The analysis of the form (and so its module) is known only after the control is completed:
+	// the control is hidden first, and the form calls this again when it sets its controls up.
+	// The debug property is set by the developer of the analysis, and switching developer mode reloads the forms:
+	// so nothing else changes whether a debug control is shown.
+	if (!debug() && !parentDebug())
+		return;
+
+	setVisible(!_isHiddenByDebug());
 }
 
 void JASPControl::_resetBindingValue()
@@ -194,7 +201,6 @@ void JASPControl::componentComplete()
 {
 	QQuickItem::componentComplete();
 	_setBackgroundColor();
-	_setVisible();
 
 	connect(this, &JASPControl::initializedChanged, this, &JASPControl::_checkControlName);
 
@@ -208,6 +214,13 @@ void JASPControl::componentComplete()
 		_mouseAreaObj = qobject_cast<QQuickItem*>(comp->createWithInitialProperties(props, qmlContext(this)));
 		if (_mouseAreaObj)
 		{
+			//The MouseArea is a top-level object created from C++, so QQmlComponent made it
+			//CppOwnership ("indestructible", see QQmlComponentPrivate::beginCreate): the QV4
+			//GC will never collect it. setParentItem only makes it a *visual* child, and
+			//QQuickItem's destructor merely unparents its childItems without deleting them,
+			//so without a QObject parent this object leaked on every control destruction
+			//(~0.9 MB per analysis form create/remove cycle, C2 leak hunt 2026-12-21).
+			_mouseAreaObj->setParent(this);
 			_mouseAreaObj->setParentItem(this);
 			QQuickItem::connect(_mouseAreaObj, SIGNAL(hoveredChanged()), this,  SLOT(_hoveredChangedSlot()) );
 		}
@@ -218,6 +231,7 @@ void JASPControl::componentComplete()
 	QQmlContext* context = qmlContext(this);
 	bool isDynamic = context->contextProperty("isDynamic").toBool();
 	_form = context->contextProperty("form").value<AnalysisForm*>();
+	setVisibleByDebug(); // A row control knows here its analysis, the static controls of a form get it from AnalysisForm::_setUp
 
 	if (!isDynamic && _form)
 	{
@@ -365,7 +379,6 @@ QList<JASPControl*> JASPControl::getChildJASPControls(const QQuickItem * item, b
 	if (!item)
 		return result;
 
-	PreferencesModelBase* pref = PreferencesModelBase::preferences();
 	QList<QQuickItem*> childItems = item->childItems();
 
 	for (QQuickItem* childItem : childItems)
@@ -374,7 +387,7 @@ QList<JASPControl*> JASPControl::getChildJASPControls(const QQuickItem * item, b
 
 		if (childControl)
 		{
-			if (!pref->developerMode() && childControl->debug())
+			if (childControl->_isHiddenByDebug())
 				continue;
 
 			if (collapseStructuralControls && childControl->controlType() == ControlType::GroupBox && !childControl->hasLabelOrInfo())
@@ -843,11 +856,11 @@ QVector<JASPControl::ParentKey> JASPControl::getParentKeys()
 	return parentKeys;
 }
 
-void JASPControl::runRScript(const QString &script, bool whiteListedVersion)
+void JASPControl::runRScript(const QString &script, bool useDataSetEnv)
 {
 	QString id = parentListView() ? (parentListView()->name() + "." + parentListViewKey() + "." + name()) : name();
 
-	form()->runRScript(script, id, whiteListedVersion);
+	form()->runRScript(script, id, useDataSetEnv);
 }
 
 void JASPControl::runFilter(const QString & name)
@@ -923,10 +936,19 @@ bool JASPControl::dependingControlsAreInitialized()
 
 	for (JASPControl* c : _depends)
 	{
-		if (!c->initialized())
+		if (!c->_readyForDependents())
 			dependenciesAreInitialized = false;
 	}
 	return dependenciesAreInitialized;
+}
+
+bool JASPControl::_readyForDependents() const
+{
+	// While the form binds its options, a control that is not bound yet, or that waits itself for its dependencies,
+	// still has the value of a previous bind: a control depending on it must wait for it (INTERNAL-jasp#3501: the
+	// variables of an assigned list in a TabView row were removed as they were not yet in its available list, whose
+	// source was bound after the TabView).
+	return _initialized && _deferredInitialization.empty() && !(_form && _form->waitsForItsBind(this));
 }
 
 void JASPControl::setInitialized(const Json::Value &value)
@@ -941,7 +963,7 @@ void JASPControl::setInitialized(const Json::Value &value)
 	else
 	{
 		for (JASPControl* c : _depends)
-			if (!c->initialized())
+			if (!c->_readyForDependents())
 				_deferredInitialization.push_back(
 					connect(c, &JASPControl::initializedChanged, this, [this, value]() { if (dependingControlsAreInitialized()) _setInitialized(value); }));
 	}

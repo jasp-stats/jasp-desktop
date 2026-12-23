@@ -131,7 +131,11 @@ Popup
 				IntegerField
 				{
 					id:						cols
-					defaultValue:			dataSetModel.columnCount()
+					//The resize acts on the RAW dataset (filters only hide rows/columns, they do not
+					//remove them), so the pre-fill must be the raw counts: pre-filling the shown
+					//counts made "Resize" with the defaults shrink the table to the filtered view
+					//and delete every hidden column.
+					defaultValue:			dataSetPackage.dataSet ? dataSetPackage.dataSet.columnCount() : dataSetModel.columnCount()
 					fieldWidth:				width
 					selectValueOnFocus:		true
 					anchors
@@ -152,7 +156,8 @@ Popup
 				IntegerField
 				{
 					id:						rows
-					defaultValue:			dataSetModel.rowCount()
+					//Raw row count, see the columns field: the resize targets the raw dataset.
+					defaultValue:			dataSetPackage.dataSet ? dataSetPackage.dataSet.rowCount() : dataSetModel.rowCount()
 					fieldWidth:				width
 					selectValueOnFocus:		true
 					anchors
@@ -177,6 +182,25 @@ Popup
 				text:					qsTr("Resize")
 				onClicked:
 				{
+					//A shrink removes from the RAW dataset, so rows/columns hidden by filters go
+					//with it: confirm before removing anything.
+					const rawRows	= dataSetPackage.dataSet ? dataSetPackage.dataSet.rowCount()	: 0,
+						rawCols		= dataSetPackage.dataSet ? dataSetPackage.dataSet.columnCount()	: 0,
+						removeRows	= Math.max(0, rawRows - rows.displayValue),
+						removeCols	= Math.max(0, rawCols - cols.displayValue);
+
+					if(removeRows > 0 || removeCols > 0)
+					{
+						const what = removeRows > 0 && removeCols > 0	? qsTr("%1 rows and %2 columns").arg(removeRows).arg(removeCols)
+								: removeRows > 0						? qsTr("%1 rows").arg(removeRows)
+																		: qsTr("%1 columns").arg(removeCols);
+
+						if(!messages.showYesNoQML(
+								qsTr("Resize data"),
+								qsTr("Resizing the data will remove %1, including any that are currently hidden by filters. Do you want to continue?").arg(what)))
+							return;
+					}
+
 					mainWindow.resizeData(rows.displayValue, cols.displayValue);
 					popupResizeData.close();
 				}

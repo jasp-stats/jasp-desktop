@@ -38,6 +38,7 @@
 #include <QMutexLocker>
 
 #include <memory>
+#include <algorithm>
 #include <set>
 #include <string>
 #include <utility>
@@ -64,6 +65,9 @@ struct AppContainerIdentity
 
 QMutex g_aclCacheMutex;
 std::set<std::pair<std::wstring, bool>> g_grantedAcls;
+
+QMutex g_traverseCacheMutex;
+std::set<std::wstring> g_traverseGrantedAcls;
 
 std::wstring stripExtendedPathPrefix(std::wstring path)
 {
@@ -224,7 +228,7 @@ ACCESS_MASK expandGenericFileRights(ACCESS_MASK mask)
 	return mask;
 }
 
-bool daclAlreadyGrants(const std::wstring & cleanPath, PSID appContainerSid, bool isDir, bool writable)
+bool daclAlreadyGrantsMask(const std::wstring & cleanPath, PSID appContainerSid, bool isDir, ACCESS_MASK requiredMask, bool includeWellKnownReaders)
 {
 	PACL oldDacl = nullptr;
 	PSECURITY_DESCRIPTOR sd = nullptr;
@@ -249,14 +253,29 @@ bool daclAlreadyGrants(const std::wstring & cleanPath, PSID appContainerSid, boo
 	BYTE anyPkgBuf[SECURITY_MAX_SID_SIZE]{};
 	DWORD anyPkgSize = sizeof(anyPkgBuf);
 	PSID anyPkgSid = nullptr;
-	if (!writable && ::CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, anyPkgBuf, &anyPkgSize))
+	if (includeWellKnownReaders && ::CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, anyPkgBuf, &anyPkgSize))
 		anyPkgSid = reinterpret_cast<PSID>(anyPkgBuf);
+
+	// Well-known principals whose ACEs apply to every process (Everyone, Authenticated
+	// Users, Builtin Users): a traverse/read grant to any of them already covers the
+	// container, so the grant can be skipped (keeps us off C:\, C:\Users, Program Files...).
+	BYTE worldBuf[SECURITY_MAX_SID_SIZE]{}, authBuf[SECURITY_MAX_SID_SIZE]{}, usersBuf[SECURITY_MAX_SID_SIZE]{};
+	DWORD worldSize = sizeof(worldBuf), authSize = sizeof(authBuf), usersSize = sizeof(usersBuf);
+	PSID wellKnownSids[3] = { nullptr, nullptr, nullptr };
+	if (includeWellKnownReaders)
+	{
+		if (::CreateWellKnownSid(WinWorldSid, nullptr, worldBuf, &worldSize))
+			wellKnownSids[0] = reinterpret_cast<PSID>(worldBuf);
+		if (::CreateWellKnownSid(WinAuthenticatedUserSid, nullptr, authBuf, &authSize))
+			wellKnownSids[1] = reinterpret_cast<PSID>(authBuf);
+		if (::CreateWellKnownSid(WinBuiltinUsersSid, nullptr, usersBuf, &usersSize))
+			wellKnownSids[2] = reinterpret_cast<PSID>(usersBuf);
+	}
 
 	ACL_SIZE_INFORMATION aclInfo{};
 	if (!::GetAclInformation(oldDacl, &aclInfo, sizeof(aclInfo), AclSizeInformation))
 		return false;
 
-	const ACCESS_MASK requiredMask = writable ? kRwAccessMask : kRoAccessMask;
 	ACCESS_MASK selfMask  = 0;
 	ACCESS_MASK childMask = 0;
 
@@ -274,8 +293,16 @@ bool daclAlreadyGrants(const std::wstring & cleanPath, PSID appContainerSid, boo
 		PSID aceSid = const_cast<PSID>(reinterpret_cast<const void *>(&ace->SidStart));
 
 		const bool matchesApp = ::EqualSid(aceSid, appContainerSid) != FALSE;
-		const bool matchesAny = (!writable && anyPkgSid && ::EqualSid(aceSid, anyPkgSid) != FALSE);
-		if (!matchesApp && !matchesAny)
+		const bool matchesAny = (anyPkgSid && ::EqualSid(aceSid, anyPkgSid) != FALSE);
+		bool matchesWellKnown = false;
+		if (includeWellKnownReaders && !matchesApp && !matchesAny)
+			for (PSID wk : wellKnownSids)
+				if (wk && ::EqualSid(aceSid, wk) != FALSE)
+				{
+					matchesWellKnown = true;
+					break;
+				}
+		if (!matchesApp && !matchesAny && !matchesWellKnown)
 			continue;
 
 		const ACCESS_MASK expanded = expandGenericFileRights(ace->Mask);
@@ -288,6 +315,11 @@ bool daclAlreadyGrants(const std::wstring & cleanPath, PSID appContainerSid, boo
 	const bool selfOk  = (selfMask & requiredMask) == requiredMask;
 	const bool childOk = !isDir || ((childMask & requiredMask) == requiredMask);
 	return selfOk && childOk;
+}
+
+bool daclAlreadyGrants(const std::wstring & cleanPath, PSID appContainerSid, bool isDir, bool writable)
+{
+	return daclAlreadyGrantsMask(cleanPath, appContainerSid, isDir, writable ? kRwAccessMask : kRoAccessMask, !writable);
 }
 
 bool ensureAccess(PSID appContainerSid, const QString & rawPath, bool writable)
@@ -384,6 +416,112 @@ bool ensureAccess(PSID appContainerSid, const QString & rawPath, bool writable)
 	return false;
 }
 
+// Traverse-only grant for the ANCESTORS of a granted path: an AppContainer child has no
+// traverse right on arbitrary parent directories, so a granted path that is not reachable
+// through the process cwd is simply UNREACHABLE (the child fails silently with an empty
+// error before any ACL check can deny it). Each ancestor gets FILE_TRAVERSE and nothing
+// else, non-inheriting: pass-through only, it can never read, list or write anything.
+// Ancestors that already grant traverse (drive roots, system dirs, previously granted
+// ones) are left untouched via the daclAlreadyGrantsMask pre-check.
+bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
+{
+	if (rawPath.isEmpty())
+		return true;
+
+	const QFileInfo fi(rawPath);
+	if (!fi.exists() || !fi.isDir())
+		return true;
+
+	const std::wstring cleanPath = canonicalWindowsPath(rawPath);
+	if (cleanPath.empty())
+		return true;
+
+	{
+		QMutexLocker lock(&g_traverseCacheMutex);
+		if (g_traverseGrantedAcls.count(cleanPath) > 0)
+			return true;
+	}
+
+	if (daclAlreadyGrantsMask(cleanPath, appContainerSid, /*isDir=*/true, FILE_TRAVERSE, /*includeWellKnownReaders=*/true))
+	{
+		QMutexLocker lock(&g_traverseCacheMutex);
+		g_traverseGrantedAcls.insert(cleanPath);
+		return true;
+	}
+
+	PACL oldDacl = nullptr;
+	PACL newDacl = nullptr;
+	PSECURITY_DESCRIPTOR sd = nullptr;
+
+	DWORD status = ::GetNamedSecurityInfoW(
+		cleanPath.c_str(),
+		SE_FILE_OBJECT,
+		DACL_SECURITY_INFORMATION,
+		nullptr,
+		nullptr,
+		&oldDacl,
+		nullptr,
+		&sd);
+
+	if (status != ERROR_SUCCESS)
+	{
+		if (sd)
+			::LocalFree(sd);
+		return false;
+	}
+
+	auto freeSd = std::unique_ptr<void, decltype(&::LocalFree)>(sd, &::LocalFree);
+
+	EXPLICIT_ACCESSW access{};
+	access.grfAccessMode        = GRANT_ACCESS;
+	access.grfAccessPermissions = FILE_TRAVERSE;
+	access.grfInheritance       = NO_INHERITANCE; // pass-through only: never propagates to siblings or children
+	access.Trustee.MultipleTrusteeOperation = NO_MULTIPLE_TRUSTEE;
+	access.Trustee.pMultipleTrustee         = nullptr;
+	access.Trustee.TrusteeForm              = TRUSTEE_IS_SID;
+	access.Trustee.TrusteeType              = TRUSTEE_IS_GROUP;
+	access.Trustee.ptstrName                = reinterpret_cast<LPWSTR>(appContainerSid);
+
+	status = ::SetEntriesInAclW(1, &access, oldDacl, &newDacl);
+	if (status == ERROR_SUCCESS && newDacl)
+	{
+		std::wstring mutablePath = cleanPath;
+		status = ::SetNamedSecurityInfoW(
+			mutablePath.data(),
+			SE_FILE_OBJECT,
+			DACL_SECURITY_INFORMATION,
+			nullptr,
+			nullptr,
+			newDacl,
+			nullptr);
+		::LocalFree(newDacl);
+	}
+
+	if (status == ERROR_SUCCESS)
+	{
+		QMutexLocker lock(&g_traverseCacheMutex);
+		g_traverseGrantedAcls.insert(cleanPath);
+		return true;
+	}
+	return false;
+}
+
+// Walk the parent chain of a granted path and grant traverse on every ancestor (see
+// ensureTraverseAccess). Best effort: a refused grant surfaces as the old behaviour
+// (the child simply cannot reach the path).
+void ensureTraversableAncestors(PSID appContainerSid, const QString & rawPath)
+{
+	QString current = QDir::cleanPath(QFileInfo(rawPath).absoluteFilePath());
+	while (true)
+	{
+		const QString parent = QFileInfo(current).absolutePath();
+		if (parent.isEmpty() || parent == current) // drive root reached
+			return;
+		ensureTraverseAccess(appContainerSid, parent);
+		current = parent;
+	}
+}
+
 // Custom/restricted desktop fix (prevents 0xC0000142 STATUS_DLL_INIT_FAILED in user32!DllMain)
 std::wstring resolveSafeDesktopName()
 {
@@ -428,14 +566,15 @@ public:
 
 		_si.StartupInfo.cb = sizeof(STARTUPINFOEXW);
 
+		// 2 attribute slots: SECURITY_CAPABILITIES + (optionally) a std-handle list
 		SIZE_T attrSize = 0;
-		::InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
+		::InitializeProcThreadAttributeList(nullptr, 2, 0, &attrSize);
 		if (attrSize == 0)
 			return;
 
 		_attrBuf.resize(attrSize);
 		_si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(_attrBuf.data());
-		if (!::InitializeProcThreadAttributeList(_si.lpAttributeList, 1, 0, &attrSize))
+		if (!::InitializeProcThreadAttributeList(_si.lpAttributeList, 2, 0, &attrSize))
 			return;
 		_attrInitialized = true;
 
@@ -470,10 +609,66 @@ public:
 	bool isValid() const { return _valid; }
 	LPSTARTUPINFOW startupInfo() { return &_si.StartupInfo; }
 
+	// Carry QProcess's std-handle setup into the AppContainer STARTUPINFOEXW and restrict
+	// handle inheritance to exactly those pipes. Call from the CreateProcessArguments
+	// modifier AFTER saving QProcess's startupInfo pointer and AFTER swapping
+	// cpa->startupInfo to startupInfo(): QProcess's own struct is disconnected by that
+	// swap, and without carrying the setup across, the child runs with dwFlags==0 (no
+	// STARTF_USESTDHANDLES) — it gets no usable stdout/stderr at all and every error
+	// message it prints is silently lost.
+	//
+	// Returns true when the PROC_THREAD_ATTRIBUTE_HANDLE_LIST was installed: the caller
+	// must then use bInheritHandles=TRUE and ONLY the listed handles are inherited (never
+	// the rest of the desktop's inheritable handles — that is the point). Returns false
+	// when the list could not be built: the caller must keep bInheritHandles=FALSE (the
+	// child then has no usable std handles, but the sandbox stays tight).
+	bool adoptStdHandles(STARTUPINFOW * qsi)
+	{
+		if (!qsi)
+			return false;
+		_si.StartupInfo.dwFlags |= (qsi->dwFlags & STARTF_USESTDHANDLES);
+		_si.StartupInfo.hStdInput  = qsi->hStdInput;
+		_si.StartupInfo.hStdOutput = qsi->hStdOutput;
+		_si.StartupInfo.hStdError  = qsi->hStdError;
+
+		_stdHandles.clear();
+		for (HANDLE h : { qsi->hStdInput, qsi->hStdOutput, qsi->hStdError })
+		{
+			if (!h || h == INVALID_HANDLE_VALUE)
+				continue;
+			// a handle that is not inheritable would make CreateProcess fail outright
+			// (ERROR_INVALID_PARAMETER) once it is listed — leave such handles out
+			DWORD flags = 0;
+			if (!::GetHandleInformation(h, &flags) || !(flags & HANDLE_FLAG_INHERIT))
+				continue;
+			// duplicates (e.g. MergedChannels: hStdError == hStdOutput) fail CreateProcess
+			// with ERROR_INVALID_PARAMETER as well
+			if (std::find(_stdHandles.begin(), _stdHandles.end(), h) != _stdHandles.end())
+				continue;
+			_stdHandles.push_back(h);
+		}
+		if (_stdHandles.empty())
+			return false;
+		if (!::UpdateProcThreadAttribute(
+				_si.lpAttributeList,
+				0,
+				PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+				_stdHandles.data(),
+				DWORD(_stdHandles.size() * sizeof(HANDLE)),
+				nullptr,
+				nullptr))
+		{
+			_stdHandles.clear();
+			return false;
+		}
+		return true;
+	}
+
 private:
 	SECURITY_CAPABILITIES _sc{};
 	STARTUPINFOEXW        _si{};
 	std::vector<BYTE>     _attrBuf;
+	std::vector<HANDLE>   _stdHandles;
 	std::wstring          _desktopName;
 	bool                  _attrInitialized = false;
 	bool                  _valid           = false;
@@ -529,9 +724,14 @@ bool runPermissionProbe(PSID sid, const QStringList & paths, ProbeMode mode, QSt
 
 	checkProc.setCreateProcessArgumentsModifier([&scopedSi](QProcess::CreateProcessArguments * cpa)
 	{
-		cpa->inheritHandles = false;
-		cpa->flags |= EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;
+		STARTUPINFOW * qsi = cpa->startupInfo;
 		cpa->startupInfo = scopedSi.startupInfo();
+		// Selective handle inheritance: inherit EXACTLY the three std pipes (see
+		// adoptStdHandles) and none of the desktop's other inheritable handles. The
+		// fallback keeps bInheritHandles=FALSE — the child then has no usable std
+		// handles, but the sandbox never leaks handles.
+		cpa->inheritHandles = scopedSi.adoptStdHandles(qsi);
+		cpa->flags |= EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;
 	});
 
 	checkProc.start(checkerExecutable, args);
@@ -673,6 +873,15 @@ bool WinContainerManager::launchSandboxedEngine(QProcess * engineProcess,
 	ensureAccess(id.sid, policy.runnerTmp,  /*writable=*/true);
 	ensureAccess(id.sid, policy.runnerHome, /*writable=*/true);
 
+	// Ancestors: without traverse on the parent chain a granted path outside the process
+	// cwd is simply unreachable for the child (it fails silently before any ACL check).
+	for (const QString & ro : policy.roPaths)
+		ensureTraversableAncestors(id.sid, ro);
+	for (const QString & rw : policy.rwPaths)
+		ensureTraversableAncestors(id.sid, rw);
+	ensureTraversableAncestors(id.sid, policy.runnerTmp);
+	ensureTraversableAncestors(id.sid, policy.runnerHome);
+
 	ScopedAppContainerStartupInfo scopedSi(id.sid);
 	if (!scopedSi.isValid())
 	{
@@ -682,9 +891,14 @@ bool WinContainerManager::launchSandboxedEngine(QProcess * engineProcess,
 
 	engineProcess->setCreateProcessArgumentsModifier([&scopedSi](QProcess::CreateProcessArguments * cpa)
 	{
-		cpa->inheritHandles = false;
-		cpa->flags |= EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;
+		STARTUPINFOW * qsi = cpa->startupInfo;
 		cpa->startupInfo = scopedSi.startupInfo();
+		// Selective handle inheritance: inherit EXACTLY the three std pipes (see
+		// adoptStdHandles) and none of the desktop's other inheritable handles. The
+		// fallback keeps bInheritHandles=FALSE — the child then has no usable std
+		// handles, but the sandbox never leaks handles.
+		cpa->inheritHandles = scopedSi.adoptStdHandles(qsi);
+		cpa->flags |= EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;
 	});
 
 	engineProcess->start(engineExe, args);

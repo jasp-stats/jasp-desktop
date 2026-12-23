@@ -444,7 +444,7 @@ std::vector<size_t> ColumnModel::getSortedSelection() const
 
 void ColumnModel::setValueMaxWidth()
 {
-	size_t maxWidthChars = std::max(size_t(tr("Value").size()), !column() ? 0 : column()->getMaximumWidthInCharacters(false, true));
+	size_t maxWidthChars = std::max(size_t(tr("Value").size()), !column() ? 0 : column()->getMaximumWidthInCharacters(false, Column::WidthCache::Value));
 	
 	double prevMaxWidth = _valueMaxWidth;
 	_valueMaxWidth = JaspTheme::fontMetrics().size(Qt::TextSingleLine, QString(maxWidthChars, 'X')).width();
@@ -455,7 +455,7 @@ void ColumnModel::setValueMaxWidth()
 
 void ColumnModel::setLabelMaxWidth()
 {
-	size_t maxWidthChars = std::max(size_t(tr("Label").size()), !column() ? 0 : column()->getMaximumWidthInCharacters(false, false));
+	size_t maxWidthChars = std::max(size_t(tr("Label").size()), !column() ? 0 : column()->getMaximumWidthInCharacters(false, Column::WidthCache::Label));
 	
 	double prevMaxWidth = _labelMaxWidth;
 	_labelMaxWidth = JaspTheme::fontMetrics().size(Qt::TextSingleLine, QString(maxWidthChars, 'X')).width();

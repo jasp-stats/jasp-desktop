@@ -66,6 +66,7 @@
 
 #include "qutils.h"
 #include "utilities/appdirs.h"
+#include <QMessageBox>
 #include "utilities/settings.h"
 #include "utilities/qmlutils.h"
 #include "utilities/qmlgcrescan.h"
@@ -79,6 +80,7 @@
 #include "rpc/jasprpcdispatcher.h"
 #include "rpc/jasprpcserver.h"
 #include "ai/agentstatetracker.h"
+#include "autostatreport/autostatreportmanager.h"
 
 #include "communitydefs.h"
 
@@ -231,6 +233,9 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 	// but this covers the case where the AI feature is not yet active).
 	AgentStateTracker::init();
 
+	// Initialize the Autostat Report manager (deterministic R-script reports).
+	AutostatReportManager::init(this);
+
 	registerRpcHandlers();
 
 	// Read the preference back instead of trusting the signal's value: forced.json can refuse the change.
@@ -240,6 +245,26 @@ MainWindow::MainWindow(Application * application, bool batchRun) : QObject(appli
 
 	if (PreferencesModel::prefs()->rpcServerEnabled() && !_rpcServer->start())
 		Log::log() << "JASP-RPC server failed to start." << std::endl;
+
+	//The toggle must do what it promises at runtime: switching OFF stops the listener
+	//(a user disabling remote control for security reasons does not get "still listening
+	//until restart"), switching ON starts it without a restart. Host/port changes still
+	//need a restart (the listener rebinds only here).
+	auto applyRpcEnabled = [this]()
+	{
+		const bool enabled = PreferencesModel::prefs()->rpcServerEnabled();
+		const bool listening = _rpcServer->isListening();
+
+		if(enabled && !listening)
+		{
+			if(!_rpcServer->start())
+				Log::log() << "JASP-RPC server failed to start on enable." << std::endl;
+		}
+		else if(!enabled && listening)
+			_rpcServer->stop();
+	};
+	applyRpcEnabled();
+	connect(_preferences, &PreferencesModel::rpcServerEnabledChanged, this, applyRpcEnabled);
 	
 
 	JASPTIMER_FINISH(MainWindowConstructor);
@@ -282,8 +307,11 @@ MainWindow::~MainWindow()
 	Log::log() << "MainWindow::~MainWindow()" << std::endl;
 
 	delete _aiBridge;
+	_aiBridge = nullptr;
 	delete _rpcServer;
+	_rpcServer = nullptr;
 	delete _rpcDispatcher;
+	_rpcDispatcher = nullptr;
 
 	_engineSync->killProcessTimer();
 
@@ -292,6 +320,13 @@ MainWindow::~MainWindow()
 		_analyses->destroyAllForms();
 	}
 	catch(...) {}
+
+	//Delete it, don't just destroy the forms: the leaked object would leave
+	//Analyses::analyses() dangling for any late cleanup that touches it. ~Analyses only
+	//nulls the static, so this is safe (the house pattern: DataSetPackage and ColumnsModel
+	//do the same in their dtors).
+	delete _analyses;
+	_analyses = nullptr;
 
 	_singleton = nullptr;
 
@@ -625,6 +660,41 @@ void MainWindow::makeConnections()
 	connect(_package,				&DataSetPackage::sendFilterByName,					_engineSync,			&EngineSync::sendFilterByName								);
 	connect(_package,				&DataSetPackage::shownDataSetChanged,				_datasetTableModel,		&DataSetTableModel::handleDataSetChange						);
 	connect(_package,				&DataSetPackage::shownDataSetChanged,				this,					&MainWindow::updateShownFilterInQmlContext					);
+	//Deleting the last dataset leaves the workspace alive with no shown dataset: clear the data
+	//state so the (now empty) data panel does not linger, returning to the welcome page when no
+	//analysis is left either. A dataset becoming populated again after such a deletion restores
+	//the data state (the 0-column placeholder created by a reset does not: FileClose keeps its
+	//welcome page).
+	connect(_package,				&DataSetPackage::shownDataSetChanged,				this,					[this](DataSet * dataSet)
+	{
+		if(dataSet)
+		{
+			if(dataSet->rowCount() > 0 && dataSet->columnCount() > 0)
+			{
+				setDataAvailable(true);
+				setWelcomePageVisible(false);
+			}
+			return;
+		}
+
+		setDataAvailable(false);
+		if(_package->workspace() && !analysesAvailable())
+			setWelcomePageVisible(true);
+	});
+	//A REAL dataset swap (the signal also re-fires from Workspace::refresh with an UNCHANGED
+	//pointer, so track it): the Flickable scroll position and the current cell belong to the
+	//PREVIOUS dataset, so reset both to the origin on a swap - otherwise a new dataset opens
+	//panned to wherever the old one was scrolled (rows/columns half off-screen). The
+	//per-column reset storm of an import used to re-anchor this as a side effect; with the
+	//batch's single end-of-load rebuild it needs to be explicit. setCurrentCell ends in
+	//ensureCurrentCellVisible(), which scrolls the origin back into view on both axes.
+	connect(_package,				&DataSetPackage::shownDataSetChanged,				this,					[this, lastSeen = (DataSet *)nullptr](DataSet * dataSet) mutable
+	{
+		if(dataSet && dataSet != lastSeen && DataSetView::mainDataViewer())
+			DataSetView::mainDataViewer()->setCurrentCell(0, 0, false);
+
+		lastSeen = dataSet;
+	});
 	//Every dataset (not just the currently shown one) must trigger its own reload when it needs to sync.
 	//Qt::UniqueConnection is required because wireDataSetSync is re-run on every shownDataSetChanged
 	//(emitted from both setShownDataSet and refresh) and on dataSetCreated; without it the same
@@ -653,21 +723,21 @@ void MainWindow::makeConnections()
 		  _package->workspace()->refresh();
 	}, Qt::QueuedConnection);
 
-	connect(_loader,				&AsyncLoader::syncCompleted,						this,					[this](int dataSetId, bool success){
+	connect(_loader,				&AsyncLoader::syncCompleted,						this,					[this](int dataSetId, bool success, const QString & errorMessage){
 		Log::log() << "[MainWindow::syncCompleted] Received: dataSetId=" << dataSetId << ", success=" << success << std::endl;
 		DataSet * ds = _package->workspace() ? _package->workspace()->dataSetById(dataSetId) : nullptr;
 		Log::log() << "[MainWindow::syncCompleted] dataSetById returned: " << (ds ? QString::number(ds->id()) : "NULL") << std::endl;
 		if(ds)
 		{
 		  Log::log() << "[MainWindow::syncCompleted] Calling setSyncingResult for datasetId=" << ds->id() << std::endl;
-		  ds->syncer().setSyncingResult(success);
+		  ds->syncer().setSyncingResult(success, _batchRunning ? QString() : errorMessage);
 		  Log::log() << "[MainWindow::syncCompleted] setSyncingResult returned" << std::endl;
 		}
 	}, Qt::QueuedConnection);
 
 	connect(_package,				&DataSetPackage::shownFilterChanged,				this,					&MainWindow::updateShownFilterInQmlContext					);
 	connect(_package,				&DataSetPackage::shownFilterChanged,				_filterModel,			&FilterModel::filterChanged,								Qt::QueuedConnection);
-	connect(_package,				&DataSetPackage::filtersCountChanged,				_filterModel,			&FilterModel::filterDropDownListChanged						);
+	connect(_package,				&DataSetPackage::filtersCountChanged,				_filterModel,			&FilterModel::dataSetTabListChanged						);
 	connect(_package,				&DataSetPackage::runComputedColumn,					_engineSync,			&EngineSync::computeColumn,									Qt::QueuedConnection);
 	connect(_package,				&DataSetPackage::runComputedDataSet,				_engineSync,			&EngineSync::computeDataSet,								Qt::QueuedConnection);
 	connect(_package,				&DataSetPackage::checkForDependentAnalyses,			_analyses,				&Analyses::checkForDependentAnalyses);
@@ -703,7 +773,7 @@ void MainWindow::makeConnections()
 
 	connect(_resultsJsInterface,	&ResultsJsInterface::packageModified,				this,					&MainWindow::setPackageModified								);
 	connect(_resultsJsInterface,	&ResultsJsInterface::analysisChangedDownstream,		this,					&MainWindow::analysisChangedDownstreamHandler				);
-	connect(_resultsJsInterface,	&ResultsJsInterface::saveTextToFile,				this,					&MainWindow::saveTextToFileHandler							);
+	connect(_resultsJsInterface,	&ResultsJsInterface::saveTextToFileRequested,		this,					&MainWindow::saveTextToFileHandler							);
 	connect(_resultsJsInterface,	&ResultsJsInterface::analysisSaveImage,				this,					&MainWindow::analysisSaveImageHandler						);
 	connect(_resultsJsInterface,	&ResultsJsInterface::analysisResizeImage,			this,					&MainWindow::analysisEditImageHandler						);
 	connect(_resultsJsInterface,	&ResultsJsInterface::refreshAllAnalyses,			this,					&MainWindow::refreshKeyPressed								);
@@ -918,6 +988,7 @@ void MainWindow::loadQML()
 	_qml->rootContext()->setContextProperty("computedDataSetTypeMerge",					int(computedDataSetType::merge)					);
 	_qml->rootContext()->setContextProperty("moduleLibrary",							_moduleLibrary									);
 	_qml->rootContext()->setContextProperty("csvPreviewModel",							_csvPreviewModel								);
+	_qml->rootContext()->setContextProperty("autostatreportManager",					AutostatReportManager::manager()						);
 
 	_qml->setOutputWarningsToStandardError(true);
 
@@ -1395,6 +1466,80 @@ void MainWindow::_open(const QString & mainFilePath, const QString & inputDataFi
 	}
 }
 
+void MainWindow::checkForRecoveryFile()
+{
+	//Called once the startup QML has loaded and no file was requested on the command line: offer to
+	//recover an autosave left behind by an earlier session. Our own live autosave file is excluded,
+	//and so are files another running JASP instance might still be autosaving to.
+	if (_openedUsingArgs)
+		return;
+
+	//The whole prompt can be turned off ("Don't show again" in the dialog itself, or the
+	//preference in File > Preferences): then autosaves are silently left in place.
+	if (!PreferencesModel::prefs()->askRecoveryFiles())
+	{
+		Log::log() << "[Recovery] Recovery prompt disabled by preference; not offering to recover autosaves." << std::endl;
+		return;
+	}
+
+	const QString platform = QGuiApplication::platformName();
+	if (platform == "offscreen" || platform == "minimal")
+	{
+		Log::log() << "[Recovery] Not offering a recovery prompt on platform '" << platform << "' (headless run)." << std::endl;
+		return;
+	}
+
+	const QString		liveAutoSave	= FileEvent::pathTmp();
+	QFileInfoList		autoSaveFiles	= QDir(AppDirs::autoSaveDir()).entryInfoList(QDir::Filter::Files | QDir::Filter::NoDotAndDotDot | QDir::Filter::NoSymLinks, QDir::SortFlag::Time);
+
+	QFileInfo			recovery;
+	QDateTime			recoveryModified;
+
+	for(const QFileInfo & autoSaveFile : autoSaveFiles)
+	{
+		if (autoSaveFile.absoluteFilePath() == liveAutoSave)
+			continue; //our own live autosave, not a recovery candidate
+
+		int secsAgo = autoSaveFile.lastModified().secsTo(QDateTime::currentDateTime());
+		if (PreferencesModel::prefs()->autoSaveAtAll() && secsAgo <= 60 + PreferencesModel::prefs()->autoSaveIntervalSec())
+			continue; //modified recently enough that another JASP instance may still be running on it
+
+		if (!recovery.exists() || autoSaveFile.lastModified() > recoveryModified)
+		{
+			recovery			= autoSaveFile;
+			recoveryModified	= autoSaveFile.lastModified();
+		}
+	}
+
+	if (!recovery.exists())
+	{
+		Log::log() << "[Recovery] No recovery file found at startup." << std::endl;
+		return;
+	}
+
+	Log::log() << "[Recovery] Found recovery file '" << recovery.absoluteFilePath() << "' saved at " << recoveryModified.toString() << std::endl;
+
+	const MessageForwarder::DialogResponse answer = MessageForwarder::showYesNoNever(
+				tr("Recovery file found"),
+				tr("A recovery file from a previous session was found (saved at %1).\n\nDo you want to load it?").arg(recoveryModified.toString()),
+				"", "", tr("Don't show again"));
+
+	if (answer == MessageForwarder::DialogResponse::Never)
+	{
+		//"Don't show again": remember the choice and treat it as declined for this file.
+		PreferencesModel::prefs()->setAskRecoveryFiles(false);
+		Log::log() << "[Recovery] User chose not to be asked again; recovery prompting is now disabled." << std::endl;
+	}
+
+	if (answer == MessageForwarder::DialogResponse::Yes)
+	{
+		Log::log() << "[Recovery] User chose to load " << recovery.absoluteFilePath() << std::endl;
+		_fileMenu->open(recovery.absoluteFilePath());
+	}
+	else
+		Log::log() << "[Recovery] User declined to recover " << recovery.absoluteFilePath() << "; the file is left in place." << std::endl;
+}
+
 void MainWindow::waitForAllAnalysesFinishedBeforeStartingEvent()
 {
 	if (!_batchWaitingForAnalyses)
@@ -1440,6 +1585,8 @@ void MainWindow::_startWaitingEventIfAnalysesStillFinished()
 			a->setErrorInResults(fq(tr("Validation error: %1").arg(a->form()->getError(true))));
 		if (_batchRunning)
 		{
+			if (a->isReport())
+				_batchResult.addWarning(tr("%1: frozen report was not re-run with the new batch data.").arg(tq(a->title())));
 			const auto errorCount = _batchResult.errors.size();
 			_batchResult.collect(a->results(), tq(a->title()));
 			if (a->status() != Analysis::Complete && !a->isReport() && _batchResult.errors.size() == errorCount)
@@ -1477,9 +1624,52 @@ void MainWindow::addNewDataSet()
 	newSet->setRowCount(1, false);
 	newSet->column(0)->initFromLookups(newSet->freeNewColumnName(0), 1, [](size_t){return "";}, [](size_t){return "";}, "", columnType::scale, {}, PreferencesModel::prefs()->thresholdScale(), PreferencesModel::prefs()->orderByValueByDefault());
 	
-	
+	setDataAvailable(true);
+	setWelcomePageVisible(false);
 	setDataSetWindowVisible(true);
 
+}
+
+void MainWindow::addNewComputedDataSet(int dataSetType)
+{
+	//Only the computed dataset types have a recipe to set up: anything else (an out-of-range
+	//value or notComputed, which the menu never offers) is logged and ignored.
+	computedDataSetType type = static_cast<computedDataSetType>(dataSetType);
+
+	switch(type)
+	{
+	case computedDataSetType::rCode:
+	case computedDataSetType::constructorCode:
+	case computedDataSetType::longToWide:
+	case computedDataSetType::wideToLong:
+	case computedDataSetType::merge:			break;
+	default:
+		Log::log() << "MainWindow::addNewComputedDataSet: invalid dataSetType " << dataSetType << ", ignoring." << std::endl;
+		return;
+	}
+
+	//createDataSet() (re)creates the workspace if it is null (e.g. right after a reset on a
+	//fresh JASP) - createComputedDataSet() then reuses the empty shown dataset it leaves behind.
+	if(!_package->workspace())
+		_package->createDataSet();
+
+	//The computed dataset starts from the SHOWN dataset's default filter, if there is one.
+	DataSet * shown = _package->dataSet();
+	int inputFilterId = shown && shown->defaultFilter() ? shown->defaultFilter()->id() : -1;
+
+	//The per-type title reuses the exact user-facing wording of Workspace::dataSetTypeOptions().
+	QString title;
+	for(const QVariant & option : _package->workspace()->dataSetTypeOptions())
+		if(option.toMap()["value"].toInt() == dataSetType)
+		{
+			title = option.toMap()["label"].toString();
+			break;
+		}
+
+	DataSet * newSet = _package->workspace()->createComputedDataSet(fq(title), inputFilterId, type);
+
+	if(newSet)
+		setDataSetWindowVisible(true);
 }
 
 void MainWindow::open(const Json::Value & dbJson)
@@ -1854,11 +2044,22 @@ void MainWindow::registerRpcHandlers()
 	// --- data_load ---
 	disp->registerMethodByName("data_load", [this, buildDataInfo](const Json::Value& params) -> Json::Value
 	{
-		// Reject if a load is already in progress
-		for (const auto& [id, job] : _rpcJobs)
+		// Reject if a load is already in progress - but demote a job that has been "running"
+		// for over 10 minutes: if its FileEvent never emitted completed (torn-down event, lost
+		// signal), the latch would otherwise refuse every future data_load until restart.
+		for (auto& [id, job] : _rpcJobs)
 		   if (job.status == "running")
-			   return JaspRpcDispatcher::errorResult(
-				   "A data load is already in progress (job " + std::to_string(id) + ").");
+		   {
+			   if (job.started && time(nullptr) - job.started > 600)
+			   {
+				   job.status = "error";
+				   job.error  = "timeout: the load never reported completion";
+				   Log::log() << "data_load job " << id << " was stuck running for >10min; demoted to error" << std::endl;
+			   }
+			   else
+				   return JaspRpcDispatcher::errorResult(
+					   "A data load is already in progress (job " + std::to_string(id) + ").");
+		   }
 
 		bool wait      = params.get("wait", true).asBool();
 		int  timeoutMs = params.get("timeoutMs", 30000).asInt();
@@ -1871,7 +2072,26 @@ void MainWindow::registerRpcHandlers()
 		std::string path = params["path"].asString();
 
 		int jobId = _nextRpcJobId++;
-		_rpcJobs[jobId] = {"running", ""};
+
+		// Prune oldest-FINISHED jobs once the map grows past a cap. Entries are retained so
+		// data_load_status can poll by jobId, but in long automation sessions one entry per
+		// load grows _rpcJobs unboundedly. Ids are monotonic (_nextRpcJobId++), so erasing
+		// the smallest finished ids first removes the oldest; "running" jobs are never touched.
+		constexpr size_t maxRetainedRpcJobs = 50;
+		while (_rpcJobs.size() > maxRetainedRpcJobs)
+		{
+			int oldestFinished = -1;
+			for (const auto& [id, job] : _rpcJobs)
+				if ((job.status == "complete" || job.status == "error") && (oldestFinished < 0 || id < oldestFinished))
+					oldestFinished = id;
+
+			if (oldestFinished < 0)
+				break; // only "running" jobs left; they must stay pollable
+
+			_rpcJobs.erase(oldestFinished);
+		}
+
+		_rpcJobs[jobId] = {"running", "", time(nullptr)};
 
 		auto* event = new FileEvent(this, FileEvent::FileOpen);
 		event->setSilent(true);
@@ -1879,7 +2099,15 @@ void MainWindow::registerRpcHandlers()
 
 		connect(event, &FileEvent::completed, this, [this, jobId, event]()
 				{
-					auto& job = _rpcJobs[jobId];
+					auto it = _rpcJobs.find(jobId);
+					//A demoted (timed-out) job whose event completes late must not touch
+					//state: relabeling the current file for a load the caller already gave
+					//up on would be wrong, and operator[] here would re-insert the pruned
+					//entry. The only non-running writer is the demote itself.
+					if (it == _rpcJobs.end() || it->second.status != "running")
+						return;
+
+					auto& job = it->second;
 
 					if (event->isSuccessful())
 					{
@@ -2051,7 +2279,34 @@ void MainWindow::registerRpcHandlers()
 	   return response;
 	});
 
-	Log::log() << "[RPC] Registered data_load, data_load_status, and data_info handlers." << std::endl;
+	// --- data_close ---
+	disp->registerMethodByName("data_close", [resolveDataSet](const Json::Value& params) -> Json::Value
+	{
+		Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr;
+		DataSet * ds = resolveDataSet(params);
+
+		if (!ws || !ds)
+			return JaspRpcDispatcher::errorResult("No dataset to close (workspace empty or dataSetId unknown)");
+
+		//Mirror the UI's tab-close path exactly: deleteShownDataSet tears down the shown
+		//dataset completely (computed-dataset dependents get their input cleared with an
+		//error, sqlite tables are deleted, the undo stack reset, the memory freed). For a
+		//background dataset: select it first, exactly like the user clicking its tab.
+		//Automation closes deliberately, so there is no confirmation dialog here - the
+		//UI's red-cross button keeps asking.
+		if (ds != ws->shownDataSet())
+			ws->setShownDataSet(ds);
+
+		const int closedId = ds->id();
+		ws->deleteShownDataSet();
+		AgentStateTracker::notifyDataObserved();
+
+		Json::Value response = JaspRpcDispatcher::successResult();
+		response["closedDataSetId"] = closedId;
+		return response;
+	});
+
+	Log::log() << "[RPC] Registered data_load, data_load_status, data_info, and data_close handlers." << std::endl;
 }
 
 bool MainWindow::startDetached(const QString & applicationPath, const QStringList & args) const
@@ -2084,6 +2339,10 @@ void MainWindow::fileEventRequestHandler(FileEvent *event)
 			MainWindow::startDetached(QCoreApplication::applicationFilePath(), QStringList("--newData"));
 		else
 			showNewData();
+
+		//Nothing downstream completes this event (there is no loader phase): it must complete here,
+		//or the file menu never sees it finalized and stays open.
+		event->setComplete();
 	}
 	else if (event->operation() == FileEvent::FileOpen)
 	{
@@ -2246,8 +2505,17 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 						qint64 currentDataFileTimestamp = QFileInfo(dataFilePath).lastModified().toSecsSinceEpoch();
 						if (currentDataFileTimestamp > _package->dataSet()->dataFileTimestamp())
 						{
-							setCheckAutomaticSync(true);
-							_package->dataSet()->syncer().startFileSyncing(dataFilePath);
+							//The data file changed while JASP was closed. That only leads to a reload
+							//when the saved state has the synching on (the file leads): then offer to
+							//reload it. A workspace saved with hand edits has the synching off *by
+							//choice* - reopening it must not silently switch the synching back on
+							//(nor re-import the file over those edits), exactly like DataSetSyncer::
+							//fileChanged honours a synching that was switched off.
+							if (_package->dataSet()->dataFileSynch())
+							{
+								setCheckAutomaticSync(true);
+								_package->dataSet()->syncer().startFileSyncing(dataFilePath);
+							}
 						}
 						else if (_package->dataSet()->dataFileSynch())
 							//This workspace was saved while synching, but the watcher died with the previous
@@ -2279,11 +2547,12 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 		else
 		{
 			//A cancelled Open dialog must NOT reset the workspace: the user merely dismissed the dialog and expects their current
-			//data/analyses to survive. A failed open still has to, silent or not, since the loader already tore the workspace down.
-			//And so does a cancel from inside the loader itself (the csv preview, the encryption question): the loader deleted the
-			//dataset, so there is nothing left to return to and leaving it be would strand JASP on a blank page.
+			//data/analyses to survive. A cancel from inside the loader itself (the csv preview, the encryption question) leaves the
+			//workspace intact as well, so the same holds there. Only an unloaded workspace still on its empty placeholder dataset
+			//is reset, so it returns to the welcome page just as before.
+			//A failed open still has to reset the workspace since the loader already tore the workspace down.
 			//Analyses that run without data survive though, and as long as there are some the welcome page stays hidden.
-			if (!event->isCancelled() || !_package->hasDataSet())
+			if (!event->isCancelled() || !_package->hasDataSet() || !_package->isLoaded())
 			{
 				_package->reset();
 				if (!_analysesAvailable)
@@ -2450,8 +2719,58 @@ void MainWindow::qmlLoaded()
 	Log::log() << "MainWindow::qmlLoaded()" << std::endl;
 	emit qmlLoadedChanged();
 
+	QTimer::singleShot(0, this, [this]()
+	{
+		//Never in test/batch modes: the editing tests drive a real MainWindow with QML and
+		//would hang on the modal dialog until their timeout kills the whole test run.
+		if(_batchRunning || backendlessTestMode() || noEngineTestMode()
+		 || resultXmlCompare::compareResults::theOne()->testMode()
+		 || QCoreApplication::applicationName() == "JASPTest")
+			return;
+
+		offerOldModulesCleanup();
+	});
+
 	if(!_openOnLoadDbJson.isNull())
 		QTimer::singleShot(0, this, &MainWindow::_openDbJson);
+}
+
+void MainWindow::offerOldModulesCleanup()
+{
+	//1.0 moved the user-modules dir to a version-scoped folder (Modules/<minCompatVersion>/):
+	//modules installed by an older JASP live directly under Modules/ and are NOT compatible
+	//with this build (different R, different bundles). They are deliberately not migrated -
+	//but silently leaving them on disk is confusing, so offer to clean them up. The check
+	//is self-cleaning: once removed (or never present) the question never comes back.
+	const QString modulesRoot	= AppDirs::appData() + "/Modules/";
+	const QString oldLibs		= modulesRoot + "module_libs";
+	const QString oldManifests	= modulesRoot + "manifests";
+
+	//Only the leftovers, never the version-scoped dirs of any JASP version (including this one).
+	if(!QDir(oldLibs).exists() && !QDir(oldManifests).exists())
+		return;
+
+	const bool hasInstalledModules = QDir(oldLibs).exists() && !QDir(oldLibs).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty();
+
+	QMessageBox cleanupQuestion(QMessageBox::Question,
+		tr("Modules from an older JASP version"),
+		hasInstalledModules
+			?	tr("This version of JASP keeps its modules in a new location, and modules installed with an older version are not compatible with it: they will have to be installed again from the module library.\n\nRemove the old installed modules from disk?")
+			:	tr("This version of JASP keeps its modules in a new location. Leftover files from an older JASP version were found on disk.\n\nRemove them?"),
+		QMessageBox::Yes | QMessageBox::No);
+
+	if(cleanupQuestion.exec() != QMessageBox::Yes)
+		return;
+
+	std::error_code error;
+	std::filesystem::remove_all(fq(oldLibs), error);
+	std::error_code errorManifests;
+	std::filesystem::remove_all(fq(oldManifests), errorManifests);
+
+	if(error || errorManifests)
+		Log::log() << "Removing old user modules failed: " << error.message() << " / " << errorManifests.message() << std::endl;
+	else
+		Log::log() << "Old user modules directory cleaned up at the user's request." << std::endl;
 }
 
 void MainWindow::_openDbJson()
@@ -2611,7 +2930,11 @@ void MainWindow::saveTextToFileHandler(const QString &filename, const QString &d
 	{
 		QFile file(filename);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		{
 			Log::log() << "Cannot open file: " << file.fileName() << "with error: " << file.errorString() << std::endl;
+			MessageForwarder::showWarning(tr("Export failed"), tr("The results could not be written to '%1': %2").arg(filename).arg(file.errorString()));
+			return;
+		}
 
 		QTextStream stream(&file);
 
@@ -2749,7 +3072,8 @@ bool MainWindow::startDataEditorHandler()
 		else
 		{
 			QString caption = "Find Data File";
-			QString filter = "Data File (*.csv *.txt *.tsv *.sav *.ods *.xls *.xlsx *.rdata *.rds *.mwx *.mpx)";
+			//.mtw/.mpj/.mtp only show up in Enterprise (PRO) mode, like DataSetLoader::getImporter
+			QString filter = "Data File (*.csv *.txt *.tsv *.sav *.ods *.xls *.xlsx *.rdata *.rds *.mwx *.mpx" + QString(AppInfo::proMode() ? " *.mtw *.mpj *.mtp" : "") + ")";
 
 			dataFilePath = MessageForwarder::browseOpenFile(caption, "", filter);
 			if (dataFilePath == "")
@@ -2838,7 +3162,11 @@ void MainWindow::startDataEditorEventCompleted(FileEvent* event, bool startEdito
 	if (event->isSuccessful())
 	{
 		Log::log() << "[MainWindow::startDataEditorEventCompleted] Event successful, updating dataset" << std::endl;
-		_package->dataSet()->setDataFile(event->path().toStdString());
+		//Stamp the file's mtime together with the path: the data matches this file as it is right now
+		//(it was just generated from this dataset, or just imported from it), and a later
+		//startFileSyncing (setSyncFile below) must not read a stale timestamp as "the file changed
+		//since the last sync" and re-import what this dataset already holds.
+		_package->dataSet()->setDataFile(event->path().toStdString(), QFileInfo(event->path()).lastModified().toSecsSinceEpoch());
 		Log::log() << "[MainWindow::startDataEditorEventCompleted] Dataset file set to: " << event->path().toStdString() << std::endl;
 		_package->setFileReadOnly(false);
         _fileMenu->setSyncFile(event);

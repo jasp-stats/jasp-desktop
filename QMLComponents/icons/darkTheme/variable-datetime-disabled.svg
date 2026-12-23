@@ -14,20 +14,20 @@
   <g transform="translate(-4.52,-3.95) scale(1.135)">
 
   <!-- hanger tabs -->
-  <rect x="8.7" y="5.4" width="3" height="6" rx="1.4" fill="#c1c1c1" />
-  <rect x="18.7" y="5.4" width="3" height="6" rx="1.4" fill="#c1c1c1" />
+  <rect x="8.7" y="5.4" width="3" height="6" rx="1.4" fill="#6c6c6c" />
+  <rect x="18.7" y="5.4" width="3" height="6" rx="1.4" fill="#6c6c6c" />
   <!-- calendar body -->
-  <rect x="5.6" y="8.2" width="19.2" height="16.8" rx="2" fill="#d0d0d0" />
+  <rect x="5.6" y="8.2" width="19.2" height="16.8" rx="2" fill="#6a6a6a" />
   <!-- header strip -->
-  <rect x="5.6" y="8.2" width="19.2" height="5" rx="2" fill="#cecece" />
+  <rect x="5.6" y="8.2" width="19.2" height="5" rx="2" fill="#5f5f5f" />
   <!-- day dots -->
-  <circle cx="10.4" cy="17.8" r="1.3" fill="#FFFFFF" />
-  <circle cx="14.7" cy="17.8" r="1.3" fill="#FFFFFF" />
-  <circle cx="19.0" cy="17.8" r="1.3" fill="#FFFFFF" />
-  <circle cx="10.4" cy="21.4" r="1.3" fill="#FFFFFF" />
-  <circle cx="14.7" cy="21.4" r="1.3" fill="#FFFFFF" />
+  <circle cx="10.4" cy="17.8" r="1.3" fill="#9b9b9b" />
+  <circle cx="14.7" cy="17.8" r="1.3" fill="#9b9b9b" />
+  <circle cx="19.0" cy="17.8" r="1.3" fill="#9b9b9b" />
+  <circle cx="10.4" cy="21.4" r="1.3" fill="#9b9b9b" />
+  <circle cx="14.7" cy="21.4" r="1.3" fill="#9b9b9b" />
   <!-- clock -->
-  <circle cx="27.4" cy="26.6" r="10.2" fill="#dbdbdb" />
+  <circle cx="27.4" cy="26.6" r="10.2" fill="#757575" />
   <path d="M 27.4,26.6 V 21.4 M 27.4,26.6 L 31.2,28.9" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" />
   </g>
 </svg>

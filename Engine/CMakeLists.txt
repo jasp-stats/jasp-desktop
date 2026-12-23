@@ -9,8 +9,16 @@
 #
 list(APPEND CMAKE_MESSAGE_CONTEXT Engine)
 
-file(GLOB HEADER_FILES "${CMAKE_CURRENT_LIST_DIR}/*.h")
-file(GLOB SOURCE_FILES "${CMAKE_CURRENT_LIST_DIR}/*.cpp")
+# enumerated explicitly; add new files by hand (no more globbing) — top-level files only, subdirectories have their own CMakeLists
+set(HEADER_FILES
+	"engine.h"
+)
+
+# enumerated explicitly; add new files by hand (no more globbing) — top-level files only, subdirectories have their own CMakeLists
+set(SOURCE_FILES
+	"engine.cpp"
+	"main.cpp"
+)
 
 add_executable(
     JASPEngine
@@ -22,7 +30,6 @@ add_executable(
 target_include_directories(
 	JASPEngine
 	PUBLIC
-  ${PROJECT_SOURCE_DIR}/QMLComponents
 	${PROJECT_SOURCE_DIR}/R-Interface
 	${PROJECT_SOURCE_DIR}/CommonData
 	${PROJECT_SOURCE_DIR}/Common
@@ -31,7 +38,6 @@ target_include_directories(
 target_link_libraries(
 	JASPEngine
 	PUBLIC
-    QMLComponents
     CommonData
     Common
 	$<$<NOT:$<PLATFORM_ID:Windows>>:R-Interface>

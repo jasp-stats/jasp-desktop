@@ -10,7 +10,7 @@ QML uses JavaScript expressions to set values of these properties. Another impor
   IntegerField { label: "Maximum distinct values" ; enabled: addFrequencyTable.checked }
   ```
   In this example, the `enabled` property of the IntegerField is bound to the addFrequencyTable CheckBox `checked` property: whenever the `checked` property changes, the `enabled` property will change automatically. Here the expression `addFrequencyTable.checked` is simple, but it can be much more complex using several other propeties of other components.  
-For more explanation on QML, you can read [wikipedia on QML](https://en.wikipedia.org/wiki/QML) or the [official site](https://doc.qt.io/qt-5/qtqml-index.html)  
+For more explanation on QML, you can read [wikipedia on QML](https://en.wikipedia.org/wiki/QML) or the [official site](https://doc.qt.io/qt-6/qtqml-index.html)  
 To write a QML form you should follow the [styleguide](jasp-qml-style-example.qml).
 
 Table of Contents:
@@ -32,6 +32,8 @@ Table of Contents:
       - [AvailableVariablesList](#availablevariableslist)
       - [AssignedVariablesList](#assignedvariableslist)
       - [FactorLevelList](#factorlevellist)
+      - [Other variable components](#other-variable-components)
+      - [Selecting the dataset of a list (multi-dataset aware analyses)](#selecting-the-dataset-of-a-list-multi-dataset-aware-analyses)
     - [Complex components](#complex-components)
       - [ComponentsList](#componentslist)
       - [TabView](#tabview)
@@ -91,7 +93,7 @@ Properties
   ```qml
   CheckBox { name: "pearson"; label: qsTr("Pearson"); checked: true }
   ```
-  ![Image example](/Docs/development/img/qml-guide/CheckBox_example_1.png)
+  ![Image example](./img/qml-guide/CheckBox_example_1.png)
 
   ```qml
   CheckBox
@@ -104,7 +106,7 @@ Properties
     CheckBox { name: "homogeneityWelch";	label: qsTr("Welch")          ; checked: true }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/CheckBox_example_2.png)
+  ![Image example](./img/qml-guide/CheckBox_example_2.png)
 
 </details>
 
@@ -136,7 +138,7 @@ RadioButton properties:
     RadioButton { value: "descProps"; label: qsTr("Proportions") }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/RadioButton_example_1.png)
+  ![Image example](./img/qml-guide/RadioButton_example_1.png)
 
   ```qml
   RadioButtonGroup
@@ -159,7 +161,7 @@ RadioButton properties:
     }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/RadioButton_example_2.png)
+  ![Image example](./img/qml-guide/RadioButton_example_2.png)
 
 </details>
 
@@ -186,7 +188,7 @@ Properties
     values: ["none", "varimax", "quartimax", "bentlerT", "equamax", "varimin"]
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/DropDown_example_1.png)
+  ![Image example](./img/qml-guide/DropDown_example_1.png)
 
   ```qml
   DropDown
@@ -202,7 +204,7 @@ Properties
     ]
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/DropDown_example_2.png)
+  ![Image example](./img/qml-guide/DropDown_example_2.png)
 
 </details>
 
@@ -229,7 +231,7 @@ Properties
     value: 0.4
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/Slider_example_1.png)
+  ![Image example](./img/qml-guide/Slider_example_1.png)
 
 </details>
 
@@ -260,7 +262,7 @@ Properties
     decimals: 1
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/DoubleField_example_1.png)
+  ![Image example](./img/qml-guide/DoubleField_example_1.png)
 
   ```qml
   DoubleField
@@ -273,7 +275,7 @@ Properties
     decimals: 1
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/DoubleField_example_2.png)
+  ![Image example](./img/qml-guide/DoubleField_example_2.png)
 
 </details>
 
@@ -301,7 +303,7 @@ Properties
     fieldWidth: 60
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/IntegerField_example_1.png)
+  ![Image example](./img/qml-guide/IntegerField_example_1.png)
 
   ```qml
   IntegerField
@@ -313,7 +315,7 @@ Properties
     afterLabel: qsTr(" equal groups")
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/IntegerField_example_2.png)
+  ![Image example](./img/qml-guide/IntegerField_example_2.png)
 
 </details>
 
@@ -332,7 +334,7 @@ Properties
   ```qml
   CIField { name: "estimatesPlotsCI"; label: qsTr("Confidence interval") }
   ```
-  ![Image example](/Docs/development/img/qml-guide/PercentField_example_1.png)
+  ![Image example](./img/qml-guide/PercentField_example_1.png)
 
 </details>
 
@@ -362,7 +364,7 @@ Properties:
   ```qml
   TextField { name: "labelYAxis"; label: qsTr("Label y-axis"); fieldWidth: 200 }
   ```
-  ![Image example](/Docs/development/img/qml-guide/TextField_example_1.png)
+  ![Image example](./img/qml-guide/TextField_example_1.png)
 
 </details>
 
@@ -439,8 +441,8 @@ Note: `height` should be defined on `VariablesForm` itself.
     AssignedVariablesList { name: "checkedPostHoc" }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/availableVariablesList_example_1_1.png)
-  ![Image example](/Docs/development/img/qml-guide/availableVariablesList_example_1_2.png)
+  ![Image example](./img/qml-guide/availableVariablesList_example_1_1.png)
+  ![Image example](./img/qml-guide/availableVariablesList_example_1_2.png)
 
 </details>
 
@@ -452,7 +454,7 @@ Properties
 - `allowedColumns`: [optional, default: empty, possible values: `["scale", "ordinal", "nominal", "currency", "date", "datetime"]` ] array specifying the allowed column types, which displayed as icons at the bottom-right of the VariablesList. Other type of columns can be converted automatically to the right type, all column types would be allowed if set it empty.
 - `maxRows`: [optional, default: `-1`] maximum number of rows the list can accept. -1 means no limit.
 - `singleVariable`: [optional, default: `false`] if true, set the maxRows to 1
-- `listViewType`: [optional] enumerative that specifies the type of `AssignedVariablesList`, when omitted we get a normal list, options are `JASP.Layers` (see Contingency Tables), `JASP.Interaction` (see ANOVA) and `JASP.RepeatedMeasures` (see Repeated Measures ANOVA)
+- `listViewType`: [optional] enumerative that specifies the type of `AssignedVariablesList`, when omitted we get a normal list, options are `JASP.AssignedVariables` (the default), `JASP.Interaction` (see ANOVA), `JASP.RepeatedMeasures`, `JASP.Layers` (see Contingency Tables) and `JASP.AvailableVariables`. For a repeated measures cells list use the dedicated `AssignedRepeatedMeasuresCells` component.
 - `addInteractionsByDefault`: [optional, default: `true`] Specify if all interactions between factors should be automatically added to the model. Only has an effect if `listViewType == JASP.Interaction`.
 - `width`: [optional, default: 2/5 of the VariablesForm width] in pixels how wide should the field be
 - `height`: [optional] in pixels how heigh should the field be. Per default, it is set so that all AssignedVariablesList's fit the VariablesForm. If you set the height for 1 AssignedVariablesList, it will try to set height of the other AssignedVariablesLists's so that they all fit the heigth of the VariablesForm.
@@ -471,7 +473,7 @@ Properties
         TextField { name: "myField"; value: rowValue }
     }
 	```
-	![Image example](/Docs/development/img/qml-guide/RowComponents_example.png)
+	![Image example](./img/qml-guide/RowComponents_example.png)
 
     You can use so-called context properties in the components:
     * rowIndex: gives the row number in the list
@@ -503,7 +505,7 @@ Properties
         }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/AssignedVariablesList_example_1.png)
+  ![Image example](./img/qml-guide/AssignedVariablesList_example_1.png)
 
   ```qml
   VariablesForm
@@ -520,7 +522,7 @@ Properties
     }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/AssignedVariablesList_example_2.png)
+  ![Image example](./img/qml-guide/AssignedVariablesList_example_2.png)
 
 </details>
 
@@ -549,20 +551,51 @@ Properties
       height: 180
 	  factorName: qsTr("RM Factor")
     }
-    AssignedVariablesList
+    AssignedRepeatedMeasuresCells
     {
       name: "repeatedMeasuresCells"
       label: qsTr("Repeated Measures Cells")
-      allowedColumns: ["scale"]
-      listViewType: JASP.MeasuresCells
       source: "repeatedMeasuresFactors"
       height: 140
     }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/RepeatedMeasuresFactorsList_example_1.png)
+  ![Image example](./img/qml-guide/RepeatedMeasuresFactorsList_example_1.png)
 
 </details>
+
+#### Other variable components
+The lists above cover most analyses, but JASP ships a few more presets built on the same base (all in `QMLComponents/components/JASP/Controls/`, each with a doc-comment in the file):
+
+| component                       | purpose                                                                                     |
+|---------------------------------|---------------------------------------------------------------------------------------------|
+| `VariablesList`                 | The primary variable selection control; `AvailableVariablesList` and `AssignedVariablesList` are presets of it. |
+| `AssignedPairsVariablesList`    | Two variables per row (e.g., paired measurements).                                          |
+| `AssignedRepeatedMeasuresCells` | Assigning variables to the cells of a repeated measures design (pairs with `FactorLevelList`). |
+| `FactorsForm` / `FactorsList`   | Defining factors by assigning observed variables to them.                                   |
+| `ModelTermsList`                | Building ANOVA-style model terms (includes the fixed/random/covariate parts of a `VariablesForm`). |
+| `ContrastsList`                 | Specifying contrasts per factor; pair with `CustomContrastsTableView` for custom contrast tables. |
+| `ComputedColumnField`           | Entering the name of a new computed column.                                                 |
+| `QualifiedColumnPicker`         | Picking a column from any loaded dataset (multi-dataset references).                        |
+
+#### Selecting the dataset of a list (multi-dataset aware analyses)
+By default every variable list shows the variables of the dataset currently loaded in JASP. An analysis that needs variables from **several datasets** declares a dataset selection on the control that *gives* the variables — an `AvailableVariablesList`, or a `TextArea` (whose text can itself be a variable source):
+
+```qml
+VariablesForm
+{
+    AvailableVariablesList
+    {
+        name: "allVariablesA"
+        dataSetSelectionOption: "dataSetA"
+    }
+    AssignedVariablesList { name: "measurementsA" }
+}
+```
+
+Each such control embeds a `FilterSelect` dropdown ("Data") that offers every dataset (and filter) of the workspace, labelled `DataSet - Filter`. The option named by `dataSetSelectionOption` carries the selected **filter id**, and declaring it is what makes the analysis *multi-dataset aware* — there is no property on the analysis itself to set. In R the analysis then receives the datasets it references as the `datasets` argument. See [Analyses on multiple datasets](multi-dataset-analyses.md) for the full contract.
+
+The assignment lists and other consumers inherit the selection of the control their items come from (an explicit `source`, else the available list of their `VariablesForm`), so one dropdown drives the whole section — and a second `VariablesForm` with its own available list can select a different dataset at the same time. An own `dataSetSelectionOption` on an assigned list would be incoherent: its terms are columns of the dataset its available list gave them from, and overriding the namespace would encode them against a slice that does not contain them.
 
 ### Complex components
 ComponentsList, TabView, InputListView and TableView are complex components that allow to view a variable number of input or other components
@@ -617,7 +650,7 @@ Properties
                       		}
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/InputListView_Example.png)
+  ![Image example](./img/qml-guide/InputListView_Example.png)
 
 </details>
 
@@ -645,7 +678,7 @@ Properties
       source            : "factor"
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/TableView_Example.png)
+  ![Image example](./img/qml-guide/TableView_Example.png)
 
 </details>
 
@@ -728,7 +761,7 @@ Properties
     CheckBox { name: "descriptives"; label: qsTr("Descriptives") }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/Group_example_1.png)
+  ![Image example](./img/qml-guide/Group_example_1.png)
 
 </details>
 
@@ -767,7 +800,7 @@ Properties
     }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/ExpanderButton_example_1.png)
+  ![Image example](./img/qml-guide/ExpanderButton_example_1.png)
 
 </details>
 
@@ -946,7 +979,7 @@ We can begin actual work on the QML file, first we have to tell the engine where
 
 </details>
 
-In the future, we will require using qualified namespace for the import statements for the JASP QML modules [see here](https://doc.qt.io/qt-5/qtqml-syntax-imports.html#importing-into-a-qualified-local-namespace).
+In the future, we will require using qualified namespace for the import statements for the JASP QML modules [see here](https://doc.qt.io/qt-6/qtqml-syntax-imports.html#importing-into-a-qualified-local-namespace).
 
 <details>
 	<summary>Code</summary>
@@ -1025,16 +1058,16 @@ It's now a matter of mixing and matching the previously shown components to crea
     }
   }
   ```
-  ![Image example](/Docs/development/img/qml-guide/general_example.png)
+  ![Image example](./img/qml-guide/general_example.png)
 
 </details>
 
 ## Advanced Usage
-QML is a very flexible format, besides giving you access to all of the built-in components and our JASP-components that are detailed under [components](#components) you can also add your own components! If you add a qml-file to the [qml directory](#/jasp-module-structure.md#qml), for instance `Example.qml`, then it will be treated as a component by all other files in the directory. Make sure to give the file an actual capital as first letter though, otherwise qml will not see it as a component. Then you can use it in another qml file simply by adding `Example { id: yourExampleComponent }` and set any of the properties the root-component of your component if desired.
+QML is a very flexible format, besides giving you access to all of the built-in components and our JASP-components that are detailed under [components](#components) you can also add your own components! If you add a qml-file to the [qml directory](jasp-module-structure.md#qml), for instance `Example.qml`, then it will be treated as a component by all other files in the directory. Make sure to give the file an actual capital as first letter though, otherwise qml will not see it as a component. Then you can use it in another qml file simply by adding `Example { id: yourExampleComponent }` and set any of the properties the root-component of your component if desired.
 
 This will give you the opportunity to create reusable parts, for instance, each of your analyses might share a common core. You could add this to a `Core.qml` and then this could be part of each analysis and be exactly the same everywhere. If you then also make sure to have a common function in R that uses the options specified in the `Core.qml`-component you can reuse that as well.
 
-The possibilities here are rather extended and possibly even endless. See [the Qt QML tutorials](https://doc.qt.io/qt-5/qml-tutorial.html) or the [official documentation](https://doc.qt.io/qt-5/qtqml-index.html) for more information on this.
+The possibilities here are rather extended and possibly even endless. See [the Qt QML tutorials](https://doc.qt.io/qt-6/qml-tutorial.html) or the [official documentation](https://doc.qt.io/qt-6/qtqml-index.html) for more information on this.
 
 
 ## Custom Imports

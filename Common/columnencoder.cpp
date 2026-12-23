@@ -432,6 +432,70 @@ std::string ColumnEncoder::tokenForNameInNames(const colTypeMap & names, const s
 	return "";
 }
 
+///The reserved filter-as-data namespace - see the header for the contract. The middle slot is
+///spelled "filterVector" where every minted token carries its numeric mint index, so composing
+///it here can never collide with a real column token of the same view (and it deliberately
+///touches neither the mint nor the decode table: the mask is materialized straight into the
+///own frame by the read path and the token never flows back out of R).
+std::string ColumnEncoder::filterVectorToken(int dataSetId, int filterId)
+{
+	return "JASPColumn_D" + std::to_string(dataSetId) + "_F" + std::to_string(filterId) + "_filterVector_Encoded";
+}
+
+///The reserved row-numbers namespace - the twin of filterVectorToken: "Row" as data, the
+///1-based raw row indices of the slice's delivered rows (the very numbers R already gets as
+///the frame's row names, computed by every read). Same reserved-middle-slot contract as the
+///filter vector: composed, never minted, never flowing back out of R.
+std::string ColumnEncoder::rowNumbersToken(int dataSetId, int filterId)
+{
+	return "JASPColumn_D" + std::to_string(dataSetId) + "_F" + std::to_string(filterId) + "_rowNumbers_Encoded";
+}
+
+///Shared shape check for the two reserved namespaces: the middle slot is a fixed non-numeric
+///word where minted tokens carry their numeric mint index, so a strict shape check can never
+///mistake one for the other.
+static bool isReservedTokenWithWord(const std::string & token, const std::string & word)
+{
+	static const std::string	prefix		= "JASPColumn_D";
+	const std::string			postfix		= "_" + word + "_Encoded";
+	//+ 4: at least one digit for each of the two id segments
+	if(token.rfind(prefix, 0) != 0 || token.size() < prefix.size() + postfix.size() + 4)
+		return false;
+
+	const size_t postfixStart	= token.size() - postfix.size();
+	const size_t bodyEnd		= postfixStart;				//the ids live before the postfix
+
+	if(token.compare(postfixStart, postfix.size(), postfix) != 0)
+		return false;
+
+	const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+
+	size_t i = prefix.size();
+	if(!isDigit(token[i]))								//dataSetId: at least one digit
+		return false;
+	while(i < bodyEnd && isDigit(token[i]))	i++;
+
+	if(i + 2 >= bodyEnd || token[i] != '_' || token[i + 1] != 'F')
+		return false;
+	i += 2;
+
+	if(!isDigit(token[i]))								//filterId: at least one digit
+		return false;
+	while(i < bodyEnd && isDigit(token[i]))	i++;
+
+	return i == bodyEnd;
+}
+
+bool ColumnEncoder::isFilterVectorToken(const std::string & token)
+{
+	return isReservedTokenWithWord(token, "filterVector");
+}
+
+bool ColumnEncoder::isRowNumbersToken(const std::string & token)
+{
+	return isReservedTokenWithWord(token, "rowNumbers");
+}
+
 // the best-effort legacy-prefix result decoder - see the header for the contract
 //(read-side only, NOTHING registers into the global table, correct only while the dataset's
 //columns are unchanged since save, everything else stays raw). The map is built from the
@@ -731,6 +795,37 @@ std::string ColumnEncoder::encodeRScript(std::string text, std::set<std::string>
 	return encodeRScript(text, ownEncodingMap(), ownOriginalNames(), columnNamesFound);
 }
 
+std::string ColumnEncoder::encodeRScriptWithChains(const std::string & text, const std::map<std::string, std::string> & chainTokens, std::set<std::string> * columnNamesFound, std::set<std::string> * shadowedChainKeys)
+{
+	if(shadowedChainKeys)
+		shadowedChainKeys->clear();
+
+	//The chains go in first, the own namespace overlays last: on a key collision the own bare
+	//name wins (it is the primary namespace), the chain's token is overwritten - and the
+	//shadowed chain key is reported so the caller does not read the match as a chain.
+	colMap combined = chainTokens;
+
+	for(const auto & nameToken : ownEncodingMap())
+	{
+		if(chainTokens.count(nameToken.first) && shadowedChainKeys)
+			shadowedChainKeys->insert(nameToken.first);
+
+		combined[nameToken.first] = nameToken.second;
+	}
+
+	colVec names;
+
+	for(const auto & nameToken : combined)
+		names.push_back(nameToken.first);
+
+	sortVectorBigToSmall(names);	//longest first: shorter keys must never bite chunks off longer ones
+
+	Log::log() << "ENCODE-CHAINS: keys=" << names.size() << " in=" << text.size() << std::endl;
+	const std::string out = encodeRScript(text, combined, names, columnNamesFound);
+	Log::log() << "ENCODE-CHAINS: out=" << out.size() << std::endl;
+	return out;
+}
+
 
 /*!
  * \brief Replace column names with encoded column names.
@@ -813,6 +908,14 @@ std::string ColumnEncoder::encodeRScript(std::string text, const std::map<std::s
 		//getPositionsColumnNameMatches) and must never be rewritten or collected: a nameless
 		//column is a transient state (columns are inserted before they are named).
 		if(oldCol.empty())
+			continue;
+
+		//A column named exactly like a reserved filter-vector token must never be rewritten
+		//by the bare pass: rbridge_prepareSliceRunScript inserts these tokens into the code
+		//BEFORE this pass runs, and rewriting one would silently swap the referenced filter's
+		//logical mask for the hostile column's data (no error, wrong verdicts). The shape
+		//stays unusable as a bare name - the qualified form still reaches such a column.
+		if(isFilterVectorToken(oldCol))
 			continue;
 
 		std::string	newCol	= map.at(oldCol);

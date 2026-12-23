@@ -9,7 +9,7 @@
 #include <iomanip>
 #include <fstream>
 #include "utils.h"
-#include <codecvt>
+#include <stdexcept>
 #include <mutex>
 #include <fstream>
 
@@ -206,7 +206,47 @@ std::ostream & Log::log(bool addTimestamp)
 
 std::ostream & operator<<(std::ostream & os, const std::wstring & wStr)
 {
-	static std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> strCvt;
-	
-	return os << strCvt.to_bytes(wStr);
+	// std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> is deprecated (C++17) without a
+	// replacement in the standard library, so the conversion is done manually. This reproduces
+	// the previous behaviour exactly: Unicode scalar values are emitted as UTF-8 (UTF-16
+	// surrogate pairs are combined, which matters on Windows where wchar_t is 16 bits), an
+	// invalid sequence (a high surrogate not followed by a low one, a stray low surrogate, or a
+	// value above U+10FFFF) throws std::range_error, and a *trailing* high surrogate ends the
+	// conversion with a partial result - byte for byte what wstring_convert::to_bytes did
+	// (verified against libstdc++ over the full code point range).
+	std::string utf8;
+	utf8.reserve(wStr.size());
+
+	const auto encodeCodePoint = [&utf8](char32_t c)
+	{
+		if		(c <= 0x7F)		utf8.push_back(char(c));
+		else if	(c <= 0x7FF)	{ utf8.push_back(char(0xC0 | (c >> 6)));	utf8.push_back(char(0x80 | (c         & 0x3F))); }
+		else if	(c <= 0xFFFF)	{ utf8.push_back(char(0xE0 | (c >> 12)));	utf8.push_back(char(0x80 | ((c >> 6)  & 0x3F))); utf8.push_back(char(0x80 | (c        & 0x3F))); }
+		else					{ utf8.push_back(char(0xF0 | (c >> 18)));	utf8.push_back(char(0x80 | ((c >> 12) & 0x3F))); utf8.push_back(char(0x80 | ((c >> 6) & 0x3F))); utf8.push_back(char(0x80 | (c & 0x3F))); }
+	};
+
+	for (size_t i = 0; i < wStr.size(); i++)
+	{
+		const char32_t c = char32_t(wStr[i]);
+
+		if (c >= 0xD800 && c <= 0xDBFF) // high surrogate
+		{
+			if (i + 1 >= wStr.size())
+				break; // trailing high surrogate: to_bytes ended in a partial conversion and returned the prefix converted so far
+
+			if (wStr[i + 1] < 0xDC00 || wStr[i + 1] > 0xDFFF)
+				throw std::range_error("operator<<(std::ostream&, const std::wstring&): high surrogate not followed by low surrogate");
+
+			const char32_t low = char32_t(wStr[++i]);
+			encodeCodePoint(0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00));
+		}
+		else if (c >= 0xDC00 && c <= 0xDFFF) // stray low surrogate
+			throw std::range_error("operator<<(std::ostream&, const std::wstring&): lone low surrogate cannot be converted to UTF-8");
+		else if (c > 0x10FFFF)
+			throw std::range_error("operator<<(std::ostream&, const std::wstring&): code point above U+10FFFF cannot be converted to UTF-8");
+		else
+			encodeCodePoint(c);
+	}
+
+	return os << utf8;
 };

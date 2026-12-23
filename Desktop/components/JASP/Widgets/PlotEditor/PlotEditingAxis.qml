@@ -44,7 +44,7 @@ ColumnLayout
 		{
 			id					: axisTitle
 			label				: qsTr("Title");
-			fieldWidth			: 200
+			fieldWidth			: 200 * preferencesModel.uiScale
 			value				: axisModel.title
 			onEditingFinished	: if(axisModel) axisModel.title = displayValue
 		}

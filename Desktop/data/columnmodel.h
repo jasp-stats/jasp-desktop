@@ -20,6 +20,7 @@ class ColumnModel : public QIdentityProxyModel
 
     Q_PROPERTY(int			filteredOut					READ filteredOut                                                NOTIFY filteredOutChanged				)
 	Q_PROPERTY(Column *		column						READ column														NOTIFY chosenColumnChanged				)
+	Q_PROPERTY(bool			autoSort					READ autoSort				WRITE setAutoSort			NOTIFY autoSortChanged					)
 	Q_PROPERTY(int			chosenColumn				READ chosenColumn				WRITE setChosenColumn			NOTIFY chosenColumnChanged				)
     Q_PROPERTY(bool			visible						READ visible                    WRITE setVisible                NOTIFY visibleChanged					)
 	Q_PROPERTY(double		rowWidth					READ rowWidth					WRITE setRowWidth				NOTIFY rowWidthChanged					)
@@ -172,17 +173,13 @@ public slots:
 signals:
 	void 		visibleChanged(bool visible);
 	void 		filteredOutChanged();
-	void 		columnNameChanged();
 	void 		allFiltersReset();
 	void 		rowWidthChanged();
 	void 		dropLevelsChanged();
 	void 		valueMaxWidthChanged();
-	void 		columnDescriptionChanged();
 	void 		labelMaxWidthChanged();
 	void 		chosenColumnChanged();
-	void 		columnTitleChanged();
 	void 		computedTypeChanged();
-	void 		isComputedChanged();
 	void		hasLabelsChanged();
 	void 		currencyCodeChanged();
 	void 		timezoneChanged();

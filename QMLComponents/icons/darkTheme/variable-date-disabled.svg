@@ -14,19 +14,19 @@
   <g transform="translate(-9,-10.3) scale(1.45)">
 
   <!-- hanger tabs -->
-  <rect x="12.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#c1c1c1" />
-  <rect x="24.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#c1c1c1" />
+  <rect x="12.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#6c6c6c" />
+  <rect x="24.3" y="8.6" width="3.4" height="7" rx="1.6" fill="#6c6c6c" />
   <!-- calendar body -->
-  <rect x="7.6" y="11.8" width="24.8" height="21.4" rx="2.2" fill="#d0d0d0" />
+  <rect x="7.6" y="11.8" width="24.8" height="21.4" rx="2.2" fill="#6a6a6a" />
   <!-- header strip -->
-  <rect x="7.6" y="11.8" width="24.8" height="6.2" rx="2.2" fill="#cecece" />
+  <rect x="7.6" y="11.8" width="24.8" height="6.2" rx="2.2" fill="#5f5f5f" />
   <!-- day dots -->
-  <circle cx="13.2" cy="23.2" r="1.45" fill="#FFFFFF" />
-  <circle cx="18.1" cy="23.2" r="1.45" fill="#FFFFFF" />
-  <circle cx="23.0" cy="23.2" r="1.45" fill="#FFFFFF" />
-  <circle cx="27.9" cy="23.2" r="1.45" fill="#FFFFFF" />
-  <circle cx="13.2" cy="28.0" r="1.45" fill="#FFFFFF" />
-  <circle cx="18.1" cy="28.0" r="1.45" fill="#FFFFFF" />
-  <circle cx="23.0" cy="28.0" r="1.45" fill="#FFFFFF" />
+  <circle cx="13.2" cy="23.2" r="1.45" fill="#9b9b9b" />
+  <circle cx="18.1" cy="23.2" r="1.45" fill="#9b9b9b" />
+  <circle cx="23.0" cy="23.2" r="1.45" fill="#9b9b9b" />
+  <circle cx="27.9" cy="23.2" r="1.45" fill="#9b9b9b" />
+  <circle cx="13.2" cy="28.0" r="1.45" fill="#9b9b9b" />
+  <circle cx="18.1" cy="28.0" r="1.45" fill="#9b9b9b" />
+  <circle cx="23.0" cy="28.0" r="1.45" fill="#9b9b9b" />
   </g>
 </svg>

@@ -55,7 +55,7 @@ public:
 			bool						containsAnythingAtAll();
 			void						finish(bool doCallback = true);
 
-	static constexpr size_t	detectionSampleMax	= 1000; ///< Detection samples this many values from the head of the column (see detectColumnType): on million-row files per-value parsing cost more than loading the whole file
+	static constexpr size_t	detectionSampleMax	= 50; ///< Detection samples this many values from the head of the column (see detectColumnType): on million-row files per-value parsing cost more than loading the whole file
 
 signals:
 			void						finished(ImportColumn *, bool doCallback);

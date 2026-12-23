@@ -3,11 +3,28 @@
 #include "dataset.h"
 #include "column.h"
 #include "QTimer"
+#include <QPointer>
 #include <QThread>
 
 VariableInfo::VariableInfo(VariableInfoProvider* providerInfo, QObject * parent) :
-	QObject(parent ? parent : providerInfo && providerInfo->providerModel() ? providerInfo->providerModel() : nullptr)
+	QObject(nullptr)
 {
+	QObject * targetParent = parent ? parent : (providerInfo && providerInfo->providerModel() ? providerInfo->providerModel() : nullptr);
+	if(targetParent)
+	{
+		QThread * target = targetParent->thread();
+		if(thread() != target)
+			moveToThread(target);
+		if(QThread::currentThread() == target)
+			setParent(targetParent);
+		else
+		{
+			QPointer<VariableInfo> self(this);
+			QPointer<QObject> p(targetParent);
+			QMetaObject::invokeMethod(p, [self, p]() { if(self && p) self->setParent(p); }, Qt::QueuedConnection);
+		}
+	}
+
 	if(providerInfo)
 		setProvider(providerInfo);
 }
@@ -21,10 +38,25 @@ void VariableInfo::setProvider(VariableInfoProvider *provider)
 	bool emitSome = _provider != provider;	//also on the first (null -> provider) assignment: consumers
 											//connected to this VariableInfo must learn it now has data
 	
+	//Stop tracking the previous provider's death before overwriting the pointer (no-op if the
+	//connection already fired because the provider died).
+	disconnect(_providerDestroyedConnection);
 	_provider = provider;
 	
 	if (!provider)
 		return;
+	
+	//The provider is owned elsewhere (a Filter dies with its DataSet, a ColumnsModel with the
+	//dataset teardown) and consumers can outlive it: track its QObject death and drop the raw
+	//pointer, otherwise requestInfo() would call into freed memory.
+	if(QObject * providerObj = dynamic_cast<QObject*>(provider))
+		_providerDestroyedConnection = connect(providerObj, &QObject::destroyed, this, [this]()
+		{
+			_provider			= nullptr;
+			_providerDestroyedConnection = QMetaObject::Connection();
+			emit dataSetChanged();
+			emit refresh();
+		});
 	
 	connect(_provider->infoSignaller(),	&VarInfoSignaller::refresh,						this,	&VariableInfo::refresh				, Qt::UniqueConnection);
 	connect(_provider->infoSignaller(),	&VarInfoSignaller::filterChanged,				this,	&VariableInfo::filterChanged		, Qt::UniqueConnection);

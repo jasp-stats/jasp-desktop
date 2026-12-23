@@ -129,11 +129,24 @@ void EngineRepresentation::sendString(const Json::Value & json)
 #endif
 	//A string goes out as is, like Engine::sendString does: sendString("") must clear the channel with an empty message,
 	//as toStyledString() would turn it into the json string "" that a freshly started engine reads as a request.
+	_sendCount++;
+	//NB: json may be a plain string (sendString("") clears the channel) or any other non-object;
+	//isMember() on a non-object throws Json::LogicError, and an exception from here escapes into
+	//EngineSync's timer slot (Application::notify -> fatalError -> wedge in headless mode).
+	std::string typeDesc;
+	if (json.isObject())
+		typeDesc = json.isMember("typeRequest") ? json["typeRequest"].asString() : "<object w/o typeRequest>";
+	else if (json.isString())
+		typeDesc = "\"" + json.asString() + "\" (raw)";
+	else
+		typeDesc = "<non-object>";
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " send #" << _sendCount << " typeRequest=" << typeDesc << std::endl;
 	channel()->send(json.isString() ? json.asString() : json.toStyledString());
 }
 
 void EngineRepresentation::resend()
 {
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " resend() of last sent message" << std::endl;
 	channel()->resend();
 }
 
@@ -205,15 +218,21 @@ void EngineRepresentation::handleEngineCrash()
 
 	case engineState::idle:
 	{
-		static int idleCrashes = 0;
-
-		if(idleCrashes++ < 3)
-			break; //Try it a couple of times because the engine might have crashed right after completing an analysis (because of .crashPlease() for instance) or something. But if it keeps happening something is probably wrong
+		//Per-engine counter (it used to be a function-local static, shared by every
+		//engine for the whole app-lifetime, never reset): tolerate a couple of crashes,
+		//because the engine might have died right after completing an analysis (e.g. via
+		//.crashPlease()). Beyond the limit the fallthrough used to land in the
+		//stopped/stopRequested cases below, which just return: no restart, no
+		//engineTerminated - the channel stayed dead for the rest of the session.
+		if(_idleCrashes++ < 3)
+			break;
 	}
 
 	case engineState::stopped:
 	case engineState::stopRequested:
 		//It will be resumed manually
+		Log::log() << "Engine #" << channelNumber() << " crashed too often in state " << engineStateToString(_engineState) << "; emitting engineTerminated so the user can act." << std::endl;
+		emit engineTerminated();
 		return;
 
 	case engineState::killed:
@@ -236,11 +255,18 @@ void EngineRepresentation::handleEngineCrash()
 
 void EngineRepresentation::clearAnalysisInProgress()
 {
-	Log::log() << "Engine " << channelNumber() << " clears current analysis in progress (" << (_analysisInProgress ? _analysisInProgress->name() : "???" ) << ")" << std::endl;
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " clearAnalysisInProgress (analysis="
+			   << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+			   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+			   << ", while state=" << engineStateToString(_engineState) << ")" << std::endl;
 
 	disconnect(_analysisInProgressStatusConnection);
 	_analysisInProgress = nullptr;
 	setState(engineState::idle);
+
+	//The engine just demonstrably finished an analysis: it works, so the tolerance for
+	//transient idle-crashes (see handleEngineCrash) is restored.
+	_idleCrashes = 0;
 }
 
 void EngineRepresentation::setAnalysisInProgress(Analysis* analysis)
@@ -261,7 +287,7 @@ void EngineRepresentation::setAnalysisInProgress(Analysis* analysis)
 
 	_analysisInProgress = analysis;
 
-	setState(engineState::analysis);
+	setState(engineState::analysis, "dispatch analysis #" + std::to_string(analysis->id()) + " rev " + std::to_string(analysis->revision()));
 
 	_analysisInProgressStatusConnection = connect(_analysisInProgress, &Analysis::statusChanged, this, &EngineRepresentation::analysisStatusChanged);
 
@@ -308,7 +334,14 @@ void EngineRepresentation::processReplies()
 		else if	(_pauseRequested)	sendPauseEngine();
 
 		if(_idleStartSecs < 0)
+		{
 			_idleStartSecs = Utils::currentSeconds();
+			Log::log() << "ENGSTATE: engine #" << channelNumber() << " idle-gate ENTERS, channel no longer read (stopRequested=" << _stopRequested
+					   << ", pauseRequested=" << _pauseRequested
+					   << ", analysis=" << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+					   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+					   << ", idRemoved=" << _idRemovedAnalysis << ")" << std::endl;
+		}
 
 		return;
 	}
@@ -349,46 +382,70 @@ void EngineRepresentation::processReplies()
 			Log::log() << "Parsing/checking json had exception: " << e.what() << std::endl;
 		}
 
-		if(!jsonIsOK)
+		//A reply that cannot be parsed, an unknown typeRequest or a handler that throws must
+		//never escape into the Qt event loop: EngineSync::process() (and the stop/pause/
+		//resume busy-loops) call this with no try/catch anywhere up the call chain, so a
+		//single malformed message would abort the whole application - with unsaved user
+		//work. The offending message is dropped instead: the engine heartbeat and the
+		//abort-kill-timers recover a genuinely dead engine, and the mailbox is latest-wins,
+		//so the next receive() starts from a fresh message.
+		try
 		{
-			Log::log() << "Malformed reply from engine in state " << _engineState << ": '" << data << "', problem was: '" << jsonParseError << "'" << std::endl;
-			throw std::runtime_error("Malformed reply from engine!");
-		}
-
-		if(!jsonMakesSense)
-		{
-			Log::log() << "Json doesnt make sense?" << std::endl;
-		}
-
-		engineState typeRequest = engineStateFromString(json.get("typeRequest", "analysis").asString());
-
-		if(_engineState == engineState::initializing)
-		{
-			Log::log() << "Engine #" << channelNumber() << " still initializing and got " + engineStateToString(typeRequest) << std::endl;
-
-			if(typeRequest == engineState::resuming)
-				_engineState = engineState::idle;
-		}
-		else
-			switch(typeRequest)
+			if(!jsonIsOK)
 			{
-			case engineState::filter:				processFilterReply(json);			break;
-			case engineState::filterByName:			processFilterByNameReply(json);		break;
-			case engineState::rCode:				processRCodeReply(json);			break;
-			case engineState::analysis:				processAnalysisReply(json);			break;
-			case engineState::computeColumn:		processComputeColumnReply(json);	break;
-			case engineState::computeDataSet:		processComputeDataSetReply(json);	break;
-			case engineState::paused:				processEnginePausedReply();			break;
-			case engineState::resuming:				processEngineResumedReply(json);	break;
-			case engineState::stopped:				processEngineStoppedReply();		break;
-			case engineState::moduleUninstallRequest:
-			case engineState::moduleInstallRequest:
-			case engineState::moduleLoadRequest:	processModuleRequestReply(json);	break;
-			case engineState::logCfg:				processLogCfgReply();				break;
-			case engineState::settings:				processSettingsReply();				break;
-			case engineState::loadingData:			processLoadingDataReply(json);			break;
-			default:								throw std::logic_error("If you define/send-from-engine new engineStates ("+engineStateToString(typeRequest)+") you should add them to the switch in EngineRepresentation::processReplies()!");
+				Log::log() << "Malformed reply from engine in state " << _engineState << ": '" << data << "', problem was: '" << jsonParseError << "'" << std::endl;
+				return;
 			}
+
+			if(!jsonMakesSense)
+			{
+				Log::log() << "Json doesnt make sense?" << std::endl;
+			}
+
+			engineState typeRequest = engineStateFromString(json.get("typeRequest", "analysis").asString());
+
+			Log::log() << "ENGSTATE: engine #" << channelNumber() << " recv " << engineStateToString(typeRequest)
+					   << " while " << engineStateToString(_engineState)
+					   << " (analysis=" << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+					   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+					   << ", idRemoved=" << _idRemovedAnalysis << ")" << std::endl;
+
+			if(_engineState == engineState::initializing)
+			{
+				Log::log() << "Engine #" << channelNumber() << " still initializing and got " + engineStateToString(typeRequest) << std::endl;
+
+				if(typeRequest == engineState::resuming)
+					_engineState = engineState::idle;
+			}
+			else
+				switch(typeRequest)
+				{
+				case engineState::filter:				processFilterReply(json);			break;
+				case engineState::filterByName:			processFilterByNameReply(json);		break;
+				case engineState::rCode:				processRCodeReply(json);			break;
+				case engineState::analysis:				processAnalysisReply(json);			break;
+				case engineState::computeColumn:		processComputeColumnReply(json);	break;
+				case engineState::computeDataSet:		processComputeDataSetReply(json);	break;
+				case engineState::paused:				processEnginePausedReply();			break;
+				case engineState::resuming:				processEngineResumedReply(json);	break;
+				case engineState::stopped:				processEngineStoppedReply();		break;
+				case engineState::moduleUninstallRequest:
+				case engineState::moduleInstallRequest:
+				case engineState::moduleLoadRequest:	processModuleRequestReply(json);	break;
+				case engineState::logCfg:				processLogCfgReply();				break;
+				case engineState::settings:				processSettingsReply();				break;
+				case engineState::loadingData:			processLoadingDataReply(json);			break;
+				default:								throw std::logic_error("If you define/send-from-engine new engineStates ("+engineStateToString(typeRequest)+") you should add them to the switch in EngineRepresentation::processReplies()!");
+				}
+		}
+		catch(std::exception & e)
+		{
+			Log::log() << "Engine #" << channelNumber() << " threw while handling a reply in state " << _engineState << " (" << e.what() << "); dropping the message and carrying on." << std::endl;
+		}
+		catch(...)
+		{
+			Log::log() << "Engine #" << channelNumber() << " threw a non-std exception while handling a reply in state " << _engineState << "; dropping the message and carrying on." << std::endl;
+		}
 	}
 	else if(_engineState == engineState::initializing && !_stopRequested)
 		resumeEngine();
@@ -522,7 +579,7 @@ void EngineRepresentation::runScriptOnProcess(RScriptStore * scriptStore)
 		json["typeRequest"]		= engineStateToString(_engineState);
 		json["rCode"]			= scriptStore->script.toStdString();
 		json["requestId"]		= scriptStore->requestId;
-		json["whiteListed"]		= scriptStore->whiteListedVersion;
+		json["useDataSetEnv"]	= scriptStore->useDataSetEnv;
 		json["returnLog"]		= scriptStore->returnLog;
 		json["dataSetId"]		= scriptStore->dataSetId;
 		json["columnsByName"]	= scriptStore->columnsByName;
@@ -656,7 +713,7 @@ void EngineRepresentation::runAnalysisOnProcess(Analysis *analysis)
 	Log::log() << "sending: " << json.toStyledString() << std::endl;
 #endif
 
-	channel()->send(json.toStyledString());
+	sendString(json);
 
 }
 
@@ -750,6 +807,21 @@ void EngineRepresentation::processAnalysisReply(Json::Value & json)
 		if(_pauseRequested || _analysisAborted == analysis)
 		{
 			Log::log() << "A pause was requested or some setting changed, so the analysis was aborted." << std::endl;
+			clearAnalysisInProgress();
+		}
+		else if(analysis->isEmpty())
+		{
+			//The revision was bumped desktop-side (re-run requested) while state was still
+			//analysis, so the newer request could not be dispatched yet and the engine was
+			//still working on the older one. The engine has now finished that older request
+			//(it just replied) and is idle: if we keep the in-progress bookkeeping here the
+			//scheduler can never dispatch the newer revision (willProcessAnalysis requires
+			//idle()) and the pair strands in state=analysis with an Empty tracked analysis,
+			//from where handleRunningAnalysisStatusChanges can only fire aborts (which, for
+			//an engine that is idle, used to go unanswered and degenerate into the
+			//kill+restart loop). Clearing returns the engine to idle so the newer revision
+			//is dispatched normally.
+			Log::log() << "Tracked analysis is Empty (revision bumped while undispatchable) and the engine finished the older request: clearing in-progress bookkeeping so the newer revision can be dispatched." << std::endl;
 			clearAnalysisInProgress();
 		}
 
@@ -1091,9 +1163,22 @@ void EngineRepresentation::processEngineResumedReply(Json::Value & json)
 	}
 	else
 	{
-		setState(engineState::idle);
+		//The same guard the analysis-state branch above applies: the engine's periodic
+		//background reload (beIdle re-sends loadingData/resumed pairs every 15s) can
+		//overwrite an unanswered analysis reply in the single-slot mailbox and drag the
+		//desktop state through loadingData. If an analysis is genuinely still waiting
+		//for its results, its request must be resent - otherwise the blind
+		//setState(idle) below enters the idle gate in processReplies(), which never
+		//reads the channel again: the known wedge where the desktop re-sends the
+		//dataset forever while the scheduler sees a never-idle engine.
+		if(_analysisInProgress && (_analysisInProgress->status() == Analysis::Status::Running || _analysisInProgress->status() == Analysis::Status::RunningImg))
+			resend();
+		else
+		{
+			setState(engineState::idle);
 
-		restartAbortedAnalysis();
+			restartAbortedAnalysis();
+		}
 	}
 }
 
@@ -1253,6 +1338,9 @@ void EngineRepresentation::abortAnalysisInProgress(bool restartAfterwards)
 {
 	if(_engineState == engineState::analysis && _analysisInProgress != nullptr)
 	{
+		Log::log() << "ENGSTATE: engine #" << channelNumber() << " ABORT dispatch for analysis #" << _analysisInProgress->id()
+				   << " (status was " << Analysis::statusToString(_analysisInProgress->status()) << "), restartAfterwards=" << restartAfterwards << std::endl;
+
 		if(_analysisInProgress->status() != Analysis::Status::Aborting && _analysisInProgress->status() != Analysis::Status::Aborted)
 			_analysisInProgress->setStatus(Analysis::Status::Aborting);
 
@@ -1380,10 +1468,16 @@ bool EngineRepresentation::idleSoon() const
 	}
 }
 
-void EngineRepresentation::setState(engineState newState)
+void EngineRepresentation::setState(engineState newState, const std::string & reason)
 {
 	if (_engineState == newState)
 		return;
+
+	Log::log() << "ENGSTATE: engine #" << channelNumber() << " " << engineStateToString(_engineState) << " -> " << engineStateToString(newState)
+			   << (reason.empty() ? "" : " [" + reason + "]")
+			   << " (analysis=" << (_analysisInProgress ? std::to_string(_analysisInProgress->id()) + ":" + Analysis::statusToString(_analysisInProgress->status()) : "none")
+			   << ", aborted=" << (_analysisAborted ? std::to_string(_analysisAborted->id()) : "none")
+			   << ", idRemoved=" << std::to_string(_idRemovedAnalysis) << ")" << std::endl;
 
 	_engineState = newState;
 

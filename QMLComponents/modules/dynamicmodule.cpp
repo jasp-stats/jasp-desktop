@@ -155,7 +155,8 @@ void DynamicModule::initialize(QQmlContext * context)
 		url = QUrl::fromLocalFile(descriptionInfo.absoluteFilePath());
 
 		QFile descriptionFile(descriptionInfo.absoluteFilePath());
-		descriptionFile.open(QFile::ReadOnly);
+		if(!descriptionFile.open(QFile::ReadOnly))
+			throw std::runtime_error(getQmlDescriptionFilename() + " could not be opened!");
 
 		qmlTxt = descriptionFile.readAll();
 
@@ -577,30 +578,6 @@ std::string DynamicModule::generateModuleUnloadingR()
 	//Log::log() << "DynamicModule(" << _name << ")::generateModuleUnloadingR() generated:\n" << out.str() << std::endl;
 
 	return out.str();
-}
-
-std::string DynamicModule::generateModuleUninstallingR()
-{
-	QDir myLibrary(moduleRLibrary());
-
-	if(!myLibrary.exists())
-		return "";
-
-	QStringList libraries = myLibrary.entryList(QDir::Filter::NoDotAndDotDot | QDir::Filter::Dirs);
-	if(libraries.size() == 0)
-		return "";
-
-	std::stringstream out;
-
-	for(const QString & library : libraries)
-	{
-		if(out.str().size() > 0)
-			out << ", ";
-
-		out << "'" << library.toStdString() << "'";
-	}
-
-	return "remove.packages(c(" + out.str() + ", lib='" + moduleRLibrary().toStdString() + "'); R.utils::gcDLLs(gc=TRUE, quiet=TRUE);";
 }
 
 std::string DynamicModule::moduleInstFolder() const

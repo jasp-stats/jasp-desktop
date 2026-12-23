@@ -71,10 +71,16 @@ public:
 	Q_INVOKABLE void runJavaScript(const QString & js);
 	Q_INVOKABLE void jsLog(				QString msg);
 
+	///The webview hands a filename + content over to save. The filename must be one that
+	///this session handed out (a %PREVIEW%/%EXPORT% marker or a path from a C++-side file
+	///dialog): the results page renders untrusted content, and an unrestricted write
+	///would turn any injection into arbitrary file overwrite.
+	Q_INVOKABLE void saveTextToFile(const QString &filename, const QString &data);
+
 	//Callable from javascript through resultsJsInterfaceInterface...
 signals:
 	Q_INVOKABLE void openFileTab();
-	Q_INVOKABLE void saveTextToFile(const QString &filename, const QString &data);
+	void saveTextToFileRequested(const QString &filename, const QString &data);
 	Q_INVOKABLE void analysisUnselected();
 	Q_INVOKABLE void analysisChangedDownstream(		int id, QString options);
 	Q_INVOKABLE void analysisSaveImage(				int id, QString options);
@@ -88,7 +94,7 @@ signals:
 	Q_INVOKABLE void packageModified();
 	Q_INVOKABLE void refreshAllAnalyses();
 	Q_INVOKABLE void removeAllAnalyses();
-	Q_INVOKABLE void pdfPrintingFinished(	QString pdfPath);
+	Q_INVOKABLE void pdfPrintingFinished(	QString pdfPath, bool ok);
 	Q_INVOKABLE void exportToPDF(			QString pdfPath);
 				void prepForExport();
 	Q_INVOKABLE void exportPrepFinished();
@@ -155,6 +161,10 @@ private slots:
 private:
 	double				_webEngineZoom	= 1.0;
 	QString				_resultsPageUrl = "qrc:///html/index-jasp.html";
+	///The one path the page is currently allowed to save to via saveTextToFile: set
+	///whenever C++ hands a real filename out to the page (exportSelected/exportAnalysis-
+	///HTML). Everything else - besides the %PREVIEW%/%EXPORT% markers - is refused.
+	QString				_approvedSavePath;
 	QString				_currencyCode,
 						_currencySymbol;	///< Last values pushed to the results page, so a change is only re-rendered when it really is one
 	bool				_resultsLoaded	= false,

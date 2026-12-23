@@ -34,6 +34,7 @@ public:
 	typedef std::function<bool(const std::string &, double &, bool, const std::string &)> toDateF; ///< (text, out, isDatetime, timezoneId) -> parsed?
 
 	friend class PreferencesModel;
+	friend class TestAll; ///< the UTF-8 golden-table test reaches the private _convertEscapedUnicodeToUTF8 (the public path's regex only matches 4 hex digits)
 
 	static bool					getIntValue(	const std::string	& value, int	& intValue);
 	static bool					getIntValue(	const double		& value, int	& intValue);
@@ -45,6 +46,7 @@ public:
 	static std::string			doubleToLocale(	const std::string	& value);
 
 	static void					convertEscapedUnicodeToUTF8(			std::string & inputStr);
+	static void					sanitizeEscapedUnicodeToUTF8(			std::string & inputStr); ///< like convertEscapedUnicodeToUTF8, but never throws: invalid <U+XXXX> escapes become U+FFFD (for callers that cannot afford an exception, e.g. on R's C stack)
 
 	static std::string			doubleToString(			double dbl,		bool sepas = true, int precision = 10);
 	static std::string			doubleToStringMaxPrec(	double dbl,		bool sepas = true);

@@ -542,6 +542,13 @@ Json::Value JaspRpcDispatcher::makeResponse(const Json::Value& result,
 
 Json::Value JaspRpcDispatcher::dispatch(const Json::Value& request)
 {
+	//A non-object body (scalar, array, etc.) would make every jsoncpp member access below throw
+	//Json::LogicError out of the HTTP handler: Application::notify turns that into the blocking
+	//fatal-error modal (a permanent wedge in headless sessions) and a second occurrence kills the
+	//process. JSON-RPC 2.0 only defines objects anyway, so reject them early with a sane error.
+	if (!request.isObject())
+		return makeError(-32600, "Invalid Request: the request body must be a JSON object", Json::nullValue);
+
 	Json::Value id = request.get("id", Json::nullValue);
 
 	// Re-entrancy guard: a previous dispatch is still on the call stack
@@ -656,7 +663,21 @@ std::string JaspRpcDispatcher::dispatch(const std::string& requestJson)
 {
 	Json::Value  req;
 	Json::Reader reader;
-	if (!reader.parse(requestJson, req))
+	bool parsed = false;
+	try
+	{
+		parsed = reader.parse(requestJson, req);
+	}
+	catch (const std::exception& e)
+	{
+		//jsoncpp throws (rather than returning false) for inputs like over-deeply nested
+		//documents ("Exceeded stackLimit in readValue()"). Letting the exception escape the
+		//HTTP handler wedges/kills the desktop (see dispatch(const Json::Value&)), so turn it
+		//into the regular parse error instead.
+		Log::log() << "[JaspRpcDispatcher] Parse threw: " << e.what() << std::endl;
+		parsed = false;
+	}
+	if (!parsed)
 	{
 		// Build a parse-error response manually.
 		Json::Value err;

@@ -121,10 +121,14 @@ public:
 
 	static MainWindow * singleton() { return _singleton; }
 
+	/// Accessor used by AutostatReportManager to ensure the RPC server is listening.
+	JaspRpcServer *		rpcServer() { return _rpcServer; }
+
 	void				showNewData();
 
 	void				open(const QString & mainFilePath, const QString & inputDataFile = "", const QString & exportFile = "", bool keepJASPOpen = false, bool save = false);
 	void				open(const Json::Value & dbJson);
+	void				checkForRecoveryFile();
 	void				testLoadedJaspFile(int timeOut, bool save);
 	void				reportHere(QString dir);
 
@@ -187,6 +191,7 @@ public:
 	
 public slots:
 	void addNewDataSet();
+	void addNewComputedDataSet(int dataSetType);
 	void setImageBackgroundHandler(QString value);
 	void plotPPIChangedHandler(int ppi, bool wasUserAction);
 	void setProgressBarProgress(int progressBarProgress);
@@ -296,14 +301,9 @@ private:
 signals:
 	void saveJaspFile();
 	void editImageCancelled(		int			id, QString name);
-	void updateAnalysesUserData(	QString		userData);
-	void runButtonTextChanged(		QString		runButtonText);
-	void runButtonEnabledChanged(	bool		runButtonEnabled);
 	void progressBarVisibleChanged(	bool		progressBarVisible);
 	void progressBarProgressChanged(int			progressBarProgress);
 	void progressBarStatusChanged(	QString		progressBarStatus);
-	void dataPanelVisibleChanged(	bool		dataPanelVisible);
-	void analysesVisibleChanged(	bool		analysesVisible);
 	void windowTitleChanged();
 	void screenPPIChanged(			int			screenPPI);
 	void dataAvailableChanged(		bool		dataAvailable);
@@ -361,6 +361,7 @@ private:
 	void _analysisSaveImageHandler(Analysis* analysis, QString options);
 	void makeAppleMenu();
 	void qmlLoaded();
+	void offerOldModulesCleanup();  ///<offer to remove pre-1.0 user modules (incompatible, deliberately not migrated)
 	void handleDeferredFileLoad();
 	void checkForUpdates();
 
@@ -446,6 +447,7 @@ private:
 	{
 		std::string	status;	// "running", "complete", "error"
 		std::string	error;
+		time_t		started	= 0;	//when the load was dispatched: a job whose FileEvent never completes would otherwise wedge "running" forever and block every later data_load
 	};
 	std::unordered_map<int, RpcLoadJob>	_rpcJobs;
 	int									_nextRpcJobId = 1;

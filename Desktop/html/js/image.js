@@ -253,6 +253,15 @@ JASPWidgets.imagePrimitive = JASPWidgets.View.extend({
 	reRender: function () {
 		this.$el.find(".jasp-image-image").remove();
 
+		// Dispose the old resizer first: it holds document-level
+		// mousemove/mouseup handlers and its own DOM element, and simply
+		// replacing it leaked both on every interactive/static toggle.
+		if (this.resizer) {
+			this.stopListening(this.resizer);
+			if (this.resizer.close)
+				this.resizer.close();
+		}
+
 		// Reinitialize the resizer to ensure it works after mode changes
 		this.resizer = new JASPWidgets.ResizeableView({ model: this.model, className: "jasp-resize" });
 		var self = this;
@@ -293,7 +302,7 @@ JASPWidgets.imagePrimitive = JASPWidgets.View.extend({
 	_buildErrorHTML: function(errorMessage) {
 		var html = '';
 		html += '<div class="error-message-positioner">';
-		html += '<div class="error-message-box ui-state-error" role="alert">';
+		html += '<div class="error-message-box ui-state-error" role="alert" tabindex="0">';
 		html += '<span class="error-message-symbol ui-icon ui-icon-alert" aria-hidden="true"></span>';
 		html += '<div class="error-message-message">' + errorMessage + '</div>';
 		html += '</div>';

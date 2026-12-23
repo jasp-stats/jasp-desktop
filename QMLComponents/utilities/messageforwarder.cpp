@@ -115,6 +115,12 @@ void MessageForwarder::sendWarningsToLog()
 	setWarningHandler([](const QString & title, const QString & message, bool) { Log::log() << "Warning '" << fq(title) << "': " << fq(message) << std::endl; });
 }
 
+void MessageForwarder::logDialog(const char * kind, const QString & title, const QString & message, const QString & buttons)
+{
+	Log::log() << "[MessageForwarder] " << kind << " dialog" << (title.isEmpty() ? QString() : " '" + title + "'") << ": " << fq(message)
+			   << (buttons.isEmpty() ? QString() : " (buttons: " + buttons + ")") << std::endl;
+}
+
 QMessageBox *MessageForwarder::getInfoBox(const QString &title, const QString &message)
 {
 	QMessageBox *msgBox = new QMessageBox(nullptr);
@@ -129,6 +135,8 @@ QMessageBox *MessageForwarder::getInfoBox(const QString &title, const QString &m
 
 void MessageForwarder::showWarning(QString title, QString message, QMessageBox::Icon icon)
 {
+	logDialog("warning", title, message);
+
 	if (_warningHandler)
 	{
 		_warningHandler(title, message, icon == QMessageBox::Critical);
@@ -155,6 +163,8 @@ bool MessageForwarder::showYesNo(QString title, QString message, QString YesButt
 	if(YesButtonText == "")		YesButtonText	= tr("Yes");
 	if(NoButtonText == "")		NoButtonText	= tr("No");
 
+	logDialog("yes/no", title, message, YesButtonText + " / " + NoButtonText);
+
 	QMessageBox box;
 
 	box.setText(title);
@@ -176,6 +186,8 @@ MessageForwarder::DialogResponse MessageForwarder::showYesNoCancel(QString title
 	if(NoButtonText == "")		NoButtonText		= tr("No");
 	if(CancelButtonText == "")	CancelButtonText	= tr("Cancel");
 
+	logDialog("yes/no/cancel", title, message, YesButtonText + " / " + NoButtonText + " / " + CancelButtonText);
+
 	QMessageBox box;
 
 	box.setText(title);
@@ -192,6 +204,36 @@ MessageForwarder::DialogResponse MessageForwarder::showYesNoCancel(QString title
 	QAbstractButton * clicked = box.clickedButton();
 	if		(clicked == yesButton)	return DialogResponse::Yes;
 	else if (clicked == noButton)	return DialogResponse::No;
+
+	return DialogResponse::Cancel;
+}
+
+MessageForwarder::DialogResponse MessageForwarder::showYesNoNever(QString title, QString message, QString yesText, QString noText, QString neverText, QMessageBox::Icon icon)
+{
+	if(yesText == "")		yesText		= tr("Yes");
+	if(noText == "")		noText		= tr("No");
+	if(neverText == "")	neverText	= tr("Don't show again");
+
+	logDialog("yes/no/never", title, message, yesText + " / " + noText + " / " + neverText);
+
+	QMessageBox box;
+
+	box.setText(title);
+	box.setInformativeText(message);
+	box.setIcon(icon);
+
+	QPushButton* yesButton =		box.addButton(yesText,		QMessageBox::ButtonRole::YesRole);
+	QPushButton* noButton =			box.addButton(noText,		QMessageBox::ButtonRole::NoRole);
+	//No dedicated role for "never": ActionRole is the catch-all for the extra choice.
+	QPushButton* neverButton =		box.addButton(neverText,	QMessageBox::ButtonRole::ActionRole);
+	box.setDefaultButton(yesButton);
+
+	box.exec();
+
+	QAbstractButton * clicked = box.clickedButton();
+	if		(clicked == yesButton)	return DialogResponse::Yes;
+	else if (clicked == noButton)	return DialogResponse::No;
+	else if (clicked == neverButton) return DialogResponse::Never;
 
 	return DialogResponse::Cancel;
 }
@@ -213,6 +255,8 @@ MessageForwarder::DialogResponse MessageForwarder::showSaveDiscardCancel(QString
 	QPushButton* noSaveButton =	box.addButton(discardText,	QMessageBox::ButtonRole::DestructiveRole);
 								box.addButton(cancelText,	QMessageBox::ButtonRole::RejectRole);
 
+	logDialog("save/discard/cancel", title, message, saveText + " / " + discardText + " / " + cancelText);
+
 	box.setDefaultButton(saveButton);
 	box.exec();
 
@@ -227,6 +271,7 @@ MessageForwarder::DialogResponse MessageForwarder::showSaveDiscardCancel(QString
 QString MessageForwarder::askPassword(QString title, QString message)
 {
 //	here we can open a nice QInputDialog with a password field etc (modally)
+	logDialog("input", title, message);
 	return QInputDialog::getText(nullptr, title, message, QLineEdit::Password);
 }
 
@@ -250,6 +295,7 @@ QString MessageForwarder::browseSaveFileDocuments(QString caption, QString filte
 
 QString MessageForwarder::queryTextInput(const QString &caption, const QString &elementName, const QString &defaultValue, bool& passwordGiven, bool password)
 {
+    logDialog("input", caption, elementName);
     bool ok{};
     QString text = QInputDialog::getText(nullptr, caption,
                                          elementName, password ? QLineEdit::Password : QLineEdit::Normal,

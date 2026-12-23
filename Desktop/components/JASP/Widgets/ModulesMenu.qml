@@ -88,7 +88,7 @@ FocusScope
 				nextIndex  = -2;
 			currentIndex   = nextIndex;
 		}
-		else
+		else if (repeater.count > 0) // mod on an empty repeater would be NaN
 			currentIndex   = mod(currentIndex + 1, repeater.count);
 		focusCurrentItem();
 	}
@@ -102,7 +102,7 @@ FocusScope
 				nextIndex   = repeater.count -1;
 			currentIndex    = nextIndex;
 		}
-		else
+		else if (repeater.count > 0) // mod on an empty repeater would be NaN
 			currentIndex = mod(currentIndex - 1, repeater.count);
 		focusCurrentItem();
 	}
@@ -111,7 +111,7 @@ FocusScope
 	{
 		if (currentIndex < 0)
 			vertScroller.scrollToElement(addModuleButton)
-		else
+		else if (repeater.itemAt(currentIndex)) // the item can be gone after a model reset
 			vertScroller.scrollToElement(repeater.itemAt(currentIndex))
 	}
 
@@ -308,11 +308,23 @@ FocusScope
 				property bool    isInitiatingDownload: false
 				property var     downloadQueue: []
 				property bool    isProcessingQueue: false
+				property bool    cancelAll: false //Set by the Cancel button: abort the whole batch instead of only the current download
 				property int     batchTotal: 0
 				property int     batchCurrent: 0
 				property string  currentModuleName: ""
 
 				function triggerNextDownload() {
+					if (cancelAll) { //The user cancelled: drop the rest of the queue too
+						downloadQueue.length = 0;
+						cancelAll = false;
+						isProcessingQueue = false;
+						isInitiatingDownload = false;
+						batchTotal = 0;
+						batchCurrent = 0;
+						currentModuleName = "";
+						return;
+					}
+
 					if (isInitiatingDownload || downloadInProgress || moduleLibrary.isInstalling) { //To many double triggers of signals to guard against
 						return;
 					}
@@ -372,6 +384,7 @@ FocusScope
 
 					function installMany(asset_urls) { //We fill a queue and trigger first download
 						if (!asset_urls || asset_urls.length === 0) return;
+						moduleStore.cancelAll = false; //A new batch overrides a previous cancel
 						if (!moduleStore.isProcessingQueue && !moduleStore.downloadInProgress && !moduleLibrary.isInstalling) {
 							moduleStore.batchTotal = asset_urls.length;
 							moduleStore.batchCurrent = 0;
@@ -734,7 +747,13 @@ FocusScope
 								visible:		!isBundled && !isSpecial
 								iconSource:		hovered ? jaspTheme.iconPath + "/delete_icon.png" : jaspTheme.iconPath + "/delete_icon_gray.png"  // icon from https://icons8.com/icon/set/delete/material
 								width:				visible ? height : 0
-								onClicked: 			dynamicModules.uninstallJASPModule(moduleName)
+								//Unloading a module closes its open analyses (MainWindow::unloadModule), so ask first.
+								onClicked: 			if (messages.showYesNoQML(
+														qsTr("Uninstall module"),
+														qsTr("Are you sure you want to uninstall the module '%1'? Any analyses of this module that are currently open will be removed.").arg(moduleName),
+														qsTr("Uninstall"),
+														qsTr("Cancel")))
+														dynamicModules.uninstallJASPModule(moduleName)
 								toolTip:			qsTr("Uninstall module ") + displayText
 								anchors
 								{
@@ -958,6 +977,7 @@ FocusScope
 
 					onClicked:
 					{
+						moduleStore.cancelAll = true //Also stop the rest of the batch queue
 						if (moduleStore.currentDownloadRequest !== null) {
 							moduleStore.currentDownloadRequest.cancel()
 						}

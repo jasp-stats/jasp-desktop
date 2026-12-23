@@ -90,12 +90,12 @@ AnalysisForm::~AnalysisForm()
 	Log::log() << "~AnalysisForm " << this << std::endl;
 }
 
-void AnalysisForm::runRScript(const QString & script, const QString & controlName, bool whiteListedVersion)
+void AnalysisForm::runRScript(const QString & script, const QString & controlName, bool useDataSetEnv)
 {
 	if(_analysis && !_removed)
 	{
-		if(_valueChangedSignalsBlocked == 0)	_analysis->sendRScript(script, controlName, whiteListedVersion);
-		else									_waitingRScripts.push(std::make_tuple(script, controlName, whiteListedVersion));
+		if(_valueChangedSignalsBlocked == 0)	_analysis->sendRScript(script, controlName, useDataSetEnv);
+		else									_waitingRScripts.push(std::make_tuple(script, controlName, useDataSetEnv));
 	}
 }
 
@@ -592,7 +592,10 @@ void AnalysisForm::_setUp()
 	QList<JASPControl*> controls = _controls.values();
 
 	for (JASPControl* control : controls)
+	{
 		control->setUp();
+		control->setVisibleByDebug(); // Now the analysis, and so whether debug controls are shown, is known
+	}
 
 	sortControls(controls);
 
@@ -694,10 +697,18 @@ void AnalysisForm::bindTo(const Json::Value & defaultOptions)
 	// While the options are written, a control bound to a value must keep it although a QML binding of its
 	// default changes it, when a control that binding reads is bound after it (JASPControl::_resetBindingValue).
 	_bindingOptions = true;
-	auto endOfBinding = qScopeGuard([this]() { _bindingOptions = false; });
+	// A control that depends on one that is not bound yet waits for it (JASPControl::setInitialized). The order of
+	// sortControls ensures this for the controls of the form, but not for the controls of the rows of a list: these
+	// are bound with their list, and can depend on controls of the form that come after it (a VariablesForm in a
+	// TabView whose available list takes the variables of the main form). On a form that is already set up (R syntax,
+	// every parse of jaspSyntax), all these controls are initialized, but with the values of the previous bind.
+	_controlsToBind = std::set<const JASPControl*>(_dependsOrderedCtrls.begin(), _dependsOrderedCtrls.end());
+	auto endOfBinding = qScopeGuard([this]() { _bindingOptions = false; _controlsToBind.clear(); });
 
 	for (JASPControl* control : _dependsOrderedCtrls)
 	{
+		_controlsToBind.erase(control);
+
 		BoundControl* boundControl = control->boundControl();
 		Json::Value optionValue = Json::nullValue;
 		std::string name = control->name().toStdString();
@@ -942,6 +953,11 @@ void AnalysisForm::addControlError(JASPControl* control, QString message, bool t
 				return;
 			}
 			controlErrorMessageItem->setProperty("form", QVariant::fromValue(this));
+			//The item has JavaScript ownership by default and nothing in QML retains it:
+			//without CppOwnership the engine GC may collect it (this codebase already
+			//carries one QV4 GC workaround) and every later cache iteration would
+			//dereference freed memory.
+			QQmlEngine::setObjectOwnership(controlErrorMessageItem, QQmlEngine::CppOwnership);
 			_controlErrorMessageCache.append(controlErrorMessageItem);
 		}
 
@@ -956,7 +972,6 @@ void AnalysisForm::addControlError(JASPControl* control, QString message, bool t
 		controlErrorMessageItem->setProperty("control", QVariant::fromValue(control));
 		controlErrorMessageItem->setProperty("warning", warning);
 		controlErrorMessageItem->setProperty("closeable", closeable);
-		controlErrorMessageItem->setProperty("testIt", "ZZZZ");
 		controlErrorMessageItem->setProperty("messageError", message);
 		controlErrorMessageItem->setParentItem(container);
 		QMetaObject::invokeMethod(controlErrorMessageItem, "showMessage", Qt::QueuedConnection, Q_ARG(QVariant, temporary));
@@ -1720,6 +1735,15 @@ void AnalysisForm::setShowRButton(bool showRButton)
 	_showRButton = showRButton;
 
 	emit showRButtonChanged();
+}
+
+bool AnalysisForm::showDebugControls() const
+{
+	// Only the analyses of the module loaded by developer mode show their debug controls, not the other modules.
+	// Asked from the analysis and not from _developerMode, which is set only after the controls are set up.
+	PreferencesModelBase	*	pref	= PreferencesModelBase::preferences();
+	Modules::DynamicModule	*	module	= _analysis ? _analysis->dynamicModule() : nullptr;
+	return pref && pref->developerMode() && module && module->isDevMod();
 }
 
 void AnalysisForm::setDeveloperMode(bool developerMode)

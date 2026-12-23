@@ -21,15 +21,31 @@
 #include "column.h"
 #include "log.h"
 
+#include <QPointer>
 #include <QThread>
 #include <QTimer>
 #include <algorithm>
 
 SortedData::SortedData(Filter * filter)
-: QAbstractProxyModel(filter),
+: QAbstractProxyModel(nullptr),
   _filter(filter)
 {
 	Q_ASSERT(_filter);
+
+	//Filters can be constructed on AsyncLoaderThread while already moved to the GUI thread by
+	//DataSetBaseNode; match our affinity to _filter before connecting or parenting so queued
+	//re-sorts run on the GUI thread and never outlive a destroyed DataSet on a worker thread.
+	QThread * target = _filter->thread();
+	if(thread() != target)
+		moveToThread(target);
+	if(QThread::currentThread() == target)
+		setParent(_filter);
+	else
+	{
+		QPointer<SortedData> self(this);
+		QPointer<Filter> parent(_filter);
+		QMetaObject::invokeMethod(parent, [self, parent]() { if(self && parent) self->setParent(parent); }, Qt::QueuedConnection);
+	}
 
 	//A changed sort spec moves the rows SYNCHRONOUSLY, like the old live view sort did: whoever
 	//changed the sort wants the rows to move right away (and tests count the layout changes
@@ -508,8 +524,18 @@ void SortedData::onSourceStructureChanged()
 	_rowSorter	. clear();
 	_deliveryRowsScratch . clear();
 
-	beginResetModel();
-	endResetModel();
+	//EXCEPT inside an import/sync batch that deferred the DataSet's own announcements: there
+	//the per-event forwarded reset is exactly the storm (one reset per column, two with
+	//createColumn's refresh) - the batch end emits ONE reset that supersedes the whole burst.
+	//The stale-mark + queued re-sort above still run, so the delivery mapping is rebuilt once
+	//for the batch like always.
+	DataSet * batchedSource = dataSetSource();
+
+	if(!(batchedSource && batchedSource->modelAnnouncementsDeferred()))
+	{
+		beginResetModel();
+		endResetModel();
+	}
 
 	queueReSort();
 }

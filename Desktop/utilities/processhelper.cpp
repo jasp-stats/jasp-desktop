@@ -23,6 +23,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QLibraryInfo>
 #include <QStringList>
 
 namespace
@@ -142,6 +143,9 @@ QProcessEnvironment ProcessHelper::buildCleanEngineEnvironment(const QProcessEnv
 	env.insert(QStringLiteral("R_HOME"),              rHome.absolutePath());
 	env.insert(QStringLiteral("TZDIR"),               tzDir);
 
+	// Sandboxed analysis engines must save the jaspResults RDS as well: Autostat Report reads its results from it.
+	env.insert(QString::fromLatin1(kResultsRdsEnvVar), QStringLiteral("1"));
+
 	// 5. Clean PATH and platform-specific R / JAGS settings (NEVER inherit host JAGS_HOME!)
 	const QString bundledJags = detectBundledJagsHome(programDir, rHome);
 	if (!bundledJags.isEmpty())
@@ -178,6 +182,16 @@ QProcessEnvironment ProcessHelper::buildCleanEngineEnvironment(const QProcessEnv
 		if (QFileInfo(qtBin).isDir())
 			winPath.append(qtBin);
 	}
+
+	// JASPEngine.exe links Qt directly (Qt6Core/Qt6Gui/Qt6Sql): on a dev tree the Qt DLLs
+	// are not beside the engine but in the Qt install that built it, and the host's QTDIR
+	// is not always set (e.g. RPC/gate harnesses) — the sandboxed engine then died at
+	// startup with 0xC0000135 (STATUS_DLL_NOT_FOUND). Also consult the compiled-in Qt
+	// binaries path: in an installed JASP the DLLs sit next to the engine (programDir,
+	// above) and a nonexistent built-in path is simply skipped.
+	const QString qtBinBuiltIn = QLibraryInfo::path(QLibraryInfo::BinariesPath);
+	if (!qtBinBuiltIn.isEmpty() && QFileInfo(qtBinBuiltIn).isDir() && !winPath.contains(qtBinBuiltIn))
+		winPath.append(qtBinBuiltIn);
 
 	const QString sysRoot = hostEnv.value(QStringLiteral("SystemRoot"), QStringLiteral("C:\\Windows"));
 	winPath.append(QDir(sysRoot).absoluteFilePath(QStringLiteral("System32")));
@@ -263,6 +277,10 @@ QProcessEnvironment ProcessHelper::getProcessEnvironmentForJaspEngine(bool privi
 	//Which also means we have the following process -> subprocess structure while installing a dynamic module:
 	// jasp -> JASPEngine with R-embedded -> Separate R -> separate instances of JASPEngine...
 	env.insert("JASPENGINE_LOCATION",				engineExe);
+
+	// Ask jaspBase to save the jaspResults RDS for finished analyses —
+	// Autostat Report reads its results back from that file.
+	env.insert(kResultsRdsEnvVar, "1");
 
 	QString TZDIR		= AppDirs::rHome() + "/share/zoneinfo";
 	QString rHomePath	= AppDirs::rHome();

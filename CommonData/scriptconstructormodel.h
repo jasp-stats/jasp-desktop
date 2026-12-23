@@ -5,6 +5,7 @@
 #include <QUndoCommand>
 #include <json/json.h>
 #include <vector>
+#include "columntype.h"
 #include "scriptnode.h"
 #include "scriptconstructorregistry.h"
 
@@ -82,11 +83,26 @@ public:
 	void			setRowFunctionChildLabel(ScriptNodeRowFunction * node, int slot, const std::string & label);
 	void			clear();
 
+	/// Seeds the initial empty data.frame row of the dataset constructor: one root
+	/// ScriptNodeRowFunction("data.frame") with a trailing empty slot. Initialization,
+	/// not an edit - the row is pushed DIRECTLY into _formulas (no undo command: Ctrl+Z
+	/// right after opening must not remove it) and announced with reset(). No-op unless
+	/// the mode is ComputedDataSet and there are no formulas yet.
+	void			seedComputedDataSetDefault();
+
 	/// Resolves where a freshly created node should go when the user did not drop it anywhere specific.
 	DropTarget		findReasonableInsertionSpot(ScriptNode * node) const;
 
-	/// Returns the column types (1=scale, 2=ordinal, 3=nominal) that the containing drop slot
-	/// accepts. At the root (no parent) all three are returned.
+	///< The column types the constructor's type chooser offers, in the order contract shared
+	///with the data table's toggles and the recipe filter bars (nominalText is unused).
+	static std::vector<int> _usedColumnTypes()
+	{
+		return {int(columnType::scale), int(columnType::ordinal), int(columnType::nominal),
+				int(columnType::date), int(columnType::datetime), int(columnType::currency)};
+	}
+
+	/// Returns the column types that the containing drop slot accepts (the types whose drop
+	/// keys overlap the slot's keys). At the root (no parent) all used types are returned.
 	std::vector<int> allowedColumnTypes(ScriptNode * node) const;
 
 	/// Returns the drop keys accepted at a given target (used by the view for hover feedback).

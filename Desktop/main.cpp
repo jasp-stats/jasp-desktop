@@ -18,6 +18,10 @@
 
 
 #include <QDir>
+#include <QFileInfo>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "utilities/application.h"
 #include "utilities/settings.h"
@@ -35,6 +39,8 @@
 #include "parsedarguments.h"
 #include "gui/preferencesmodel.h"
 #include "batchresult.h"
+
+#include "workspace.h"
 
 #ifdef linux
 #include "utilities/qmlutils.h"
@@ -413,10 +419,51 @@ int main(int argc, char *argv[])
 	qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
 #endif
 
+#ifdef _WIN32
+	//On a dev tree QtWebEngineProcess.exe is not beside the app but in the Qt install the
+	//Qt DLLs were loaded from; Qt's own search then finds nothing and QtWebEngineQuick::
+	//initialize() fatal-aborts the whole startup (0xC0000409, "The following paths were
+	//searched for Qt WebEngine Process: <appdir>... but could not find it"). Point the
+	//search at the bin directory of the Qt6Core.dll this process actually loaded: a no-op
+	//for deployed builds, where the process sits next to the app and is found first anyway.
+	if(!qEnvironmentVariableIsSet("QTWEBENGINEPROCESS_PATH"))
+	{
+		//The exe's own directory (GetModuleFileName, so this works before the
+		//QCoreApplication instance exists).
+		wchar_t exePath[MAX_PATH] = {};
+		::GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+		const QString appDirProcess = QFileInfo(QString::fromWCharArray(exePath)).absolutePath() + "/QtWebEngineProcess.exe";
+		if(!QFileInfo::exists(appDirProcess))
+			if(HMODULE qtCore = ::GetModuleHandleW(L"Qt6Core.dll"))
+			{
+				wchar_t qtCorePath[MAX_PATH] = {};
+				if(::GetModuleFileNameW(qtCore, qtCorePath, MAX_PATH))
+				{
+					const QString qtBin		= QFileInfo(QString::fromWCharArray(qtCorePath)).absolutePath();
+					const QString candidate	= qtBin + "/QtWebEngineProcess.exe";
+					if(QFileInfo::exists(candidate))
+						qputenv("QTWEBENGINEPROCESS_PATH", QDir::toNativeSeparators(candidate).toUtf8());
+				}
+			}
+	}
+#endif
+
 	QtWebEngineQuick::initialize(); // We can do this here and not in MainWindow::loadQML() (before QQmlApplicationEngine is instantiated) because that is called from a singleshot timer. And will only be executed once we enter a.exec() below!
 	std::cout << "QtWebEngineQuick initialized" << std::endl;
 
 	Application a(argvsize, argvs);
+
+	//Translate the Workspace's user-facing loop messages (CommonData is Qt-free,
+	//so it cannot tr() itself): the English source text is what translators see
+	//in the .ts files. Must happen before any loop message is minted (they are
+	//lazily translated on first use).
+	//The English source literals sit at the two loop-message accessors wrapped in
+	//QT_TRANSLATE_NOOP("WorkspaceMessages", ...) - that is what lupdate extracts; this hook
+	//applies the translation at runtime (a variable argument is invisible to lupdate).
+	Workspace::setUserStringTranslator([](const char * english)
+	{
+		return QCoreApplication::translate("WorkspaceMessages", english).toStdString();
+	});
 
 	std::cout << "Application initialized" << std::endl;
 

@@ -147,9 +147,53 @@ private slots:
 	// Opening the Replace row from the analysis mode switches to the data mode, where cells are editable.
 	void testReplaceSwitchesToDataMode();
 
+	//The Resize dialog now pre-fills the RAW counts and the shrink acts on the raw table: resizing
+	//with the defaults while a column filter is active must not delete the hidden columns.
+	void testResizeWithColumnFilterKeepsHiddenColumns();
+
+	//A structural change (deleting a column) after an edit was undone must drop the redo stack:
+	//a redo would replay the old edit into the shifted table.
+	void testRedoAfterStructuralChangeIsDropped();
+
+	//Fill down/paste/clear funnel through pasteSpreadsheet, which must skip computed columns (the
+	//user cannot type into them either): their values stay exactly as the engine computed them.
+	void testFillDownSkipsComputedColumns();
+
+	//The in-cell editor's highlight rectangle must light up while the user is actually editing
+	//(it used to bind to a property that does not exist, so it never showed).
+	void testEditModeShowsEditorHighlight();
+
+	//Performance annex, not a regression suite: a generated 100k x 10 dataset (the
+	//testLargeLoadViewSignalCounts mix: numbers, currency, dates, datetimes, labels) loaded through
+	//the real QML data view, then the editing lifecycle (mode switch, 100 cell edits, column
+	//add+rename, undo/redo of the edits) and the find bar's searchNow, all measured with
+	//QElapsedTimer and logged as "[timing] <phase> <ms>" lines (phases: load, edit_mode,
+	//edits_total, edits_avg, column_add_rename, undo_total, redo_total, search_first,
+	//search_repeat, total; search_match_count logs the number of matches, not ms). Loose bounds
+	//only: the value is in the logged timings, so nothing here may fail on a slow CI box.
+	void testEditingPerfSynthetic100k();
+
+	//Deleting the only dataset must clear the rendered grid immediately and return to the
+	//welcome page: the destroyed filter/sorted-data leaves the table proxy without a source,
+	//and no cell edit may be needed to get rid of the old contents.
+	void testDeletingOnlyDataSetClearsTheView();
+
+	//Regression: rapid back-to-back .xlsx syncs while DataSetView/SortedData/DataSetTableModel
+	//are live in data mode must not hit cross-thread sendEvent asserts, turn off dataFileSynch,
+	//hang, or crash, and the view must end on the final workbook's values.
+	void testRapidMultiSyncInDataModeNoCrash();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();
+
+	///_loadDebugCsv's body for any csv path: create the dataset, import, notify the UI and wait
+	///until the view is built and settled. Also what the perf annex times as its load phase.
+	void	_loadCsv(const QString & csvPath);
+
+	///Whether the cell editor's highlight is currently showing; re-fetches the item every call
+	///because the editor can be destroyed by a model reset at any moment.
+	bool	_editorHighlightVisible();
 
 	MainWindow	*	_mainWindow	= nullptr;
 	DataSetView	*	_view		= nullptr;

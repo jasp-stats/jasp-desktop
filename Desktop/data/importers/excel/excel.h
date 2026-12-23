@@ -19,14 +19,21 @@
 #define EXCEL_H
 
 #include <string>
+#include <vector>
 #include <stdint.h>
 
+#include <QCoreApplication>
 #include <freexl.h>
 
 class Excel
 {
+	Q_DECLARE_TR_FUNCTIONS(Excel)
 public:
-	Excel(const std::string &path);
+	explicit Excel(const std::string &path);
+	~Excel();
+
+	Excel(const Excel &) = delete;
+	Excel &operator=(const Excel &) = delete;
 
 	void		open();
 	void		close();
@@ -38,16 +45,24 @@ public:
 	
 	uint16_t	countCols();
 
-private:
+	const std::string &snapshotPath() const { return _snapshotPath; }
 
-	long		_fileSize;
-	long		_filePosition;
-	uint16_t	_numCols;
+	/// Test-only hooks to override the retry backoff delays (default: 100, 250, 500, 1000, 2000 ms).
+	static void setRetryDelaysMsForTesting(const std::vector<int> &delaysMs);
+	static void resetRetryDelaysMsForTesting();
 
 private:
+	void		removeSnapshot() noexcept;
+	bool		trySnapshotFile(bool isXlsx, std::string &errorOut, bool &retryableOut);
+
+	long		_fileSize		= 0;
+	long		_filePosition	= 0;
+	uint16_t	_numCols		= 0;
 
 	std::string		_path;
-	const void		*_handle;
+	std::string		_snapshotPath;
+	std::string		_snapshotDir;
+	const void		*_handle	= nullptr;
 };
 
 #endif // EXCEL_H

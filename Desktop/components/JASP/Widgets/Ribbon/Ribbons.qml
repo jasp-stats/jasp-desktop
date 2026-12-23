@@ -153,22 +153,11 @@ Item
 
 	function setCurrentIndex(which, _index=null)
 	{
-		if      (which === 'last')
-		{
-			buttonList.currentIndex = buttonList.count - 1;
-			if (!buttonList.itemAtIndex(buttonList.currentIndex))
-				navigateFunction(-1);
-		}
-		else if (which === 'first')
-		{
-			buttonList.currentIndex = 0;
-			if (!buttonList.itemAtIndex(0).enabled)
-				navigateFunction(1);
-		}
-		else if (which === 'other')
-		{
+		//Only 'other' is ever used (RibbonBar.goToRibbonIndex): keyboard navigation goes
+		//through focusRibbonButton, and the removed 'first'/'last' branches would have
+		//dereferenced delegates that can be gone after a model reset.
+		if (which === 'other')
 			buttonList.currentIndex = _index;
-		}
 	}
 
 	// Move keyboard focus to the closest interactive ribbon button, starting at
@@ -187,7 +176,7 @@ Item
 		for (let step = 0; step < count - 1; ++step)
 		{
 			const item = buttonList.itemAtIndex(idx);
-			if (item && item.enabled && !item.separator)
+			if (item && item.ribbonEnabled && !item.separator)
 			{
 				buttonList.currentIndex = idx;
 				item.forceActiveFocus();
@@ -230,7 +219,7 @@ Item
 				return;
 			}
 
-			if (buttonList.itemAtIndex(nextIndex).enabled && !buttonList.itemAtIndex(nextIndex).separator)
+			if (buttonList.itemAtIndex(nextIndex).ribbonEnabled && !buttonList.itemAtIndex(nextIndex).separator)
 				break;
 
 			nextIndex = nextIndex + direction;
@@ -329,7 +318,7 @@ Item
 			source:			!model.ribbonButton || model.ribbonButton.iconSource === "" ? ""		: (!model.ribbonButton.special ? "file:" :  jaspTheme.iconPath ) + model.ribbonButton.iconSource
 			menu:			!model.ribbonButton ? undefined : model.ribbonButton.menu
 			toolTip:		!model.ribbonButton ? undefined : model.ribbonButton.toolTip
-			enabled:		 model.ribbonButton && model.active
+			ribbonEnabled:	 model.ribbonButton && model.active
 			visible:		 model.ribbonButton
 			ready:			 model.ribbonButton && (model.ribbonButton.ready || model.ribbonButton.special || model.ribbonButton.error)
 			separator:		 model.ribbonButton && model.ribbonButton.separator
@@ -344,10 +333,10 @@ Item
 			// screen reader syncs focus onto the button).
 			Keys.onLeftPressed:		(event) => { event.accepted = true; if (listIndex === 0) ribbon.focusFileMenuButton(); else if (!jaspRibbons.focusRibbonButton(listIndex - 1, -1)) ribbon.focusFileMenuButton(); }
 			Keys.onRightPressed:	(event) => { event.accepted = true; if (listIndex === buttonList.count - 1) ribbon.focusModulesMenuButton(); else if (!jaspRibbons.focusRibbonButton(listIndex + 1, 1)) ribbon.focusModulesMenuButton(); }
-			Keys.onReturnPressed:	(event) => { event.accepted = true; if (enabled && ready) startOrShowMenu(); }
-			Keys.onEnterPressed:	(event) => { event.accepted = true; if (enabled && ready) startOrShowMenu(); }
-			Keys.onSpacePressed:	(event) => { event.accepted = true; if (enabled && ready) startOrShowMenu(); }
-			Keys.onDownPressed:		(event) => { event.accepted = true; if (enabled && ready) startOrShowMenu(); }
+			Keys.onReturnPressed:	(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
+			Keys.onEnterPressed:	(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
+			Keys.onSpacePressed:	(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
+			Keys.onDownPressed:		(event) => { event.accepted = true; if (ribbonEnabled && ready) startOrShowMenu(); }
 			Keys.onEscapePressed:	(event) => { event.accepted = true; ribbon.focusFileMenuButton(); }
 
 			ALTNavigation.enabled:		!separator
@@ -356,7 +345,7 @@ Item
 			ALTNavigation.onTagMatch:
 			{
 				ribbon.focusOnRibbonMenu();
-				if(enabled && ready)
+				if(ribbonEnabled && ready)
 				{
 					ribbon.goToRibbonIndex(listIndex);
 					startOrShowMenu();

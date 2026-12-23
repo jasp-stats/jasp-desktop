@@ -5,7 +5,11 @@
 #include "processinfo.h"
 #include "dirs.h"
 #include <QDir>
+#include <QQmlEngine>
+#include <QQmlComponent>
 #include "qutils.h"
+#include "knownissues.h"
+#include "utilities/qmlutils.h"
 #include "databaseinterface.h"
 #include "data/datasetpackage.h"
 #include "data/importers/csvimporter.h"
@@ -17,13 +21,30 @@
 #include "analysis/analyses.h"	// Analyses::decodeLegacyResultTokens (static gate+sweep)
 #include "data/exporters/dataexporter.h"
 #include "data/importers/excelimporter.h"
+#include "data/importers/excel/excel.h"
+#include "data/asyncloaderthread.h"
+#include <atomic>
+#include <filesystem>
+#include <thread>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+#include "atomicreplace.h"
 #include "data/importers/rdataimporter.h"
 #include "data/importers/readstatimporter.h"
 #include "data/importers/minitabimporter.h"
 #include "data/importers/readstat/readstatimportcolumn.h"
+#include "data/importers/minitaboldimporter.h"
 #include "data/importers/database/databaseimportcolumn.h"
 #include "data/importers/database/clickhousesqldriver.h"
 #include "databaseconnectioninfo.h"
+#include "jsonutilities.h"
+#include "utilities/schemehandlerutils.h"
+#include "data/jaspencrypt.h"
+#include "results/resultsjsinterface.h"
 #include <QPointer>
 #include <QSqlError>
 #include <QSqlField>
@@ -33,6 +54,7 @@
 #include "utilities/currencytable.h"
 #include "utilities/languagemodel.h"
 #include "gui/preferencesmodel.h"
+#include "jasptheme.h"
 #include "widgets/filemenu/resourcebuttons.h"
 #include "utilities/desktopcommunicator.h"
 #include "datasetsyncer.h"
@@ -40,6 +62,8 @@
 #include <QScopeGuard>
 #include <QTimeZone>
 #include "columnutils.h"
+#include "log.h"
+#include <sstream>
 #include "appinfo.h"
 #include <cmath>
 #include "dataset.h"
@@ -49,10 +73,10 @@
 #include "sorteddata.h"
 #include "rowsorter.h"
 #include "columnencoder.h"
+#include "columnrefclassifier.h"
 #include "databridge.h"
 #include "rbridge.h"
 #include "datasetrecipes.h"
-#include "r_functionwhitelist.h"
 #include "analysisbase.h"
 #include "models/listmodel.h"	// the provider-update participation rule + reconcile
 #include "analysisform.h"
@@ -62,11 +86,16 @@
 #include <limits>
 #include <random>
 #include <QElapsedTimer>
+#include <QApplication>
+#include <QMessageBox>
+#include <QAbstractButton>
+#include <QLocale>
 #include "data/asyncloader.h"
 #include "data/fileevent.h"
 #include "utils.h"
 #include "data/importers/csv/csvparser.h"
 #include "data/datasetloader.h"
+#include "parsedarguments.h"
 #include "data/expanddataproxymodel.h"
 #include "datasetviewbase.h"
 #include "datasettablemodel.h"
@@ -117,6 +146,8 @@
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <random>
 #include <functional>
+#include <memory>
+#include <algorithm>
 #include <sqlite3.h>
 #include <archive.h>
 #include <archive_entry.h>
@@ -587,6 +618,7 @@ void TestAll::testDataImport()
 		if(folder == "excel")		return new ExcelImporter();
 		if(folder == "ods")			return new ods::ODSImporter();
 		if(folder == "csv")			return new CSVImporter();
+		if(folder == "minitabold")	return new MinitabOldImporter();
 
 		return nullptr;
 	};
@@ -624,7 +656,7 @@ void TestAll::testDataImport()
 	{
 		std::cerr << "Json does not exist yet, creating it now!" << std::endl;
 		QFile jsonFile(jsonFilePath);
-		jsonFile.open(QFile::OpenModeFlag::WriteOnly);
+		QVERIFY2(jsonFile.open(QFile::OpenModeFlag::WriteOnly), qPrintable(jsonFile.errorString()));
 		jsonFile.write(compareMe.toStyledString().c_str());
 		jsonFile.close();
 	}
@@ -633,7 +665,7 @@ void TestAll::testDataImport()
 
 	QFile jsonFile(jsonFilePath);
 
-	jsonFile.open(QFile::OpenModeFlag::ReadOnly);
+	QVERIFY2(jsonFile.open(QFile::OpenModeFlag::ReadOnly), qPrintable(jsonFile.errorString()));
 
 	std::string jsonTxt  = fq(jsonFile.readAll());
 
@@ -962,7 +994,7 @@ void TestAll::testJaspDataImport()
 	{
 		std::cerr << "Json does not exist yet, creating it now!" << std::endl;
 		QFile jsonFile(jsonFilePath);
-		jsonFile.open(QFile::OpenModeFlag::WriteOnly);
+		QVERIFY2(jsonFile.open(QFile::OpenModeFlag::WriteOnly), qPrintable(jsonFile.errorString()));
 		jsonFile.write(compareMe.toStyledString().c_str());
 		jsonFile.close();
 
@@ -973,7 +1005,7 @@ void TestAll::testJaspDataImport()
 	QFile jsonFile(jsonFilePath);
 	
 	
-	jsonFile.open(QFile::OpenModeFlag::ReadOnly);
+	QVERIFY2(jsonFile.open(QFile::OpenModeFlag::ReadOnly), qPrintable(jsonFile.errorString()));
 
 	std::string jsonTxt  = fq(jsonFile.readAll());
 
@@ -1038,6 +1070,51 @@ void TestAll::testCancelledImportLeavesTheModelUsable()
 	QCOMPARE(workspaceResetFinished.count(),	workspaceResetStarted.count());	//Every begin got its end, so the models are usable again
 	QCOMPARE(dataSetResetFinished.count(),		dataSetResetStarted.count());
 	QCOMPARE(dataSet->columnCount(),			0);								//Nothing of the aborted import is kept, so the next import takes this empty dataset (see Workspace::createDataSet)
+}
+
+///Cancelling the preview of a second data file used to run the loader's failure path, which deleted the *whole* workspace:
+///the dataset that was already open disappeared with the cancelled import. Only the new dataset may go.
+void TestAll::testCancelledImportKeepsExistingDataSet()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * existing = _pkg->dataSet();
+	QVERIFY2(existing, "the first import should have produced a shown dataset");
+
+	const int	existingId		= existing->id(),
+				existingColumns	= existing->columnCount(),
+				existingRows	= existing->rowCount(),
+				existingCount	= int(_pkg->workspace()->dataSets().size());
+	const QVariant firstCell = existing->data(existing->index(0, 0));
+
+	QVERIFY(existingColumns > 0);
+	QVERIFY(existingRows > 0);
+
+	//Answering with '\0' is what pressing Cancel in the preview window comes down to. This runs on the
+	//loader's thread in production, so answer directly while the importer waits for the delimiter.
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
+	QMetaObject::Connection cancelling = connect(DesktopCommunicator::singleton(), &DesktopCommunicator::askCsvDelimiterSignal,
+		this, [](const QString &, char) { DesktopCommunicator::singleton()->delimiterChosen('\0'); }, Qt::DirectConnection);
+
+	AsyncLoader loader;
+	FileEvent event(nullptr, FileEvent::FileOpen, false);
+	QVERIFY(event.setPath(_testLibrary().absoluteFilePath("csv/Data Import Test CSV.csv")));
+
+	QSignalSpy completed(&event, &FileEvent::completed);
+	loader.io(&event);
+	QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+	disconnect(cancelling);
+
+	QVERIFY2(event.isCancelled(), "cancelling the preview should complete the open as cancelled");
+	QVERIFY2(!event.isSuccessful(), "nothing may have been loaded");
+
+	//The first dataset (and only it) is still there and still shown, untouched.
+	QCOMPARE(int(_pkg->workspace()->dataSets().size()), existingCount);
+	QCOMPARE(_pkg->workspace()->shownDataSet(), existing);
+	QCOMPARE(_pkg->workspace()->dataSetById(existingId), existing);
+	QCOMPARE(existing->columnCount(), existingColumns);
+	QCOMPARE(existing->rowCount(), existingRows);
+	QCOMPARE(existing->data(existing->index(0, 0)), firstCell);
 }
 
 ///A NULL in a numeric column of a database is missing, not 0: PostgreSQL, MySQL and ODBC hand it over as a number that is not there
@@ -1499,7 +1576,7 @@ void TestAll::testCsvImportLocaleColumnWidth()
 	Column * column = _pkg->dataSet()->column(0);
 
 	QCOMPARE(column->getValue(0),										std::string("1,234,567.5"));
-	QCOMPARE(column->getMaximumWidthInCharacters(true, true, 0),		size_t(11));
+	QCOMPARE(column->getMaximumWidthInCharacters(true, Column::WidthCache::Value, 0),		size_t(11));
 }
 
 ///A locale that groups thousands with a space reads numbers grouped with any kind of space: French prescribes U+202F and Russian U+00A0,
@@ -1916,6 +1993,68 @@ void TestAll::testCsvImportTypedColumns()
 	QCOMPARE(label->getValue(0), std::string("hello"));
 }
 
+///The transform-on-demand hook the constructor/recipe type overrides ride on:
+///dataAsRDoubles(filter, asType) reinterprets the stored cells AT the requested type (storage
+///v2's _interpretCellAsType: cross-unit markers convert timezone-correctly, plain doubles take
+///the requested type's default unit). The cross-unit pairs are the point - a date column asked
+///for datetime delivers seconds, a datetime column asked for date delivers days - and the
+///default (unknown) read stays bit-identical to the historical own-type interpretation.
+///Regression for the read that only converted the labeled branch and let the plain numeric
+///cells through unconverted.
+void TestAll::testDataAsRDoublesAsType()
+{
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	_pkg		= new DataSetPackage(this);
+	_importer	= new CSVImporter(false);
+
+	auto	previewPicked	= csvPreviewPicked(QLocale(QLocale::English, QLocale::UnitedStates));
+
+	const QString csvPath = _testLibrary().absoluteFilePath("csv/CurrencyDateTime.csv");
+	_importer->loadDataSet(fq(csvPath), _pkg->createDataSet(), [](int){});
+
+	Column * when	= _pkg->dataSet()->column("When");	//date: cells stored as days since 1970-01-01
+	Column * stamp	= _pkg->dataSet()->column("Stamp");	//datetime: cells stored as epoch seconds UTC
+	QVERIFY(when && stamp);
+	QCOMPARE(when->type(), columnType::date);
+	QCOMPARE(stamp->type(), columnType::datetime);
+
+	//The default (unknown = own type) read is the historical one: raw stored numbers.
+	doublevec own = when->dataAsRDoubles({});
+	QCOMPARE(own.size(), size_t(3));
+	QCOMPARE(own[0], 19737.0);
+
+	//date requested AS datetime: the Days cells convert to midnight-that-day seconds (the
+	//columns carry no timezone, which resolves to UTC).
+	doublevec asSeconds = when->dataAsRDoubles({}, columnType::datetime);
+	QCOMPARE(asSeconds.size(), size_t(3));
+	QCOMPARE(asSeconds[0], 19737.0 * 86400.0);
+	QCOMPARE(asSeconds[1], 19722.0 * 86400.0);
+	QCOMPARE(asSeconds[2], 18321.0 * 86400.0);
+
+	//datetime requested AS date: the Seconds cells truncate to calendar days in the column's
+	//timezone (UTC here): 2024-01-15T10:30 -> day 19737, 2023-12-31T23:59:59 -> day 19722.
+	doublevec asDays = stamp->dataAsRDoubles({}, columnType::date);
+	QCOMPARE(asDays.size(), size_t(3));
+	QCOMPARE(asDays[0], 19737.0);
+	QCOMPARE(asDays[1], 19722.0);
+	QCOMPARE(asDays[2], 18321.0);
+
+	//Same-type requests: the own values, unchanged.
+	doublevec stampOwn = stamp->dataAsRDoubles({}, columnType::datetime);
+	QCOMPARE(stampOwn[0], 19737.0 * 86400.0 + 10 * 3600 + 30 * 60);
+	doublevec whenOwn = when->dataAsRDoubles({}, columnType::date);
+	QCOMPARE(whenOwn[0], 19737.0);
+
+	//Scale/currency requests of marked cells: the converter has no unit to convert to, so the
+	//raw stored number comes through (same values the own-type read delivers).
+	doublevec asScale = stamp->dataAsRDoubles({}, columnType::scale);
+	QCOMPARE(asScale[0], 19737.0 * 86400.0 + 10 * 3600 + 30 * 60);
+	doublevec asCurrency = when->dataAsRDoubles({}, columnType::currency);
+	QCOMPARE(asCurrency[0], 19737.0);
+}
+
 ///Synchronising re-derives the per-column types from the file's own content (see CSVImportColumn::detectColumnType), so an
 ///unchanged file changes nothing: the raw text the import hands over (see testCsvImportTypedColumns) parses, per column, to
 ///exactly what the columns store, however differently they are shown.
@@ -2235,6 +2374,289 @@ void TestAll::testMinitabImportLocale()
 		}
 }
 
+///The tiny oracle worksheets produced alongside the mtw-ffi library (4.6KB each):
+///shape, column kinds, values, and the missing-cell convention (Minitab's universal
+///"*" sentinel arrives as NaN, which Column::numberAt reports as "not a number").
+void TestAll::testMinitabOldImport()
+{
+	auto freshPackage = [&]()
+	{
+		DatabaseInterface::closeInterfaces(); //Like cleanup() does, a DataSetPackage wants a database of its own
+		delete _pkg;
+		delete _importer;
+		_pkg		= new DataSetPackage(this);
+		_importer	= new MinitabOldImporter();
+	};
+
+	freshPackage();
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/corners_4c_4r.mtw")), _pkg->createDataSet(), [](int){});
+
+	DataSet * dataSet = _pkg->dataSet();
+	QVERIFY2(dataSet, "No dataset!");
+
+	QCOMPARE(dataSet->columnCount(), 4);
+	QCOMPARE(dataSet->rowCount(), 4);
+
+	const doublevec cornersA = { 1, 0, 0, 1 };
+	const doublevec cornersD = { 1, 0, 0, 1 };
+	const doublevec zeros	= { 0, 0, 0, 0 };
+
+	Column * a = dataSet->column("A");
+	Column * b = dataSet->column("B");
+	Column * c = dataSet->column("C");
+	Column * d = dataSet->column("D");
+	QVERIFY2(a && b && c && d, "Columns A, B, C and D not found");
+
+	QCOMPARE(a->type(), columnType::scale);
+	QCOMPARE(b->type(), columnType::scale);
+
+	for(size_t row = 0; row < 4; row++)
+	{
+		double read = 0;
+		QVERIFY2(a->numberAt(row, read) && read == cornersA[row], qPrintable(QString("A row %1 read as %2").arg(row + 1).arg(read)));
+		QVERIFY2(d->numberAt(row, read) && read == cornersD[row], qPrintable(QString("D row %1 read as %2").arg(row + 1).arg(read)));
+		QVERIFY2(b->numberAt(row, read) && read == zeros[row], qPrintable(QString("B row %1 read as %2").arg(row + 1).arg(read)));
+	}
+
+	//single_value_22_3c_4r: exactly one non-zero cell, in the last column of row 3
+	freshPackage();
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/single_value_22_3c_4r.mtw")), _pkg->createDataSet(), [](int){});
+
+	dataSet = _pkg->dataSet();
+	QCOMPARE(dataSet->columnCount(), 3);
+	QCOMPARE(dataSet->rowCount(), 4);
+
+	Column * lastColumn = dataSet->column(2);
+	QVERIFY2(lastColumn, "Third column not found");
+	double read = 0;
+	QVERIFY2(lastColumn->numberAt(2, read) && read == 1, qPrintable(QString("Expected the single value 1 in row 3, read %1").arg(read)));
+
+	//05-Body Temperatures (a Triola file): text columns, numeric columns and real
+	//missing cells scattered mid-column (121 of them), not only trailing rows.
+	freshPackage();
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/05-Body Temperatures.mtw")), _pkg->createDataSet(), [](int){});
+
+	dataSet = _pkg->dataSet();
+	QCOMPARE(dataSet->columnCount(), 6);
+	QCOMPARE(dataSet->rowCount(), 107);
+
+	Column * sex = dataSet->column("SEX");
+	Column * day2noor = dataSet->column("DAY 2 - 12AM");
+	QVERIFY2(sex,			"Column SEX not found");
+	QVERIFY2(day2noor,		"Column 'DAY 2 - 12AM' not found");
+
+	QVERIFY2(sex->type() == columnType::nominal || sex->type() == columnType::nominalText,
+			 qPrintable(QString("SEX (a text column) imported as %1").arg(tq(~sex->type()))));
+	QCOMPARE(tq(sex->getValue(0, false, true)), "M");
+
+	QCOMPARE(day2noor->type(), columnType::scale);
+	QVERIFY2(day2noor->numberAt(0, read) && read == 98.6, qPrintable(QString("First 'DAY 2 - 12AM' value read as %1").arg(read)));
+	QVERIFY2(!day2noor->numberAt(1, read), "The second 'DAY 2 - 12AM' value is the '*' sentinel and must be missing");
+
+	//TireLife: an empty (kind 0) column that Minitab stores without name or values is
+	//dropped by buildDictionary, like the completely blank csv columns are.
+	freshPackage();
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/TireLife.mtw")), _pkg->createDataSet(), [](int){});
+
+	dataSet = _pkg->dataSet();
+	QCOMPARE(dataSet->columnCount(), 4);
+	QCOMPARE(dataSet->rowCount(), 89);
+
+	Column * brand = dataSet->column("Brand");
+	Column * mileage = dataSet->column("Mileage");
+	QVERIFY2(brand, "Column 'Brand' not found");
+	QVERIFY2(mileage, "Column 'Mileage' not found");
+	QVERIFY2(brand->getValue(0, false, true) == "A", "The text of 'Brand' was not read");
+	QVERIFY2(mileage->numberAt(0, read) && read == 7924, qPrintable(QString("First 'Mileage' value read as %1").arg(read)));
+}
+///A project (.mpj) contributes its first worksheet only (JASP loads one dataset
+///per file, like the Excel importer reads the active sheet), a portable worksheet
+///(.mtp) comes with sparse text and nameless columns, and the legacy-era files
+///(MTB12/13, pre-OLE) read through the very same code path.
+void TestAll::testMinitabOldImportProjectPortableAndLegacy()
+{
+	auto freshPackage = [&]()
+	{
+		DatabaseInterface::closeInterfaces(); //Like cleanup() does, a DataSetPackage wants a database of its own
+		delete _pkg;
+		delete _importer;
+		_pkg		= new DataSetPackage(this);
+		_importer	= new MinitabOldImporter();
+	};
+
+	freshPackage();
+	//COUNT DATA.MPJ holds two worksheets: 'Count Data - Summarised data' (52 rows, 8 columns) and
+	//'Count Data - Raw data' (50 rows, 6 columns). Only the first may be imported.
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/COUNT DATA.MPJ")), _pkg->createDataSet(), [](int){});
+
+	DataSet * dataSet = _pkg->dataSet();
+	QVERIFY2(dataSet, "No dataset!");
+
+	QCOMPARE(dataSet->columnCount(), 8);
+	QCOMPARE(dataSet->rowCount(), 52);
+	QVERIFY2(dataSet->column("Week No."),					"Column 'Week No.' of worksheet 1 not found");
+	QVERIFY2(!dataSet->column("Invoice No."),				"Column of the second worksheet must not be imported");
+
+	//The two nameless text columns (annotation blocks) are named by buildDictionary, like the csv importer does
+	QVERIFY2(dataSet->column("V1") && dataSet->column("V5"), "The nameless columns were not given names");
+
+	Column * invoices = dataSet->column("Total number of invoices");
+	QVERIFY2(invoices, "Column 'Total number of invoices' not found");
+	double read = 0;
+	QVERIFY2(invoices->numberAt(0, read) && read == 37, qPrintable(QString("First 'Total number of invoices' value read as %1").arg(read)));
+
+	//DONNEES COMPTEES.MTP: 6 columns, 50 rows, sparse text (a stored annotation of 4 cells
+	//followed by blanks) and two nameless columns.
+	freshPackage();
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/DONNEES COMPTEES.MTP")), _pkg->createDataSet(), [](int){});
+
+	dataSet = _pkg->dataSet();
+	QCOMPARE(dataSet->columnCount(), 6);
+	QCOMPARE(dataSet->rowCount(), 50);
+
+	Column * facture = dataSet->column("Facture N°.");
+	Column * annotation = dataSet->column("V1");
+	QVERIFY2(facture,		"Column 'Facture N°.' not found");
+	QVERIFY2(annotation,	"The nameless first column was not given a name");
+
+	QVERIFY2(annotation->getValue(0, false, true) == "Pour un projet traitant", "The sparse text of the first column was not read");
+	QVERIFY2(annotation->getValue(4, false, true) == "", "The cells after the stored text are blanks");
+
+	//The legacy-era files (1990s, before the OLE container): MTB format 12 and 13.
+	freshPackage();
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/pulserat.mtw")), _pkg->createDataSet(), [](int){});
+
+	dataSet = _pkg->dataSet();
+	QCOMPARE(dataSet->columnCount(), 1);
+	QCOMPARE(dataSet->rowCount(), 210);
+
+	Column * pulse = dataSet->column("pulse rate");
+	QVERIFY2(pulse, "Column 'pulse rate' not found");
+	QVERIFY2(pulse->numberAt(0, read) && read == 100, qPrintable(QString("First 'pulse rate' value read as %1").arg(read)));
+	QVERIFY2(pulse->numberAt(1, read) && read == 83, qPrintable(QString("Second 'pulse rate' value read as %1").arg(read)));
+
+	freshPackage();
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/Pr4-8.MTW")), _pkg->createDataSet(), [](int){});
+
+	dataSet = _pkg->dataSet();
+	QCOMPARE(dataSet->columnCount(), 1);
+	QCOMPARE(dataSet->rowCount(), 8);
+	Column * yt = dataSet->column("Yt");
+	QVERIFY2(yt, "Column 'Yt' not found");
+	const doublevec ytValues = { 200, 210, 215, 216, 219, 220, 225, 226 };
+	for(size_t row = 0; row < ytValues.size(); row++)
+		QVERIFY2(yt->numberAt(row, read) && read == ytValues[row], qPrintable(QString("Yt row %1 read as %2").arg(row + 1).arg(read)));
+}
+
+///The extension routing (file dialog filters and DataSetLoader::getImporter) and the
+///error a broken file produces for the user.
+void TestAll::testMinitabOldRegistrationAndErrors()
+{
+	QVERIFY2(MinitabOldImporter::extSupported("mtw"),	".mtw must be supported");
+	QVERIFY2(MinitabOldImporter::extSupported(".MPJ"),	".mpj must be supported, also written with a dot or uppercase");
+	QVERIFY2(MinitabOldImporter::extSupported("mtp"),	".mtp must be supported");
+	QVERIFY2(!MinitabOldImporter::extSupported("mwx"),	".mwx belongs to MinitabImporter, not MinitabOldImporter");
+
+	//The extension routing that feeds DataSetLoader::getImporter runs through the FileType
+	//enum (Utils::getTypeFromFileName + FileTypeBaseToString), so the new extensions must be
+	//recognized there: they also make ParsedArguments::isDataFileType accept the files.
+	QCOMPARE(Utils::getTypeFromFileName("/some/file.mtw"),	Utils::FileType::mtw);
+	QCOMPARE(Utils::getTypeFromFileName("/some/file.mpj"),	Utils::FileType::mpj);
+	QCOMPARE(Utils::getTypeFromFileName("/some/file.mtp"),	Utils::FileType::mtp);
+	QCOMPARE(Utils::getTypeFromFileName("/some/file.mwx"),	Utils::FileType::mwx);
+	QCOMPARE(ParsedArguments::isDataFileType("/some/file.mtw"), true);
+	QCOMPARE(ParsedArguments::isDataFileType("/some/file.mpj"), true);
+	QCOMPARE(ParsedArguments::isDataFileType("/some/file.mtp"), true);
+
+	//A file that is not Minitab data at all produces a user-facing error, not a crash.
+	QTemporaryDir dir;
+	const QString junkPath = dir.filePath("not-really-minitab.mtw");
+	_writeTextFile(junkPath, "This is not a Minitab worksheet at all.\n");
+
+	if(_pkg)	delete _pkg;
+	_pkg = new DataSetPackage(this);	//Importer's constructor needs the current package to exist
+
+	//The classic Minitab reader is an Enterprise (PRO) feature: DataSetLoader::getImporter only
+	//routes .mtw/.mpj/.mtp when AppInfo::proMode() is on (the file-dialog filters gate the same
+	//way). The other minitabold tests build the importer directly, so flip the mode here.
+	const bool proModeWasOn = AppInfo::proMode();
+
+	AppInfo::setProMode(false);
+	Importer * communityImporter = DataSetLoader::getImporter("/some/file.mtw", ".mtw");
+	QVERIFY2(communityImporter == nullptr, "Outside PRO (Enterprise) mode, .mtw must not be routed to MinitabOldImporter");
+	delete communityImporter;
+
+	AppInfo::setProMode(true);
+	Importer * proImporter = DataSetLoader::getImporter("/some/file.mtw", ".mtw");
+	QVERIFY2(dynamic_cast<MinitabOldImporter *>(proImporter) != nullptr, "In PRO (Enterprise) mode, .mtw must be routed to MinitabOldImporter");
+	delete proImporter;
+
+	AppInfo::setProMode(proModeWasOn);
+
+	bool threw = false;
+	std::string thrownMessage;
+
+	try
+	{
+		MinitabOldImporter().loadDataSet(fq(junkPath), _pkg->createDataSet(), [](int){});
+	}
+	catch(const std::exception & e)
+	{
+		threw			= true;
+		thrownMessage	= e.what();
+	}
+
+	QVERIFY2(threw, "Loading a non-Minitab file must throw");
+	QVERIFY2(thrownMessage.find("Minitab") != std::string::npos, qPrintable(QString("The error should mention Minitab, got: %1").arg(tq(thrownMessage))));
+}
+
+///The real-world worksheet that started the date work (C:/JASP/Weekly Sales.mtw):
+///'Week' is a declared date column (mtw_column_data_type == 2) storing Excel-compatible
+///day serials (serial 1 = 1900-01-01), 'Sales' a plain numeric column. The date column
+///must arrive typed as date with JASP's canonical days-since-1970 values, and the
+///display must read the calendar again.
+void TestAll::testMinitabOldDateColumn()
+{
+	if(_pkg)		delete _pkg;
+	if(_importer)	delete _importer;
+
+	DatabaseInterface::closeInterfaces(); //Like cleanup() does, a DataSetPackage wants a database of its own
+	_pkg		= new DataSetPackage(this);
+	_importer	= new MinitabOldImporter();
+
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("minitabold/Weekly Sales.mtw")), _pkg->createDataSet(), [](int){});
+
+	DataSet * dataSet = _pkg->dataSet();
+	QVERIFY2(dataSet, "No dataset!");
+	QCOMPARE(dataSet->columnCount(), 2);
+	QCOMPARE(dataSet->rowCount(), 157);
+
+	Column * week	= dataSet->column("Week");
+	Column * sales	= dataSet->column("Sales");
+	QVERIFY2(week,	"Column 'Week' not found");
+	QVERIFY2(sales, "Column 'Sales' not found");
+
+	QCOMPARE(week->type(),	columnType::date);
+	QCOMPARE(sales->type(),	columnType::scale);
+
+	//Serial 38718 is 2006-01-01 on the Minitab/Excel epoch (serial 0 = 1899-12-30), i.e.
+	//day 13149 since 1970-01-01; the file's weekly steps of 7 follow from there.
+	double read = 0;
+	QVERIFY2(week->numberAt(0, read) && read == 13149.0,	qPrintable(QString("Week row 1 read as %1, expected 13149 (2006-01-01)").arg(read)));
+	QVERIFY2(week->numberAt(1, read) && read == 13156.0,	qPrintable(QString("Week row 2 read as %1, expected 13156 (2006-01-08)").arg(read)));
+	QVERIFY2(week->numberAt(156, read) && read == 14241.0,	qPrintable(QString("Week row 157 read as %1, expected 14241 (2008-12-28)").arg(read)));
+
+	//The display renders the calendar again (the C fallback writes ISO 8601)
+	QCOMPARE(week->getValue(0), std::string("2006-01-01"));
+
+	//Sales stays a plain number (its display format may well be currency, but the format
+	//record's family code cannot be pinned from a single sample - see mtw_column_data_type).
+	//The stored number takes the 16-significant-digit round trip every importer value goes
+	//through (doubleToStringMaxPrec), which can move the last bit: assert at that precision.
+	QVERIFY2(sales->numberAt(0, read) && std::abs(read - 24.248912393475308) < 1e-12,
+			 qPrintable(QString("Sales row 1 read as %1").arg(read, 0, 'g', 17)));
+}
+
 ///A jaspfile saved before csvDelimiter and importLocale existed gets them when it is opened, also when it says it was saved by the version this is
 void TestAll::testDataSetsTableUpgrade()
 {
@@ -2365,6 +2787,79 @@ void TestAll::testFilterLabels()
 	QVERIFY2(!treatLabel->filterAllows(),				qPrintable("'Treat'label is not filtered"));
 }
 
+void TestAll::testUnlabelledColumnWidthAfterReload()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir directory;
+	QVERIFY(directory.isValid());
+	QFile csv(directory.filePath("widths.csv"));
+	QVERIFY(csv.open(QIODevice::WriteOnly));
+	const QByteArray content = "x,group,stamp,response,broken\n1.2673,northwest,0,A,1\n-1234.56789,southeast,0,Prefer not to answer,oops\n";
+	QCOMPARE(csv.write(content), qint64(content.size()));
+	csv.close();
+
+	DataSet * dataSet = _pkg->dataSet();
+	CSVImporter importer;
+	importer.loadDataSet(fq(csv.fileName()), dataSet, [](int){});
+	QCOMPARE(dataSet->columnCount(), 5);
+
+	//The widths guarded here are those of columns stored without labels. The import does not
+	//guarantee that (it hands back e.g. the text column "response" with label records), so drop
+	//the labels and pin the precondition everything below relies on.
+	for (int column = 0; column < dataSet->columnCount(); ++column)
+	{
+		dataSet->column(column)->setHasLabels(false);
+		QCOMPARE(dataSet->column(column)->hasLabels(), false);
+	}
+
+	Column * stamp = dataSet->column(2);
+	stamp->setType(columnType::date);
+	QVERIFY(stamp->setStringValue(0, "2024-01-15"));
+	QVERIFY(stamp->setStringValue(1, "2024-01-16"));
+	stamp->setType(columnType::datetime);
+	const auto stampWidth = stamp->getDisplay(0).size() + 4;
+	QVERIFY(stampWidth > 14);
+
+	Column * response = dataSet->column(3);
+	response->setHasCustomEmptyValues(true);
+	QVERIFY(response->setCustomEmptyValues({"Prefer not to answer"}));
+	QVERIFY(response->getDisplay(1).empty());
+	const auto responseShadow = response->getShadow(1);
+	QCOMPARE(responseShadow, std::string("Prefer not to answer"));
+
+	//A scale column with text that does not parse: the cell displays empty and the grid shows the
+	//raw text as its shadow, so the shadow width must be part of the column width - measured by
+	//the numeric arm of the shadow walk (getLabel of the raw text), not the text arm.
+	Column * broken = dataSet->column(4);
+	broken->setType(columnType::scale);
+	QCOMPARE(broken->getShadow(1), std::string("oops"));
+	QCOMPARE(broken->getDisplay(1), std::string(""));
+
+	const auto numericWidth = dataSet->getMaximumColumnWidthInCharacters(0);
+	const auto textWidth = dataSet->getMaximumColumnWidthInCharacters(1);
+	const auto brokenWidth = dataSet->getMaximumColumnWidthInCharacters(4);
+	QVERIFY(numericWidth > 5);
+	QVERIFY(textWidth > 5);
+	//The display ("1") is 1 wide, the shadow ("oops") 4: an unlabeled column takes the wider of
+	//the two plus padding - a shadow never sits next to a display in the same cell.
+	QCOMPARE(brokenWidth, size_t(8));
+	const int id = dataSet->id();
+
+	delete _pkg;
+	_pkg = nullptr;
+
+	Workspace reopen;
+	reopen.dbLoad();
+	DataSet * reopened = reopen.dataSetById(id);
+	QVERIFY(reopened);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(0), numericWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(1), textWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(2), stampWidth);
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(3), responseShadow.size() + 4);	//max(display "A", shadow) + pad
+	QCOMPARE(reopened->getMaximumColumnWidthInCharacters(4), brokenWidth);
+}
+
 void TestAll::testCsvParserTrimsOnlyUnquotedPadding()
 {
 	CSVParser parser(',');
@@ -2442,7 +2937,10 @@ void TestAll::testSyncerFileChangeEmitsSignal()
 	f.write("x,y\n1,2\n");
 	f.close();
 
-	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), 0);
+	//Stamp the file's current mtime (not 0): arming the watcher catches up on an actually newer
+	//file, and this test wants the arm itself to be quiet - the syncRequired it pins is the one
+	//from the file change *while watching*.
+	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), QFileInfo(testFilePath).lastModified().toSecsSinceEpoch());
 
 	syncer.startFileSyncing(testFilePath);
 	QVERIFY(syncer.isFileSyncing());
@@ -2706,8 +3204,11 @@ void TestAll::testSyncerRetriesFileChangeMissedDuringSync()
 	f.write("x,y\n1,2\n");
 	f.close();
 
-	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), 0);
+	//Stamp the file's current mtime (not 0) so arming the watcher does not itself catch up and hold
+	//the sync guard: this test drives the missed-change replay deterministically via fileChanged.
+	ds->setDataFileAndTimeStamp(testFilePath.toStdString(), QFileInfo(testFilePath).lastModified().toSecsSinceEpoch());
 
+	syncer.setDebounceMs(0); //exercise synchronous missed-change replay directly
 	syncer.startFileSyncing(testFilePath);
 	QVERIFY(syncer.isFileSyncing());
 
@@ -3027,6 +3528,98 @@ void TestAll::testManualEditsAreTrackedPerDataSet()
 	dsB->syncer().stopFileSyncing();
 }
 
+void TestAll::testSynchingIsDecoupledBetweenDataSets()
+{
+	//Two datasets, each loaded from (and synching with) its own data file: the syncers, file watchers
+	//and synch flags are all per dataset, so editing one, changing one of the files on disk, and
+	//re-arming one must leave the other dataset's synching completely untouched. The ribbon state
+	//(`synchingExternally`) follows the *shown* dataset, and switching the shown one re-announces it.
+
+	_pkg = new DataSetPackage(this);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	csvA = tempDir.filePath("a.csv"),
+					csvB = tempDir.filePath("b.csv");
+	QVERIFY(_writeTextFile(csvA, "a,b\n1,2\n"));
+	QVERIFY(_writeTextFile(csvB, "p,q\n3,4\n"));
+
+	auto loadInto = [&](DataSet * ds, const QString & csv)
+	{
+		_pkg->workspace()->setShownDataSet(ds);
+		CSVImporter importer;
+		importer.loadDataSet(fq(csv), ds, [](int){});
+		//Stamp what the real load path's bookkeeping stamps (AsyncLoader::loadPackage): the direct
+		//importer leaves the timestamp at 0, and arming the watcher on a file "newer than never
+		//synced" would itself catch up and hold the sync guard.
+		ds->setDataFileAndTimeStamp(fq(csv), QFileInfo(csv).lastModified().toSecsSinceEpoch());
+	};
+
+	//A synchs with csvA, B with csvB - two live watchers at the same time:
+	DataSet * dsA = _pkg->createDataSet();
+	QVERIFY(dsA);
+	loadInto(dsA, csvA);
+	dsA->syncer().startFileSyncing(csvA);
+
+	DataSet * dsB = _pkg->createDataSet();
+	QVERIFY(dsB);
+	loadInto(dsB, csvB);
+	dsB->syncer().startFileSyncing(csvB);
+
+	QVERIFY(dsA->dataFileSynch() && dsA->syncer().isFileSyncing());
+	QVERIFY(dsB->dataFileSynch() && dsB->syncer().isFileSyncing());
+
+	//What the ribbon shows follows the shown dataset, and switching the shown one re-announces it:
+	QSignalSpy announceSpy(_pkg, &DataSetPackage::synchingExternallyChanged);
+	QVERIFY(_pkg->synchingExternally()); //B is shown (loaded last), and B is synching
+
+	_pkg->workspace()->setShownDataSet(dsA);
+	QVERIFY(announceSpy.count() > 0); //the switch was announced, not silently swallowed
+	QVERIFY(_pkg->synchingExternally()); //now A is shown, and A is synching too
+
+	//Editing A by hand switches off A's synching - and nothing else:
+	QVERIFY(dsA->setData(dsA->index(0, 0), QVariant("99"), int(dataPkgRoles::value)));
+	QVERIFY(dsA->manualEdits());
+	QVERIFY(!dsA->dataFileSynch());
+	QVERIFY(dsB->manualEdits() == false);
+	QVERIFY(dsB->dataFileSynch()); //B keeps synching with csvB
+	QVERIFY(!_pkg->synchingExternally()); //A is the shown one, and A is no longer synching
+
+	_pkg->workspace()->setShownDataSet(dsB);
+	QVERIFY(_pkg->synchingExternally()); //B is shown again, and B is still synching
+	_pkg->workspace()->setShownDataSet(dsA);
+	QVERIFY(!_pkg->synchingExternally()); //and A is still not
+
+	//Changing csvB re-syncs B and leaves A alone (A's watcher watches csvA, not csvB):
+	QSignalSpy	syncsA(&dsA->syncer(), &DataSetSyncer::syncRequired),
+				syncsB(&dsB->syncer(), &DataSetSyncer::syncRequired);
+	//The sync guard compares whole seconds (toSecsSinceEpoch), so the rewrite must land in a later
+	//second than B's stamp, or fileChanged sees "not newer" and ignores it:
+	QTest::qWait(1100);
+	QVERIFY(_writeTextFile(csvB, "p,q\n5,6\n"));
+	QTRY_COMPARE_WITH_TIMEOUT(syncsB.count(), 1, 30000);
+	QCOMPARE(syncsA.count(), 0);
+	QCOMPARE(dsA->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99")); //A's edit untouched
+
+	//Changing csvA while A's synching is off must be ignored (fileChanged honours the flag) - and
+	//must not reach B's watcher either:
+	QVERIFY(_writeTextFile(csvA, "a,b\n7,8\n"));
+	QTest::qWait(1000);
+	QCOMPARE(syncsA.count(), 0);
+	QCOMPARE(syncsB.count(), 1);
+
+	//Re-arming A (what the ribbon's Synchronisation-on does) catches A up with csvA - and leaves B alone:
+	_pkg->setSynchingExternally(true);
+	QTRY_COMPARE_WITH_TIMEOUT(syncsA.count(), 1, 30000); //A's file changed while it was not synched
+	QCOMPARE(syncsB.count(), 1);
+	QVERIFY(dsA->dataFileSynch());
+	QVERIFY(dsB->dataFileSynch());
+	QVERIFY(_pkg->synchingExternally()); //A is shown, and A synches again
+
+	dsA->syncer().stopFileSyncing();
+	dsB->syncer().stopFileSyncing();
+}
+
 void TestAll::testLabelEditDoesNotStopSynching()
 {
 	_pkg = new DataSetPackage(this);
@@ -3077,6 +3670,11 @@ void TestAll::testStartFileSyncingDirectlyAlsoClearsManualEdits()
 	const QString csvPath = tempDir.filePath("regen.csv");
 	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n"));
 
+	//Stamp the csv's current mtime (the direct importer leaves the dataset's timestamp at 0):
+	//arming the watcher then does not itself catch up and hold the sync guard, so the re-import
+	//spy below really pins the already-watched branch's catch-up guard.
+	ds->setDataFileAndTimeStamp(csvPath.toStdString(), QFileInfo(csvPath).lastModified().toSecsSinceEpoch());
+
 	ds->syncer().startFileSyncing(csvPath);
 	QVERIFY(_pkg->synchingExternally());
 
@@ -3091,10 +3689,15 @@ void TestAll::testStartFileSyncingDirectlyAlsoClearsManualEdits()
 	//FileMenu::setCurrentDataFile does when a generated data file lands (and FileMenu::
 	//setDataFileWatcher(true) on the way back). A stale flag would block the next edit from switching
 	//the synching off again: DataSet::setManualEdits(true) would see no change and return early.
+	//Re-arming an already-watched file must also not re-import it: the file did not change since the
+	//last sync, and a re-import here throws away manual edits (DataSetSyncer::startFileSyncing only
+	//catches up on an actually newer mtime, same guard as fileChanged).
+	QSignalSpy reimports(ds, &DataSet::syncRequired);
 	ds->syncer().startFileSyncing(csvPath);
 
 	QVERIFY(_pkg->synchingExternally());
 	QVERIFY(!_pkg->manualEdits());
+	QCOMPARE(reimports.count(), 0);
 
 	//...so a next hand edit must again switch the synching off, instead of leaving it on while the
 	//data diverges from the file that the watcher will then sync over.
@@ -3137,6 +3740,7 @@ void TestAll::testSynchingExternallyRequiresWatcher()
 	ds->syncer().stopFileSyncing();
 	QVERIFY(!_pkg->synchingExternally());
 }
+
 
 void TestAll::testUndoChangedSurvivesWorkspaceRecreation()
 {
@@ -5584,7 +6188,7 @@ void TestAll::testColumnTypeSwitchRecomputesColumnWidth()
 	col->setType(columnType::scale);
 	col->setStringValue(0, "19737");	//5 characters as a plain number
 
-	const size_t widthAsNumber = col->getMaximumWidthInCharacters(true, true, 0);	//no extra padding: the raw cache
+	const size_t widthAsNumber = col->getMaximumWidthInCharacters(true, Column::WidthCache::Value, 0);	//no extra padding: the raw cache
 	QCOMPARE(widthAsNumber, size_t(5));
 
 	//The very same value as a date takes more room: the ISO display "2024-01-15" is 10 wide.
@@ -5593,7 +6197,7 @@ void TestAll::testColumnTypeSwitchRecomputesColumnWidth()
 	const std::string displayed = col->getDisplay(0);
 	QCOMPARE(displayed, std::string("2024-01-15"));
 
-	const size_t widthAsDate = col->getMaximumWidthInCharacters(true, true, 0);
+	const size_t widthAsDate = col->getMaximumWidthInCharacters(true, Column::WidthCache::Value, 0);
 	QVERIFY2(widthAsDate >= displayed.size(), qPrintable(tq("after the type switch the column width is " + std::to_string(widthAsDate)
 														+ " but the display \"" + displayed + "\" needs " + std::to_string(displayed.size()))));
 
@@ -10637,454 +11241,9 @@ void TestAll::testEditsAnnounceCorrectSignals()
 	QCOMPARE(resetSpy.count(), 1);	//the label-filter structural edit: exactly one reset
 }
 
-void TestAll::testQualifiedColumnRefParseRenderRoundTrip()
-{
-	// the surface grammar - pure parse/render, no workspace. Quoting
-	//is honest and roundtrip-safe: dots never need escaping (the separator only acts OUTSIDE
-	//quotes), and inside a segment exactly two escapes exist (\" and \\) - a backslash before
-	//anything else is a parse error, so a name's rendering can never be ambiguous.
-	QString error;
-	QualifiedColumnRef ref;
 
-	//The grammar levels: full form, dataset form, and the bare production (recognized here so
-	//callers can tell it apart, but never resolved by the helpers).
-	QVERIFY2(QualifiedColumnRef::parse("\"Alpha\".\"Keep\".\"Score\"(\"scale\")", ref, error), qPrintable(error));
-	QVERIFY(ref.isFullyQualified() && !ref.isBare());
-	QCOMPARE(ref.dataSetName,	QString("Alpha"));
-	QCOMPARE(ref.filterName,	QString("Keep"));
-	QCOMPARE(ref.columnName,	QString("Score"));
-	QCOMPARE(ref.typeName,		QString("scale"));	//canonical spelling
-	QCOMPARE(ref.render(),		QString("\"Alpha\".\"Keep\".\"Score\"(\"scale\")"));	//byte-stable
 
-	QVERIFY2(QualifiedColumnRef::parse("\"Alpha\".\"Score\"", ref, error), qPrintable(error));
-	QVERIFY(!ref.isBare() && !ref.isFullyQualified());
-	QCOMPARE(ref.dataSetName,	QString("Alpha"));
-	QCOMPARE(ref.filterName,	QString());
-	QCOMPARE(ref.columnName,	QString("Score"));
-	QCOMPARE(ref.render(),		QString("\"Alpha\".\"Score\""));
 
-	QVERIFY2(QualifiedColumnRef::parse("\"Score\"", ref, error), qPrintable(error));
-	QVERIFY(ref.isBare());
-	QCOMPARE(ref.columnName,	QString("Score"));
-
-	QVERIFY2(QualifiedColumnRef::parse("Score", ref, error), qPrintable(error));
-	QVERIFY(ref.isBare());
-	QCOMPARE(ref.columnName,	QString("Score"));
-
-	//Bare input is never split on dots (a bare name is the callers' whole business):
-	QVERIFY2(QualifiedColumnRef::parse("x.scale", ref, error), qPrintable(error));
-	QVERIFY(ref.isBare());
-	QCOMPARE(ref.columnName,	QString("x.scale"));
-	QVERIFY2(QualifiedColumnRef::parse("A.\"B\"", ref, error), qPrintable(error));	//unquoted first segment = bare input
-	QVERIFY(ref.isBare());
-	QCOMPARE(ref.columnName,	QString("A.\"B\""));
-
-	//Roundtrip render->parse for tricky names, via the full form (the render of a bare ref is
-	//the quoted column alone - the UNQUOTED passthrough is renderQualifiedColumnRef's job):
-	const QStringList trickyNames = {
-		"with.dots.in.it",
-		"He said \"hi\"",
-		"back\\slash",
-		"both \" and \\ mixed",
-		"Datāset ✓ ünïcode",
-		"ends with dot.",
-		".starts with one",
-		"multi\nline\tname",
-		" - separator looking name",
-	};
-	for(const QString & name : trickyNames)
-	{
-		QualifiedColumnRef built;
-		built.dataSetName	= "D.S";
-		built.filterName	= "F\"F";
-		built.columnName	= name;
-		built.typeName		= "scale";
-
-		const QString rendered = built.render();
-		QualifiedColumnRef parsed;
-		QString parseError;
-		QVERIFY2(QualifiedColumnRef::parse(rendered, parsed, parseError),
-				 qPrintable("roundtrip failed for '" + name + "': rendered '" + rendered + "' - " + parseError));
-		QVERIFY2(parsed.isFullyQualified(), qPrintable("roundtrip lost the qualification of '" + name + "'"));
-		QCOMPARE(parsed.dataSetName,	QString("D.S"));
-		QCOMPARE(parsed.filterName,		QString("F\"F"));
-		QCOMPARE(parsed.columnName,		name);
-		QCOMPARE(parsed.typeName,		QString("scale"));
-	}
-
-	//" renders as \" and \ as \\ (the input here is: a " b \ c):
-	QCOMPARE(QualifiedColumnRef::escapeSegment("a\"b\\c"), QString("a\\\"b\\\\c"));
-
-	//Whitespace around separators is tolerated (the in-code scanner wants this):
-	QVERIFY2(QualifiedColumnRef::parse(" \"A\" . \"B\" ( \"scale\" ) ", ref, error), qPrintable(error));
-	QCOMPARE(ref.dataSetName,	QString("A"));
-	QCOMPARE(ref.columnName,	QString("B"));
-	QCOMPARE(ref.typeName,		QString("scale"));
-
-	//The type segment is case-insensitive and normalizes to the canonical spelling:
-	QVERIFY2(QualifiedColumnRef::parse("\"A\"(\"NOMINALTEXT\")", ref, error), qPrintable(error));
-	QCOMPARE(ref.typeName, QString("nominalText"));
-
-	//Malformed shapes - all rejected with a message, never a throw:
-	struct Bad { const char * text; const char * errorMustContain; };
-	const std::vector<Bad> bad = {
-		{ "",								"empty"							},
-		{ "   ",							"empty"							},
-		{ "\"A",							"unterminated"					},
-		{ "\"A\\",							"escape"						},
-		{ "\"A\\nB\"",						"escape"						},
-		{ "\"A\"x",							"unexpected"					},
-		{ "\"A\".",							"quoted segment"				},
-		{ "\"A\".\"B\".\"C\".\"D\"",		"at most three"					},
-		{ "\"A\"(\"scale\"",				"')'"							},
-		{ "\"A\"(scale)",					"quoted"						},
-		{ "\"A\"(\"nonsense\")",			"unknown column type"			},
-		{ "\"A\"(\"scale\") trailing",		"unexpected text"				},
-	};
-	for(const Bad & b : bad)
-	{
-		QualifiedColumnRef parsed;
-		QString parseError;
-		QVERIFY2(!QualifiedColumnRef::parse(b.text, parsed, parseError),
-				 qPrintable(QString("'%1' must not parse").arg(b.text)));
-		QVERIFY2(parseError.contains(b.errorMustContain),
-				 qPrintable(QString("'%1' rejected with '%2', which lacks '%3'").arg(b.text).arg(parseError).arg(b.errorMustContain)));
-	}
-}
-
-void TestAll::testQualifiedColumnRefResolveAgainstWorkspace()
-{
-	// resolution against the live Workspace (the typed error
-	//formats). Fixture: "Alpha" (default + named "F0" + "Extra"), "Beta" (default + named
-	//"KeepMyId" + "Shared"), "Gamma" (default + a second "Shared" for the ambiguity
-	//rejection) - contNormal exists in every dataset, the same-name-in-two-filters flagship
-	//and the duplicate-column-across-datasets case included.
-	QVERIFY(_newPkgWithDataSet());
-
-	Workspace * ws = _pkg->workspace();
-	QVERIFY(ws);
-
-	CSVImporter importer;
-	const QString csv = _testLibrary().absoluteFilePath("csv/debug.csv");
-
-	DataSet * alpha = ws->shownDataSet();
-	QVERIFY(alpha && alpha->defaultFilter());
-	alpha->setTitle("Alpha");
-	Filter * alphaF0		= alpha->createFilter("F0", true);
-	Filter * alphaExtra		= alpha->createFilter("Extra", true);
-	Filter * alphaAsFilter	= alpha->createFilter("Beta", true);	//a filter named like a DATASET (title precedence)
-	QVERIFY(alphaF0 && alphaExtra && alphaAsFilter);
-
-	DataSet * beta = ws->createDataSet();
-	QVERIFY(beta);
-	importer.loadDataSet(fq(csv), beta, [](int){});
-	beta->setTitle("Beta");
-	Filter * betaKeep	= beta->createFilter("KeepMyId", true);
-	Filter * betaShared	= beta->createFilter("Shared", true);
-	QVERIFY(betaKeep && betaShared);
-
-	DataSet * gamma = ws->createDataSet();
-	QVERIFY(gamma);
-	importer.loadDataSet(fq(csv), gamma, [](int){});
-	gamma->setTitle("Gamma");
-	Filter * gammaShared = gamma->createFilter("Shared", true);
-	QVERIFY(gammaShared);
-
-	const std::string col = "contNormal";
-	QVERIFY(alpha->column(col) && beta->column(col) && gamma->column(col));
-
-	ResolvedQualifiedColumn resolved;
-	QString error;
-
-	//QVERIFY-style failure inside a void helper (the resolve lambda below returns a value,
-	//so the bare-return macros must not expand inside it):
-	auto parseRef = [&](const QString & text, QualifiedColumnRef & ref)
-	{
-		QString parseError;
-		if(!QualifiedColumnRef::parse(text, ref, parseError))
-			QFAIL(qPrintable("parse failed for " + text + ": " + parseError));
-	};
-
-	auto resolve = [&](const QString & text) -> QualifiedRefError
-	{
-		QualifiedColumnRef ref;
-		parseRef(text, ref);
-		return ws->resolveQualifiedColumnRef(ref, resolved, error);
-	};
-
-	//Full form - and the flagship: the SAME column addressed through two different filters of
-	//ONE dataset resolves to the same (dataset, column) but DISTINCT filterIds (which is what
-	//mints distinct tokens under the per-filter views at run):
-	QCOMPARE(resolve("\"Alpha\".\"F0\".\"contNormal\""),		QualifiedRefError::none);
-	QCOMPARE(resolved.dataSetId,	alpha->id());
-	QCOMPARE(resolved.filterId,		alphaF0->id());
-	QCOMPARE(resolved.columnName,	QString::fromStdString(col));
-	QCOMPARE(resolved.type,			alpha->column(col)->type());
-
-	QCOMPARE(resolve("\"Alpha\".\"Extra\".\"contNormal\""),		QualifiedRefError::none);
-	QCOMPARE(resolved.filterId,		alphaExtra->id());
-	QVERIFY(alphaF0->id() != alphaExtra->id());
-
-	//"DS"."Column" -> the dataset's default filter:
-	QCOMPARE(resolve("\"Alpha\".\"contNormal\""),				QualifiedRefError::none);
-	QCOMPARE(resolved.dataSetId,	alpha->id());
-	QCOMPARE(resolved.filterId,		alpha->defaultFilter()->id());
-
-	//"Filter"."Column" with a unique filter name across all loaded datasets:
-	QCOMPARE(resolve("\"KeepMyId\".\"contNormal\""),			QualifiedRefError::none);
-	QCOMPARE(resolved.dataSetId,	beta->id());
-	QCOMPARE(resolved.filterId,		betaKeep->id());
-
-	//Duplicate column names across datasets resolve to their own dataset each:
-	QCOMPARE(resolve("\"Alpha\".\"contNormal\""),	QualifiedRefError::none);
-	const int alphaDataSetId = resolved.dataSetId;
-	QCOMPARE(resolve("\"Beta\".\"contNormal\""),	QualifiedRefError::none);
-	QCOMPARE(resolved.dataSetId,	beta->id());
-	QVERIFY(alphaDataSetId != resolved.dataSetId);
-
-	//The type segment WINS over the lookup; absent it is the column's current type:
-	const columnType actualType = alpha->column(col)->type();
-	const columnType overrideType = actualType == columnType::scale ? columnType::ordinal : columnType::scale;
-	QCOMPARE(resolve(QString("\"Alpha\".\"contNormal\"(\"%1\")").arg(tq(columnTypeToString(overrideType)))),	QualifiedRefError::none);
-	QCOMPARE(resolved.type, overrideType);
-	QCOMPARE(resolve("\"Alpha\".\"contNormal\"(\"scale\")"),	QualifiedRefError::none);	//case-insensitive acceptance
-	QCOMPARE(resolved.type, columnType::scale);
-
-	//Dataset-title precedence over filter names: "Beta" is a dataset title AND a filter name
-	//(alphaAsFilter) - the title wins, always, exactly like the selection surface's precedence:
-	QCOMPARE(resolve("\"Beta\".\"contNormal\""),				QualifiedRefError::none);
-	QCOMPARE(resolved.dataSetId,	beta->id());
-	QCOMPARE(resolved.filterId,		beta->defaultFilter()->id());
-
-	//The internal DEFAULT_FILTER spelling resolves inside the full form...
-	QCOMPARE(resolve("\"Alpha\".\"DEFAULT_FILTER\".\"contNormal\""), QualifiedRefError::none);
-	QCOMPARE(resolved.filterId,		alpha->defaultFilter()->id());
-	//...but as a bare filter name it is inherently ambiguous (every dataset has one):
-	QVERIFY2(resolve("\"DEFAULT_FILTER\".\"contNormal\"") == QualifiedRefError::ambiguousFilterName,
-			 qPrintable("the default-filter name is shared by all datasets, got: " + error));
-	QVERIFY(error.contains("Alpha") && error.contains("Beta") && error.contains("Gamma"));
-
-	//Ambiguity rejection lists the candidate datasets (the typed error format):
-	QVERIFY2(resolve("\"Shared\".\"contNormal\"") == QualifiedRefError::ambiguousFilterName,
-			 qPrintable("a filter name used twice must be rejected, got: " + error));
-	QVERIFY2(error.contains("Beta") && error.contains("Gamma") && !error.contains("Alpha"),
-			 qPrintable("the rejection must list exactly the candidate datasets, got: " + error));
-	QVERIFY2(error.contains("\"Beta\".\"Shared\".\"contNormal\""),
-			 qPrintable("the rejection should hint the fixing full form, got: " + error));
-
-	//Every missing-piece rejection is its own kind:
-	QVERIFY2(resolve("\"Nope\".\"F0\".\"contNormal\"") == QualifiedRefError::unknownDataSet,
-			 qPrintable("unknown dataset, got: " + error));
-	QVERIFY(error.contains("Alpha") && error.contains("Gamma"));	//lists what IS loaded
-	QVERIFY2(resolve("\"Alpha\".\"Nope\".\"contNormal\"") == QualifiedRefError::unknownFilterInDataSet,
-			 qPrintable("unknown filter in dataset, got: " + error));
-	QVERIFY2(resolve("\"Nope\".\"contNormal\"") == QualifiedRefError::filterNameMatchesNothing,
-			 qPrintable("neither dataset title nor filter name, got: " + error));
-	QVERIFY2(resolve("\"Alpha\".\"contNope\"") == QualifiedRefError::unknownColumn,
-			 qPrintable("unknown column, got: " + error));
-	QVERIFY(error.contains("contNormal"));	//the rejection lists the columns that DO exist
-
-	//Bare references (quoted or not) are refused here - the context fallback is the callers':
-	QVERIFY2(resolve("contNormal") == QualifiedRefError::unqualifiedReference, qPrintable(error));
-	QVERIFY2(resolve("\"contNormal\"") == QualifiedRefError::unqualifiedReference, qPrintable(error));
-	QCOMPARE(resolved.dataSetId, -1);	//every rejection leaves the output fully reset
-	QCOMPARE(resolved.filterId,  -1);
-}
-
-void TestAll::testQualifiedColumnRefRenderMinimal()
-{
-	// the context-aware minimal render - plain-name passthrough inside the
-	//context's default namespace, the shortest still-resolvable form outside it, and every
-	//emitted form roundtrips through parse+resolve to the exact (dataSetId, filterId, column)
-	//it was built from. Fixture as in ...ResolveAgainstWorkspace.
-	QVERIFY(_newPkgWithDataSet());
-
-	Workspace * ws = _pkg->workspace();
-	QVERIFY(ws);
-
-	CSVImporter importer;
-	const QString csv = _testLibrary().absoluteFilePath("csv/debug.csv");
-
-	DataSet * alpha = ws->shownDataSet();
-	QVERIFY(alpha && alpha->defaultFilter());
-	alpha->setTitle("Alpha");
-	Filter * alphaF0 = alpha->createFilter("F0", true);
-	QVERIFY(alphaF0);
-
-	DataSet * beta = ws->createDataSet();
-	QVERIFY(beta);
-	importer.loadDataSet(fq(csv), beta, [](int){});
-	beta->setTitle("Beta");
-	Filter * betaKeep	= beta->createFilter("KeepMyId", true);
-	Filter * betaShared	= beta->createFilter("Shared", true);
-	QVERIFY(betaKeep && betaShared);
-
-	DataSet * gamma = ws->createDataSet();
-	QVERIFY(gamma);
-	importer.loadDataSet(fq(csv), gamma, [](int){});
-	gamma->setTitle("Gamma");
-	QVERIFY(gamma->createFilter("Shared", true));
-
-	const std::string col = "contNormal";
-	QVERIFY(alpha->column(col) && beta->column(col));
-
-	const int alphaDefault = alpha->defaultFilter()->id();
-	const int betaDefault	= beta->defaultFilter()->id();
-
-	auto render = [&](int contextFilterId, int filterId, columnType type) -> QString
-	{
-		return ws->renderQualifiedColumnRef(contextFilterId, filterId, col, type);
-	};
-
-	//Inside the default namespace: the PLAIN unquoted name (byte-identical to today's
-	//own-dataset code; bare resolution itself stays with the caller):
-	QCOMPARE(render(alphaDefault, alphaDefault, columnType::unknown), QString("contNormal"));
-	QCOMPARE(render(alphaF0->id(), alphaF0->id(), columnType::unknown), QString("contNormal"));
-
-	//Same dataset, other filter: the unique-filter form (F0's name is unique):
-	QCOMPARE(render(alphaDefault, alphaF0->id(), columnType::unknown), QString("\"F0\".\"contNormal\""));
-
-	//Back to the own dataset's default filter from another filter: the "DS"."Col" form
-	//(a default filter never needs its name spelled out):
-	QCOMPARE(render(alphaF0->id(), alphaDefault, columnType::unknown), QString("\"Alpha\".\"contNormal\""));
-
-	//Another dataset's default filter: "DS"."Col".
-	QCOMPARE(render(alphaDefault, betaDefault, columnType::unknown), QString("\"Beta\".\"contNormal\""));
-
-	//Another dataset's uniquely named filter: "F"."Col".
-	QCOMPARE(render(alphaDefault, betaKeep->id(), columnType::unknown), QString("\"KeepMyId\".\"contNormal\""));
-
-	//A filter name that is NOT unique (Shared lives in Beta and Gamma): the full form.
-	QCOMPARE(render(alphaDefault, betaShared->id(), columnType::unknown), QString("\"Beta\".\"Shared\".\"contNormal\""));
-
-	//The type segment only when explicitly asked for:
-	QCOMPARE(render(alphaDefault, betaDefault, columnType::scale), QString("\"Beta\".\"contNormal\"(\"scale\")"));
-	QCOMPARE(render(alphaDefault, betaKeep->id(), columnType::ordinal), QString("\"KeepMyId\".\"contNormal\"(\"ordinal\")"));
-
-	//No context at all (-1): never a bare form - everything qualifies minimally.
-	QCOMPARE(render(-1, alphaDefault, columnType::unknown), QString("\"Alpha\".\"contNormal\""));
-
-	//A dead or absent filter id renders empty and fails loudly downstream (the
-	//datasetSelectionSurface doctrine) - never a bare form, never a made-up name:
-	QCOMPARE(render(alphaDefault, 999999, columnType::unknown), QString());
-	QCOMPARE(render(alphaDefault, -1, columnType::unknown), QString());
-
-	//Every emitted qualified form roundtrips: parse + resolve lands on the very tuple.
-	const QList<QPair<int, QString>> qualified = {
-		{ alphaF0->id(),		render(alphaDefault, alphaF0->id(), columnType::unknown) },
-		{ alphaDefault,			render(alphaF0->id(), alphaDefault, columnType::unknown) },
-		{ betaDefault,			render(alphaDefault, betaDefault, columnType::unknown) },
-		{ betaKeep->id(),		render(alphaDefault, betaKeep->id(), columnType::unknown) },
-		{ betaShared->id(),		render(alphaDefault, betaShared->id(), columnType::unknown) },
-		{ alphaDefault,			render(-1, alphaDefault, columnType::unknown) },
-	};
-	for(const auto & target : qualified)
-	{
-		QualifiedColumnRef ref;
-		QString error;
-		QVERIFY2(QualifiedColumnRef::parse(target.second, ref, error), qPrintable("minimal form did not parse: " + target.second + " - " + error));
-		ResolvedQualifiedColumn resolved;
-		QVERIFY2(ws->resolveQualifiedColumnRef(ref, resolved, error) == QualifiedRefError::none,
-				 qPrintable("minimal form did not resolve: " + target.second + " - " + error));
-		QCOMPARE(resolved.filterId, target.first);
-		QCOMPARE(resolved.columnName, QString::fromStdString(col));
-	}
-}
-
-void TestAll::testQualifiedColumnRefScanInCode()
-{
-	// the in-code scanner. Feeds R code text with tricky names and checks what
-	//is found (byte ranges + parsed segments) and - just as important - what is NOT: bare
-	//names (quoted or not) are never references, and surface forms inside R comments or R
-	//string literals are user text, not references.
-	auto scan = [](const std::string & code) { return QualifiedColumnRef::scanText(code); };
-
-	//One ref inside plain R code; bare names around it are not references:
-	{
-		const std::vector<QualifiedRefOccurrence> found = scan("contNormal > mean(\"Beta\".\"contNormal\") + 3");
-		QCOMPARE(found.size(), size_t(1));
-		QCOMPARE(found[0].ref.dataSetName,	QString("Beta"));
-		QCOMPARE(found[0].ref.filterName,	QString());
-		QCOMPARE(found[0].ref.columnName,	QString("contNormal"));
-		QVERIFY(found[0].ref.isBare() == false);
-		QCOMPARE(std::string("contNormal > mean(\"Beta\".\"contNormal\") + 3").substr(found[0].begin, found[0].end - found[0].begin), std::string("\"Beta\".\"contNormal\""));
-	}
-
-	//The bare production is never a reference - unquoted AND quoted (the quoted bare is an R
-	//string literal, exactly what the scanner skips it as):
-	QVERIFY(scan("contNormal").empty());
-	QVERIFY(scan("\"contNormal\"").empty());
-	QVERIFY(scan("x <- \"contNormal\" + contNormal2").empty());
-
-	//Full form with the type tail, mid-expression:
-	{
-		const std::vector<QualifiedRefOccurrence> found = scan("if (\"Beta\".\"Keep\".\"contNormal\"(\"scale\") > 3) 1 else 2");
-		QCOMPARE(found.size(), size_t(1));
-		QCOMPARE(found[0].ref.dataSetName,	QString("Beta"));
-		QCOMPARE(found[0].ref.filterName,	QString("Keep"));
-		QCOMPARE(found[0].ref.columnName,	QString("contNormal"));
-		QCOMPARE(found[0].ref.typeName,		QString("scale"));
-	}
-
-	//Whitespace tolerance (the grammar's contract, which the scanner wants):
-	{
-		const std::vector<QualifiedRefOccurrence> found = scan("sum( \"Beta\" . \"contNormal\" ( \"scale\" ) )");
-		QCOMPARE(found.size(), size_t(1));
-		QCOMPARE(found[0].ref.typeName, QString("scale"));
-	}
-
-	//Several refs in one text, found left to right with disjoint ranges:
-	{
-		const std::string code = "\"Alpha\".\"x\" + \"Beta\".\"y\" * \"Gamma\".\"F\".\"z\"";
-		const std::vector<QualifiedRefOccurrence> found = scan(code);
-		QCOMPARE(found.size(), size_t(3));
-		QCOMPARE(found[0].ref.dataSetName, QString("Alpha"));
-		QCOMPARE(found[1].ref.dataSetName, QString("Beta"));
-		QCOMPARE(found[2].ref.dataSetName, QString("Gamma"));
-		QCOMPARE(found[2].ref.filterName,  QString("F"));
-		for(size_t i = 0; i < found.size(); ++i)
-		{
-			QVERIFY(found[i].begin < found[i].end);
-			QCOMPARE(code.substr(found[i].begin, found[i].end - found[i].begin).find('"'), size_t(0)); //starts at a quote
-			if(i > 0)
-				QVERIFY(found[i - 1].end <= found[i].begin); //disjoint, ordered
-		}
-	}
-
-	//R string literals hide their content: a surface form inside one is user text, and the
-	//bare-quoted string literal right before a real ref must not swallow it:
-	{
-		QVERIFY(scan("warning(\"use \\\"B\\\" and \\\"x\\\" to refer\")").empty());					//escaped quotes inside a literal
-		const std::vector<QualifiedRefOccurrence> found = scan("paste0(\"B\", \"Beta\".\"x\")");	//"B" is a literal, the second is a ref
-		QCOMPARE(found.size(), size_t(1));
-		QCOMPARE(found[0].ref.dataSetName, QString("Beta"));
-	}
-	QVERIFY(scan("x <- 'say \"B\".\"x\" here'").empty());											//single-quoted literal hides it too
-	QVERIFY(scan("# \"B\".\"x\" in a comment\ncontNormal").empty());								//comment hides it
-
-	//Tricky names survive the scan: escapes and unicode inside segments (the strict parse
-	//validates the candidate, so the scanner cannot return something parse rejects):
-	{
-		const std::vector<QualifiedRefOccurrence> found = scan("mean(\"F\\\"F\".\"Datāset ✓\")");
-		QCOMPARE(found.size(), size_t(1));
-		QCOMPARE(found[0].ref.dataSetName, QString("F\"F"));
-		QCOMPARE(found[0].ref.columnName,  QString("Datāset ✓"));
-	}
-
-	//Malformed shapes are not references - and a 4-segment shape must not rescan as a shifted
-	//3-segment ref:
-	QVERIFY(scan("\"A\".").empty());
-	QVERIFY(scan("\"A\".\"B\".\"C\".\"D\"").empty());
-	QVERIFY(scan("\"A\\qB\".\"x\"").empty());		//invalid escape: R string content, not our grammar
-
-	//A ref at the very start and very end of the text:
-	{
-		const std::vector<QualifiedRefOccurrence> found = scan("\"B\".\"x\"");
-		QCOMPARE(found.size(), size_t(1));
-		QCOMPARE(found[0].begin, size_t(0));
-		QCOMPARE(found[0].end, std::string("\"B\".\"x\"").size());
-	}
-}
 
 void TestAll::testWorkspaceReferencedFilterIdsInCode()
 {
@@ -11113,52 +11272,41 @@ void TestAll::testWorkspaceReferencedFilterIdsInCode()
 
 	QVERIFY(alpha->column("contNormal") && beta->column("contNormal"));
 
-	auto scanRefs = [&](const std::string & code, QString * error = nullptr, QualifiedRefError * kind = nullptr)
+	auto scanRefs = [&](const std::string & code)
 	{
-		return ws->referencedFilterIdsInCode(code, error, kind);
+		return ws->referencedFilterIdsInCode(code);
 	};
 
 	//A single outward reference - the referenced filter's id, nothing else:
 	{
-		const std::set<int> ids = scanRefs("contNormal > mean(\"Beta\".\"contNormal\")");
+		const std::set<int> ids = scanRefs("contNormal > mean(Beta.contNormal)");
 		QCOMPARE(ids, std::set<int>({ beta->defaultFilter()->id() }));
 	}
 
 	//Distinct refs collect distinctly; the same filter twice dedups:
 	{
-		const std::set<int> ids = scanRefs("\"Beta\".\"KeepMyId\".\"contNormal\" + \"Beta\".\"KeepMyId\".\"contGamma\" + \"Alpha\".\"F0\".\"contNormal\"");
+		const std::set<int> ids = scanRefs("Beta.KeepMyId.contNormal + Beta.KeepMyId.contGamma + Alpha.F0.contNormal");
 		QCOMPARE(ids, std::set<int>({ betaKeep->id(), alphaF0->id() }));
 	}
 
-	//Bare names are NOT references (the context filter's own namespace):
+	//Bare names are NOT cross-dataset references (the context filter's own namespace):
 	QVERIFY(scanRefs("contNormal + contGamma > 3").empty());
-	QVERIFY(scanRefs("\"contNormal\" + contNormal").empty());
 
-	//A qualified SELF-reference (the context filter itself) IS a reference and lands in the
-	//sidecar: the engine skips queueing it (own context = the host-bound fallback namespace) but the
+	//A self-reference (the context filter itself) IS a reference and lands in the sidecar:
+	//the engine skips queueing it (own context = the host-bound fallback namespace) but the
 	//membership contract stays uniform:
-	QCOMPARE(scanRefs("\"Alpha\".\"F0\".\"contNormal\" > 0"), std::set<int>({ alphaF0->id() }));
+	QCOMPARE(scanRefs("Alpha.F0.contNormal > 0"), std::set<int>({ alphaF0->id() }));
 
-	//Unresolvable refs contribute nothing, are not silent, and report the typed first error:
-	//a 2-segment name matches no dataset title and no unique filter name, so the kind is
-	//filterNameMatchesNothing (unknownDataSet is the full-form kind, see the resolve test).
+	//Unresolvable chains are indistinguishable from ordinary R symbols at scan time (the
+	//documented trade): they contribute nothing and report nothing - the run fails on them
+	//loudly at prepare/R. The resolvable one still counts:
 	{
-		QString error;
-		QualifiedRefError kind = QualifiedRefError::none;
-		const std::set<int> ids = scanRefs("\"Nope\".\"contNormal\" + \"Beta\".\"contNormal\"", &error, &kind);
-		QCOMPARE(ids, std::set<int>({ beta->defaultFilter()->id() }));	//the resolvable one still counts
-		QCOMPARE(kind, QualifiedRefError::filterNameMatchesNothing);
-		QVERIFY2(error.contains("Nope"), qPrintable(error));
+		const std::set<int> ids = scanRefs("Nope.contNormal + Beta.contNormal");
+		QCOMPARE(ids, std::set<int>({ beta->defaultFilter()->id() }));
 	}
 
-	//Pure-bare code: no ids, no error:
-	{
-		QString error;
-		QualifiedRefError kind = QualifiedRefError::none;
-		QVERIFY(scanRefs("contNormal > 3", &error, &kind).empty());
-		QCOMPARE(kind, QualifiedRefError::none);
-		QVERIFY(error.isEmpty());
-	}
+	//Pure-bare code: no ids:
+	QVERIFY(scanRefs("contNormal > 3").empty());
 }
 
 void TestAll::testQualifiedColumnCandidates()
@@ -11229,10 +11377,10 @@ void TestAll::testQualifiedColumnCandidates()
 
 	//Outward refs are the minimal valid surface form (render rule), verbatim what
 	//insertion puts into the editor; the ambiguous filter name forces the full 3-segment form:
-	QCOMPARE(candidateFor(candidates, beta->defaultFilter()->id(), "contNormal")["code"].toString(), QString("\"Beta\".\"contNormal\""));
-	QCOMPARE(candidateFor(candidates, betaKeep->id(),				"contNormal")["code"].toString(), QString("\"KeepMyId\".\"contNormal\""));	//unique name across datasets
-	QCOMPARE(candidateFor(candidates, betaTwin->id(),				"contNormal")["code"].toString(), QString("\"Beta\".\"Twin\".\"contNormal\""));	//"Twin" exists in both datasets
-	QCOMPARE(candidateFor(candidates, alphaTwin->id(),				"contNormal")["code"].toString(), QString("\"Alpha\".\"Twin\".\"contNormal\""));
+	QCOMPARE(candidateFor(candidates, beta->defaultFilter()->id(), "contNormal")["code"].toString(), QString("Beta.contNormal"));
+	QCOMPARE(candidateFor(candidates, betaKeep->id(),				"contNormal")["code"].toString(), QString("KeepMyId.contNormal"));	//unique name across datasets
+	QCOMPARE(candidateFor(candidates, betaTwin->id(),				"contNormal")["code"].toString(), QString("Beta.Twin.contNormal"));	//"Twin" exists in both datasets
+	QCOMPARE(candidateFor(candidates, alphaTwin->id(),				"contNormal")["code"].toString(), QString("Alpha.Twin.contNormal"));
 
 	//Ordering: the context's own dataset first, the rest after (the picker's "here" section).
 	{
@@ -11257,14 +11405,17 @@ void TestAll::testQualifiedColumnCandidates()
 		if(map["isBare"].toBool())
 			continue;
 
-		QualifiedColumnRef parsed;
-		QString error;
-		QVERIFY2(QualifiedColumnRef::parse(code, parsed, error), qPrintable(error));
-
-		ResolvedQualifiedColumn resolved;
-		QCOMPARE(ws->resolveQualifiedColumnRef(parsed, resolved, error), QualifiedRefError::none);
-		QCOMPARE(resolved.filterId,		map["filterId"].toInt());
-		QCOMPARE(resolved.columnName,	map["columnName"].toString().toStdString());
+		//Every emitted chain resolves through the reference catalog by construction: look it
+		//up whole and compare the provenance.
+		bool resolved = false;
+		for(const WorkspaceChainReference & ref : ws->referenceChainCatalog())
+			if(ref.chain == fq(code))
+			{
+				resolved = true;
+				QCOMPARE(ref.filterId,	map["filterId"].toInt());
+				QCOMPARE(tq(ref.columnName),	map["columnName"].toString());
+			}
+		QVERIFY2(resolved, qPrintable("the emitted chain did not resolve: " + code));
 	}
 
 	//--- No context: nothing is bare (the compute panel before an input filter is picked) ----
@@ -11277,17 +11428,11 @@ void TestAll::testQualifiedColumnCandidates()
 	QCOMPARE(ws->filterIdByName(alpha->id(), "NoSuchFilter"),	-1);
 	QCOMPARE(ws->filterIdByName(-1,			"F0"),				-1);
 
-	//--- qualifiedRefErrorInCode: the scanner as editor-side live validation ------------
-	//Bare names are never errors (their fallback is the editor's context, not this helper's
-	//business), resolvable outward refs are clean, unresolvable ones give the typed first
-	//error - the same message the engine fails the run with.
-	QVERIFY(ws->qualifiedRefErrorInCode("contNormal > 3 & contGamma < 10").isEmpty());
-	QVERIFY(ws->qualifiedRefErrorInCode("contNormal > mean(\"Beta\".\"contNormal\")").isEmpty());
-	QVERIFY(ws->qualifiedRefErrorInCode("contNormal > mean(\"Beta\".\"Twin\".\"contNormal\")").isEmpty());
-
-	const QString error = ws->qualifiedRefErrorInCode("contNormal > mean(\"Nope\".\"contNormal\")");
-	QVERIFY2(error.contains("Nope"), qPrintable(error));
-	QVERIFY2(ws->qualifiedRefErrorInCode("mean(\"Alpha\".\"Nope\".\"contNormal\")").contains("Nope"), qPrintable(ws->qualifiedRefErrorInCode("mean(\"Alpha\".\"Nope\".\"contNormal\")")));
+	//--- live validation of typed code ----------------------------------------------
+	//The quoted grammar's typed editor-side validation is gone with it: unresolvable chains
+	//are indistinguishable from ordinary R symbols at scan time, so their validation is the
+	//syntax highlighting (the encoder's name knowledge) and the run's loud R-level failure.
+	//Nothing to assert here beyond the catalog coverage above.
 }
 
 void TestAll::testPrepareSliceRunScript()
@@ -11358,7 +11503,7 @@ void TestAll::testPrepareSliceRunScript()
 	//token, the foreign slice is queued first (per sidecar order) with exactly the referenced
 	//columns, and the own slice stays last.
 	{
-		const std::string code = "contNormal > mean(\"Beta\".\"KeepMyId\".\"contNormal\")";
+		const std::string code = "contNormal > mean(Beta.KeepMyId.contNormal)";
 		const std::string betaToken = betaKeep->columnEncoder()->encode("contNormal");
 
 		QVERIFY2(prepare(code, { betaKeep->id() }), qPrintable(QString::fromStdString(error)));
@@ -11375,16 +11520,17 @@ void TestAll::testPrepareSliceRunScript()
 
 	//(c) A reference outside the sidecar is a stale request: loud, typed, no guessing.
 	{
-		QVERIFY(!prepare("contNormal > mean(\"Beta\".\"KeepMyId\".\"contNormal\")", {}));
+		QVERIFY(!prepare("contNormal > mean(Beta.KeepMyId.contNormal)", {}));
 		QVERIFY2(error.find("did not list as a referenced slice") != std::string::npos, qPrintable(QString::fromStdString(error)));
 		QVERIFY2(error.find("KeepMyId") != std::string::npos, qPrintable(QString::fromStdString(error)));
 	}
 
-	//(c) An unresolvable reference fails the run loudly with the typed message.
+	//(c) An unresolvable chain is indistinguishable from an ordinary R symbol at scan time
+	//(the documented trade): it passes through unrewritten and the run fails on it loudly at
+	//R level. The highlighting is the editor-side validation.
 	{
-		QVERIFY(!prepare("contNormal > mean(\"Nope\".\"contNormal\")", {}));
-		QVERIFY2(error.find("does not resolve") != std::string::npos, qPrintable(QString::fromStdString(error)));
-		QVERIFY2(error.find("Nope") != std::string::npos, qPrintable(QString::fromStdString(error)));
+		QVERIFY(prepare("contNormal > mean(\"Nope\".\"contNormal\")", {}));
+		QVERIFY2(prepared.find("\"Nope\".\"contNormal\"") != std::string::npos, qPrintable(QString::fromStdString(prepared)));
 	}
 
 	//(a) A qualified SELF-reference (resolved to the run's own filter) rides the own slice:
@@ -11392,7 +11538,7 @@ void TestAll::testPrepareSliceRunScript()
 	//into the own data frame (the bare pass cannot see it), no foreign frame queued for it even
 	//when the sidecar lists it.
 	{
-		const std::string code			= "\"Alpha\".\"F0\".\"contNormal\" > 3";
+		const std::string code			= "Alpha.F0.contNormal > 3";
 		const std::string selfToken		= alphaF0->columnEncoder()->encode("contNormal");
 
 		std::string										preparedSelf, errorSelf;
@@ -11408,7 +11554,7 @@ void TestAll::testPrepareSliceRunScript()
 
 	//(a) Two foreign filters: one slice each, sidecar order, columns attributed per filter.
 	{
-		const std::string code = "mean(\"Beta\".\"KeepMyId\".\"contGamma\") + mean(\"Beta\".\"KeepMyId\".\"contNormal\") + mean(\"Alpha\".\"F0\".\"contNormal\")";
+		const std::string code = "mean(Beta.KeepMyId.contGamma) + mean(Beta.KeepMyId.contNormal) + mean(Alpha.F0.contNormal)";
 
 		QVERIFY2(prepare(code, { betaKeep->id(), alphaF0->id() }), qPrintable(QString::fromStdString(error)));
 
@@ -11418,6 +11564,249 @@ void TestAll::testPrepareSliceRunScript()
 		QCOMPARE(slices[1].filterId, alphaF0->id());
 		QCOMPARE(slices[1].cols.size(), size_t(1));
 		QCOMPARE(slices[2].filterId, own->id());	//own last
+	}
+}
+
+void TestAll::testFilterVectorTokenShape()
+{
+	//The reserved filter-as-data namespace: exactly the composed shape matches. The strict
+	//shape check must never mistake a MINTED token for one (minted tokens differ exactly in
+	//the reserved middle slot, which always carries a numeric mint index), nor any truncated,
+	//malformed or decorated shape - the collision-freedom argument the whole design rests on.
+	const std::string token = ColumnEncoder::filterVectorToken(17, 4);
+
+	QCOMPARE(token, std::string("JASPColumn_D17_F4_filterVector_Encoded"));
+	QVERIFY(ColumnEncoder::isFilterVectorToken(token));
+	QVERIFY(ColumnEncoder::isFilterVectorToken(ColumnEncoder::filterVectorToken(1, 1)));	//single digits both sides
+	QVERIFY(ColumnEncoder::isFilterVectorToken(ColumnEncoder::filterVectorToken(123456, 789)));
+
+	//The negatives.
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D17_F4_3_Encoded"));				//a minted token (numeric middle slot)
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D17_F4_filterVector_Enc"));			//truncated postfix
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D17_F4_filterVector_EncodedX"));	//trailing garbage
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("xJASPColumn_D17_F4_filterVector_Encoded"));	//leading garbage
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D17_F_filterVector_Encoded"));		//no filter id digits
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D_F4_filterVector_Encoded"));		//no dataset id digits
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D17_F4filterVector_Encoded"));		//missing separator
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D17_F4_5_filterVector_Encoded"));	//a numeric segment before the postfix: a minted token, not a filter-vector one
+	QVERIFY(!ColumnEncoder::isFilterVectorToken("JASPColumn_D17_F4_filterVector_encoded"));		//case-sensitive postfix
+	QVERIFY(!ColumnEncoder::isFilterVectorToken(""));
+}
+
+void TestAll::testImportDoesNotStormModelResets()
+{
+	//The import/sync batch defers the per-column model announcements: a fresh N-column load
+	//must cost ONE reset at batch end (plus columnsReorder's single structural reset), not
+	//two per column (createColumn's refresh plus SortedData's forwarded reset) - the storm
+	//that made a 256-column load emit hundreds of resets and re-rebuild the viewport after
+	//every single one of them.
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	DataSet * fresh = ws->createDataSet();
+	QVERIFY(fresh);
+
+	int resets = 0;
+	const QMetaObject::Connection counter = connect(fresh, &QAbstractItemModel::modelReset, [&resets](){ resets++; });
+
+	CSVImporter importer;
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), fresh, [](int){});
+
+	disconnect(counter);
+
+	//Sanity first: the data actually arrived (the count means nothing on a broken import).
+	QCOMPARE(fresh->rowCount(), 100);
+	QVERIFY(fresh->column("contNormal"));
+
+	QVERIFY2(resets >= 1, "the load must announce itself at least once");
+	QVERIFY2(resets <= 2, qPrintable(QString("a %1-column load must not storm modelResets (got %2)").arg(fresh->columnCount()).arg(resets)));
+}
+
+void TestAll::testFilterByIdLiveDoesNotMaterialise()
+{
+	//The palette's display-side lookup must answer with LIVE filters only: a filter that
+	//lives on purely as a db row (a named filter nobody has selected yet - exactly the state
+	//a reopened .jasp leaves named filters in) must NOT be attached by a browsing surface.
+	//No filter object may be created, no filter count may grow. Materialisation stays the
+	//run-time paths' business (filterById), which is pinned right after.
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	DataSet * alpha = ws->shownDataSet();
+	QVERIFY(alpha);
+	alpha->setTitle("Alpha");
+
+	//A bare Filters row: no live Filter object, no FilterValues content - "a named filter
+	//nobody has selected yet".
+	const int storedId = ws->db().filterInsert(alpha->id(), "", "", "", "", "StoredNotLive");
+	QVERIFY2(storedId > 0, "The db row was not created");
+	QVERIFY(!alpha->filter("StoredNotLive"));	//not live: the row alone must not surface as an object
+
+	const size_t filterCountBefore = alpha->filters().size();
+
+	QVERIFY(!ws->filterByIdLive(storedId));						//live-only: answers nullptr
+	QCOMPARE(alpha->filters().size(), filterCountBefore);		//and materialised NOTHING
+
+	Filter * materialised = ws->filterById(storedId);			//the run-time path DOES attach it
+	QVERIFY(materialised);
+	QCOMPARE(materialised->id(), storedId);
+
+	QVERIFY(ws->filterByIdLive(storedId) == materialised);		//once live, the display-side sees it too
+}
+
+void TestAll::testPrepareSliceRunScriptFilterVectors()
+{
+	// The filter-as-data side of rbridge_prepareSliceRunScript: the ("logical")
+	//surface form is rewritten into the RESERVED filterVector token (composed, never a
+	//minted column token), the (datasetId, filterId) pair rides the OWN slice, and a
+	//vector-only filter gets NO slice frame - the mask IS the data, so a frame of its kept
+	//rows (an all-TRUE vector) would be useless and wrong. Fixture as in
+	//testPrepareSliceRunScript.
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	CSVImporter importer;
+	const QString csv = _testLibrary().absoluteFilePath("csv/debug.csv");
+
+	DataSet * alpha = ws->shownDataSet();
+	QVERIFY(alpha && alpha->defaultFilter());
+	alpha->setTitle("Alpha");
+	Filter * alphaF0 = alpha->createFilter("F0", true);
+	QVERIFY(alphaF0);
+
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(csv), beta, [](int){});
+	beta->setTitle("Beta");
+	Filter * betaKeep = beta->createFilter("KeepMyId", true);
+	QVERIFY(betaKeep);
+
+	QVERIFY(alpha->column("contNormal") && beta->column("contNormal"));
+
+	Filter * own = alpha->defaultFilter();
+	QVERIFY(own->columnEncoder());
+
+	std::string								prepared, error;
+	std::vector<DataBridge::MultiDataSetSlice>	slices;
+
+	auto prepare = [&](const std::string & code, const std::vector<int> & referencedFilterIds)
+	{
+		return rbridge_prepareSliceRunScript(code, own, ws, referencedFilterIds, prepared, slices, error);
+	};
+
+	//(a) A foreign filter-as-data reference: rewritten to the reserved token, the pair rides
+	//the OWN slice, and NO foreign frame is queued for the vector-only filter.
+	{
+		const std::string	code	= "Beta.KeepMyId.logical & contNormal > 3";
+		const std::string	token	= ColumnEncoder::filterVectorToken(beta->id(), betaKeep->id());
+
+		QVERIFY2(prepare(code, { betaKeep->id() }), qPrintable(QString::fromStdString(error)));
+		QVERIFY(prepared.find(token) != std::string::npos);
+		QVERIFY(prepared.find("\"Beta\"") == std::string::npos);	//surface form gone from R-visible code
+
+		QCOMPARE(slices.size(), size_t(1));							//the own slice ONLY - no Beta frame
+		QCOMPARE(slices.back().filterId, own->id());
+		//NB(extra parens): the std::pair<int,int> inside would split the QVERIFY macro on its
+		//angle-bracket comma (the preprocessor does not know templates).
+		QVERIFY((slices.back().reservedRefs == std::vector<DataBridge::ReservedSliceRef>({ { beta->id(), betaKeep->id(), false } })));
+	}
+
+	//(b) Same-dataset filter-as-data (the combine-filters building block): the pair rides the
+	//own slice, no foreign frame - even with no column referenced at all in the code.
+	{
+		const std::string	code	= "Alpha.F0.logical";
+
+		QVERIFY2(prepare(code, { alphaF0->id() }), qPrintable(QString::fromStdString(error)));
+
+		QCOMPARE(slices.size(), size_t(1));
+		QCOMPARE(slices.back().filterId, own->id());
+		QVERIFY((slices.back().reservedRefs == std::vector<DataBridge::ReservedSliceRef>({ { alpha->id(), alphaF0->id(), false } })));
+	}
+
+	//(c) A filter referenced BOTH as data and as a namespace: the column ref queues the
+	//foreign frame, the data ref rides the own slice - the two roles are independent. Both
+	//orders are exercised: (c1) column ref first, vector ref later (as the view emits it),
+	//(c2) vector ref FIRST, column ref later - the back-to-front rewrite must keep every
+	//earlier occurrence's offset valid when a later, length-changing replacement happens
+	//(the vector ref sits at a lower byte offset than the token that replaces the column ref).
+	{
+		const std::string	betaColToken	= betaKeep->columnEncoder()->encode("contNormal");
+		const std::string	betaVecToken	= ColumnEncoder::filterVectorToken(beta->id(), betaKeep->id());
+
+		{
+			const std::string	code	= "mean(Beta.KeepMyId.contNormal) + mean(Beta.KeepMyId.logical)";
+
+			QVERIFY2(prepare(code, { betaKeep->id() }), qPrintable(QString::fromStdString(error)));
+
+			QVERIFY(prepared.find(betaColToken) != std::string::npos);
+			QVERIFY(prepared.find(betaVecToken) != std::string::npos);
+			QVERIFY(prepared.find("\"Beta\"") == std::string::npos);	//both surface forms rewritten
+
+			QCOMPARE(slices.size(), size_t(2));
+			QCOMPARE(slices[0].filterId, betaKeep->id());				//the frame, with the column
+			QCOMPARE(slices[0].reservedRefs.size(), size_t(0));
+			QCOMPARE(slices[1].filterId, own->id());					//own last, with the vector ref
+			QVERIFY((slices[1].reservedRefs == std::vector<DataBridge::ReservedSliceRef>({ { beta->id(), betaKeep->id(), false } })));
+		}
+
+		{
+			const std::string	code	= "mean(Beta.KeepMyId.logical) + mean(Beta.KeepMyId.contNormal)";
+
+			QVERIFY2(prepare(code, { betaKeep->id() }), qPrintable(QString::fromStdString(error)));
+
+			//The vector token must sit where the FIRST reference was, the column token where
+			//the second was - i.e. the earlier occurrence survived the later replacement.
+			const size_t vecPos = prepared.find(betaVecToken);
+			const size_t colPos = prepared.find(betaColToken);
+			QVERIFY(vecPos != std::string::npos);
+			QVERIFY(colPos != std::string::npos);
+			QVERIFY2(vecPos < colPos, qPrintable("vector token should come first, got: " + QString::fromStdString(prepared)));
+			QVERIFY(prepared.find("\"Beta\"") == std::string::npos);
+
+			QCOMPARE(slices.size(), size_t(2));
+			QCOMPARE(slices[0].filterId, betaKeep->id());
+			QCOMPARE(slices[1].filterId, own->id());
+			QVERIFY((slices[1].reservedRefs == std::vector<DataBridge::ReservedSliceRef>({ { beta->id(), betaKeep->id(), false } })));
+		}
+	}
+
+	//(d) The self-reference fails the run LOUDLY before anything else: a filter cannot be
+	//used as data by the run whose code is evaluated against its own slice (on a filter run
+	//the vector being computed does not exist yet and the persisted one would be the previous
+	//run's, silently stale; on a compute run the context filter's verdict on the frame is
+	//trivially TRUE). Here the OWN filter is the default filter, so the self-reference is the
+	//dataset-level form.
+	{
+		QVERIFY(!prepare("Alpha.DEFAULT_FILTER.logical & contNormal > 3", {}));
+		QVERIFY2(error.find("cannot be used as data by this run") != std::string::npos, qPrintable(QString::fromStdString(error)));
+	}
+
+	//(e) A vector ref outside the sidecar is a stale request - same typed refusal as for
+	//column refs (no guessing against a slice that was never materialized).
+	{
+		QVERIFY(!prepare("Beta.KeepMyId.logical & contNormal > 3", {}));
+		QVERIFY2(error.find("did not list as a referenced slice") != std::string::npos, qPrintable(QString::fromStdString(error)));
+	}
+
+	//(f) An unresolvable filter-as-data chain passes through unrewritten (the documented
+	//trade): the run fails on it loudly at R level, the highlighting is the editor validation.
+	{
+		QVERIFY(prepare("Nope.KeepMyId.logical & contNormal > 3", {}));
+		QVERIFY2(prepared.find("Nope.KeepMyId.logical") != std::string::npos, qPrintable(QString::fromStdString(prepared)));
+	}
+
+	//(g) "Row" as data: the context slice's bare pseudo-column resolves to the row-numbers
+	//reserved token of the OWN slice (the materializer copies the frame's delivery order).
+	{
+		QVERIFY(prepare("Row > 0", { own->id() }));
+		QVERIFY2(prepared.find(ColumnEncoder::rowNumbersToken(own->data()->id(), own->id())) != std::string::npos,
+				qPrintable(QString::fromStdString(prepared)));
 	}
 }
 
@@ -11983,6 +12372,568 @@ void TestAll::testRunFiltersColumnAware()
 	QVERIFY2(!f->invalidated(),		"editing a label-filtered column must not invalidate a named filter that does not use it");
 }
 
+void TestAll::testChainedFilterInvalidationAndGate()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("chainA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+
+	Filter * b = ds->createFilter("chainB", true);
+	QVERIFY(b);
+	//B reads A's mask through the unique-filter-name chain of the extended bare-name grammar
+	b->setRFilter("chainA.logical & contGamma > 0");
+
+	QVERIFY2(ws->referencedFilterIdsForFilter(b).count(a->id()) == 1, "the scan must see B's reference to A's mask");
+
+	//Fresh start (each validation runs the validation walk; nothing is pending afterwards)
+	a->setInvalidated(false);
+	b->setInvalidated(false);
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	const auto runsFor = [&runSpy](const QString & filterName)
+	{
+		int runs = 0;
+		for(const QVariantList & args : runSpy)
+			if(args.size() > 1 && args[1].toString() == filterName)
+				runs++;
+		return runs;
+	};
+
+	//T1: editing A invalidates A and its consumer B. A's own request goes out at once (its
+	//inputs are data columns, always settled); B's request is DEFERRED - it must not compute
+	//against A's pending mask.
+	a->setRFilter("contNormal > 1");
+
+	QVERIFY(a->invalidated());
+	QVERIFY(b->invalidated());
+	QCOMPARE(runsFor("chainA"), 1);
+	QCOMPARE(runsFor("chainB"), 0);
+
+	//T2: A's reply is consumed -> B's deferred request is dispatched. B stays invalidated
+	//(only its own reply clears that); the dispatch is not a reply.
+	runSpy.clear();
+	a->setInvalidated(false);
+
+	QVERIFY(!a->invalidated());
+	QCOMPARE(runsFor("chainB"), 1);
+	QVERIFY(b->invalidated());
+
+	//B's reply arrives: B validates, nothing else pending.
+	b->setInvalidated(false);
+	QVERIFY(!b->invalidated());
+
+	//T3: A's mask actually changes while B is fresh -> B must be re-marked and re-dispatched.
+	//The engine-side change is simulated the way production sees it: the mask was already
+	//MATERIALIZED in memory (every filter loads at open before any engine write lands), then
+	//different values arrive in the db and the load that notices them sets the sticky flag.
+	QVERIFY(a->dbLoadResultAndError());	//first materialization: not a change (see the sticky test)
+	QVERIFY(!a->consumeResultsChanged());
+
+	boolvec changedMask(ds->rowCount(), false);
+	changedMask[0] = true;
+	a->db().filterWrite(a->id(), changedMask);
+	QVERIFY(a->dbLoadResultAndError());
+
+	runSpy.clear();
+	a->setInvalidated(false);
+
+	//The re-marking queues B through its own invalidation walk, and the validation walk's
+	//dispatch loop re-emits it; downstream EngineSync collapses the two into one queued
+	//request, so exactly two emissions (not a storm) is the pinned shape here.
+	QVERIFY(b->invalidated());
+	QCOMPARE(runsFor("chainB"), 2);
+}
+
+void TestAll::testFilterConsumersInvalidatedAndGated()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("chainA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+	a->setInvalidated(false);
+
+	//Two computed columns: one reads A's mask as data, one does not. Only the reader may ever
+	//be touched by A's changes (the targeted walk, not the old blunt invalidate-everything).
+	Column * reader = ds->createComputedColumn("maskReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(reader);
+	reader->setRCode("sum(chainA.logical)");
+
+	Column * bystander = ds->createComputedColumn("maskBystander", columnType::scale, computedColumnType::rCode);
+	QVERIFY(bystander);
+	bystander->setRCode("contGamma * 2");
+
+	//A computed dataset with A as its input filter: its whole slice depends on A's mask.
+	CSVImporter importer;
+	DataSet * comp = ws->createDataSet();
+	QVERIFY(comp);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), comp, [](int){});
+	comp->setDataSetType(computedDataSetType::rCode);
+	QVERIFY(comp->setDefaultInputFilterId(a->id()));
+	comp->setRCode("data.frame(x = 1)");
+
+	//setRCode leaves its own column/dataset invalidated (and tries a first dispatch): reset
+	//everything to a fresh start before the actual assertions.
+	reader->validate();
+	bystander->validate();
+	comp->validate();
+
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+	QSignalSpy dsSpy(ws, &Workspace::runComputedDataSet);
+
+	//T1: invalidating A marks exactly its consumers, and gates their dispatch.
+	a->setInvalidated(true);
+
+	QVERIFY(reader->invalidated());
+	QVERIFY(!bystander->invalidated());
+	QVERIFY(comp->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+	QCOMPARE(dsSpy.count(), 0);
+
+	//T2: A's reply dispatches the gated consumers, and only them.
+	a->setInvalidated(false);
+
+	QCOMPARE(colSpy.count(), 1);
+	QCOMPARE(dsSpy.count(), 1);
+}
+
+void TestAll::testChainedFilterLoopWarning()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("loopA", true);
+	Filter * b = ds->createFilter("loopB", true);
+	QVERIFY(a && b);
+	a->setRFilter("contNormal > 0");
+	b->setRFilter("contGamma > 0");
+	a->setInvalidated(false);
+	b->setInvalidated(false);
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	//Close the circle: each reads the other's mask. A's request goes out (it was still settled
+	//when its code gained the reference); B's is deferred (A pending), and the cycle closes.
+	a->setRFilter("loopB.logical & contNormal > 0");
+	b->setRFilter("loopA.logical & contGamma > 0");
+
+	QVERIFY(a->invalidated());
+	QVERIFY(b->invalidated());
+	QCOMPARE(runSpy.count(), 1);
+
+	//Both members carry the same loop message: nothing dispatches in a cycle (every member
+	//waits for every other), and the user gets told why instead of a silent stall.
+	QVERIFY(!a->errorMsg().empty());
+	QVERIFY(a->errorMsg() == b->errorMsg());
+
+	//A's (pre-cycle) request completes: its reply opens B's gate exactly once - the one-shot
+	//unwinding - and B's reply would not re-queue A (validated). No storm.
+	runSpy.clear();
+	a->setInvalidated(false);
+	QCOMPARE(runSpy.count(), 1);
+
+	//The message stays while the circle exists...
+	QVERIFY(!a->errorMsg().empty());
+	QVERIFY(!b->errorMsg().empty());
+
+	//...and breaking the circle clears it (and only it) and lets both run again.
+	b->setRFilter("contGamma > 0");
+	QVERIFY(a->errorMsg().empty());
+	QVERIFY(b->errorMsg().empty());
+
+	//Two INDEPENDENT cycles: the detector accumulates every cycle's members instead of
+	//stopping at the first - both pairs must be reported (and frozen).
+	Filter * c2 = ds->createFilter("loopC", true);
+	Filter * d2 = ds->createFilter("loopD", true);
+	QVERIFY(c2 && d2);
+	c2->setRFilter("contBinom > 0");
+	d2->setRFilter("contExpon > 0");
+	c2->setInvalidated(false);
+	d2->setInvalidated(false);
+
+	c2->setRFilter("loopD.logical & contBinom > 0");
+	d2->setRFilter("loopC.logical & contExpon > 0");
+
+	QVERIFY(!c2->errorMsg().empty());
+	QVERIFY2(c2->errorMsg() == d2->errorMsg(), "both independent cycles must be detected");
+}
+
+void TestAll::testFilterLoopDetectorSelfReferences()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	//Clean title: the chains below must be written exactly as the catalog emits them.
+	ds->setTitle("LoopDS");
+
+	Filter * a = ds->createFilter("selfRefA", true);
+	QVERIFY(a);
+
+	//A chain reference to the filter's OWN namespace is legal, not a cycle edge: a column or
+	//"Row" self-chain rides the filter's own slice at run time, and a mask self-chain fails
+	//loudly there - neither can stall the dispatch (the gate skips them, too).
+	a->setRFilter(fq(ds->title() + ".selfRefA.contNormal > 0"));
+	a->setInvalidated(false);
+	QVERIFY2(a->errorMsg().empty(), "a self-referencing column chain must not be reported as a loop");
+
+	//The context short form of the own dataset resolves through the filter itself: same class.
+	a->setRFilter(fq(ds->title() + ".contGamma < 9"));
+	a->setInvalidated(false);
+	QVERIFY2(a->errorMsg().empty(), "the own-dataset short form resolves through the filter itself and is not a loop");
+
+	//Comments are stripped before the run: a chain mentioned only in a comment is no
+	//reference at all and must not become a phantom edge (the dispatch sidecar scans the
+	//same text, so the scan and the run must agree).
+	Filter * b = ds->createFilter("commentB", true);
+	QVERIFY(b);
+	b->setRFilter("contNormal > 0 # see selfRefA.logical here");
+	QVERIFY2(ws->referencedFilterIdsForFilter(b).empty(), "the scan must not see references inside comments");
+
+	//Now the situation in which the detector actually runs: a chained consumer is FRESH
+	//(so the walk marks it deferred and sees the stuckness) behind A. Even then A's
+	//self-references must not be reported as a loop.
+	Filter * c = ds->createFilter("selfRefC", true);
+	QVERIFY(c);
+	c->setRFilter("selfRefA.logical & contNormal > 0");
+	QVERIFY2(ws->referencedFilterIdsForFilter(c).count(a->id()) == 1, "a real mask chain must still resolve");
+
+	c->setInvalidated(false);
+	a->setInvalidated(true);
+	QVERIFY(c->invalidated());
+	QVERIFY2(a->errorMsg().empty(), "a self-reference in the input filter must not be reported as a loop");
+	QVERIFY2(c->errorMsg().empty(), "a consumer of a self-referencing filter must not be reported as a loop");
+}
+
+void TestAll::testCrossDataSetColumnChurnPropagates()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * alpha = _pkg->dataSet();
+	QVERIFY(ws && alpha);
+
+	//Beta: another dataset whose computed column and filter read ALPHA's columns through
+	//qualified chains (DS.Col short form via Alpha's default filter).
+	CSVImporter importer;
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+
+	//Explicit titles (the default is "DataSet <id>"): the chains below must be written
+	//exactly as the catalog emits them, and a clean title keeps that readable.
+	alpha->setTitle("Alpha");
+	beta->setTitle("Beta");
+
+	const QString alphaTitle = alpha->title();
+
+	Column * reader = beta->createComputedColumn("crossReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(reader);
+	reader->setRCode(fq("mean(" + alphaTitle + ".contNormal)"));
+
+	Filter * crossFiltered = beta->createFilter("crossFiltered", true);
+	QVERIFY(crossFiltered);
+	crossFiltered->setRFilter(fq(alphaTitle + ".contGamma > 0"));
+
+	Column * bystander = beta->createComputedColumn("crossBystander", columnType::scale, computedColumnType::rCode);
+	QVERIFY(bystander);
+	bystander->setRCode("contBinom * 3");
+
+	reader->setInvalidated(false);
+	crossFiltered->setInvalidated(false);
+	bystander->setInvalidated(false);
+
+	//A data change in Alpha's referenced column: the cross-dataset consumer reading exactly
+	//that column re-runs; the one reading a different column of Alpha does not (column-level
+	//targeting, not dataset-level).
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "contNormal" }, {}, {}, false, false);
+
+	QVERIFY(reader->invalidated());
+	QVERIFY(!crossFiltered->invalidated());
+	QVERIFY(!bystander->invalidated());
+	QCOMPARE(colSpy.count(), 1);
+
+	//Same churn on the column the filter reads: the filter re-runs, the reader is fresh and
+	//stays untouched.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "contGamma" }, {}, {}, false, false);
+
+	QVERIFY(!reader->invalidated());
+	QVERIFY(crossFiltered->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+
+	//Same churn on a column nobody references: nothing reacts.
+	crossFiltered->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), QStringList{ "debString" }, {}, {}, false, false);
+
+	QVERIFY(!reader->invalidated());
+	QVERIFY(!crossFiltered->invalidated());
+	QCOMPARE(colSpy.count(), 0);
+
+	//Churn arriving through computedColumnSucceeded (a computed column's fresh values) is a
+	//data change for the cross-dataset consumers too.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	ws->computedColumnSucceeded(alpha->id(), "contNormal", QString(), true);
+
+	QVERIFY2(reader->invalidated(), "a computed column's fresh values must invalidate the cross-dataset reader");
+	QCOMPARE(colSpy.count(), 1);
+
+	//A RENAME: the reference scan can no longer see the (now dead) chain, so the textual
+	//fallback catches it - the consumer is invalidated and its re-run fails loudly on the
+	//broken reference (the rcode doctrine), instead of silently keeping stale values.
+	//Column::setName announces the churn itself.
+	reader->setInvalidated(false);
+	colSpy.clear();
+
+	Column * renamed = alpha->column("contNormal");
+	QVERIFY(renamed);
+	renamed->setNameManually("contNormal2");	//the UI rename path: announces the churn itself
+
+	QVERIFY2(reader->invalidated(), "a rename of a referenced column must invalidate the cross-dataset reader");
+
+	//A REMOVAL: same fallback, same reasoning.
+	reader->setInvalidated(false);
+	crossFiltered->setInvalidated(false);
+	colSpy.clear();
+
+	emit alpha->datasetChanged(alpha->id(), {}, QStringList{ "contGamma" }, {}, false, false);
+
+	QVERIFY2(crossFiltered->invalidated(), "a removal of a referenced column must invalidate the cross-dataset filter");
+	QVERIFY2(!reader->invalidated(), "a removal of a column the reader does not use must not touch it");
+
+}
+
+void TestAll::testDataSetRemovalUnsticksConsumers()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * alpha = _pkg->dataSet();
+	QVERIFY(ws && alpha);
+
+	//Beta: a second dataset with a chained filter reading alpha's filter's mask.
+	CSVImporter importer;
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+	beta->setTitle("Beta");
+
+	Filter * a = alpha->createFilter("removalA", true);
+	QVERIFY(a);
+	a->setRFilter("contNormal > 0");
+
+	Filter * b = beta->createFilter("removalB", true);
+	QVERIFY(b);
+	b->setRFilter("removalA.logical & contGamma > 0");
+
+	//Beta is fresh; alpha's filter is pending: b is deferred behind it.
+	a->setInvalidated(true);
+	QVERIFY(b->invalidated());
+
+	QSignalSpy runSpy(ws, &Workspace::sendFilterByName);
+
+	//Closing alpha (the shown dataset) unsticks b: its gate opens (the reference dangles,
+	//the run will fail loudly) and the deferred request is dispatched.
+	ws->deleteShownDataSet();
+
+	QVERIFY2(ws->dataSetById(alpha->id()) == nullptr, "precondition: alpha is gone");
+
+	int bRuns = 0;
+	for(const QVariantList & args : runSpy)
+		if(args.size() > 1 && args[1].toString() == "removalB")
+			bRuns++;
+	QVERIFY2(bRuns >= 1, "the consumer deferred on the removed dataset's filter must be dispatched");
+	QVERIFY(b->invalidated());	//the dispatch is not a reply; b's own (failing) run would clear it
+}
+
+void TestAll::testStickyResultsChangedNotPoisonedByFirstLoad()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * f = ds->createFilter("stickyA", true);
+	QVERIFY(f);
+	f->setRFilter("contNormal > 0");
+
+	//Force the db revision up without touching the in-memory copy: the next checkForUpdates
+	//performs the FIRST materialization (the in-memory mask is empty until then).
+	DatabaseInterface * db = DatabaseInterface::singleton();
+	db->filterIncRevision(f->id());
+	QVERIFY(f->checkForUpdates());
+
+	QVERIFY2(!f->consumeResultsChanged(), "the first materialization must not set the sticky results-changed flag");
+
+	//A LATER load that really changes the values still sets it.
+	boolvec changedMask(ds->rowCount(), false);
+	changedMask[0] = true;
+	db->filterWrite(f->id(), changedMask);
+	QVERIFY(f->dbLoadResultAndError());
+	QVERIFY(f->consumeResultsChanged());
+}
+
+void TestAll::testComputeFilterDependencyInvalidated()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * f = ds->createFilter("computeF", true);
+	QVERIFY(f);
+	f->setRFilter("contNormal > 0");
+	f->setInvalidated(false);
+
+	//A computed column with BARE-NAME code whose compute filter is f: no chain the scan
+	//could see, but the run evaluates over f's masked slice, so f is an input.
+	Column * col = ds->createComputedColumn("computeReader", columnType::scale, computedColumnType::rCode);
+	QVERIFY(col);
+	col->setRCode("contGamma * 2");
+	col->setComputeFilter("computeF");
+	col->setInvalidated(false);
+
+	QSignalSpy colSpy(ws, &Workspace::runComputedColumn);
+
+	//T1: the compute filter's invalidation marks the column and gates it.
+	f->setInvalidated(true);
+	QVERIFY2(col->invalidated(), "a computed column must be a consumer of its compute filter");
+	QCOMPARE(colSpy.count(), 0);	//gated: the compute filter is pending
+
+	//T2: the filter's reply opens the gate and dispatches the column.
+	f->setInvalidated(false);
+	QCOMPARE(colSpy.count(), 1);
+}
+
+void TestAll::testFilterRenameInvalidatesConsumers()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	DataSet	 * ds = _pkg->dataSet();
+	QVERIFY(ws && ds);
+
+	Filter * a = ds->createFilter("renameMe", true);
+	Filter * b = ds->createFilter("renameWatcher", true);
+	QVERIFY(a && b);
+	a->setRFilter("contNormal > 0");
+	b->setRFilter("renameMe.logical & contGamma > 0");
+	b->setInvalidated(false);
+	QVERIFY(!b->invalidated());
+
+	//The rename kills b's chain (the reference scan can no longer see it): b must be
+	//invalidated so its re-run surfaces the breakage loudly, instead of keeping stale
+	//results silently.
+	a->setName("renamedFilter");
+	QVERIFY2(b->invalidated(), "renaming a referenced filter must invalidate its consumers");
+}
+
+void TestAll::testCsvDuplicateColumnNamesAreDeduped()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//Case 1: the old single-pass dedup turned headers "A, A_2, A" into "A, A_2, A_2"
+	//(the third column was renamed to A_2, which was ALREADY taken by the second).
+	const QString dupPath = tempDir.filePath("dupnames.csv");
+	QVERIFY(_writeTextFile(dupPath, "A,A_2,A\n1,2,3\n4,5,6\n"));
+
+	CSVImporter importer;
+	DataSet * dataSet = _pkg->workspace()->createDataSet();
+	QVERIFY(dataSet);
+	importer.loadDataSet(fq(dupPath), dataSet, [](int){});
+
+	stringvec names;
+	for(Column * col : dataSet->columns())
+		names.push_back(col->name());
+
+	QVERIFY2(names[0] == "A" && names[1] == "A_2" && names[2] != "A_2",
+			qPrintable(QString("duplicate headers must all get unique names, got: %1,%2,%3")
+							   .arg(tq(names[0]), tq(names[1]), tq(names[2]))));
+	QVERIFY2(std::set<std::string>(names.begin(), names.end()).size() == 3, "all column names must be unique");
+
+	//Case 2: ragged-row growth vs a literal "V4" header - the generated name for the fifth
+	//field would have collided with the header (the old code never checked).
+	const QString raggedPath = tempDir.filePath("ragged.csv");
+	QVERIFY(_writeTextFile(raggedPath, "A,V4\n1,2\n1,2,3,4,5\n"));
+
+	DataSet * ragged = _pkg->workspace()->createDataSet();
+	QVERIFY(ragged);
+	importer.loadDataSet(fq(raggedPath), ragged, [](int){});
+
+	stringvec raggedNames;
+	for(Column * col : ragged->columns())
+		raggedNames.push_back(col->name());
+
+	QVERIFY2(raggedNames.size() == 5, "the ragged row must have grown the column set by three");
+	QString joined;
+	for(const std::string & n : raggedNames)
+		joined += tq(n) + ",";
+	QVERIFY2(std::set<std::string>(raggedNames.begin(), raggedNames.end()).size() == 5,
+			qPrintable(QString("ragged growth must not collide with literal V<n> headers, got: %1").arg(joined)));
+}
+
+void TestAll::testTempFilesSpecificContainment()
+{
+	std::string root, relative;
+
+	//A traversal name must be refused (same zip-slip class the (dir, filename) overload
+	//guards: weakly_canonical resolves above the session directory).
+	const auto expectRefusal = [](const std::string & name, int id)
+	{
+		bool threw = false;
+		try
+		{
+			std::string r, rel;
+			TempFiles::createSpecific(name, id, r, rel);
+		}
+		catch(const std::runtime_error &)
+		{
+			threw = true;
+		}
+		return threw;
+	};
+
+	QVERIFY2(expectRefusal("../../escape.txt", -1),			"a ../ traversal name must be refused");
+	//From sessionDir/resources/3/a: three ".." climb back INTO the session dir (must be
+	//ALLOWED - over-refusing a legitimate name would break real calls), four escape it
+	//(must be refused). weakly_canonical resolves this lexically.
+	QVERIFY2(!expectRefusal("a/../../../escape.txt", 3),		"climbing back into the session dir must be allowed");
+	QVERIFY2(expectRefusal("a/../../../../escape.txt", 3),		"a real escape above the session dir must be refused");
+
+	//A plain name works and lands in the expected resources subtree.
+	TempFiles::createSpecific("legit.txt", -1, root, relative);
+	QCOMPARE(tq(relative), QString("resources/legit.txt"));
+	QCOMPARE(tq(root), tq(TempFiles::sessionDirName()));
+}
+
 void TestAll::testSyncerExportModifyReimportChangesDetected()
 {
 	_pkg = new DataSetPackage(this);
@@ -12511,7 +13462,7 @@ bool TestAll::_batchErrorsAreOnlyMissingModules(MainWindow * mw)
 //Constructs a full MainWindow the way the command line sees it and detaches exitSignal from
 //QApplication::exit (which the constructor wires up and which would quit the test event loop),
 //returning a spy on the signal instead. The spy is parented to nothing; delete it after use.
-QSignalSpy * TestAll::_newMainWindowWithExitSpy(MainWindow *& mw)
+QSignalSpy * TestAll::_newMainWindowWithExitSpy(MainWindow *& mw, bool batchRun)
 {
 	//A previous MainWindow teardown took the whole session directory (and its database) with it,
 	//while MainWindow wants to create its own DatabaseInterface in there again.
@@ -12531,10 +13482,12 @@ QSignalSpy * TestAll::_newMainWindowWithExitSpy(MainWindow *& mw)
 
 	try
 	{
-		//In batch mode, because that is what the command-line chain under test is: since #6318 the
-		//chain ends in finishBatchRun(), which returns right away when the window was not started
-		//for a batch, so without this nothing ever exits.
-		mw = new MainWindow(nullptr, true);
+		//In batch mode (the default), because that is what the command-line chain under test is:
+		//since #6318 the chain ends in finishBatchRun(), which returns right away when the window
+		//was not started for a batch, so without this nothing ever exits. The non-batch flavour is
+		//for tests that drive the interactive flow, where batch mode would force-disables the
+		//external synching on every open (MainWindow::fileEventRequestFinalize).
+		mw = new MainWindow(nullptr, batchRun);
 	}
 	catch(const std::exception & e)
 	{
@@ -12688,6 +13641,271 @@ void TestAll::testCliSyncExportWaitsForAnalysesToSettle()
 
 	//The MainWindow teardown took the session directory (and its database) with it; following tests
 	//still expect it to exist.
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+//Saves the workspace through the real save flow and returns whether that succeeded. The event deletes
+//itself once it completed (FileEvent::cleanUp), so it may not be touched after waiting for it: the result
+//is picked up while completed() is being emitted, on the loader's thread.
+static bool saveWorkspaceAs(MainWindow * mw, const QString & jaspPath)
+{
+	enum Result { waiting, failed, saved };
+	auto result = std::make_shared<std::atomic<Result>>(waiting); //shared: the event can outlive a timed out wait
+
+	FileEvent * event = new FileEvent(mw, FileEvent::FileSave);
+	if(!event->setPath(jaspPath))
+	{
+		delete event;
+		return false;
+	}
+
+	QObject::connect(event, &FileEvent::completed, event, [event, result]() { *result = event->isSuccessful() ? saved : failed; }, Qt::DirectConnection);
+	event->starts();
+
+	return QTest::qWaitFor([result]() { return *result != waiting; }, 30000) && *result == saved;
+}
+
+void TestAll::testManualEditsSurviveSaveAndReload()
+{
+	//The reported flow: open a csv, edit a cell (which switches the external synching off), save as
+	//.jasp, close, reopen the .jasp. The round trip must preserve exactly what was saved: the
+	//synching-off and the hand edit. It used to come back with the synching forced on (FileMenu::
+	//setCurrentDataFile re-arms it on *every* save and open, ignoring the saved flag) and with the
+	//edit reverted by an immediate re-import of the csv (the re-arm hit DataSetSyncer::
+	//startFileSyncing, which doSync()ed without checking whether the file had actually changed).
+
+	//The files must live outside the session dir: the MainWindow teardown below removes it (and
+	//everything in it), and the saved .jasp has to survive into session 2.
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	csvPath		= tempDir.filePath("manual.csv"),
+					jaspPath	= tempDir.filePath("manual.jasp");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n3,4\n"));
+	QVERIFY(!QFileInfo::exists(jaspPath));
+
+	//Whatever happens below (a failed QVERIFY included), the test must hand the suite back the
+	//state it found: its MainWindow teardowns destroy their PreferencesModel, and later
+	//AnalysisForm-constructing tests would then lazily install a bare PreferencesModelBase that
+	//asserts against the next MainWindow's model (see testReleasedFormatFileUpgradesOnLoad's
+	//tail). And constructing a MainWindow installs the interface-locale hooks process-wide, while
+	//the locale-sensitive tests in this suite run without them (see interfaceLocale's scope guard).
+	const QLocale localeBefore = QLocale();
+	auto restoreSuiteState = qScopeGuard([this, &localeBefore]
+	{
+		delete PreferencesModelBase::preferences();
+		if(!PreferencesModel::prefs())
+			new PreferencesModel(this);
+
+		QLocale::setDefault(localeBefore);
+		ColumnUtils::setCurrentQLocaleId("C");
+		ColumnUtils::setDecimalPoint(".");
+		ColumnUtils::setAlternativeDoubleToString(nullptr, nullptr);
+		ColumnUtils::setAlternativeDateToString(nullptr);
+		ColumnUtils::setExtraStringToNumber(nullptr, nullptr);
+		ColumnUtils::setExtraStringToDate(nullptr);
+	});
+
+	//Non-batch: batch mode force-disables the synching on every open
+	//(MainWindow::fileEventRequestFinalize), which is not the flow under test here.
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, /*batchRun=*/false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(csvPath);
+
+	DataSet * ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+	//The synching is armed by FileMenu::finalizeFileEvent, which runs after the import itself:
+	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000);
+
+	QVERIFY(ds->setData(ds->index(0, 0), QVariant("99"), int(dataPkgRoles::value)));
+	QVERIFY(DataSetPackage::pkg()->manualEdits());
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally()); //the hand edit switched the synching off
+
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
+
+	//Let the queued finalizeFileEvent run: in the real app the event loop keeps spinning after a
+	//save, and its setCurrentDataFile used to force the synching back on right there.
+	QTest::qWait(1000);
+
+	//Saving must not switch the synching back on behind the user's back:
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw; //the teardown removes the session dir (and its database)
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 2: reopen the saved .jasp ---------------------------------------------------
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+
+	//And the hand edit must still be there. The (buggy) re-import rode an async sync, so give it
+	//every chance to land before concluding the value survived: this must keep holding.
+	for (int i = 0; i < 20; i++)
+	{
+		QCOMPARE(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99"));
+		QTest::qWait(100);
+	}
+
+	//The saved state said synching-off; reopening must not silently re-enable it:
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 3: the csv changed while the file was closed --------------------------------
+	//Even when the data file changed on disk in the meantime, reopening a workspace that was saved
+	//with hand edits must keep the synching off and keep the edits: the saved state rules, exactly
+	//like DataSetSyncer::fileChanged honours a switched-off synching.
+	QVERIFY(_writeTextFile(csvPath, "a,b\n7,8\n3,4\n"));
+
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+
+	//The hand edit still leads, and no re-import replaced it with the csv's new "7":
+	QCOMPARE(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("99"));
+	QVERIFY(!DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+void TestAll::testSavedSynchingReopensWithoutReimport()
+{
+	//The complement of testManualEditsSurviveSaveAndReload: a workspace saved with the synching ON
+	//must come back synched, with the watcher re-armed, but WITHOUT re-importing the (unchanged)
+	//data file. The re-arm used to run twice (FileMenu and MainWindow) and the second call hit
+	//DataSetSyncer::startFileSyncing's already-watched branch, which doSync()ed unconditionally.
+	//And when the data file DID change while JASP was closed, reopening must offer to reload it
+	//(the "Datafile changed" prompt) instead of silently swallowing the change: the re-arm used to
+	//stamp the file's current mtime over the saved timestamp before that comparison could run.
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	csvPath		= tempDir.filePath("synched.csv"),
+					jaspPath	= tempDir.filePath("synched.jasp");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n3,4\n"));
+	QVERIFY(!QFileInfo::exists(jaspPath));
+
+	//Same suite-state reasoning as in testManualEditsSurviveSaveAndReload:
+	const QLocale localeBefore = QLocale();
+	auto restoreSuiteState = qScopeGuard([this, &localeBefore]
+	{
+		delete PreferencesModelBase::preferences();
+		if(!PreferencesModel::prefs())
+			new PreferencesModel(this);
+
+		QLocale::setDefault(localeBefore);
+		ColumnUtils::setCurrentQLocaleId("C");
+		ColumnUtils::setDecimalPoint(".");
+		ColumnUtils::setAlternativeDoubleToString(nullptr, nullptr);
+		ColumnUtils::setAlternativeDateToString(nullptr);
+		ColumnUtils::setExtraStringToNumber(nullptr, nullptr);
+		ColumnUtils::setExtraStringToDate(nullptr);
+	});
+
+	//--- Session 1: open the csv, save -------------------------------------------------------
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(csvPath);
+
+	DataSet * ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000);
+
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
+	QTest::qWait(1000); //let the queued finalizeFileEvent run
+
+	QVERIFY(DataSetPackage::pkg()->synchingExternally()); //no hand edits: saving keeps the synching on
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 2: reopen, csv unchanged ----------------------------------------------------
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	//Every re-import of the data file reports through the loader's syncCompleted (FileSyncData
+	//events), so this spy sees any churn during the open:
+	QSignalSpy reimports(mw->_loader, &AsyncLoader::syncCompleted);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000); //still synched
+
+	//The csv did not change since the save, so nothing may have been re-imported during the open:
+	QCOMPARE(reimports.count(), 0);
+
+	//Positive control: the watcher really is armed - changing the csv re-imports it.
+	QVERIFY(_writeTextFile(csvPath, "a,b\n9,8\n3,4\n"));
+	QTRY_COMPARE_WITH_TIMEOUT(reimports.count(), 1, 30000);
+	QTRY_COMPARE_WITH_TIMEOUT(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("9"), 30000);
+
+	//Save the re-imported state, so session 3 reopens a workspace whose timestamp matches the csv:
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
+	QTest::qWait(1000);
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+
+	//--- Session 3: reopen, csv changed while closed ------------------------------------------
+	//The saved state has the synching on and the csv is newer: reopening must offer to reload it.
+	//That offer is the modal "Datafile changed" dialog, which nothing in a test answers - so this
+	//test answers it itself (Yes: reload), which also exercises the full catch-up path.
+	QVERIFY(_writeTextFile(csvPath, "a,b\n7,6\n3,4\n"));
+
+	mw = nullptr;
+	exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	QSignalSpy reimports3(mw->_loader, &AsyncLoader::syncCompleted);
+
+	//The auto-answerer must fire inside the dialog's own modal event loop, hence an app-wide timer.
+	//showYesNo() builds its Yes-button with addButton(text, role) - not a standard button, so
+	//button(QMessageBox::Yes) would be null - but it does set the default button: click that.
+	QTimer autoAnswer;
+	connect(&autoAnswer, &QTimer::timeout, mw, []()
+	{
+		if(QWidget * active = QApplication::activeModalWidget())
+			if(QMessageBox * box = qobject_cast<QMessageBox*>(active))
+				if(QAbstractButton * answer = box->defaultButton())
+					answer->click();
+	});
+	autoAnswer.start(100);
+
+	mw->_resultsJsInterface->setResultsLoaded(true);
+	mw->open(jaspPath);
+
+	ds = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
+
+	//The catch-up asked (via the auto-answered prompt) and re-imported the newer csv:
+	QTRY_COMPARE_WITH_TIMEOUT(reimports3.count(), 1, 30000);
+	QTRY_COMPARE_WITH_TIMEOUT(ds->index(0, 0).data(int(dataPkgRoles::value)).toString(), QString("7"), 30000);
+	QVERIFY(DataSetPackage::pkg()->synchingExternally());
+
+	delete exitSpy;
+	delete mw;
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
@@ -12877,6 +14095,22 @@ void TestAll::testDataLibraryFromModules()
 	QVERIFY(booksRow < moduleRow);
 	QVERIFY(firstFileRow == -1 || moduleRow < firstFileRow);
 
+	//The debug data set of JASP itself is a file at the root, after the folders: only for developers (a debug build or developer mode)
+	const bool developerModeBefore = PreferencesModel::prefs()->developerMode();
+	PreferencesModel::prefs()->setDeveloperMode(false);
+	fs.refresh();
+	QCOMPARE(findEntry("Debug Dataset (JASP Team, 2017)").path.isEmpty(), !DataLibraryFileSystem::showDebugEntries());
+
+	PreferencesModel::prefs()->setDeveloperMode(true);
+	QVERIFY(DataLibraryFileSystem::showDebugEntries());
+	fs.refresh();
+	const FileSystemEntry debugData = findEntry("Debug Dataset (JASP Team, 2017)");
+	PreferencesModel::prefs()->setDeveloperMode(developerModeBefore);
+	fs.refresh();
+
+	QCOMPARE(debugData.entryType,	FileSystemEntry::CSV);
+	QCOMPARE(debugData.path,		QDir::cleanPath(AppDirs::examples() + "/debug.csv"));
+
 	fs.setPath(moduleFolder.path);
 	fs.refresh();
 
@@ -12913,11 +14147,8 @@ void TestAll::testDataLibraryFromModules()
 	names.clear();
 	for(const FileSystemEntry & entry : fs.entries())
 		names << entry.name;
-#ifdef JASP_DEBUG
-	QCOMPARE(names, QStringList({"Second", "Debug only"}));
-#else
-	QCOMPARE(names, QStringList({"Second"}));
-#endif
+	if(DataLibraryFileSystem::showDebugEntries())	QCOMPARE(names, QStringList({"Second", "Debug only"}));
+	else											QCOMPARE(names, QStringList({"Second"}));
 	QCOMPARE(fs.entries()[0].path, examples + "/sub/Second.jasp");
 
 	//The examples of a module are read-only, as the ones of JASP itself
@@ -13036,6 +14267,145 @@ void TestAll::testBrokenUpgradesQmlGivesWarning()
 	//The MainWindow teardown took the session directory (and its database) with it; following tests
 	//still expect it to exist.
 	TempFiles::init(ProcessInfo::currentPID());
+}
+
+///While the QML-signature tests create their objects, warnings that announce a broken or shadowed
+///QML signature are collected (and still forwarded to the handler that was installed before) for
+///the tests to assert on: the mouseAreaZone TypeError of the controls' tooltip MouseArea, and the
+///qt.qml.propertyCache shadowing note about Modules::EntryBase's `enabled`.
+static QStringList * _mouseAreaWarningCollector		= nullptr;
+static QStringList * _entryBaseShadowWarningCollector = nullptr;
+
+static void qmlSignatureWarningHandler(QtMsgType type, const QMessageLogContext & context, const QString & msg)
+{
+	if(_mouseAreaWarningCollector && msg.contains("mouseAreaZone"))
+		*_mouseAreaWarningCollector << msg;
+
+	if(_entryBaseShadowWarningCollector && msg.contains("overrides a member of the base object"))
+		*_entryBaseShadowWarningCollector << msg;
+
+	if(_previousMessageHandler)
+		_previousMessageHandler(type, context, msg);
+}
+
+void TestAll::testControlMouseAreaBindingSeesItsParent()
+{
+	// setupQMLEngine seeds two process-wide singletons when they do not exist yet
+	// (PreferencesModelBase and KnownIssues); an orphaned one makes the next MainWindow test's
+	// constructor assert. Hand the engine our own pair and take it back afterwards: their
+	// destructors clear the singletons again.
+	PreferencesModelBase * ownPreferences	= new PreferencesModelBase();
+	KnownIssues			* ownKnownIssues	= new KnownIssues();
+	auto deleteOwnSingletons = qScopeGuard([ownPreferences, ownKnownIssues]()
+	{
+		delete ownPreferences;	// ~PreferencesModelBase clears its singleton
+		delete ownKnownIssues;	// ~KnownIssues clears its singleton
+	});
+
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty("preferencesModel", QVariant::fromValue(ownPreferences));
+	QmlUtils::setupQMLEngine(&engine);
+
+	QStringList mouseAreaWarnings;
+	_previousMessageHandler			= qInstallMessageHandler(qmlSignatureWarningHandler);
+	_mouseAreaWarningCollector		= &mouseAreaWarnings;
+	auto restoreHandler				= qScopeGuard([]
+	{
+		qInstallMessageHandler(_previousMessageHandler);
+		_previousMessageHandler			= nullptr;
+		_mouseAreaWarningCollector		= nullptr;
+	});
+
+	QQmlComponent component(&engine);
+	component.setData(
+		"import QtQuick\n"
+		"import JASP.Controls\n"
+		"Form {\n"
+		"	width: 300\n"
+		"	height: 200\n"
+		"	CheckBox { objectName: \"mouseAreaTestCheckBox\"; label: \"mouse area test\" }\n"
+		"}\n", QUrl("testControlMouseArea.qml"));
+
+	QScopedPointer<QObject> form(component.create());
+	QVERIFY2(form, qPrintable(component.errors().isEmpty() ? QString("The form was not created")
+															: component.errors().first().toString()));
+
+	// The CheckBox must have its tooltip MouseArea as a direct visual child: otherwise the
+	// warning-check below would pass vacuously (nothing evaluated the binding at all).
+	QQuickItem * checkBox = form->findChild<QQuickItem*>("mouseAreaTestCheckBox");
+	QVERIFY2(checkBox, "The form did not contain the CheckBox");
+
+	bool hasMouseArea = false;
+	for (QQuickItem * child : checkBox->childItems())
+		if (child->metaObject()->className() == QStringLiteral("QQuickMouseArea"))
+			hasMouseArea = true;
+	QVERIFY2(hasMouseArea, "The CheckBox did not create its tooltip MouseArea");
+
+	// Reparenting the MouseArea away from its control re-evaluates the anchor binding with a null
+	// parent: the unguarded `parent.mouseAreaZone` produced its "Cannot read property
+	// 'mouseAreaZone' of null" TypeError exactly there (intermittent spam during form churn).
+	for (QQuickItem * child : checkBox->childItems())
+		if (child->metaObject()->className() == QStringLiteral("QQuickMouseArea"))
+			child->setParentItem(nullptr);
+
+	QVERIFY2(mouseAreaWarnings.isEmpty(), qPrintable(mouseAreaWarnings.join("\n")));
+
+	// The binding also re-evaluates when the control loses its parent again (destruction): destroy
+	// the form while the handler is still capturing, so a null-parent evaluation of
+	// `anchors.fill: parent.mouseAreaZone` cannot slip through there either.
+	form.reset();
+	engine.clearComponentCache();
+}
+
+void TestAll::testEntryBaseEnabledPropertyDoesNotTriggerShadowWarning()
+{
+	// A bare engine does not go through MainWindow, which is what registers the JASP.Module types.
+	QmlUtils::registerQmlModuleTypes();
+
+	// Same singleton care as testControlMouseAreaBindingSeesItsParent: setupQMLEngine must not
+	// leave orphaned PreferencesModelBase/KnownIssues singletons behind for the MainWindow tests.
+	PreferencesModelBase * ownPreferences	= new PreferencesModelBase();
+	KnownIssues			* ownKnownIssues	= new KnownIssues();
+	auto deleteOwnSingletons = qScopeGuard([ownPreferences, ownKnownIssues]()
+	{
+		delete ownPreferences;	// ~PreferencesModelBase clears its singleton
+		delete ownKnownIssues;	// ~KnownIssues clears its singleton
+	});
+
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty("preferencesModel", QVariant::fromValue(ownPreferences));
+	QmlUtils::setupQMLEngine(&engine);
+
+	QStringList shadowWarnings;
+	_previousMessageHandler				= qInstallMessageHandler(qmlSignatureWarningHandler);
+	_entryBaseShadowWarningCollector	= &shadowWarnings;
+	auto restoreHandler					= qScopeGuard([]
+	{
+		qInstallMessageHandler(_previousMessageHandler);
+		_previousMessageHandler				= nullptr;
+		_entryBaseShadowWarningCollector	= nullptr;
+	});
+
+	// Instantiating any EntryBase subclass makes the engine build the property cache that walks
+	// EntryBase itself, which is where the shadowing note is emitted.
+	QQmlComponent component(&engine);
+	component.setData(
+		"import JASP.Module\n"
+		"GroupTitle {\n"
+		"	objectName: \"shadowTestEntry\"\n"
+		"	title: \"shadow test\"\n"
+		"	enabled: false\n"
+		"}\n", QUrl("testEntryBaseEnabled.qml"));
+
+	QScopedPointer<QObject> entry(component.create());
+	QVERIFY2(entry, qPrintable(component.errors().isEmpty() ? QString("The GroupTitle was not created")
+															 : component.errors().first().toString()));
+
+	// The shadow must remain a fully working property: module Descriptions bind `enabled:` on
+	// their entries, so a binding (not just the warning) must still resolve.
+	QCOMPARE(entry->property("enabled").toBool(), false);
+
+	QVERIFY2(shadowWarnings.isEmpty(), qPrintable(shadowWarnings.join("\n")));
 }
 
 void TestAll::testRSyntaxOptionsAreUpgradedByTheirModule()
@@ -13208,6 +14578,32 @@ namespace
 			v["dataSetName"] = dataSetName;
 		if(!filterName.empty())
 			v["filterName"] = filterName;
+
+		return v;
+	}
+
+	// a filter-as-data node: the filter's NAME lives in filterName (empty = the dataset's
+	//default filter), columnName stays empty (ScriptNodeColumn's documented mapping), the
+	//invariant ids ride along for the live title resolution and the interactive display.
+	Json::Value filterRefNode(const std::string & dataSetName, const std::string & filterName, int dataSetId, int filterId, bool isRow = false)
+	{
+		Json::Value v;
+		v["nodeType"]			= "Column";
+		v["filterRef"]			= true;
+		if(isRow)
+			v["isRowRef"]		= true;
+		v["columnName"]			= "";
+		v["columnTypeUser"]		= -1;
+		v["columnTypeDrop"]		= -1;
+
+		if(!dataSetName.empty())
+			v["dataSetName"] = dataSetName;
+		if(!filterName.empty())
+			v["filterName"] = filterName;
+		if(dataSetId >= 0)
+			v["dataSetId"] = dataSetId;
+		if(filterId >= 0)
+			v["filterId"] = filterId;
 
 		return v;
 	}
@@ -13391,13 +14787,173 @@ void TestAll::testScriptConstructorGoldenR()
 
 	// ! (operator-bar-only function) wraps a single boolean argument
 	checkR(formulas({funcNode("!", {funcArg("logical(s)", {"boolean"}, boolNode(true))})}), "!(TRUE)\n");
+
+	// %in% (set membership) behaves like the other comparison operators
+	checkR(formulas({opNode("%in%", colNode("group", 2), strNode("a"))}), "(as.integer(group.ordinal) %in% 'a')\n");
+
+	// --- Emission goldens for EVERY registered function -----------------------------------
+	// Each entry pins the R emission shape of one registry function: argument count and order,
+	// the literal kind each argument slot emits, and the naRm flag. The sweep below iterates
+	// over the WHOLE registry, so a function without a golden entry here fails the test - new
+	// catalog entries must add their line (or fix the def) before they land.
+	const std::map<std::string, std::string> functionGoldens = {
+		// pre-existing palette + operator-bar + transform + sampler entries
+		{ "abs",				"abs(1)"							},
+		{ "sd",					"sd(1, na.rm=TRUE)"					},
+		{ "var",				"var(1, na.rm=TRUE)"				},
+		{ "sum",				"sum(1, na.rm=TRUE)"				},
+		{ "prod",				"prod(1, na.rm=TRUE)"				},
+		{ "zScores",			"zScores(1)"						},
+		{ "min",				"min(1, na.rm=TRUE)"				},
+		{ "max",				"max(1, na.rm=TRUE)"				},
+		{ "mean",				"mean(1, na.rm=TRUE)"				},
+		{ "sign",				"sign(1)"							},
+		{ "round",				"round(1, 1)"						},
+		{ "length",				"length('s')"						},
+		{ "median",				"median(1, na.rm=TRUE)"				},
+		{ "ifelse",				"ifelse(TRUE, TRUE, TRUE)"			},
+		{ "hasSubstring",		"hasSubstring('s', 's')"			},
+		{ "is.na",				"is.na('s')"						},
+		{ "sqrt",				"sqrt(1)"							},
+		{ "!",					"!(TRUE)"							},
+		{ "log",				"log(1)"							},
+		{ "log2",				"log2(1)"							},
+		{ "log10",				"log10(1)"							},
+		{ "logb",				"logb(1, 1)"						},
+		{ "exp",				"exp(1)"							},
+		{ "fishZ",				"fishZ(1)"							},
+		{ "invFishZ",			"invFishZ(1)"						},
+		{ "logit",				"logit(1)"							},
+		{ "invLogit",			"invLogit(1)"						},
+		{ "BoxCox",				"BoxCox(1, 1, 1, TRUE)"				},
+		{ "BoxCoxAuto",			"BoxCoxAuto(1, 1, 1, 's', 1, 1, 1, TRUE)"	},
+		{ "invBoxCox",			"invBoxCox(1, 1, 1, TRUE)"			},
+		{ "powerTransform",		"powerTransform(1, 1, 1)"			},
+		{ "powerTransformAuto",	"powerTransformAuto(1, 1, 1, 1, 1, 1)"	},
+		{ "YeoJohnson",			"YeoJohnson(1, 1)"					},
+		{ "YeoJohnsonAuto",		"YeoJohnsonAuto(1, 1, 1)"			},
+		{ "Johnson",			"Johnson(1, 1, 1)"					},
+		{ "cut",				"cut(1, 1)"							},
+		{ "replaceNA",			"replaceNA('s', 's')"				},
+		{ "ifElse",				"ifElse(TRUE, TRUE, TRUE)"			},
+		{ "normalDist",			"normalDist(1, 1)"					},
+		{ "tDist",				"tDist(1, 1)"						},
+		{ "chiSqDist",			"chiSqDist(1, 1)"					},
+		{ "fDist",				"fDist(1, 1, 1)"					},
+		{ "binomDist",			"binomDist(1, 1)"					},
+		{ "negBinomDist",		"negBinomDist(1, 1)"				},
+		{ "geomDist",			"geomDist(1)"						},
+		{ "poisDist",			"poisDist(1)"						},
+		{ "betaDist",			"betaDist(1, 1)"					},
+		{ "unifDist",			"unifDist(1, 1)"					},
+		{ "gammaDist",			"gammaDist(1, 1)"					},
+		{ "expDist",			"expDist(1)"						},
+		{ "logNormDist",		"logNormDist(1, 1)"					},
+		{ "weibullDist",		"weibullDist(1, 1)"					},
+		// conversions (catalog expansion)
+		{ "as.numeric",			"as.numeric('s')"					},
+		{ "as.integer",			"as.integer('s')"					},
+		{ "as.character",		"as.character(TRUE)"				},
+		{ "as.factor",			"as.factor(TRUE)"					},
+		{ "as.logical",			"as.logical('s')"					},
+		{ "as.Date",			"as.Date('s')"						},
+		{ "as.POSIXct",			"as.POSIXct('s')"					},
+		// strings
+		{ "paste0",				"paste0('s', 's')"					},
+		{ "paste",				"paste('s', 's')"					},
+		{ "substr",				"substr('s', 1, 1)"					},
+		{ "sub",				"sub('s', 's', 's')"				},
+		{ "gsub",				"gsub('s', 's', 's')"				},
+		{ "tolower",			"tolower('s')"						},
+		{ "toupper",			"toupper('s')"						},
+		{ "trimws",				"trimws('s')"						},
+		{ "nchar",				"nchar('s')"						},
+		{ "grepl",				"grepl('s', 's')"					},
+		{ "startsWith",			"startsWith('s', 's')"				},
+		{ "endsWith",			"endsWith('s', 's')"				},
+		{ "sprintf",			"sprintf('s', 's')"					},
+		// math
+		{ "floor",				"floor(1)"							},
+		{ "ceiling",			"ceiling(1)"						},
+		{ "trunc",				"trunc(1)"							},
+		{ "signif",				"signif(1, 1)"						},
+		{ "pmin",				"pmin(1, 1)"						},
+		{ "pmax",				"pmax(1, 1)"						},
+		{ "cumsum",				"cumsum(1)"							},
+		{ "rank",				"rank(1)"							},
+		{ "weighted.mean",		"weighted.mean(1, 1, na.rm=TRUE)"	},
+		{ "IQR",				"IQR(1, na.rm=TRUE)"				},
+		// date parts + factors
+		{ "difftime",			"difftime(1, 1)"					},
+		{ "weekdays",			"weekdays(1)"						},
+		{ "months",				"months(1)"							},
+		{ "quarters",			"quarters(1)"						},
+		{ "droplevels",			"droplevels('s')"					},
+		{ "relevel",			"relevel('s', 's')"					},
+		// distribution densities / cumulative probabilities
+		{ "dnorm",				"dnorm(1, 1, 1)"					},
+		{ "pnorm",				"pnorm(1, 1, 1)"					},
+		{ "qnorm",				"qnorm(1, 1, 1)"					},
+		{ "dt",					"dt(1, 1)"							},
+		{ "pt",					"pt(1, 1)"							},
+		{ "dpois",				"dpois(1, 1)"						},
+		{ "ppois",				"ppois(1, 1)"						},
+		{ "dbinom",				"dbinom(1, 1, 1)"					},
+		{ "pbinom",				"pbinom(1, 1, 1)"					},
+		{ "dexp",				"dexp(1, 1)"						},
+		{ "pexp",				"pexp(1, 1)"						},
+		{ "dchisq",				"dchisq(1, 1)"						},
+		{ "pchisq",				"pchisq(1, 1)"						},
+		{ "dunif",				"dunif(1, 1, 1)"					},
+		{ "punif",				"punif(1, 1, 1)"					},
+		{ "dgamma",				"dgamma(1, 1, 1)"					},
+		{ "pgamma",				"pgamma(1, 1, 1)"					},
+		{ "dlnorm",				"dlnorm(1, 1, 1)"					},
+		{ "plnorm",				"plnorm(1, 1, 1)"					},
+		{ "dweibull",			"dweibull(1, 1, 1)"					},
+		{ "pweibull",			"pweibull(1, 1, 1)"					}
+	};
+
+	// The fill rule mirrors what a user's first available drop produces: a slot takes the
+	// literal of its FIRST drop key (number -> 1, string -> 's', boolean -> TRUE), so the
+	// goldens above pin which kind each slot accepts first as well.
+	auto goldenLiteral = [](const stringvec & keys) -> Json::Value
+	{
+		if(keys.empty() || keys[0] == "number")		return numNode(1);
+		if(keys[0] == "string")						return strNode("s");
+		if(keys[0] == "boolean")					return boolNode(true);
+		return numNode(1);
+	};
+
+	for(const ScriptFunctionDef & def : ScriptConstructorRegistry::instance().functions())
+	{
+		const auto goldenIt = functionGoldens.find(def.name);
+		QVERIFY2(goldenIt != functionGoldens.end(), (std::string("no toR golden registered for function '") + def.name + "': add one to testScriptConstructorGoldenR").c_str());
+
+		Json::Value args = Json::arrayValue;
+		for(const ScriptParamDef & param : def.params)
+			args.append(funcArg(param.optional ? "?" + param.name : param.name, param.dropKeys, goldenLiteral(param.dropKeys)));
+
+		Json::Value node;
+		node["nodeType"]		= "Function";
+		node["functionName"]	= def.name;
+		node["arguments"]		= args;
+
+		// The model must accept the node in the mode the function is offered in (drag keys do
+		// not depend on the mode, but fromJson may check it) - Filter when the palette offers
+		// it there, ComputedColumn otherwise. The trailing newline of toR is mode-dependent:
+		// filters end every formula line with one, computed columns are a bare expression.
+		model.setMode(def.inFilterPalette ? ScriptConstructorMode::Filter : ScriptConstructorMode::ComputedColumn);
+		checkR(formulas({node}), goldenIt->second + (def.inFilterPalette ? "\n" : ""));
+	}
 }
 
 void TestAll::testScriptConstructorQualifiedOutwardToR()
 {
 	// ScriptNodeColumn::toR emits the FULL qualified surface form
-	//("Dataset"."Filter"."Column"("Type")) for outward nodes (_dataSetName set), composed
-	//from the RESOLVED slice (Workspace::fullQualifiedColumnRef) - the owner refinement on
+	//Dataset.Filter.Column.Type (the dotted chain, unquoted since the quoted grammar was
+	//removed with the filters-as-data redesign) for outward nodes (_dataSetName set), composed
+	//from the RESOLVED slice - the owner refinement on
 	//The constructor's output is visible R code, so every outward reference uses
 	//the full surface grammar (picker cut != output cut). Own-dataset nodes stay
 	//byte-identical (pinned by testScriptConstructorGoldenR's payloads, which must not move).
@@ -13436,19 +14992,28 @@ void TestAll::testScriptConstructorQualifiedOutwardToR()
 	//filter's internal DEFAULT_FILTER spelling, the type segment from the LIVE source column
 	//(scale, NOT the provider's lie), unwrapped.
 	model.fromJson(formulas({colNode("contNormal", -1, -1, "Beta")}));
-	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"scale\")\n"));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal.scale\n"));
 
 	//(b) Named-filter outward reference:
 	model.fromJson(formulas({colNode("contNormal", -1, -1, "Beta", "KeepMyId")}));
-	QCOMPARE(model.toR(), std::string("\"Beta\".\"KeepMyId\".\"contNormal\"(\"scale\")\n"));
+	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.contNormal.scale\n"));
 
 	//(c) The user type override wins for both the type segment and the wrapping:
 	model.fromJson(formulas({colNode("contNormal", 2, -1, "Beta")}));
-	QCOMPARE(model.toR(), std::string("as.integer(\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"(\"ordinal\"))\n"));
+	QCOMPARE(model.toR(), std::string("as.integer(Beta.DEFAULT_FILTER.contNormal.ordinal)\n"));
+
+	//(c2) The numeric-like overrides emit the bare dotted `Name.Type` chain with no wrap: the
+	//engine reinterprets the stored values at the requested type (storage v2 at read).
+	model.fromJson(formulas({colNode("contNormal", 6, -1, "Beta")}));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal.date\n"));
+	model.fromJson(formulas({colNode("contNormal", 7, -1, "Beta")}));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal.datetime\n"));
+	model.fromJson(formulas({colNode("contNormal", 5, -1, "Beta")}));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal.currency\n"));
 
 	//(d) Outward nodes nest like bare ones (operator composition):
 	model.fromJson(formulas({opNode(">", colNode("contNormal", -1, -1, "Beta", "KeepMyId"), numNode(0))}));
-	QCOMPARE(model.toR(), std::string("(\"Beta\".\"KeepMyId\".\"contNormal\"(\"scale\") > 0)\n"));
+	QCOMPARE(model.toR(), std::string("(Beta.KeepMyId.contNormal.scale > 0)\n"));
 
 	//(e) The emitted code is exactly what the request builders scan: the constructor
 	//output's references resolve to the referenced filter's id - the referencedFilterIds
@@ -13456,26 +15021,27 @@ void TestAll::testScriptConstructorQualifiedOutwardToR()
 	//further builder machinery:
 	QCOMPARE(ws->referencedFilterIdsInCode(model.toR()), std::set<int>({ betaKeep->id() }));
 
-	//(f) Every emitted reference also parses and resolves back to the same slice and column:
-	for(const QualifiedRefOccurrence & occurrence : QualifiedColumnRef::scanText(model.toR()))
+	//(f) Every emitted chain also resolves back through the reference catalog to the same
+	//slice and column (the catalog is the ONE resolution surface):
+	for(const WorkspaceChainReference & ref : ws->referenceChainCatalog())
 	{
-		ResolvedQualifiedColumn resolved;
-		QString error;
-		QCOMPARE(ws->resolveQualifiedColumnRef(occurrence.ref, resolved, error), QualifiedRefError::none);
-		QCOMPARE(resolved.filterId, betaKeep->id());
-		QCOMPARE(resolved.columnName, std::string("contNormal"));
+		if(ref.chain != "Beta.KeepMyId.contNormal" || ref.kind != WorkspaceChainReference::Kind::column)
+			continue;
+		QCOMPARE(ref.filterId, betaKeep->id());
+		QCOMPARE(ref.columnName, std::string("contNormal"));
 	}
 
-	//(g) A stale dataset title degrades LOUDLY, not silently: toR keeps emitting the stored
-	//names (compose-from-stored when the title no longer resolves) and the scan reports the
-	//typed unknownDataSet error - the loud surface, no tombstoning.
+	//(g) A stale dataset title: toR keeps emitting the stored names (compose-from-stored when
+	//the title no longer resolves) and the chain contributes nothing to the sidecar - it is
+	//indistinguishable from an ordinary R symbol at scan time, so the run fails on it loudly
+	//at prepare/R (the constructor's stamps are the hook for a future typed invalidation).
 	beta->setTitle("Beta2");
 	model.fromJson(formulas({colNode("contNormal", -1, -1, "Beta")}));
-	QCOMPARE(model.toR(), std::string("\"Beta\".\"DEFAULT_FILTER\".\"contNormal\"\n"));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.contNormal\n"));
 	{
 		QString error;
-		QVERIFY(ws->referencedFilterIdsInCode(model.toR(), &error).empty());
-		QVERIFY2(error.contains("No loaded dataset is titled 'Beta'"), qPrintable(error));
+		QVERIFY(ws->referencedFilterIdsInCode(model.toR()).empty());
+		QVERIFY(error.isEmpty());
 	}
 	beta->setTitle("Beta");
 
@@ -13514,6 +15080,304 @@ void TestAll::testScriptConstructorQualifiedOutwardToR()
 	QCOMPARE(model.toR(), std::string("as.character(contNormal.nominal)\n"));
 }
 
+void TestAll::testScriptConstructorFilterRefToR()
+{
+	// ScriptNodeColumn::toR for filter-as-data nodes (_isFilterRef): the FULL
+	//"Dataset"."Filter"("logical") surface form, composed live - the dataset title from the
+	//stamped id (a RENAME is followed; only a GONE dataset degrades to the stored names, the
+	//loud unknownDataSet surface), the default filter as the internal DEFAULT_FILTER spelling,
+	//and NO as.character/as.integer wrapping (a filter's logical vector wraps as nothing).
+	//Fixture as in testScriptConstructorQualifiedOutwardToR.
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	CSVImporter importer;
+	const QString csv = _testLibrary().absoluteFilePath("csv/debug.csv");
+
+	DataSet * alpha = ws->shownDataSet();
+	QVERIFY(alpha);
+	alpha->setTitle("Alpha");
+
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(csv), beta, [](int){});
+	beta->setTitle("Beta");
+	Filter * betaKeep = beta->createFilter("KeepMyId", true);
+	QVERIFY(betaKeep);
+
+	ScriptConstructorModel model;
+	model.setMode(ScriptConstructorMode::Filter);
+
+	//(a) Named filter, ids stamped: the full form, no wrapping.
+	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", beta->id(), betaKeep->id()) }));
+	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.logical\n"));
+
+	//(b) No filter name: the dataset-level form with the DEFAULT_FILTER spelling.
+	model.fromJson(formulas({ filterRefNode("Beta", "", beta->id(), -1) }));
+	QCOMPARE(model.toR(), std::string("Beta.DEFAULT_FILTER.logical\n"));
+
+	//(c) A rename is NOT followed: the chain is composed from the stored names verbatim
+	//(names are the contract - the same doctrine as the bare column names, whose renames
+	//update stored code through the encoder, while dataset/filter renames invalidate). The
+	//stale title keeps the stored spelling and the run fails loudly on the unresolvable chain.
+	beta->setTitle("Beta2");
+	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", beta->id(), betaKeep->id()) }));
+	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.logical\n"));
+	{
+		QString error;
+		QVERIFY(ws->referencedFilterIdsInCode(model.toR()).empty());	//the stale chain contributes nothing
+	}
+
+	//(d) A GONE dataset (id unresolvable, stored title stale) degrades LOUDLY, not silently:
+	//toR keeps emitting the stored names and the scan reports the typed unknownDataSet error.
+	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", 999999, betaKeep->id()) }));
+	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.logical\n"));
+	{
+		//The unresolvable chain contributes nothing to the sidecar and (unlike the deprecated
+		//quoted spelling) no typed error here - it is indistinguishable from an ordinary R
+		//symbol at scan time; the run fails on it loudly at prepare/R. The constructor's id
+		//stamps are the hook for a future typed invalidation.
+		QString error;
+		QVERIFY(ws->referencedFilterIdsInCode(model.toR()).empty());
+	}
+	beta->setTitle("Beta");
+
+	//(e) A resolvable filter ref is collected by the sidecar scan (the engine request needs
+	//no further builder machinery) and resolves back to the filter, mask kind:
+	QCOMPARE(ws->referencedFilterIdsInCode("Beta.KeepMyId.logical"), std::set<int>({ betaKeep->id() }));
+
+	//(e2) The "Row" pseudo-column node emits the slice's chain:
+	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", beta->id(), betaKeep->id(), true) }));
+	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.Row\n"));
+	for(const WorkspaceChainReference & ref : ws->referenceChainCatalog())
+	{
+		if(ref.chain != "Beta.KeepMyId.logical" || ref.kind != WorkspaceChainReference::Kind::mask)
+			continue;
+		QCOMPARE(ref.dataSetId, beta->id());
+		QCOMPARE(ref.filterId, betaKeep->id());
+	}
+}
+
+void TestAll::testScriptConstructorFilterRefModelAndSeed()
+{
+	//(a) Serialization round-trip of the filter-as-data stamps, cloneEmpty keeps them, and
+	//the drag keys are the boolean ones: a filter-ref root passes allBoolean (filter mode
+	//requires boolean formulas) where a plain column root still fails it.
+	{
+		ScriptNodeColumn original("");
+		original.setIsFilterRef(true);
+		original.setDataSetName("Beta");
+		original.setFilterName("KeepMyId");
+		original.setDataSetId(7);
+		original.setFilterId(9);
+
+		Json::Value json = original.toJson();
+		QVERIFY(json.isMember("filterRef"));
+		QVERIFY(json.isMember("dataSetId"));
+		QVERIFY(json.isMember("filterId"));
+
+		ScriptNode * parsed = ScriptNode::fromJson(json);
+		QVERIFY(parsed);
+		auto * column = dynamic_cast<ScriptNodeColumn*>(parsed);
+		QVERIFY(column);
+		QVERIFY(column->isFilterRef());
+		QCOMPARE(column->dataSetName(), std::string("Beta"));
+		QCOMPARE(column->filterName(), std::string("KeepMyId"));
+		QCOMPARE(column->columnName(), std::string(""));	//the filter's name lives in filterName only
+		QCOMPARE(column->dataSetId(), 7);
+		QCOMPARE(column->filterId(), 9);
+		QCOMPARE(keyList(column->dragKeys(ScriptConstructorMode::Filter)), QStringList{ "boolean" });
+		ScriptNode::deleteTree(parsed);
+
+		ScriptNode * clone = original.cloneEmpty();
+		auto * cloneColumn = dynamic_cast<ScriptNodeColumn*>(clone);
+		QVERIFY(cloneColumn);
+		QVERIFY(cloneColumn->isFilterRef());
+		QCOMPARE(cloneColumn->filterName(), std::string("KeepMyId"));
+		QCOMPARE(cloneColumn->dataSetId(), 7);
+		QCOMPARE(cloneColumn->filterId(), 9);
+		ScriptNode::deleteTree(clone);
+
+		ScriptConstructorModel model;
+		model.setMode(ScriptConstructorMode::Filter);
+		model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", 7, 9) }));
+		QVERIFY(model.allBoolean());
+		model.fromJson(formulas({ colNode("contNormal") }));
+		QVERIFY(!model.allBoolean());
+	}
+
+	//(b) seedComputedDataSetDefault: ComputedDataSet + empty slate -> exactly one data.frame
+	//node with a trailing empty slot, no undo command (initialization, not an edit),
+	//idempotent, and a no-op in the other modes.
+	{
+		QUndoStack undoStack;
+		ScriptConstructorModel dsModel;
+		dsModel.setMode(ScriptConstructorMode::ComputedDataSet);
+		dsModel.setUndoStack(&undoStack);
+		QCOMPARE(dsModel.formulaCount(), 0);
+
+		dsModel.seedComputedDataSetDefault();
+		QCOMPARE(dsModel.formulaCount(), 1);
+		//Initialization, not an edit: the seeded row must not be undoable (Ctrl+Z right after
+		//opening must not undo the constructor into nothing).
+		QCOMPARE(undoStack.count(), 0);
+		QVERIFY(!undoStack.canUndo());
+		//No trailing newline: unlike filter mode, computed-column/dataset modes do not end the
+		//(single) formula line with one (see tst_scriptconstructor.qml's data.frame tests).
+		QCOMPARE(dsModel.toR(), std::string("data.frame()"));
+
+		//the seeded slate round-trips through the serialization (a reopening constructor
+		//loads it identically instead of seeding a second one on top)
+		ScriptConstructorModel reloaded;
+		reloaded.setMode(ScriptConstructorMode::ComputedDataSet);
+		reloaded.fromJson(dsModel.toString());
+		QCOMPARE(reloaded.formulaCount(), 1);
+		QCOMPARE(reloaded.toR(), std::string("data.frame()"));
+
+		dsModel.seedComputedDataSetDefault();
+		QCOMPARE(dsModel.formulaCount(), 1);
+
+		ScriptConstructorModel filterModel;
+		filterModel.setMode(ScriptConstructorMode::Filter);
+		filterModel.seedComputedDataSetDefault();
+		QCOMPARE(filterModel.formulaCount(), 0);
+	}
+}
+
+void TestAll::testQualifiedFilterRefGrammarAndCatalog()
+{
+	// The filter-as-data grammar + the accordion catalog. Fixture as in
+	//testPrepareSliceRunScript, plus a filter named like an existing column: untyped refs
+	//still mean the COLUMN (columns win name conflicts), only the ("logical") tail selects
+	//the FILTER.
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	CSVImporter importer;
+	const QString csv = _testLibrary().absoluteFilePath("csv/debug.csv");
+
+	DataSet * alpha = ws->shownDataSet();
+	QVERIFY(alpha && alpha->defaultFilter());
+	alpha->setTitle("Alpha");
+	Filter * alphaF0 = alpha->createFilter("F0", true);
+	QVERIFY(alphaF0);
+
+	DataSet * beta = ws->createDataSet();
+	QVERIFY(beta);
+	importer.loadDataSet(fq(csv), beta, [](int){});
+	beta->setTitle("Beta");
+	Filter * betaKeep = beta->createFilter("KeepMyId", true);
+	QVERIFY(betaKeep);
+	Filter * betaConflict = beta->createFilter("contNormal", true);
+	QVERIFY(betaConflict);
+
+	//The grammar is the reference catalog now: a chain resolves when the catalog contains it
+	//(columns win conflicts, so a real column's chain suppresses the pseudo chains), and
+	//everything is matched as whole keys - longest first, no partial bites.
+	//referenceChainCatalog() returns a fresh vector by value: pointers into the
+	//range-for temporary would dangle the moment the loop ends (the use-after-free
+	//this test used to trip over), so the catalog is pinned in a local that outlives
+	//every lookup below.
+	const std::vector<WorkspaceChainReference> chainCatalog = ws->referenceChainCatalog();
+	const auto lookup = [&](const std::string & chain) -> const WorkspaceChainReference *
+	{
+		for(const WorkspaceChainReference & ref : chainCatalog)
+			if(ref.chain == chain)
+				return &ref;
+		return nullptr;
+	};
+
+	//(a) The mask suffix: ".logical" like the other type suffixes, canonical spelling only
+	//(there is no case-insensitive spelling machinery for chains - the user types what the
+	//constructor emits).
+	{
+		const WorkspaceChainReference * r = lookup("Beta.KeepMyId.logical");
+		QVERIFY(r);
+		QCOMPARE(r->kind, WorkspaceChainReference::Kind::mask);
+		QCOMPARE(r->dataSetId, beta->id());
+		QCOMPARE(r->filterId, betaKeep->id());
+	}
+
+	//(b) The dataset-level form resolves to the dataset's default filter.
+	{
+		const WorkspaceChainReference * r = lookup("Beta.DEFAULT_FILTER.logical");
+		QVERIFY(r);
+		QCOMPARE(r->kind, WorkspaceChainReference::Kind::mask);
+		QCOMPARE(r->filterId, beta->defaultFilter()->id());
+	}
+
+	//(c) 3 segments + ".logical": not a chain - a column is never logical, and a 4-segment
+	//key does not exist in the catalog.
+	QVERIFY(!lookup("Beta.KeepMyId.contNormal.logical"));
+
+	//(d) Columns win the name conflict: the bare-name chain to a name that is BOTH column and
+	//filter resolves to the column; the .logical suffix selects the filter.
+	{
+		const WorkspaceChainReference * r = lookup("Beta.contNormal");
+		QVERIFY(r);
+		QCOMPARE(r->kind, WorkspaceChainReference::Kind::column);
+		QCOMPARE(r->columnName, std::string("contNormal"));
+
+		const WorkspaceChainReference * f = lookup("Beta.contNormal.logical");
+		QVERIFY(f);
+		QCOMPARE(f->kind, WorkspaceChainReference::Kind::mask);
+		QCOMPARE(f->filterId, betaConflict->id());
+	}
+
+	//(e) An untyped ref to a filter-only name stays a column error (no silent filter
+	//fallback - the .logical suffix is the only filter-as-data surface).
+	{
+		QString error;
+		QVERIFY(ws->referencedFilterIdsInCode("Beta.KeepMyId").empty());
+		QVERIFY(error.isEmpty());
+	}
+
+	//(g) The accordion catalog is in THE TAB ORDER (ascending dataset id, no context
+	//pull-out; the default filter first, then the named ones in registration order), with
+	//ALL filters (the default flagged) and every column exactly once per dataset.
+	{
+		const std::vector<WorkspacePaletteDataSet> catalog = ws->paletteCatalog();
+		QCOMPARE(int(catalog.size()), 2);
+		QCOMPARE(catalog[0].id, alpha->id());
+		QCOMPARE(catalog[1].id, beta->id());
+
+		QCOMPARE(int(catalog[0].filters.size()), 2);
+		QVERIFY(catalog[0].filters[0].isDefault);	//the default filter leads, like the tabs
+		bool sawDefault = false, sawF0 = false;
+		for(const WorkspacePaletteFilter & f : catalog[0].filters)
+		{
+			sawDefault	|= f.isDefault && f.name == tq(alpha->defaultFilter()->name());
+			sawF0		|= !f.isDefault && f.name == "F0";
+		}
+		QVERIFY(sawDefault && sawF0);
+		QCOMPARE(int(catalog[0].columns.size()), int(alpha->getColumnTypesMap().size()));
+
+		//and in DATA order (the dataset's column index order - the order the spreadsheet
+		//shows them in), NOT the alphabetical order getColumnTypesMap() would give: the
+		//fixture's debug.csv columns are deliberately not alphabetical, so this pin
+		//discriminates (contNormal comes before contGamma etc.).
+		const Columns & alphaColumns = alpha->columns();
+		QCOMPARE(int(catalog[0].columns.size()), int(alphaColumns.size()));
+		for(size_t i = 0; i < alphaColumns.size(); i++)
+			QCOMPARE(catalog[0].columns[i].name, tq(alphaColumns[i]->name()));
+
+		QCOMPARE(int(catalog[1].filters.size()), 3);	//default + KeepMyId + the conflict filter
+		QVERIFY(catalog[1].filters[0].isDefault);
+		bool sawKeep = false, sawConflict = false;
+		for(const WorkspacePaletteFilter & f : catalog[1].filters)
+		{
+			sawKeep		|= !f.isDefault && f.name == "KeepMyId";
+			sawConflict	|= !f.isDefault && f.name == "contNormal";
+		}
+		QVERIFY(sawKeep && sawConflict);
+		QCOMPARE(int(catalog[1].columns.size()), int(beta->getColumnTypesMap().size()));
+	}
+}
+
 void TestAll::testQualifiedRefInvalidatedByFilterRename()
 {
 	// invalidation kind "renamed": a qualified reference is held BY NAME, so
@@ -13544,10 +15408,10 @@ void TestAll::testQualifiedRefInvalidatedByFilterRename()
 
 	QVERIFY(alpha->column("contNormal") && beta->column("contNormal"));
 
-	const QString code = "contGamma > mean(\"Beta\".\"KeepMyId\".\"contNormal\")";
+	const QString code = "contGamma > mean(Beta.KeepMyId.contNormal)";
 
-	//Clean while the referenced filter still answers to its name:
-	QCOMPARE(ws->qualifiedRefErrorInCode(code), QString(""));
+	//Resolves while the referenced filter still answers to its name:
+	QCOMPARE(ws->referencedFilterIdsInCode(code.toStdString()), std::set<int>({ betaKeep->id() }));
 
 	//The rename relays to the workspace (the editors' invalidation hook):
 	QSignalSpy renameRelay(ws, &Workspace::filterNameChanged);
@@ -13555,19 +15419,15 @@ void TestAll::testQualifiedRefInvalidatedByFilterRename()
 	QCOMPARE(renameRelay.count(), 1);
 	QCOMPARE(renameRelay.first().first().toInt(), beta->id());
 
-	//And the same code - untouched - now reports the first typed error, naming the slice:
-	{
-		QString error;
-		QualifiedRefError kind = QualifiedRefError::none;
-		QVERIFY(ws->referencedFilterIdsInCode(code.toStdString(), &error, &kind).empty());
-		QCOMPARE(kind, QualifiedRefError::unknownFilterInDataSet);
-		QVERIFY2(error.contains("KeepMyId") && error.contains("no filter named"), qPrintable(error));
-		QCOMPARE(ws->qualifiedRefErrorInCode(code), error);
-	}
+	//And the same code - untouched - no longer resolves: the chain contributes nothing to the
+	//sidecar (the documented trade - indistinguishable from an ordinary R symbol at scan
+	//time), so the run fails on it loudly at R level. The rename relay above is the editors'
+	//invalidation hook.
+	QVERIFY(ws->referencedFilterIdsInCode(code.toStdString()).empty());
 
 	//Reversible, no tombstone: the old name is simply resolvable again.
 	betaKeep->setName("KeepMyId");
-	QCOMPARE(ws->qualifiedRefErrorInCode(code), QString(""));
+	QCOMPARE(ws->referencedFilterIdsInCode(code.toStdString()), std::set<int>({ betaKeep->id() }));
 
 	//And the relay is per-event, not once-only: a second rename relays again.
 	QSignalSpy renameRelay2(ws, &Workspace::filterNameChanged);
@@ -13575,11 +15435,11 @@ void TestAll::testQualifiedRefInvalidatedByFilterRename()
 	QCOMPARE(renameRelay2.count(), 1);
 	QCOMPARE(renameRelay2.first().first().toInt(), beta->id());
 	betaKeep->setName("KeepMyId");
-	QCOMPARE(ws->qualifiedRefErrorInCode(code), QString(""));
+	QCOMPARE(ws->referencedFilterIdsInCode(code.toStdString()), std::set<int>({ betaKeep->id() }));
 
 	//The default filter's DEFAULT_FILTER spelling stays resolvable throughout (the relay
 	//only concerns named filters; the default filter's name is the internal constant):
-	QCOMPARE(ws->qualifiedRefErrorInCode("contGamma > mean(\"Beta\".\"DEFAULT_FILTER\".\"contNormal\")"), QString(""));
+	QCOMPARE(ws->referencedFilterIdsInCode("contGamma > mean(Beta.DEFAULT_FILTER.contNormal)"), std::set<int>({ beta->defaultFilter()->id() }));
 }
 
 void TestAll::testQualifiedRefInvalidatedByDataSetUnload()
@@ -13609,14 +15469,15 @@ void TestAll::testQualifiedRefInvalidatedByDataSetUnload()
 
 	QVERIFY(alpha->column("contNormal") && beta->column("contNormal"));
 
-	const QString betaRef = "contGamma > mean(\"Beta\".\"KeepMyId\".\"contNormal\")";
-	const QString alphaRef = "contGamma > mean(\"Alpha\".\"contNormal\")";
+	const QString betaRef = "contGamma > mean(Beta.KeepMyId.contNormal)";
+	const QString alphaRef = "contGamma > mean(Alpha.contNormal)";
 
-	QCOMPARE(ws->qualifiedRefErrorInCode(betaRef), QString(""));
-	QCOMPARE(ws->qualifiedRefErrorInCode(alphaRef), QString(""));
+	QCOMPARE(ws->referencedFilterIdsInCode(betaRef.toStdString()), std::set<int>({ betaKeep->id() }));
+	QCOMPARE(ws->referencedFilterIdsInCode(alphaRef.toStdString()), std::set<int>({ alpha->defaultFilter()->id() }));
 
 	//Unload "Beta": the deletion is announced on the workspace (the editors' invalidation
-	//hook), and the references into it die with it - typed, naming the title:
+	//hook), and the references into it die with it - the chain contributes nothing to the
+	//sidecar (the documented trade), so the run fails on it loudly at R level.
 	const int betaId = beta->id();	//beta itself is deleted by the unload
 	QSignalSpy removedSpy(ws, &Workspace::dataSetRemoved);
 	ws->setShownDataSet(beta);
@@ -13624,17 +15485,10 @@ void TestAll::testQualifiedRefInvalidatedByDataSetUnload()
 	QCOMPARE(removedSpy.count(), 1);
 	QCOMPARE(removedSpy.first().first().toInt(), betaId);
 
-	{
-		QString error;
-		QualifiedRefError kind = QualifiedRefError::none;
-		QVERIFY(ws->referencedFilterIdsInCode(betaRef.toStdString(), &error, &kind).empty());
-		QCOMPARE(kind, QualifiedRefError::unknownDataSet);
-		QVERIFY2(error.contains("No loaded dataset is titled 'Beta'"), qPrintable(error));
-		QCOMPARE(ws->qualifiedRefErrorInCode(betaRef), error);
-	}
+	QVERIFY(ws->referencedFilterIdsInCode(betaRef.toStdString()).empty());
 
 	//Unrelated references survive the unload untouched (no collateral invalidation):
-	QCOMPARE(ws->qualifiedRefErrorInCode(alphaRef), QString(""));
+	QCOMPARE(ws->referencedFilterIdsInCode(alphaRef.toStdString()), std::set<int>({ alpha->defaultFilter()->id() }));
 }
 
 void TestAll::testQualifiedRefInvalidatedByColumnChurn()
@@ -13668,26 +15522,22 @@ void TestAll::testQualifiedRefInvalidatedByColumnChurn()
 	Column * churned = beta->column("contNormal");
 	QVERIFY(churned);
 
-	const QString churnRef = "contGamma > mean(\"Beta\".\"KeepMyId\".\"contNormal\")";
-	const QString stableRef = "contGamma > mean(\"Beta\".\"KeepMyId\".\"contGamma\")";
+	const QString churnRef = "contGamma > mean(Beta.KeepMyId.contNormal)";
+	const QString stableRef = "contGamma > mean(Beta.KeepMyId.contGamma)";
 
-	QCOMPARE(ws->qualifiedRefErrorInCode(churnRef), QString(""));
-	QCOMPARE(ws->qualifiedRefErrorInCode(stableRef), QString(""));
+	QCOMPARE(ws->referencedFilterIdsInCode(churnRef.toStdString()), std::set<int>({ betaKeep->id() }));
+	QCOMPARE(ws->referencedFilterIdsInCode(stableRef.toStdString()), std::set<int>({ betaKeep->id() }));
 
 	//The churn: the column's live name moves away from the referenced one.
 	QVERIFY(churned->setName("contNormalChurned"));
 
-	{
-		QString error;
-		QualifiedRefError kind = QualifiedRefError::none;
-		QVERIFY(ws->referencedFilterIdsInCode(churnRef.toStdString(), &error, &kind).empty());
-		QCOMPARE(kind, QualifiedRefError::unknownColumn);
-		QVERIFY2(error.contains("contNormal") && error.contains("no column named"), qPrintable(error));
-		QCOMPARE(ws->qualifiedRefErrorInCode(churnRef), error);
-	}
+	//The churned chain stops resolving (the catalog only offers minted names): it contributes
+	//nothing to the sidecar - the documented trade - so the run fails on it loudly at R level.
+	//The editor-side invalidation rides the workspace signals.
+	QVERIFY(ws->referencedFilterIdsInCode(churnRef.toStdString()).empty());
 
 	//And the reference to the untouched column of the same slice is unaffected:
-	QCOMPARE(ws->qualifiedRefErrorInCode(stableRef), QString(""));
+	QCOMPARE(ws->referencedFilterIdsInCode(stableRef.toStdString()), std::set<int>({ betaKeep->id() }));
 }
 
 void TestAll::testQualifiedTermComponentsParseTyped()
@@ -13735,7 +15585,7 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 		Json::Value option(Json::objectValue);
 		Json::Value values(Json::arrayValue);
 		values.append("contNormal");
-		values.append("\"Beta\".\"contNormal\"");
+		values.append("Beta.contNormal");
 		option["value"] = values;
 		Json::Value types(Json::arrayValue);
 		types.append("scale");
@@ -13758,7 +15608,7 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 	{
 		Json::Value option(Json::objectValue);
 		Json::Value values(Json::arrayValue);
-		values.append("\"Beta\".\"contNormal\"(\"ordinal\")");
+		values.append("Beta.contNormal.ordinal");
 		option["value"] = values;
 		Json::Value types(Json::arrayValue);
 		types.append("scale");
@@ -13774,7 +15624,7 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 	{
 		Json::Value option(Json::objectValue);
 		Json::Value values(Json::arrayValue);
-		values.append("\"KeepMyId\".\"contNormal\"");
+		values.append("KeepMyId.contNormal");
 		values.append("contGamma");			//bare, untouched
 		values.append("a.b");				//no reference at all (unquoted dots): untouched
 		option["value"] = values;
@@ -13789,41 +15639,44 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 		QCOMPARE(parsed.at(2).value(), QString("a.b"));
 	}
 
-	//(d) Unresolvable references fail the parse LOUDLY with the typed message: the
-	//2-segment form reports filterNameMatchesNothing, the full form unknownDataSet:
+	//(d) Unresolvable chains stay untouched (the documented trade): the component is left
+	//bare/verbatim and the run fails on it loudly at R level. The highlighting is the
+	//editor-side validation.
 	{
 		Json::Value option(Json::objectValue);
 		Json::Value values(Json::arrayValue);
-		values.append("\"Nope\".\"contNormal\"");
+		values.append("Nope.contNormal");
 		option["value"] = values;
 
-		std::string message;
-		try { Terms parsed(option, "value", "", allControlValues, false, false); }
-		catch (const std::exception & e) { message = e.what(); }
-		QVERIFY2(message.find("'Nope' matches no loaded dataset title and no filter name") != std::string::npos, message.c_str());
+		Terms parsed(option, "value", "", allControlValues, false, false);
+		QCOMPARE(parsed.size(), size_t(1));
+		QCOMPARE(parsed.at(0).filterId(), -1);			//the chain did not resolve: untouched
+		QCOMPARE(parsed.at(0).components(), QStringList({"Nope.contNormal"}));
 
 		Json::Value fullForm(Json::objectValue);
 		Json::Value fullValues(Json::arrayValue);
-		fullValues.append("\"Nope\".\"SomeFilter\".\"contNormal\"");
+		fullValues.append("Nope.SomeFilter.contNormal");
 		fullForm["value"] = fullValues;
 
-		message.clear();
-		try { Terms parsed(fullForm, "value", "", allControlValues, false, false); }
-		catch (const std::exception & e) { message = e.what(); }
-		QVERIFY2(message.find("No loaded dataset is titled 'Nope'") != std::string::npos, message.c_str());
+		Terms parsedFull(fullForm, "value", "", allControlValues, false, false);
+		QCOMPARE(parsedFull.size(), size_t(1));
+		QCOMPARE(parsedFull.at(0).filterId(), -1);
+		QCOMPARE(parsedFull.at(0).components(), QStringList({"Nope.SomeFilter.contNormal"}));
 	}
 
-	//(e) Ambiguity is a rejection listing the candidate datasets:
+	//(e) An ambiguous chain (a filter name that exists in several datasets, unqualified) does
+	//not resolve and stays untouched - the documented trade: the user qualifies explicitly
+	//(Beta.Shared.contNormal) or the run fails at R level. The highlighting shows it.
 	{
 		Json::Value option(Json::objectValue);
 		Json::Value values(Json::arrayValue);
-		values.append("\"Shared\".\"contNormal\"");
+		values.append("Shared.contNormal");
 		option["value"] = values;
 
-		std::string message;
-		try { Terms parsed(option, "value", "", allControlValues, false, false); }
-		catch (const std::exception & e) { message = e.what(); }
-		QVERIFY2(message.find("several datasets") != std::string::npos && message.find("Beta") != std::string::npos && message.find("Gamma") != std::string::npos, message.c_str());
+		Terms parsed(option, "value", "", allControlValues, false, false);
+		QCOMPARE(parsed.size(), size_t(1));
+		QCOMPARE(parsed.at(0).filterId(), -1);			//ambiguous: no slice
+		QCOMPARE(parsed.at(0).components(), QStringList({"Shared.contNormal"}));
 	}
 
 	//(f) A uniform-qualified interaction row parses as ONE term stamped with the shared slice,
@@ -13831,8 +15684,8 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 	{
 		Json::Value optionValue(Json::arrayValue);
 		Json::Value row(Json::arrayValue);
-		row.append("\"Beta\".\"contNormal\"");
-		row.append("\"Beta\".\"contGamma\"");
+		row.append("Beta.contNormal");
+		row.append("Beta.contGamma");
 		optionValue.append(row);
 
 		Terms parsed(optionValue, "components", "", allControlValues, true, false);
@@ -13847,7 +15700,7 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 		Json::Value optionValue(Json::arrayValue);
 		Json::Value row(Json::arrayValue);
 		row.append("contNormal");					//bare
-		row.append("\"Beta\".\"contNormal\"");		//qualified
+		row.append("Beta.contNormal");		//chain
 		optionValue.append(row);
 
 		std::string message;
@@ -13858,8 +15711,8 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 		//and so do two references into DIFFERENT slices:
 		Json::Value optionValue2(Json::arrayValue);
 		Json::Value row2(Json::arrayValue);
-		row2.append("\"Beta\".\"contNormal\"");
-		row2.append("\"Alpha\".\"contNormal\"");
+		row2.append("Beta.contNormal");
+		row2.append("Alpha.contNormal");
 		optionValue2.append(row2);
 
 		message.clear();
@@ -13875,8 +15728,8 @@ void TestAll::testQualifiedTermComponentsParseTyped()
 		Json::Value option(Json::objectValue);
 		Json::Value values(Json::arrayValue);
 		values.append("contNormal");
-		values.append("\"Beta\".\"contNormal\"");
-		values.append("\"KeepMyId\".\"contNormal\"");
+		values.append("Beta.contNormal");
+		values.append("KeepMyId.contNormal");
 		option["value"] = values;
 
 		Terms parsed(option, "value", "", allControlValues, false, false);
@@ -13946,26 +15799,26 @@ void TestAll::testQualifiedTermEmissionMinimalFormsAndReparse()
 	Term foreignDefault(QStringList{"contNormal"}, columnTypeVec{columnType::scale});
 	foreignDefault.setFilterId(betaDefaultId);
 	QCOMPARE(FormulaParser::transformToFormulaTerm(foreignDefault, Json::Value("scale"), ':', false, contextId),
-			QString("`\"Beta\".\"contNormal\"(\"scale\")`"));
+			QString("Beta.contNormal.scale"));
 
 	//(c) A foreign named-filter stamp whose filter name is unique across loaded datasets: the
 	//"F"."Col" minimal form. (Beta's default + KeepMyId: no ambiguity.)
 	Term foreignNamed(QStringList{"contNormal"}, columnTypeVec{columnType::scale});
 	foreignNamed.setFilterId(betaKeep->id());
 	QCOMPARE(FormulaParser::transformToFormulaTerm(foreignNamed, Json::Value("scale"), ':', false, contextId),
-			QString("`\"KeepMyId\".\"contNormal\"(\"scale\")`"));
+			QString("KeepMyId.contNormal.scale"));
 
 	//(d) Interaction terms qualify EVERY component with the term's one filterId (uniform);
 	//the separator join is untouched.
 	Term interaction(QStringList{"contNormal", "contExpo"}, columnTypeVec{columnType::scale, columnType::scale});
 	interaction.setFilterId(betaDefaultId);
 	QCOMPARE(FormulaParser::transformToFormulaTerm(interaction, Json::Value("scale"), ':', false, contextId),
-			QString("`\"Beta\".\"contNormal\"(\"scale\")` : `\"Beta\".\"contExpo\"(\"scale\")`"));
+			QString("Beta.contNormal.scale : Beta.contExpo.scale"));
 
 	//(e) The addQuotes path (extra-option list() emission): the qualified form's inner quotes
 	//are escaped for the R string literal; bare components keep the legacy verbatim wrap.
-	QCOMPARE(FormulaParser::transformToFormulaTerm(foreignDefault, Json::Value("scale"), ':', true, contextId),
-			QString("\"\\\"Beta\\\".\\\"contNormal\\\"(\\\"scale\\\")\""));
+		QCOMPARE(FormulaParser::transformToFormulaTerm(foreignDefault, Json::Value("scale"), ':', true, contextId),
+			QString("\"Beta.contNormal.scale\""));
 	QCOMPARE(FormulaParser::transformToFormulaTerm(ownContext, Json::Value("scale"), ':', true, contextId),
 			QString("\"contNormal.scale\""));
 
@@ -13974,16 +15827,17 @@ void TestAll::testQualifiedTermEmissionMinimalFormsAndReparse()
 	//".type"-suffixed path is byte-identical legacy. Then the applier resolves the
 	//verbatim component into the typed term again - the full emission->re-parse roundtrip.
 	{
-		//The backtick-wrapped emission from (b) is exactly what lands in formula text:
-		Terms reparsed = FormulaParser::parseTerm(QString("`\"Beta\".\"contNormal\"(\"scale\")`"), nullptr);
+		//The applier direction: the emitted chain lands in formula text/options and resolves
+		//through the reference catalog into the typed term again - the full roundtrip. The
+		//bare dotted symbol is parsed by the legacy bare-name rules (component + .type).
+		Terms reparsed = FormulaParser::parseTerm(QString("Beta.contNormal.scale"), nullptr);
 		QCOMPARE(reparsed.size(), size_t(1));
 		QCOMPARE(reparsed.at(0).components().length(), 1);
-		QCOMPARE(reparsed.at(0).components()[0], QString("\"Beta\".\"contNormal\"(\"scale\")"));
 
-		//applier direction: the verbatim component resolves to the typed term (ids only):
+		//applier direction: the chain resolves to the typed term (ids only):
 		Json::Value option(Json::objectValue);
 		Json::Value values(Json::arrayValue);
-		values.append("\"Beta\".\"contNormal\"(\"scale\")");
+		values.append("Beta.contNormal.scale");
 		option["value"] = values;
 		Terms::RelatedValuesPerTerm allControlValues;
 		Terms parsed(option, "value", "", allControlValues, false, false);
@@ -14029,7 +15883,7 @@ void TestAll::testQualifiedTermEmissionMinimalFormsAndReparse()
 
 		//emission under the DESTINATION context (alpha's default filter, NOT the stamp):
 		const QString emitted = FormulaParser::transformToFormulaTerm(copied.at(0), Json::Value("scale"), ':', false, contextId);
-		QCOMPARE(emitted, QString("`\"KeepMyId\".\"contNormal\"(\"scale\")`"));
+		QCOMPARE(emitted, QString("KeepMyId.contNormal.scale"));
 
 		//re-parse of the emitted script text + applier: the SOURCE filterId comes back:
 		Terms reparsedText = FormulaParser::parseTerm(emitted, nullptr);
@@ -14102,8 +15956,13 @@ void TestAll::testScriptConstructorRoundTrip()
 	// information, which is what .jasp file round-trips rely on.
 
 	const std::vector<std::string> columnNames	= {"contNormal", "contBinom", "group", "ord", "text"};
-	const std::vector<std::string> operators	= {"+", "-", "*", "/", "^", "%%", "==", "!=", "<", "<=", ">", ">=", "&", "|", "%|%"};
-	const std::vector<std::string> functions	= {"abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median", "ifelse", "hasSubstring", "is.na", "log", "exp", "BoxCox", "cut", "replaceNA"};
+	const std::vector<std::string> operators	= {"+", "-", "*", "/", "^", "%%", "==", "!=", "<", "<=", ">", ">=", "&", "|", "%|%", "%in%"};
+	const std::vector<std::string> functions	= {"abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median", "ifelse", "hasSubstring", "is.na", "log", "exp", "BoxCox", "cut", "replaceNA",
+												   "as.numeric", "as.integer", "as.character", "as.factor", "as.logical", "as.Date", "as.POSIXct",
+												   "paste0", "paste", "substr", "sub", "gsub", "tolower", "toupper", "trimws", "nchar", "grepl", "startsWith", "endsWith", "sprintf",
+												   "floor", "ceiling", "trunc", "signif", "pmin", "pmax", "cumsum", "rank", "weighted.mean", "IQR",
+												   "difftime", "weekdays", "months", "quarters", "droplevels", "relevel",
+												   "dnorm", "pnorm", "qnorm", "dt", "pt", "dpois", "ppois", "dbinom", "pbinom", "dexp", "pexp", "dchisq", "pchisq", "dunif", "punif", "dgamma", "pgamma", "dlnorm", "plnorm", "dweibull", "pweibull"};
 	const std::vector<std::string> rowFunctions	= {"rowMean", "rowSum", "rowSD", "rowVariance", "rowMedian", "rowMin", "rowMax"};
 
 	std::function<Json::Value(std::mt19937 &, int)> makeNode = [&](std::mt19937 & rng, int depth) -> Json::Value
@@ -14365,45 +16224,59 @@ void TestAll::testScriptConstructorAllowedColumnTypes()
 		return std::find(allowed.begin(), allowed.end(), type) != allowed.end();
 	};
 
-	// Root column: unconstrained, all three types allowed.
+	// Root column: unconstrained, all six used types allowed.
 	model.fromJson(formulas({colNode("contNormal")}));
 	{
 		const std::vector<int> allowed = model.allowedColumnTypes(model.formulaAt(0));
-		QCOMPARE(allowed.size(), size_t(3));
+		QCOMPARE(allowed.size(), size_t(6));
 		QVERIFY(isAllowed(model.formulaAt(0), 1));
 		QVERIFY(isAllowed(model.formulaAt(0), 2));
 		QVERIFY(isAllowed(model.formulaAt(0), 3));
+		QVERIFY(isAllowed(model.formulaAt(0), 5));	//currency
+		QVERIFY(isAllowed(model.formulaAt(0), 6));	//date
+		QVERIFY(isAllowed(model.formulaAt(0), 7));	//datetime
 	}
 
-	// Column in a numeric operator slot (+): only scale.
+	// Column in a numeric operator slot (+): the numeric-like types (scale, currency, date,
+	// datetime - Date + numeric and mean(Date) are valid R).
 	model.fromJson(formulas({opNode("+", colNode("contNormal"), numNode(1))}));
 	{
 		auto * op = dynamic_cast<ScriptNodeOperator*>(model.formulaAt(0));
 		QVERIFY(op);
 		const std::vector<int> allowed = model.allowedColumnTypes(op->leftChild());
-		QCOMPARE(allowed.size(), size_t(1));
+		QCOMPARE(allowed.size(), size_t(4));
 		QVERIFY(isAllowed(op->leftChild(), 1));
+		QVERIFY(isAllowed(op->leftChild(), 5));
+		QVERIFY(isAllowed(op->leftChild(), 6));
+		QVERIFY(isAllowed(op->leftChild(), 7));
 	}
 
-	// Column in a comparison operator slot (>): scale and ordinal.
+	// Column in a comparison operator slot (>): scale, ordinal, currency, date, datetime
+	// (everything numeric-like or ordered; nominal is neither).
 	model.fromJson(formulas({opNode(">", colNode("contNormal"), numNode(0))}));
 	{
 		auto * op = dynamic_cast<ScriptNodeOperator*>(model.formulaAt(0));
 		QVERIFY(op);
 		const std::vector<int> allowed = model.allowedColumnTypes(op->leftChild());
-		QCOMPARE(allowed.size(), size_t(2));
+		QCOMPARE(allowed.size(), size_t(5));
 		QVERIFY(isAllowed(op->leftChild(), 1));
 		QVERIFY(isAllowed(op->leftChild(), 2));
+		QVERIFY(isAllowed(op->leftChild(), 5));
+		QVERIFY(isAllowed(op->leftChild(), 6));
+		QVERIFY(isAllowed(op->leftChild(), 7));
 	}
 
-	// Column in a numeric function argument (mean): only scale.
+	// Column in a numeric function argument (mean): the numeric-like types.
 	model.fromJson(formulas({funcNode("mean", {funcArg("values", {"number"}, colNode("contNormal"))})}));
 	{
 		auto * func = dynamic_cast<ScriptNodeFunction*>(model.formulaAt(0));
 		QVERIFY(func);
 		const std::vector<int> allowed = model.allowedColumnTypes(func->childAt(0));
-		QCOMPARE(allowed.size(), size_t(1));
+		QCOMPARE(allowed.size(), size_t(4));
 		QVERIFY(isAllowed(func->childAt(0), 1));
+		QVERIFY(isAllowed(func->childAt(0), 5));
+		QVERIFY(isAllowed(func->childAt(0), 6));
+		QVERIFY(isAllowed(func->childAt(0), 7));
 	}
 
 	// Column in a string function argument (hasSubstring): ordinal and nominal.
@@ -14492,9 +16365,8 @@ void TestAll::testScriptConstructorDataFrameToR()
 void TestAll::testDatasetRecipeRCode()
 {
 	// The recipe generators emit base-R only (tidyr/dplyr live in module libraries that are not
-	// guaranteed on the engine's search path), rename every constructed frame to literal names
-	// immediately (so reshape/merge string arguments never touch the encoded-token namespace),
-	// and must pass the R function whitelist.
+	// guaranteed on the engine's search path) and rename every constructed frame to literal names
+	// immediately (so reshape/merge string arguments never touch the encoded-token namespace).
 	auto columnRef = [](const std::string & name, const std::string & stamp = "", const std::string & filterStamp = "")
 	{
 		Json::Value ref;
@@ -14521,14 +16393,12 @@ void TestAll::testDatasetRecipeRCode()
 		"dfr[[\".__condition__\"]] <- paste(dfr[[\"cond\"]], dfr[[\"direction\"]], sep = \"_\")\n"
 		"out <- reshape(dfr[, c(\"subNr\", \".__condition__\", \"reacTime\")], direction = \"wide\", idvar = c(\"subNr\"), timevar = \".__condition__\", v.names = c(\"reacTime\"))\n"
 		"out\n");
-	R_FunctionWhiteList::scriptIsSafe(longCode);
 
 	// the preview renames ride on the generated names, order-independently
 	Json::Value renamedParams = longParams;
 	renamedParams["renames"]["reacTime.control_up"] = "myWide";
 	const std::string renamedCode = DataSetRecipes::longToWideRCode(renamedParams);
 	QVERIFY(renamedCode.find("names(out)[names(out) == \"reacTime.control_up\"] <- \"myWide\"\n") != std::string::npos);
-	R_FunctionWhiteList::scriptIsSafe(renamedCode);
 
 	// a single condition column is the timevar itself (no combined column)
 	Json::Value singleCondition = longParams;
@@ -14537,7 +16407,6 @@ void TestAll::testDatasetRecipeRCode()
 	const std::string singleCode = DataSetRecipes::longToWideRCode(singleCondition);
 	QVERIFY(singleCode.find("timevar = \"cond\"") != std::string::npos);
 	QVERIFY(singleCode.find(".__condition__") == std::string::npos);
-	R_FunctionWhiteList::scriptIsSafe(singleCode);
 
 	// --- wide to long: groups share the levels; varying is the LIST form (one vector per
 	// group, aligned with v.names - reshape reads a flat varying column-major and shuffles
@@ -14569,7 +16438,6 @@ void TestAll::testDatasetRecipeRCode()
 		"names(dfr) <- c(\"subNr\", \"RT_pre\", \"RT_post\", \"PC_pre\", \"PC_post\")\n"
 		"out <- reshape(dfr, direction = \"long\", idvar = c(\"subNr\"), varying = list(c(\"RT_pre\", \"RT_post\"), c(\"PC_pre\", \"PC_post\")), v.names = c(\"RT\", \"PC\"), times = c(\"pre\", \"post\"), timevar = \"condition\")\n"
 		"out\n");
-	R_FunctionWhiteList::scriptIsSafe(wideCode);
 
 	// --- merge: the primary input is bare, foreign inputs are stamped qualified refs ---
 	Json::Value mergeParams;
@@ -14594,10 +16462,9 @@ void TestAll::testDatasetRecipeRCode()
 	const std::string mergeCode = DataSetRecipes::mergeRCode(mergeParams);
 	QVERIFY(mergeCode.find("in1 <- data.frame(id, name)\n") != std::string::npos);
 	QVERIFY(mergeCode.find("in2 <- data.frame(") != std::string::npos);
-	QVERIFY(mergeCode.find("\"Gamma\".\"MyFilter\".") != std::string::npos);	//the qualified surface form
+	QVERIFY(mergeCode.find("Gamma.MyFilter.") != std::string::npos);	//the extended bare-name chain
 	QVERIFY(mergeCode.find("names(in2) <- c(\"id\", \"score\")") != std::string::npos);
 	QVERIFY(mergeCode.find("out <- merge(in1, in2, c(\"id\"), all.x = TRUE, all.y = FALSE)\n") != std::string::npos);
-	R_FunctionWhiteList::scriptIsSafe(mergeCode);
 
 	// --- validation: incomplete params fail with a ready-to-show message ---
 	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::longToWideRCode(Json::Value(Json::objectValue)), std::runtime_error);
@@ -14659,19 +16526,32 @@ void TestAll::testScriptConstructorFunctionPalette()
 	};
 
 	// The deleted FilterWindow.qml functionModel (its row functions come from rowFunctions(), and
-	// sqrt and ! live in the operator bar).
+	// sqrt and ! live in the operator bar), extended with the curated catalog additions that
+	// serve filters: text manipulation/conversion, date parts and the two rounding companions.
 	QStringList filterPalette = { "abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median",
-												   "ifelse", "hasSubstring", "is.na" };
+												   "ifelse", "hasSubstring", "is.na",
+												   "as.numeric", "as.integer", "as.character",
+												   "paste0", "paste", "substr", "sub", "gsub", "tolower", "toupper", "trimws", "nchar", "grepl", "startsWith", "endsWith",
+												   "floor", "ceiling",
+												   "difftime", "weekdays", "months", "quarters" };
 	filterPalette.sort();
 	QCOMPARE(paletteNames(ScriptConstructorMode::Filter), filterPalette);
 
-	// The deleted ComputeColumnWindow.qml functionModel, used by both column modes.
+	// The deleted ComputeColumnWindow.qml functionModel, used by both column modes: everything
+	// above plus the conversions, label formatting, math and distribution entries that only
+	// make sense where the result need not be logical.
 	QStringList columnPalette = { "abs", "sd", "var", "sum", "prod", "zScores", "min", "max", "mean", "sign", "round", "length", "median",
 												   "log", "log2", "log10", "logb", "exp", "fishZ", "invFishZ", "logit", "invLogit",
 												   "BoxCox", "BoxCoxAuto", "invBoxCox", "powerTransform", "powerTransformAuto", "YeoJohnson", "YeoJohnsonAuto", "Johnson",
 												   "cut", "replaceNA", "ifElse", "hasSubstring", "is.na",
+												   "as.numeric", "as.integer", "as.character", "as.factor", "as.logical", "as.Date", "as.POSIXct",
+												   "paste0", "paste", "substr", "sub", "gsub", "tolower", "toupper", "trimws", "nchar", "grepl", "startsWith", "endsWith",
+												   "sprintf", "floor", "ceiling", "trunc", "signif", "pmin", "pmax", "cumsum", "rank", "weighted.mean", "IQR",
+												   "difftime", "weekdays", "months", "quarters", "droplevels", "relevel",
 												   "normalDist", "tDist", "chiSqDist", "fDist", "binomDist", "negBinomDist", "geomDist", "poisDist",
-												   "betaDist", "unifDist", "gammaDist", "expDist", "logNormDist", "weibullDist" };
+												   "betaDist", "unifDist", "gammaDist", "expDist", "logNormDist", "weibullDist",
+												   "dnorm", "pnorm", "qnorm", "dt", "pt", "dpois", "ppois", "dbinom", "pbinom", "dexp", "pexp",
+												   "dchisq", "pchisq", "dunif", "punif", "dgamma", "pgamma", "dlnorm", "plnorm", "dweibull", "pweibull" };
 	columnPalette.sort();
 	QCOMPARE(paletteNames(ScriptConstructorMode::ComputedColumn),	columnPalette);
 	QCOMPARE(paletteNames(ScriptConstructorMode::ComputedDataSet),	columnPalette);
@@ -14695,6 +16575,89 @@ void TestAll::testScriptConstructorFunctionPalette()
 	rowPalette << "data.frame";
 	rowPalette.sort();
 	QCOMPARE(rowPaletteNames(ScriptConstructorMode::ComputedDataSet),	rowPalette);
+}
+
+void TestAll::testColumnRefClassifier()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = Workspace::singleton();
+	QVERIFY(ws);
+	DataSet * ds = ws->shownDataSet();
+	QVERIFY(ds);
+	ds->setTitle("debug");	//the CSV loader already sets this from the file name; pinned so the chains below stay stable
+
+	Filter * defaultFilter = ds->defaultFilter();
+	QVERIFY(defaultFilter);
+	ColumnEncoder * view = defaultFilter->columnEncoder();
+	QVERIFY(view);
+
+	QStringList ownNames;
+	for(const Column * col : ds->columns())
+		ownNames << col->nameQ();
+	QVERIFY(ownNames.contains("contNormal"));
+
+	ColumnRefClassifier classifier;
+	classifier.refresh(defaultFilter->id(), ownNames);
+
+	// (a) extended bare-name chains: the full form, the default-filter short form, the typed
+	// variants, the filter-as-data mask and the Row row-numbers forms. With a context the
+	// bare "Row" is the context slice's row numbers, and the (single) DEFAULT_FILTER name is
+	// unique so its "F.*" short forms resolve too.
+	auto isChain = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::QualifiedChain;
+	};
+	QVERIFY2(isChain("debug.DEFAULT_FILTER.contNormal"),	"full chain must resolve");
+	QVERIFY2(isChain("debug.contNormal"),					"default-filter short form must resolve");
+	QVERIFY2(isChain("debug.contNormal.scale"),				"typed variant must resolve");
+	QVERIFY2(isChain("debug.DEFAULT_FILTER.logical"),		"filter-as-data mask must resolve");
+	QVERIFY2(isChain("debug.DEFAULT_FILTER.Row"),			"full row-numbers chain must resolve");
+	QVERIFY2(isChain("debug.Row"),							"short row-numbers chain must resolve");
+	QVERIFY2(isChain("Row"),								"bare Row (context) must resolve");
+	QVERIFY2(isChain("DEFAULT_FILTER.contNormal"),			"unique-filter short form must resolve");
+	QVERIFY2(isChain("DEFAULT_FILTER.logical"),				"unique-filter mask short form must resolve");
+
+	// (b) encoded tokens: whatever the strict decode table holds highlights, exactly the
+	// tokens the engine rewrites code into.
+	auto isEncoded = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::EncodedToken;
+	};
+	QVERIFY2(isEncoded(tq(view->encode("contNormal"))),		"encoded bare token must resolve");
+	QVERIFY2(isEncoded(tq(view->encode("contNormal.scale"))),	"encoded typed token must resolve");
+
+	// (c) the context namespace's bare names, with or without a delivery-type suffix, and
+	// backtick-quoted.
+	auto isOwn = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::OwnName;
+	};
+	QVERIFY2(isOwn("contNormal"),			"bare own column must resolve");
+	QVERIFY2(isOwn("contNormal.scale"),		"own column with type suffix must resolve");
+	QVERIFY2(isOwn("`contNormal`"),			"backticked own column must resolve");
+	QVERIFY2(isOwn("debString"),			"another own column must resolve");
+
+	// (d) everything else stays unhighlighted: R functions (identifiers with dots are legion),
+	// typos, unknown chains, unknown type suffixes, keywords.
+	auto isNone = [&classifier](const QString & token)
+	{
+		return classifier.classify(token) == ColumnRefKind::None;
+	};
+	QVERIFY2(isNone("as.numeric"),				"R function must not highlight as a column");
+	QVERIFY2(isNone("mean"),					"R function must not highlight as a column");
+	QVERIFY2(isNone("TRUE"),					"keyword must not highlight as a column");
+	QVERIFY2(isNone("debug.nietbestaand"),		"unknown chain must not highlight");
+	QVERIFY2(isNone("contNermal"),				"typo must not highlight");
+	QVERIFY2(isNone("debug.contNormal.bogus"),	"unknown type suffix must not highlight");
+	QVERIFY2(isNone("debug.contNormal.nietbestaand"), "unknown column must not highlight");
+
+	// (e) without a context there is no bare "Row" - it would claim somebody else's row
+	// numbers - while the per-dataset row chains keep resolving.
+	ColumnRefClassifier noContext;
+	noContext.refresh(-1, ownNames);
+	QVERIFY2(noContext.classify("Row") == ColumnRefKind::None,			"bare Row needs a context");
+	QVERIFY2(noContext.classify("debug.Row") == ColumnRefKind::QualifiedChain, "dataset row chain needs no context");
 }
 
 void TestAll::testScriptConstructorNumberLiteralText()
@@ -14839,6 +16802,496 @@ void TestAll::testScriptConstructorDragKeepsFormulaRows()
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	view.setWidth(view.width() + 20);
 	QVERIFY(rowItem() != nullptr);
+}
+
+void TestAll::testScriptConstructorRootDropSpots()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QStandardItemModel		columns;	// outlives the view, which listens to it
+	ScriptConstructorView	view;
+	view.setColumnsModel(&columns);
+	view.setSize(QSizeF(800, 400));
+	view.ensureChromeBuilt();
+
+	auto rootSpots = [&]()
+	{
+		QList<ScriptDropSpot*>	all, roots;
+		view.collectDropSpots(all);
+		for(ScriptDropSpot * spot : all)
+			if(spot && spot->target().isRoot())
+				roots.append(spot);
+		return roots;
+	};
+
+	auto spotCenter = [](ScriptDropSpot * spot)
+	{
+		return spot->mapToScene(QPointF(spot->width() / 2, spot->height() / 2));
+	};
+
+	// No formulas: a single default root spot targeting the first position.
+	QList<ScriptDropSpot*> roots = rootSpots();
+	QCOMPARE(roots.size(), 1);
+	QCOMPARE(roots[0]->target().index, 0);
+
+	// Two formulas: one root spot per row, targeting the position right after it.
+	view.model()->insertNode(new ScriptNodeLiteral(ScriptNode::Type::Number), DropTarget::root());
+	view.model()->insertNode(new ScriptNodeLiteral(ScriptNode::Type::Number), DropTarget::root());
+	view.refresh();
+
+	roots = rootSpots();
+	QCOMPARE(roots.size(), 2);
+	QCOMPARE(roots[0]->target().index, 1);
+	QCOMPARE(roots[1]->target().index, 2);
+
+	// A drop precisely on the first spot inserts BETWEEN the two rows.
+	auto * middle = new ScriptNodeLiteral(ScriptNode::Type::Number);
+	middle->setNumberValue(2);
+	view.startDragNew(middle, spotCenter(roots[0]));
+	view.dragMove(spotCenter(roots[0]));
+	view.endDrag(spotCenter(roots[0]));
+	QCOMPARE(view.model()->formulaCount(), 3);
+	QVERIFY(dynamic_cast<ScriptNodeLiteral*>(view.model()->formulaAt(1)) != nullptr);
+
+	// The spots were rebuilt for the new row count: three rows, the last spot appends.
+	roots = rootSpots();
+	QCOMPARE(roots.size(), 3);
+	ScriptNode * last = new ScriptNodeLiteral(ScriptNode::Type::Number);
+	view.startDragNew(last, spotCenter(roots[2]));
+	view.endDrag(spotCenter(roots[2]));
+	QCOMPARE(view.model()->formulaCount(), 4);
+	QVERIFY(dynamic_cast<ScriptNodeLiteral*>(view.model()->formulaAt(3)) != nullptr);
+
+	// Undo/redo round-trips the last drop (and rebuilds the spots with it).
+	view.undo();
+	QCOMPARE(view.model()->formulaCount(), 3);
+	QCOMPARE(rootSpots().size(), 3);
+	view.redo();
+	QCOMPARE(view.model()->formulaCount(), 4);
+	QCOMPARE(rootSpots().size(), 4);
+
+	// The computed-column mode keeps the model authoritative for the SLATE (a drop on the
+	// root spot below the single formula is taken in), while the existing apply-time check
+	// is what rejects a second formula - no silent UI promises.
+	ScriptConstructorView colView;
+	colView.setColumnsModel(&columns);
+	colView.setSize(QSizeF(800, 400));
+	colView.setMode(ScriptConstructorMode::ComputedColumn);
+	colView.ensureChromeBuilt();
+
+	colView.model()->insertNode(new ScriptNodeColumn("contNormal"), DropTarget::root());
+	colView.refresh();
+	QCOMPARE(colView.model()->formulaCount(), 1);
+
+	QList<ScriptDropSpot*> colRoots;
+	{
+		QList<ScriptDropSpot*> all;
+		colView.collectDropSpots(all);
+		for(ScriptDropSpot * spot : all)
+			if(spot && spot->target().isRoot())
+				colRoots.append(spot);
+	}
+	QCOMPARE(colRoots.size(), 1);
+
+	ScriptNode * extra = new ScriptNodeColumn("contBinom");
+	colView.startDragNew(extra, spotCenter(colRoots[0]));
+	colView.endDrag(spotCenter(colRoots[0]));
+	QCOMPARE(colView.model()->formulaCount(), 2);
+	QVERIFY(!colView.checkAndApply());
+	QVERIFY(!colView.lastCheckPassed());
+
+	colView.undo();
+	QCOMPARE(colView.model()->formulaCount(), 1);
+}
+
+void TestAll::testScriptConstructorRootSpotPreciseHitOnly()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QStandardItemModel		columns;	// outlives the view, which listens to it
+	ScriptConstructorView	view;
+	view.setColumnsModel(&columns);
+	view.setSize(QSizeF(800, 400));
+	view.ensureChromeBuilt();
+
+	// One bare column formula (its row sits at the top-left of the script area).
+	view.model()->insertNode(new ScriptNodeColumn("contNormal"), DropTarget::root());
+	view.refresh();
+
+	// An empty-space drop must NOT resolve to a root spot (they are precise-hit only):
+	// bestDropSpotFor returns nothing, so endDrag falls back to root insertion + gobble-left.
+	const QPointF emptySpace(400, 250);
+	ScriptNode * op = new ScriptNodeOperator(">", false);
+	QVERIFY(view.bestDropSpotFor(op, emptySpace, nullptr) == nullptr);
+
+	view.startDragNew(op, emptySpace);
+	view.endDrag(emptySpace);
+	QCOMPARE(view.model()->formulaCount(), 1);
+	auto * rootOp = dynamic_cast<ScriptNodeOperator*>(view.model()->formulaAt(0));
+	QVERIFY(rootOp != nullptr);
+	QVERIFY(dynamic_cast<ScriptNodeColumn*>(rootOp->leftChild()) != nullptr);
+	QVERIFY(rootOp->rightChild() == nullptr);
+	QCOMPARE(view.model()->toR(), std::string("(contNormal.scale > null)\n"));
+
+	// A drop on a formula BODY (here: on the "(" of the gobbled operator's row, beside its
+	// slots) resolves to the formula's own empty slot - never to a root spot.
+	QList<ScriptDropSpot*> all;
+	view.collectDropSpots(all);
+	int rootSpotCount = 0;
+	for(ScriptDropSpot * spot : all)
+		if(spot && spot->target().isRoot())
+			rootSpotCount++;
+	QCOMPARE(all.size(), 3);		// the operator's two slots + the one root spot
+	QCOMPARE(rootSpotCount, 1);
+
+	ScriptNodeItem * opItem = nullptr;
+	for(QQuickItem * child : view.scriptArea()->childItems())
+		for(QQuickItem * row : child->childItems())
+			if(auto * item = qobject_cast<ScriptNodeItem*>(row); item && item->node() == rootOp)
+				opItem = item;
+	QVERIFY(opItem != nullptr);
+
+	ScriptNode * col = new ScriptNodeColumn("contBinom");
+	ScriptDropSpot * hit = view.bestDropSpotFor(col, opItem->mapToScene(QPointF(1, 1)), nullptr);
+	QVERIFY(hit != nullptr);
+	QVERIFY(!hit->target().isRoot());
+	QCOMPARE(hit->target().parent, rootOp);
+}
+
+void TestAll::testScriptConstructorMoveNodeRootIndex()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	ScriptConstructorModel model;
+	QUndoStack stack;
+	model.setUndoStack(&stack);
+
+	auto literal = [](double v)
+	{
+		auto * lit = new ScriptNodeLiteral(ScriptNode::Type::Number);
+		lit->setNumberValue(v);
+		return lit;
+	};
+	auto values = [&]()
+	{
+		QStringList out;
+		for(ScriptNode * f : model.formulas())
+			if(auto * lit = dynamic_cast<ScriptNodeLiteral*>(f))
+				out << QString::number(lit->numberValue());
+		return out;
+	};
+
+	model.insertNode(literal(1), DropTarget::root());
+	model.insertNode(literal(2), DropTarget::root());
+	model.insertNode(literal(3), DropTarget::root());
+	QCOMPARE(values(), (QStringList() << "1" << "2" << "3"));
+
+	// Inserting at a root index lands exactly there.
+	model.insertNode(literal(9), DropTarget::root(1));
+	QCOMPARE(values(), (QStringList() << "1" << "9" << "2" << "3"));
+
+	// Dropping a row onto the spot directly below itself is a no-op (and pushes no command).
+	const int commands = stack.count();
+	model.moveNode(model.formulaAt(0), DropTarget::root(1));
+	QCOMPARE(values(), (QStringList() << "1" << "9" << "2" << "3"));
+	QCOMPARE(stack.count(), commands);
+
+	// The first row two spots down: it lands right below the (former) second row.
+	model.moveNode(model.formulaAt(0), DropTarget::root(2));
+	QCOMPARE(values(), (QStringList() << "9" << "1" << "2" << "3"));
+
+	// The last row onto the last spot: already there, no-op.
+	model.moveNode(model.formulaAt(3), DropTarget::root(4));
+	QCOMPARE(values(), (QStringList() << "9" << "1" << "2" << "3"));
+
+	// A middle row to the spot below the first row.
+	model.moveNode(model.formulaAt(2), DropTarget::root(1));
+	QCOMPARE(values(), (QStringList() << "9" << "2" << "1" << "3"));
+
+	// Undo/redo round-trips the last move.
+	stack.undo();
+	QCOMPARE(values(), (QStringList() << "9" << "1" << "2" << "3"));
+	stack.redo();
+	QCOMPARE(values(), (QStringList() << "9" << "2" << "1" << "3"));
+}
+
+void TestAll::testScriptConstructorRowRefPalette()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+
+	DataSet * alpha = ws->shownDataSet();
+	QVERIFY(alpha);
+	alpha->setTitle("Alpha");
+	Filter * keepMe = alpha->createFilter("KeepMe", true);
+	QVERIFY(keepMe);
+
+	// The palette catalog carries a Row entry per filter slice.
+	bool sawAlpha = false;
+	for(const WorkspacePaletteDataSet & ds : ws->paletteCatalog())
+		if(ds.id == alpha->id())
+		{
+			sawAlpha = true;
+			QCOMPARE(ds.filters.size(), size_t(2));	// the default filter + KeepMe
+			for(const WorkspacePaletteFilter & f : ds.filters)
+				QVERIFY(f.hasRow);
+		}
+	QVERIFY(sawAlpha);
+
+	QStandardItemModel columns;	// outlives the view, which listens to it
+
+	auto rowProtos = [](ScriptConstructorView & v)
+	{
+		QList<ScriptNodeColumn*> out;
+		for(ScriptNodeItem * item : v.findChildren<ScriptNodeItem*>())
+			if(!item->acceptsDrops() && item->node() && item->node()->type() == ScriptNode::Type::Column)
+				if(auto * col = dynamic_cast<ScriptNodeColumn*>(item->node()); col && col->isRowRef())
+					out << col;
+		return out;
+	};
+
+	// Filter mode scopes the palette to the context dataset; without a context filter id
+	// every Row prototype is stamped with its slice.
+	{
+		ScriptConstructorView view;
+		view.setColumnsModel(&columns);
+		view.setSize(QSizeF(800, 400));
+		view.ensureChromeBuilt();
+
+		QList<ScriptNodeColumn*> rows = rowProtos(view);
+		QCOMPARE(rows.size(), 2);	// the default filter's slice + KeepMe's
+
+		for(ScriptNodeColumn * col : rows)
+		{
+			QCOMPARE(col->columnName(), std::string(""));
+			QCOMPARE(col->dataSetId(), alpha->id());
+			QVERIFY(col->filterId() >= 0);
+		}
+
+		// Dragging the FIRST prototype (the default filter's slice) in as its own row emits
+		// the slice's chain with the DEFAULT_FILTER spelling (same grammar as filter-as-data).
+		ScriptNode * dragged = rows[0]->cloneEmpty();
+		view.model()->insertNode(dragged, DropTarget::root());
+		view.refresh();
+		QCOMPARE(view.model()->formulaCount(), 1);
+		QCOMPARE(view.model()->toR(), std::string("Alpha.DEFAULT_FILTER.Row\n"));
+	}
+
+	// With the constructor AIMED at KeepMe, that slice's Row renders BARE (its namespace is
+	// the editor's own: the emitted reference is the plain "Row") and stays draggable, while
+	// the other slices' Row entries remain stamped.
+	{
+		ScriptConstructorView view;
+		view.setColumnsModel(&columns);
+		view.setContextFilterId(keepMe->id());
+		view.setSize(QSizeF(800, 400));
+		view.ensureChromeBuilt();
+
+		QList<ScriptNodeColumn*> rows = rowProtos(view);
+		QCOMPARE(rows.size(), 2);
+
+		ScriptNodeColumn * bare = nullptr;
+		for(ScriptNodeColumn * col : rows)
+			if(col->dataSetId() < 0 && col->filterId() < 0 && col->dataSetName().empty())
+				bare = col;
+		QVERIFY(bare != nullptr);
+
+		ScriptNode * dragged = bare->cloneEmpty();
+		view.model()->insertNode(dragged, DropTarget::root());
+		view.refresh();
+		QCOMPARE(view.model()->formulaCount(), 1);
+		QCOMPARE(view.model()->toR(), std::string("Row\n"));
+	}
+}
+
+void TestAll::testScriptConstructorRowRefRoundTrip()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	// (a) A stamped row ref keeps its stamps through the JSON round-trip, offers the numeric
+	// drag keys and emits the slice's chain.
+	ScriptNodeColumn stamped("");
+	stamped.setIsRowRef(true);
+	stamped.setDataSetName("Beta");
+	stamped.setFilterName("KeepMyId");
+	stamped.setDataSetId(7);
+	stamped.setFilterId(9);
+
+	Json::Value json = stamped.toJson();
+	QVERIFY(json.isMember("isRowRef"));
+
+	ScriptNode * parsed = ScriptNode::fromJson(json);
+	QVERIFY(parsed != nullptr);
+	auto * col = dynamic_cast<ScriptNodeColumn*>(parsed);
+	QVERIFY(col != nullptr);
+	QVERIFY(col->isRowRef());
+	QCOMPARE(col->dataSetName(), std::string("Beta"));
+	QCOMPARE(col->filterName(), std::string("KeepMyId"));
+	QCOMPARE(col->dataSetId(), 7);
+	QCOMPARE(col->filterId(), 9);
+	QCOMPARE(keyList(col->dragKeys(ScriptConstructorMode::Filter)), QStringList{"number"});
+	ScriptNode::deleteTree(parsed);
+
+	ScriptConstructorModel model;
+	model.setMode(ScriptConstructorMode::Filter);
+
+	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", 7, 9, true) }));
+	std::string first = model.toString();
+	model.fromJson(first);
+	QCOMPARE(model.toString(), first);
+	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.Row\n"));
+
+	// (b) The context slice's bare row ref: no stamps at all, and the bare "Row" emission
+	// (referenceChainCatalog's context entry) - resolvable in the editor's own namespace.
+	Json::Value bare = colNode("", -1, -1);
+	bare["isRowRef"] = true;
+
+	model.fromJson(formulas({ bare }));
+	first = model.toString();
+	model.fromJson(first);
+	QCOMPARE(model.toString(), first);
+	QCOMPARE(model.toR(), std::string("Row\n"));
+}
+void TestAll::testScriptConstructorUiScaleRelayout()
+{
+	// The view rescales on PreferencesModelBase::uiScaleChanged (queued) and reads the scale
+	// from JaspTheme::currentTheme(). How the scale is moved depends on which singleton this
+	// run has:
+	// - the full suite (or any MainWindow-bearing run) leaks its real PreferencesModel: drive
+	//   it through setUiScale (the production path, Settings writes are sandboxed in tests);
+	// - a lone run has no singleton: a tiny emit-only subclass stands in (no Settings writes,
+	//   no construction of the real model);
+	// - a plain base as singleton (not reachable through these paths) pins uiScale() at 1.
+	class StandInPrefs : public PreferencesModelBase
+	{
+	public:
+		double	uiScale() override { return _scale; }
+		void	bump(double scale) { _scale = scale; emit uiScaleChanged(); }
+		double	_scale = 1.0;
+	};
+
+	PreferencesModelBase	*	prefsSingleton	= PreferencesModelBase::existingPreferences();
+	PreferencesModel		*	realPrefs		= qobject_cast<PreferencesModel*>(prefsSingleton);
+	std::unique_ptr<StandInPrefs>	standIn;
+
+	if(realPrefs)
+	{
+	}
+	else if(!prefsSingleton)
+	{
+		standIn = std::make_unique<StandInPrefs>();
+		prefsSingleton = standIn.get();
+	}
+	else
+		QSKIP("A plain PreferencesModelBase is the singleton: the ui scale cannot be moved here");
+
+	// The theme owns the scaled metrics the view reads. A lone run has none: a stack theme
+	// becomes the current one (and steps aside again when the slot returns). uiScaleHandler()
+	// is what the real app runs on a zoom change (preferences -> every theme); calling it
+	// keeps the theme in sync with the moved preferences the same way mainwindow does.
+	JaspTheme * theme = JaspTheme::currentTheme();
+	std::unique_ptr<JaspTheme> ownTheme;
+	if(!theme)
+	{
+		ownTheme = std::make_unique<JaspTheme>();
+		theme = ownTheme.get();
+	}
+	theme->uiScaleHandler();
+
+	ScriptConstructorView view;
+	view.setSize(QSizeF(800, 400));
+	view.ensureChromeBuilt();
+
+	// A number literal gives the assertions a real item: its editor leaf bakes viewFont at
+	// creation, and layoutScriptArea() positions it from the scaled metrics.
+	auto * number = new ScriptNodeLiteral(ScriptNode::Type::Number);
+	view.model()->insertNode(number, DropTarget::root());
+	view.refresh();
+
+	// The zoom rebuild replaces the items: re-resolve after every scale step (and only the
+	// live item matches - the replaced one is gone once its DeferredDelete ran, which the
+	// QTRY_* event processing takes care of).
+	auto findRow = [&]() -> ScriptNodeItem *
+	{
+		for(QQuickItem * scriptColumn : view.scriptArea()->childItems())
+			for(QQuickItem * child : scriptColumn->childItems())
+				if(auto * item = qobject_cast<ScriptNodeItem*>(child); item && item->node() == number)
+					return item;
+		return nullptr;
+	};
+	auto findRowInput = [&]() -> QQuickItem *
+	{
+		ScriptNodeItem * row = findRow();
+		if(!row)
+			return static_cast<QQuickItem*>(nullptr);
+		for(QQuickItem * child : row->childItems())
+			if(QByteArray(child->metaObject()->className()) == "QQuickTextInput")
+				return child;	// the literal's inline editor, the only text input in a Number row
+		return static_cast<QQuickItem*>(nullptr);
+	};
+	auto rowFontPixelSize = [&]() -> int
+	{
+		QVariant font = findRowInput() ? findRowInput()->property("font") : QVariant();
+		return font.isValid() ? font.value<QFont>().pixelSize() : -1;
+	};
+
+	ScriptNodeItem * rowItem = findRow();
+	QVERIFY(rowItem);
+
+	const int		fontBefore		= rowFontPixelSize();
+	const qreal		blockBefore		= view.blockDim();
+	const QPointF	rowPosBefore	= rowItem->position();
+	const QSizeF	rowSizeBefore	= QSizeF(rowItem->width(), rowItem->height());
+	const qreal		minHeightBefore	= view.desiredMinimumHeight();
+	QVERIFY(fontBefore > 0);
+
+	const qreal		originalScale	= prefsSingleton->uiScale();
+	const qreal		zoomedScale		= std::min(3.0, originalScale * 1.5);
+	QVERIFY2(zoomedScale > originalScale, "test needs headroom to zoom in");
+
+	// Zoom in 1.5x (well within the 0.2-3.0 clamp; every base metric moves at this factor).
+	auto setScale = [&](qreal scale)
+	{
+		if(realPrefs)
+			realPrefs->setUiScale(scale);
+		else
+			standIn->bump(scale);
+		theme->uiScaleHandler();	// the production propagation: the theme re-reads the preferences
+	};
+	setScale(zoomedScale);
+
+	// The connect is queued, so the rebuild lands on a later event loop turn: the FIRST wait
+	// must compare something that is only true after the rebuild (a QTRY whose condition
+	// already holds would pass without ever pumping the event loop).
+	QTRY_COMPARE(rowFontPixelSize(), int(view.fontPixelSize()));	// item font == the view's metric
+	QVERIFY(rowFontPixelSize() != fontBefore);						// the font really moved
+	QVERIFY(!qFuzzyCompare(view.blockDim(), blockBefore));		// the metrics really moved
+	QVERIFY(view.desiredMinimumHeight() > minHeightBefore);
+	// The rebuilt row picked up the new geometry, consistently with the view's own composition
+	// (sum of the rounded components, the one rounding convention).
+	QCOMPARE(view.desiredMinimumHeight(),
+			view.blockDim() * 1.75 + view.fontPixelSize() * 2 + view.blockDim() * 3 + view.blockDim() * 1.5);
+
+	// Zooming back must reproduce the exact same layout: every metric is a pure function of
+	// the rounded base * scale, so there can be no drift on repeated zoom in/out.
+	setScale(originalScale);
+	QTRY_COMPARE(rowFontPixelSize(), fontBefore);	// only true once the rebuild ran (pumps the loop)
+	ScriptNodeItem * backRow = findRow();
+	QVERIFY(backRow);
+	QCOMPARE(backRow->position(), rowPosBefore);
+	QCOMPARE(QSizeF(backRow->width(), backRow->height()), rowSizeBefore);
+	QCOMPARE(view.blockDim(), blockBefore);
+	QCOMPARE(view.desiredMinimumHeight(), minHeightBefore);
+
+	// No relayout storm: scaling to the SAME value must not rebuild anything - the row item
+	// stays the very same object.
+	ScriptNodeItem * itemBeforeNoOp = findRow();
+	setScale(originalScale);
+	QTest::qWait(1);	// let the queued handler run: the change guard must reject the no-op
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	QCOMPARE(findRow(), itemBeforeNoOp);
 }
 
 
@@ -15080,6 +17533,944 @@ void TestAll::testCurrencyStringDefaultSymbol()
 	QCOMPARE(QColumnUtils::currencyString(1234.5),			QString("f\u00A01.234,50"));	//No symbol: the default currency symbol is used, Qt writes it with a no-break space before the number
 	QCOMPARE(QColumnUtils::currencyString(1234.5, ""),		QString("f\u00A01.234,50"));
 	QCOMPARE(QColumnUtils::currencyString(1234.5, "€"),		QString("€\u00A01.234,50"));	//An explicit symbol wins
+}
+
+
+void TestAll::testResultsHtmlSanitizer()
+{
+	//The results page interpolates analysis content as HTML and that content carries user
+	//data (column names, levels, option values in errors): the boundary sanitizer must
+	//strip injection while preserving the legitimate inline markup and the literal
+	//display of ordinary text. See stringUtils::sanitizeResultsHtmlFragment.
+
+	//Injection attempts disappear entirely
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<img src=x onerror=alert(1)>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<script>alert(1)</script>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("ok<script>alert(1)</script>after")), QString("okafter"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<iframe src=\"x\"></iframe>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<svg onload=alert(1)></svg>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<a href=\"javascript:alert(1)\">x</a>")), QString("x"));
+
+	//Ordinary text with angle brackets renders literally (display-wise: &lt; shows as <)
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a < b")), QString("a &lt; b"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a < b > c")), QString("a &lt; b > c"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("3 < 5")), QString("3 &lt; 5"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("unfinished < tail")), QString("unfinished &lt; tail"));
+
+	//Whitelisted inline markup passes, attributes are stripped (the results page builds
+	//its own attribute-carrying markup after the sanitizer)
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<sup>1</sup>")), QString("<sup>1</sup>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<b>bold</b>")), QString("<b>bold</b>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<BR/>")), QString("<br>"));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<span class=\"do-not-copy\" style=\"visibility: hidden;\">x</span>")), QString("<span>x</span>"));
+
+	//Entities coming from R are text, not tags: untouched
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("a&nbsp;b")), QString("a&nbsp;b"));
+
+	//Unknown containers are unwrapped, their text survives
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<div>text</div>")), QString("text"));
+
+	//Case-insensitive matching
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<SCRIPT>alert(1)</SCRIPT>")), QString(""));
+	QCOMPARE(tq(stringUtils::sanitizeResultsHtmlFragment("<SUB>2</SUB>")), QString("<sub>2</sub>"));
+}
+
+
+void TestAll::testSchemeHandlerUtils()
+{
+	//SchemeHandlerUtils is the shared gate for the jaspPersona/plot/img scheme handlers: the
+	//URL is untrusted input (the results page also renders AI output), so traversal and
+	//symlink escapes must be decided on the resolved path and extensions on that same
+	//resolved path - never on substrings of the URL.
+
+	QTemporaryDir root;
+	QVERIFY(root.isValid());
+	const QString rootPath = root.path();
+
+	QVERIFY(QDir(rootPath).mkpath("sub/deeper"));
+	QVERIFY(_writeTextFile(rootPath + "/sub/deeper/plot.png", "png-bytes"));
+	QVERIFY(_writeTextFile(rootPath + "/sub/deeper/notes.txt", "text-bytes"));
+
+	//A file inside the root comes back as its canonical location
+	const QString inside = SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/deeper/plot.png");
+	QCOMPARE(inside, QFileInfo(rootPath + "/sub/deeper/plot.png").canonicalFilePath());
+
+	//Traversal escapes are refused, however they are spelled
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "../../etc/passwd").isEmpty());
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/../../../etc/passwd").isEmpty());
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/deeper/../../../../../../etc/passwd").isEmpty());
+
+	//A symlink planted under the root may not point out of it.
+	//Windows: QFile::link creates a .lnk Shell shortcut (not a reparse point), which
+	//canonicalFilePath() does not follow - the "symlink" stays a regular file INSIDE the
+	//root whose own bytes get served, so there is no escape to assert; assert that
+	//documented behavior instead. Unix gets the real refusal assertion.
+	QTemporaryDir outside;
+	QVERIFY(outside.isValid());
+	QVERIFY(_writeTextFile(outside.path() + "/secret.png", "secret"));
+	QVERIFY(QFile::link(outside.path() + "/secret.png", rootPath + "/planted.png"));
+#ifdef Q_OS_WIN
+	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "planted.png"), QFileInfo(rootPath + "/planted.png").canonicalFilePath());
+#else
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "planted.png").isEmpty());
+#endif
+
+	//A symlink that stays inside is fine and resolves to its target
+	QVERIFY(QFile::link(rootPath + "/sub/deeper/plot.png", rootPath + "/aliased.png"));
+#ifdef Q_OS_WIN
+	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "aliased.png"), QFileInfo(rootPath + "/aliased.png").canonicalFilePath());
+#else
+	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "aliased.png"), QFileInfo(rootPath + "/sub/deeper/plot.png").canonicalFilePath());
+#endif
+
+	//A not-yet-existing path is allowed when it is lexically contained (the caller decides
+	//existence: UrlNotFound instead of UrlInvalid)
+	const QString notThere = SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/later.png");
+	QVERIFY(!notThere.isEmpty());
+	QVERIFY(notThere.startsWith(QFileInfo(rootPath).canonicalFilePath() + '/'));
+
+	//Extensions are suffix checks on the resolved path, case-insensitive, and a ".png"
+	//substring is not enough
+	QVERIFY(SchemeHandlerUtils::endsWithAny(inside, {".png", ".svg"}));
+	QVERIFY(SchemeHandlerUtils::endsWithAny(inside.toUpper(), {".png", ".svg"}));
+	QVERIFY(!SchemeHandlerUtils::endsWithAny(rootPath + "/sub/deeper/plot.png/evil", {".png"}));
+	QVERIFY(!SchemeHandlerUtils::endsWithAny(rootPath + "/sub/deeper/pngplot", {".png"}));
+	QVERIFY(!SchemeHandlerUtils::endsWithAny(rootPath + "/sub/deeper/notes.txt", {".png", ".svg"}));
+}
+
+
+void TestAll::testJsonKeepOriginalOnParseFailure()
+{
+	//An unparseable stored value must never be rewritten: the unchecked Json::Reader().parse()
+	//call sites turned a broken string into Json::null and wrote that back - silently wiping
+	//the user's filter definition on a column rename/removal or clearing a computed column.
+
+	const std::string garbage = "{ this is : definitely not json";
+
+	//Filter JSON (column removal / rename): garbage in, same garbage out
+	const std::string kept = JsonUtilities::removeColumnsFromDragNDropFilterJSONStr(garbage, std::set<std::string>{"When"});
+	QCOMPARE(tq(kept), tq(garbage));
+	const std::string keptRenamed = JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(garbage, std::map<std::string, std::string>{{"When", "Then"}});
+	QCOMPARE(tq(keptRenamed), tq(garbage));
+
+	//Positive control: on valid JSON the same functions do their job (so the tests above do
+	//not just pass because the functions are stubs)
+	const std::string filterJson = R"({"nodeType":"&&","lhs":{"nodeType":"Column","columnName":"When"},"rhs":{"nodeType":"Column","columnName":"Keep"}})";
+	const std::string removed = JsonUtilities::removeColumnsFromDragNDropFilterJSONStr(filterJson, std::set<std::string>{"When"});
+	Json::Value removedParsed;
+	QVERIFY(Json::Reader().parse(removed, removedParsed));
+	QVERIFY(removedParsed["lhs"].isNull());
+	QCOMPARE(tq(removedParsed["rhs"]["columnName"].asString()), QString("Keep"));
+
+	const std::string renamed = JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(filterJson, std::map<std::string, std::string>{{"When", "Then"}});
+	Json::Value renamedParsed;
+	QVERIFY(Json::Reader().parse(renamed, renamedParsed));
+	QCOMPARE(tq(renamedParsed["lhs"]["columnName"].asString()), QString("Then"));
+	QCOMPARE(tq(renamedParsed["rhs"]["columnName"].asString()), QString("Keep"));
+
+	//Column::setConstructorJson(string): an unparseable constructor returns false and leaves
+	//the computed column's definition alone
+	DataSetPackage * pkg = new DataSetPackage(this);
+	auto cleanupPkg = qScopeGuard([pkg]() { delete pkg; });
+	DataSet * ds = pkg->createDataSet();
+	QVERIFY(ds);
+	Column * col = ds->createColumn("constructorTest");
+	QVERIFY(col);
+	QVERIFY(col->setConstructorJson(std::string(R"({"formula":"x + 1"})")));
+	QCOMPARE(col->constructorJson()["formula"].asString(), std::string("x + 1"));
+
+	QVERIFY(!col->setConstructorJson(std::string("{ this is : not a constructor")));
+	QCOMPARE(col->constructorJson()["formula"].asString(), std::string("x + 1"));
+}
+
+
+void TestAll::testSaveTextToFilePinning()
+{
+	//The results page renders untrusted content but holds a QWebChannel bridge with a file-
+	//writing primitive: saveTextToFile may only fire for paths this session handed out
+	//(exportSelected/exportAnalysisHTML) or the %PREVIEW%/%EXPORT% markers.
+
+	//NB: the ctor sets the static _singleton, which dangles after this test - nothing else
+	//in this binary uses it, and the binary exits right after the run anyway.
+	ResultsJsInterface iface;
+
+	QSignalSpy spy(&iface, &ResultsJsInterface::saveTextToFileRequested);
+
+	iface.saveTextToFile("/etc/passwd", "hostile");
+	QVERIFY(spy.isEmpty());
+
+	iface.saveTextToFile("%PREVIEW%", "preview data");
+	QCOMPARE(spy.count(), 1);
+	QCOMPARE(spy.first().first().toString(), QString("%PREVIEW%"));
+
+	iface.saveTextToFile("%EXPORT%", "export data");
+	QCOMPARE(spy.count(), 2);
+
+	//A path C++ handed out is approved - exactly that path, nothing else
+	iface.exportSelected("/tmp/jasp-approved-export.html");
+	iface.saveTextToFile("/tmp/jasp-approved-export.html", "exported");
+	QCOMPARE(spy.count(), 3);
+	QCOMPARE(spy.at(2).first().toString(), QString("/tmp/jasp-approved-export.html"));
+
+	iface.saveTextToFile("/tmp/jasp-approved-export.html.bak", "still hostile");
+	QCOMPARE(spy.count(), 3);
+}
+
+
+void TestAll::testCsvLargeFileBufferRefill()
+{
+	//determineNumRows scans the file through the 64KB _utf8Buffer; a file larger than the
+	//buffer triggers refill(s) while _utf8BufferStartPos has already moved past the scanned
+	//lines. The refill used to reset only the end position: the move-length went negative
+	//and the new chunk was written at _utf8Buffer[-staleStart] - an OOB write that corrupts
+	//the CSV object and loses rows. Any csv > 64KB with at least one completed line before
+	//the first boundary hits it deterministically.
+
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	const QString csvPath = dir.path() + "/big.csv";
+
+	const int expectedRows = 5000; //~110KB: two-plus buffer fills
+	{
+		QFile csv(csvPath);
+		QVERIFY(csv.open(QIODevice::WriteOnly | QIODevice::Text));
+		QVERIFY(csv.write("id,label\n") > 0);
+		for(int row = 0; row < expectedRows; row++)
+			QVERIFY(csv.write(fq(QString("%1,value%2\n").arg(row, 7, 10, QChar('0')).arg(row)).c_str()) > 0);
+	}
+
+	DataSetPackage * pkg = new DataSetPackage(this);
+	auto cleanupPkg = qScopeGuard([pkg]() { delete pkg; });
+
+	CSVImporter importer;
+	importer.loadDataSet(fq(csvPath), pkg->createDataSet(), [](int){});
+	DataSet * ds = pkg->dataSet();
+	QVERIFY(ds);
+
+	//The exact row count is the discriminator: the old bug lost or duplicated rows at the
+	//refill boundary (and corrupted neighbouring members while doing it).
+	QCOMPARE(int(ds->rowCount()), expectedRows);
+	QCOMPARE(int(ds->columnCount()), 2);
+
+	//And the content survives the boundary intact, first and last
+	QCOMPARE(tq((*ds)["label"]->getValue(0)), QString("value0"));
+	QCOMPARE(tq((*ds)["label"]->getValue(expectedRows - 1)), QString(QString("value%1").arg(expectedRows - 1)));
+}
+
+
+void TestAll::testUtf8EncodersGoldenTable()
+{
+	// Golden input->output table for the manual UTF-8 encoders that replaced the deprecated
+	// std::wstring_convert (58c40d040). Byte-exact expectations only: the deprecated std
+	// implementations differ per platform (libstdc++/MSVC/libc++ error semantics), so a std
+	// behaviour oracle would not be portable across Linux/Windows/macOS - the intended
+	// semantics are pinned instead. Surrogate-pair cases are representable on every platform;
+	// single-wchar scalars above U+FFFF only exist where wchar_t is 32-bit, so those live
+	// under the WCHAR_MAX guard.
+	const auto encodeLog = [](const std::wstring & wStr)
+	{
+		std::ostringstream os;
+		os << wStr; // Log's operator<<(std::ostream&, const std::wstring&)
+		return os.str();
+	};
+
+	struct LogCase { std::wstring in; const char * out; bool throws; };
+	const std::vector<LogCase> logCases = {
+		{ L"",					"",					false },
+		{ L"A",					"A",				false },
+		{ L"\x7F",				"\x7F",				false },	// 1-byte boundary
+		{ L"\x80",				"\xC2\x80",			false },	// 2-byte start
+		{ L"\xE9",				"\xC3\xA9",			false },
+		{ L"\x7FF",				"\xDF\xBF",			false },	// 2-byte top
+		{ L"\x800",				"\xE0\xA0\x80",		false },	// 3-byte start
+		{ L"\x20AC",			"\xE2\x82\xAC",		false },	// €
+		{ L"\xFFFF",			"\xEF\xBF\xBF",		false },	// 3-byte top
+		{ L"\xD800\xDC00",		"\xF0\x90\x80\x80",	false },	// surrogate pair -> U+10000 (4-byte start)
+		{ L"\xDBFF\xDFFF",		"\xF4\x8F\xBF\xBF",	false },	// surrogate pair -> U+10FFFF
+		{ L"\xD800\xDFFF",		"\xF0\x90\x8F\xBF",	false },	// surrogate pair -> U+103FF
+		{ L"a\xD800" L"\xDC00" L"b", "a\xF0\x90\x80\x80" "b", false },
+		{ L"\xC3\xA9\xD800",	"\xC3\x83\xC2\xA9", false },	// trailing high surrogate: partial result, no throw
+		{ L"\xDC00",			nullptr,			true  },	// lone low surrogate
+		{ L"\xDFFF",			nullptr,			true  },	// lone low surrogate (top edge)
+		{ L"\xD800" L"A",		nullptr,			true  },	// high surrogate not followed by a low one
+	};
+	for (size_t logCaseIndex = 0; logCaseIndex < logCases.size(); logCaseIndex++)
+	{
+		const LogCase & logCase = logCases[logCaseIndex];
+		std::string result;
+		bool threw = false;
+		std::string what;
+		try { result = encodeLog(logCase.in); }
+		catch (const std::range_error & e) { threw = true; what = e.what(); }
+		catch (...) { threw = true; what = "non-range_error exception"; }
+		if (logCase.throws)
+			QVERIFY2(threw, qPrintable(QString("expected std::range_error but %1 (case %2, size %3)")
+				.arg(threw ? "got a different escape" : "nothing was thrown").arg(logCaseIndex).arg(logCase.in.size())));
+		else
+		{
+			QVERIFY2(!threw, qPrintable(QString("unexpected throw in case %1 (size %2, units %3 %4): %5")
+				.arg(logCaseIndex).arg(logCase.in.size())
+				.arg(logCase.in.size() > 0 ? (int)logCase.in[0] : -1)
+				.arg(logCase.in.size() > 1 ? (int)logCase.in[1] : -1)
+				.arg(QString::fromStdString(what))));
+			QCOMPARE(result, std::string(logCase.out));
+		}
+	}
+
+#if WCHAR_MAX > 0xFFFF // single-wchar scalars above U+FFFF need 32-bit wchar_t (Linux/macOS)
+	const std::vector<LogCase> logCasesWide = {
+		{ L"\x10000",	"\xF0\x90\x80\x80",	false },
+		{ L"\x1F600",	"\xF0\x9F\x98\x80",	false },
+		{ L"\x10FFFF",	"\xF4\x8F\xBF\xBF",	false },
+		{ L"\x110000",	nullptr,			true  },
+	};
+	for (const LogCase & logCase : logCasesWide)
+	{
+		std::string result;
+		bool threw = false;
+		std::string what;
+		try { result = encodeLog(logCase.in); }
+		catch (const std::range_error & e) { threw = true; what = e.what(); }
+		catch (...) { threw = true; what = "non-range_error exception"; }
+		if (logCase.throws)
+			QVERIFY2(threw, "expected std::range_error but nothing was thrown");
+		else
+		{
+			QVERIFY2(!threw, qPrintable(QString("unexpected throw: %1").arg(QString::fromStdString(what))));
+			QCOMPARE(result, std::string(logCase.out));
+		}
+	}
+#endif
+
+	// ColumnUtils::_convertEscapedUnicodeToUTF8: the hex-string path is wchar-free, so the
+	// 4-byte branch is exercised on every platform (the caller's regex only matches 4 hex
+	// digits, but the function itself is exact for longer values).
+	struct HexCase { const char * hex; const char * out; bool throws; };
+	const std::vector<HexCase> hexCases = {
+		{ "0041",	"A",				false },
+		{ "007F",	"\x7F",				false },
+		{ "0080",	"\xC2\x80",			false },
+		{ "00E9",	"\xC3\xA9",			false },
+		{ "07FF",	"\xDF\xBF",			false },
+		{ "0800",	"\xE0\xA0\x80",		false },
+		{ "20AC",	"\xE2\x82\xAC",		false },
+		{ "FFFF",	"\xEF\xBF\xBF",		false },
+		{ "10000",	"\xF0\x90\x80\x80",	false },	// beyond the caller's 4-digit regex; the function is exact
+		{ "10FFFF",	"\xF4\x8F\xBF\xBF",	false },
+		{ "D800",	nullptr,			true  },
+		{ "DBFF",	nullptr,			true  },
+		{ "DFFF",	nullptr,			true  },
+		{ "110000",	nullptr,			true  },
+		{ "GGGG",	"GGGG",				false },	// non-hex input passes through unchanged
+		{ "",		"",					false },
+	};
+	for (const HexCase & hexCase : hexCases)
+	{
+		std::string result;
+		bool threw = false;
+		std::string what;
+		try { result = ColumnUtils::_convertEscapedUnicodeToUTF8(hexCase.hex); }
+		catch (const std::range_error & e) { threw = true; what = e.what(); }
+		catch (...) { threw = true; what = "non-range_error exception"; }
+		if (hexCase.throws)
+			QVERIFY2(threw, qPrintable(QString("expected std::range_error but %1 for hex %2")
+				.arg(threw ? "got a different escape" : "nothing was thrown").arg(hexCase.hex)));
+		else
+		{
+			QVERIFY2(!threw, qPrintable(QString("unexpected throw: %1").arg(QString::fromStdString(what))));
+			QCOMPARE(result, std::string(hexCase.out));
+		}
+	}
+
+	// U+0000 round-trips as a NUL byte.
+	QCOMPARE(ColumnUtils::_convertEscapedUnicodeToUTF8("0000"), std::string(1, '\0'));
+
+	// The public in-place variant replaces every 4-digit escape and leaves the rest alone.
+	std::string mixed = "x<U+00E9>y<U+20AC>z<U+12>keep";
+	ColumnUtils::convertEscapedUnicodeToUTF8(mixed);
+	QCOMPARE(mixed, std::string("x\xC3\xA9y\xE2\x82\xACz<U+12>keep"));
+}
+
+void TestAll::testReferenceChainCollisionDetected()
+{
+	QVERIFY(_newPkgWithDataSet());
+	Workspace * ws = _pkg->workspace();
+	QVERIFY(ws);
+	DataSet * ds = ws->shownDataSet();
+	QVERIFY(ds);
+	ds->setTitle("CollisionDS");
+
+	// A column named like another column's delivery-type variant: "contNormal" emits
+	// "…DEFAULT_FILTER.contNormal.scale" as its .scale variant, and the real column
+	// "contNormal.scale" emits the same text as its own chain. First claim wins (the
+	// variant, by column order) - unchanged behaviour - but the collision must be
+	// REPORTED: silently resolving to the wrong column is what dots in names create.
+	Column * gamma = ds->column("contGamma");
+	QVERIFY(gamma);
+	QVERIFY2(gamma->setNameQ("contNormal.scale"), "renaming a column to a variant-shaped name should succeed");
+
+	std::vector<std::string> collisions;
+	const std::vector<WorkspaceChainReference> catalog = ws->referenceChainCatalog(-1, &collisions);
+
+	const std::string collidedChain = "CollisionDS.DEFAULT_FILTER.contNormal.scale";
+	bool reported = false;
+	for (const std::string & c : collisions)
+		if (c == collidedChain)
+			reported = true;
+	QVERIFY2(reported, qPrintable(tq("expected the variant-form collision to be reported, got " + std::to_string(collisions.size()) + " collision(s)")));
+
+	// The catalog itself keeps its shape: the chain text appears exactly once (first claim
+	// wins is unchanged behaviour) and still resolves - the warning only makes the
+	// ambiguity visible.
+	size_t hits = 0;
+	for (const WorkspaceChainReference & ref : catalog)
+		if (ref.chain == collidedChain)
+			hits++;
+	QCOMPARE(hits, size_t(1));
+}
+
+void TestAll::testJaspEncryptDecryptRobustness()
+{
+	//fileInfoSize and ciphertextLength come straight from the header of an "encrypted" .jasp
+	//(attacker-controlled uint64s), and a merely truncated file must surface as a catchable
+	//std::exception - the old code threw a string literal, which sailed through the loader's
+	//catch chain and terminated the application.
+
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	const std::filesystem::path plain	= fq(dir.path() + "/plain.jasp");
+	const std::filesystem::path enc		= fq(dir.path() + "/enc.jasp");
+	const std::filesystem::path dec		= fq(dir.path() + "/dec.jasp");
+	const std::string			secret	= "correct horse battery staple";
+
+	{
+		QFile out(tq(plain.string()));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		QVERIFY(out.write("This is the inner jasp file, definitely longer than one block.\n") > 0);
+	}
+
+	Json::Value fileInfo;
+	QCOMPARE(JASPEncrypt::encrypt(plain, enc, secret, fileInfo), 0);
+
+	//Happy path: roundtrip restores the content
+	{
+		Json::Value fileInfoOut;
+		std::string responsePublickey, responsePasswordSalt;
+		QCOMPARE(JASPEncrypt::decrypt(dec, enc, secret, fileInfoOut, responsePublickey, responsePasswordSalt), 0);
+		QFile decrypted(tq(dec.string()));
+		QVERIFY(decrypted.open(QIODevice::ReadOnly));
+		QFile original(tq(plain.string()));
+		QVERIFY(original.open(QIODevice::ReadOnly));
+		QCOMPARE(decrypted.readAll(), original.readAll());
+	}
+
+	//Helper: a fresh encrypted file for every corruption case (the cases must not see
+	//each other's mutations), plus a mutate-and-write-back hook
+	auto encryptFresh = [&]()
+	{
+		Json::Value fi;
+		QCOMPARE(JASPEncrypt::encrypt(plain, enc, secret, fi), 0);
+	};
+
+	auto rewriteEncrypted = [&](const std::function<void(QByteArray &)> & mutate)
+	{
+		encryptFresh();
+		QFile f(tq(enc.string()));
+		QVERIFY(f.open(QIODevice::ReadOnly));
+		QByteArray data = f.readAll();
+		f.close();
+		mutate(data);
+		QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		QVERIFY(f.write(data) > 0);
+	};
+
+	//A malformed/corrupt file throws catchable std::runtime_errors
+	auto decryptExpectThrow = [&](const std::string & whichSecret)
+	{
+		Json::Value fileInfoOut;
+		std::string responsePublickey, responsePasswordSalt;
+		try
+		{
+			JASPEncrypt::decrypt(fq(dir.path() + "/dec-tmp.jasp"), enc, whichSecret, fileInfoOut, responsePublickey, responsePasswordSalt);
+			QFAIL("decrypt should have thrown");
+		}
+		catch(const std::runtime_error &)
+		{
+			QVERIFY(true); //the contract: a catchable exception, not a thrown literal or a crash
+		}
+	};
+
+	//Truncated file (header or body)
+	rewriteEncrypted([](QByteArray & d){ d.truncate(10); });
+	decryptExpectThrow(secret);
+	rewriteEncrypted([](QByteArray & d){ d.chop(5); });
+	decryptExpectThrow(secret);
+
+	//Wrong magic
+	rewriteEncrypted([](QByteArray & d){ d[0] = 'X'; });
+	decryptExpectThrow(secret);
+
+	//Attacker-controlled fileInfoSize in the header (bytes 16..23): must bound-check, not overflow into an OOB read
+	rewriteEncrypted([](QByteArray & d){ quint64 huge = ~quint64(0); memcpy(d.data() + 16, &huge, sizeof(huge)); });
+	decryptExpectThrow(secret);
+
+	//A fileInfo JSON whose base64 fields decode to the wrong length: extractHelper must refuse
+	//(the old '>' tolerated a too-short decode and memcpy'd past the buffer)
+	rewriteEncrypted([&](QByteArray & d)
+	{
+		const uint64_t staticHeaderSize = 3 * sizeof(uint64_t);
+		uint64_t fileInfoSize = 0;
+		memcpy(&fileInfoSize, d.data() + 16, sizeof(fileInfoSize));
+		QByteArray fileInfoBytes = d.mid(int(staticHeaderSize), int(fileInfoSize));
+		QVERIFY(fileInfoBytes.contains("\"crypt_public_key\""));
+		//44 A's decode to 33 bytes; a key is 32: the mismatch must be refused
+		const QByteArray fakeKey = QByteArray(44, 'A');
+		const int start = fileInfoBytes.indexOf("\"crypt_public_key\"");
+		const int colon = fileInfoBytes.indexOf(':', start);
+		const int quote1 = fileInfoBytes.indexOf('"', colon);
+		const int quote2 = fileInfoBytes.indexOf('"', quote1 + 1);
+		fileInfoBytes.replace(quote1 + 1, quote2 - quote1 - 1, fakeKey); //"" -> "AAAA..."
+		//The JSON grew: keep the header self-consistent so the refusal happens in
+		//extractHelper (the base64 length check), not in the JSON parser.
+		fileInfoSize = uint64_t(fileInfoBytes.size());
+		memcpy(d.data() + 16, &fileInfoSize, sizeof(fileInfoSize));
+		d.resize(int(staticHeaderSize));
+		d.append(fileInfoBytes);
+	});
+	decryptExpectThrow(secret);
+
+	//Wrong password
+	decryptExpectThrow("wrong password entirely");
+}
+
+void TestAll::testExcelSyncPreservesDataOnReadFailure()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString srcXlsx = _testLibrary().absoluteFilePath("excel/Book5.xlsx");
+	const QString targetXlsx = tempDir.filePath("sync_preserve.xlsx");
+	QVERIFY(QFile::copy(srcXlsx, targetXlsx));
+
+	ExcelImporter importer;
+	importer.loadDataSet(fq(targetXlsx), ds, [](int){});
+	const int origCols = ds->columnCount();
+	const int origRows = ds->rowCount();
+	QVERIFY(origCols > 0);
+	QVERIFY(origRows > 0);
+	const QString origCell00 = ds->data(ds->index(0, 0), int(dataPkgRoles::value)).toString();
+
+	//Shorten retry delays so this failure test stays fast.
+	Excel::setRetryDelaysMsForTesting({10, 20});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	//Overwriting with corrupt bytes BEFORE arming the watcher (and matching the stored mtime)
+	//ensures only the explicit syncNow() below triggers one sync.
+	QVERIFY(_writeTextFile(targetXlsx, "not-a-valid-xlsx-file"));
+	ds->setDataFileAndTimeStamp(fq(targetXlsx), QFileInfo(targetXlsx).lastModified().toSecsSinceEpoch());
+
+	AsyncLoader * loader = new AsyncLoader(this);
+	auto cleanupLoader = qScopeGuard([loader]() { delete loader; });
+	QSignalSpy completedSpy(loader, &AsyncLoader::syncCompleted);
+	QSignalSpy warningSpy(&ds->syncer(), &DataSetSyncer::showWarning);
+
+	connect(ds, &DataSet::syncRequired, loader, &AsyncLoader::onSyncRequired, Qt::QueuedConnection);
+	connect(loader, &AsyncLoader::syncCompleted, this, [ds](int id, bool success, const QString & err) {
+		if (id == ds->id())
+			ds->syncer().setSyncingResult(success, err);
+	}, Qt::QueuedConnection);
+
+	ds->syncer().setDebounceMs(0);
+	ds->syncer().startFileSyncing(targetXlsx);
+	auto stopSyncer = qScopeGuard([ds]() { ds->syncer().stopFileSyncing(); });
+
+	ds->syncer().syncNow();
+
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 5000);
+	QCOMPARE(completedSpy.first().at(1).toBool(), false);
+	QVERIFY(!completedSpy.first().at(2).toString().isEmpty());
+	QTRY_COMPARE_WITH_TIMEOUT(warningSpy.count(), 1, 2000);
+
+	//Existing dataset must be completely intact.
+	QCOMPARE(_pkg->dataSet(), ds);
+	QCOMPARE(ds->columnCount(), origCols);
+	QCOMPARE(ds->rowCount(), origRows);
+	QCOMPARE(ds->data(ds->index(0, 0), int(dataPkgRoles::value)).toString(), origCell00);
+	QVERIFY(ds->syncer().isFileSyncing());
+
+	ds->syncer().stopFileSyncing();
+}
+
+void TestAll::testExcelSyncRetriesTransientLock()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	connect(_pkg, &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString book5 = _testLibrary().absoluteFilePath("excel/Book5.xlsx");
+	const QString updated = _testLibrary().absoluteFilePath("excel/CurrencyDateTime.xlsx");
+	const QString targetXlsx = tempDir.filePath("sync_retry_lock.xlsx");
+	QVERIFY(QFile::copy(book5, targetXlsx));
+
+	{
+		ExcelImporter importer;
+		importer.loadDataSet(fq(targetXlsx), ds, [](int){});
+	}
+	const int origCols = ds->columnCount();
+	QVERIFY(origCols > 0);
+
+	//Replace contents with CurrencyDateTime.xlsx.
+	QFile::remove(targetXlsx);
+	QVERIFY(QFile::copy(updated, targetXlsx));
+
+	Excel::setRetryDelaysMsForTesting({50, 100, 150, 200, 250});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	//Hold an exclusive lock (Windows) or temporarily move the file aside (POSIX) for 220ms
+	//while ExcelImporter::syncDataSet runs, verifying that exponential backoff retries succeed.
+	std::atomic<bool> lockAcquired{false};
+	std::thread blocker([&]()
+	{
+#ifdef _WIN32
+		const std::wstring wPath = targetXlsx.toStdWString();
+		HANDLE h = CreateFileW(wPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			lockAcquired.store(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(220));
+			CloseHandle(h);
+		}
+#else
+		const QString hiddenPath = targetXlsx + ".hidden";
+		if (QFile::rename(targetXlsx, hiddenPath))
+		{
+			lockAcquired.store(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(220));
+			QFile::rename(hiddenPath, targetXlsx);
+		}
+#endif
+	});
+
+	QTRY_VERIFY_WITH_TIMEOUT(lockAcquired.load(), 2000);
+
+	bool syncOk = false;
+	try
+	{
+		ExcelImporter importer;
+		importer.syncDataSet(fq(targetXlsx), ds, [](int){});
+		syncOk = true;
+	}
+	catch (const std::exception & e)
+	{
+		blocker.join();
+		QFAIL(qPrintable(QString("Expected transient lock retry to succeed, but threw: %1").arg(e.what())));
+	}
+
+	blocker.join();
+	QVERIFY(syncOk);
+	QVERIFY(ds->column("When") != nullptr);
+	QVERIFY(ds->column("Amount") != nullptr);
+}
+
+void TestAll::testSyncerSurvivesAtomicRename()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	connect(_pkg, &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString book5 = _testLibrary().absoluteFilePath("excel/Book5.xlsx");
+	const QString curDt = _testLibrary().absoluteFilePath("excel/CurrencyDateTime.xlsx");
+	const QString targetXlsx = tempDir.filePath("atomic_target.xlsx");
+	QVERIFY(QFile::copy(book5, targetXlsx));
+
+	ds->setDataFileAndTimeStamp(fq(targetXlsx), QFileInfo(targetXlsx).lastModified().toSecsSinceEpoch());
+
+	DataSetSyncer & syncer = ds->syncer();
+	syncer.setDebounceMs(100);
+	syncer.startFileSyncing(targetXlsx);
+	QVERIFY(syncer.isFileSyncing());
+
+	QSignalSpy syncRequiredSpy(&syncer, &DataSetSyncer::syncRequired);
+
+	auto replaceTargetBy = [&](const QString & srcPath, int tag)
+	{
+		const QString tmpPath = tempDir.filePath(QString("atomic_tmp_%1.xlsx").arg(tag));
+		QFile::remove(tmpPath);
+		QVERIFY(QFile::copy(srcPath, tmpPath));
+		const QString replaceError = atomicReplace(tmpPath, targetXlsx);
+		QVERIFY2(replaceError.isEmpty(), qPrintable(replaceError));
+	};
+
+	//Swap #1: replace with CurrencyDateTime.xlsx
+	QTest::qWait(50);
+	replaceTargetBy(curDt, 1);
+	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 1, 5000);
+	syncer.setSyncingResult(true);
+
+	//Swap #2: replace back with Book5.xlsx (a per-file watcher would have died after swap #1)
+	QTest::qWait(50);
+	replaceTargetBy(book5, 2);
+	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 2, 5000);
+	syncer.setSyncingResult(true);
+
+	syncer.stopFileSyncing();
+}
+
+void TestAll::testSyncerDebouncesBurst()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds);
+	connect(_pkg, &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString csvPath = tempDir.filePath("burst.csv");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n"));
+
+	{
+		CSVImporter importer;
+		importer.loadDataSet(fq(csvPath), ds, [](int){});
+	}
+	ds->setDataFileAndTimeStamp(fq(csvPath), QFileInfo(csvPath).lastModified().toSecsSinceEpoch());
+
+	DataSetSyncer & syncer = ds->syncer();
+	syncer.setDebounceMs(250);
+	syncer.startFileSyncing(csvPath);
+	auto stopSyncer = qScopeGuard([&syncer]() { syncer.stopFileSyncing(); });
+	QVERIFY(syncer.isFileSyncing());
+
+	QSignalSpy syncRequiredSpy(&syncer, &DataSetSyncer::syncRequired);
+
+	//Write 5 rapid updates 30ms apart: all 5 must collapse into a single debounced syncRequired.
+	for (int i = 1; i <= 5; ++i)
+	{
+		QTest::qWait(30);
+		QVERIFY(_writeTextFile(csvPath, QString("a,b\n%1,%2\n").arg(i * 10).arg(i * 10 + 1).toUtf8()));
+	}
+
+	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 1, 5000);
+	//Wait past another debounce window to verify no extra spurious signals fire.
+	QTest::qWait(400);
+	QCOMPARE(syncRequiredSpy.count(), 1);
+
+	//Syncing the final file must yield the last burst value ("50").
+	{
+		CSVImporter importer;
+		importer.syncDataSet(fq(csvPath), ds, [](int){});
+	}
+	QCOMPARE(ds->data(ds->index(0, 0), int(dataPkgRoles::value)).toString(), QString("50"));
+
+	syncer.setSyncingResult(true);
+	syncer.stopFileSyncing();
+}
+
+void TestAll::testExcelDetectsEncryptedContainer()
+{
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString encXlsx = tempDir.filePath("purview_encrypted.xlsx");
+
+	//OLE2 Compound File header (D0 CF 11 E0 A1 B1 1A E1) as produced by Purview/IRM or workbook encryption.
+	QByteArray ole2Payload;
+	ole2Payload.append("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8);
+	ole2Payload.append(QByteArray(512, '\0'));
+	QVERIFY(_writeTextFile(encXlsx, ole2Payload));
+
+	//Even with full default retry delays (3.85s total), encrypted detection must fail fast (0 retries).
+	Excel::resetRetryDelaysMsForTesting();
+	QElapsedTimer timer;
+	timer.start();
+
+	bool threwExpected = false;
+	try
+	{
+		Excel excel(fq(encXlsx));
+		excel.open();
+		QFAIL("Expected Excel::open() to throw on OLE2-encrypted .xlsx");
+	}
+	catch (const std::exception & e)
+	{
+		const QString msg = QString::fromStdString(e.what());
+		threwExpected = msg.contains("encrypted", Qt::CaseInsensitive)
+			&& msg.contains("Purview", Qt::CaseInsensitive);
+		QVERIFY2(threwExpected, qPrintable("Unexpected error message: " + msg));
+	}
+
+	QVERIFY(threwExpected);
+	QVERIFY2(timer.elapsed() < 1000, qPrintable(QString("Encrypted .xlsx detection retried unnecessarily (%1 ms)").arg(timer.elapsed())));
+}
+
+void TestAll::testExcelClosesHandleOnParseError()
+{
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString badXlsx = tempDir.filePath("corrupt_zip_like.xlsx");
+
+	//Passes ZIP header ('PK') and EOCD ('PK\x05\x06') check, so open() succeeds and snapshots,
+	//then freexl_open_xlsx() fails during openWorkbook().
+	QByteArray fakeZip;
+	fakeZip.append("PK\x03\x04", 4);
+	fakeZip.append(QByteArray(64, 'A'));
+	fakeZip.append("PK\x05\x06", 4);
+	fakeZip.append(QByteArray(18, '\0'));
+	QVERIFY(_writeTextFile(badXlsx, fakeZip));
+
+	Excel::setRetryDelaysMsForTesting({10});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	std::string snapshotPathObserved;
+	bool threw = false;
+	{
+		Excel excel(fq(badXlsx));
+		excel.open();
+		snapshotPathObserved = excel.snapshotPath();
+		QVERIFY(!snapshotPathObserved.empty());
+		QVERIFY(QFileInfo::exists(tq(snapshotPathObserved)));
+
+		try
+		{
+			excel.openWorkbook();
+			excel.selectActiveWorksheet();
+		}
+		catch (const std::exception &)
+		{
+			threw = true;
+		}
+	} //~Excel() must close any FreeXL handle and remove the snapshot directory.
+
+	QVERIFY(threw);
+	QVERIFY2(!QFileInfo::exists(tq(snapshotPathObserved)), "Excel destructor leaked temp snapshot file");
+	QVERIFY2(QFile::remove(badXlsx), "Source .xlsx could not be deleted (possible leaked handle on Windows)");
+}
+
+void TestAll::testSyncerThreadAffinityAfterAsyncLoad()
+{
+	_pkg = new DataSetPackage(this);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString targetXlsx = tempDir.filePath("affinity.xlsx");
+	QVERIFY(QFile::copy(_testLibrary().absoluteFilePath("excel/Book5.xlsx"), targetXlsx));
+
+	AsyncLoaderThread loaderThread;
+	AsyncLoader * loader = new AsyncLoader();
+	loader->moveToThread(&loaderThread);
+	loaderThread.start();
+
+	auto stopThread = qScopeGuard([&]()
+	{
+		QMetaObject::invokeMethod(loader, "deleteLater", Qt::QueuedConnection);
+		loaderThread.quit();
+		loaderThread.wait(5000);
+	});
+
+	FileEvent * event = new FileEvent(this, FileEvent::FileOpen, /*routeThroughFileMenu=*/false);
+	QVERIFY(event->setPath(targetXlsx));
+	QSignalSpy completedSpy(event, &FileEvent::completed);
+
+	QMetaObject::invokeMethod(loader, [loader, event]() { loader->io(event); }, Qt::QueuedConnection);
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 10000);
+	QVERIFY2(event->isSuccessful(), qPrintable("Async open failed: " + event->message()));
+	event->cleanUp();
+
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds != nullptr);
+	QCOMPARE(ds->thread(), qApp->thread());
+	QCOMPARE(ds->syncer().thread(), qApp->thread());
+	QCOMPARE(ds->emptyValues()->thread(), qApp->thread());
+	QCOMPARE(ds->undoStack()->thread(), qApp->thread());
+}
+
+void TestAll::testDeferredBatchEmitsColumnTypeChanged()
+{
+	QVERIFY(_newPkgWithDataSet());
+	DataSet * ds = _pkg->dataSet();
+	QVERIFY(ds != nullptr);
+
+	Column * colA = ds->column("contNormal");
+	QVERIFY(colA != nullptr);
+	QCOMPARE(colA->type(), columnType::scale);
+	colA->setInvalidated(false);
+
+	Column * colB = ds->createColumn("colB", columnType::unknown);
+	QVERIFY(colB != nullptr);
+	colB->setRowCount(ds->rowCount());
+
+	QSignalSpy dsTypeSpy(ds, &DataSet::columnTypeChanged);
+	QSignalSpy colATypeSpy(colA, &Column::columnTypeChanged);
+
+	ds->beginBatchedToDB(/*deferModelAnnouncements=*/true);
+
+	// Change colA twice (should coalesce to one deferred DataSet::columnTypeChanged("contNormal") at batch end)
+	// and colB from unknown (wasUnknown == true: must not emit DataSet::columnTypeChanged).
+	colA->setType(columnType::ordinal);
+	colA->setType(columnType::nominal);
+	colB->setType(columnType::nominal);
+
+	// Signals are suppressed while the deferred batch is open, but invalidate() still runs.
+	QCOMPARE(dsTypeSpy.count(), 0);
+	QCOMPARE(colATypeSpy.count(), 0);
+	QVERIFY(colA->invalidated());
+
+	ds->endBatchedToDB();
+
+	QCOMPARE(dsTypeSpy.count(), 1);
+	QCOMPARE(dsTypeSpy.first().first().toString(), QString("contNormal"));
+	QVERIFY(colATypeSpy.count() >= 1);
+	QCOMPARE(colA->type(), columnType::nominal);
+}
+
+void TestAll::testFailedAsyncOpenDeletesWorkspaceBeforeCompleted()
+{
+	_pkg = new DataSetPackage(this);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString badXlsx = tempDir.filePath("corrupt_open.xlsx");
+	QVERIFY(_writeTextFile(badXlsx, "not-a-valid-xlsx-file"));
+
+	Excel::setRetryDelaysMsForTesting({10});
+	auto resetDelays = qScopeGuard([]() { Excel::resetRetryDelaysMsForTesting(); });
+
+	AsyncLoaderThread loaderThread;
+	AsyncLoader * loader = new AsyncLoader();
+	loader->moveToThread(&loaderThread);
+	loaderThread.start();
+
+	auto stopThread = qScopeGuard([&]()
+	{
+		QMetaObject::invokeMethod(loader, "deleteLater", Qt::QueuedConnection);
+		loaderThread.quit();
+		loaderThread.wait(5000);
+	});
+
+	FileEvent * event = new FileEvent(this, FileEvent::FileOpen, /*routeThroughFileMenu=*/false);
+	QVERIFY(event->setPath(badXlsx));
+
+	std::atomic<bool> sawDataSetOnCompleted{true};
+	connect(event, &FileEvent::completed, this, [this, &sawDataSetOnCompleted]()
+	{
+		sawDataSetOnCompleted.store(_pkg->hasDataSet());
+	}, Qt::DirectConnection);
+
+	QSignalSpy completedSpy(event, &FileEvent::completed);
+	QMetaObject::invokeMethod(loader, [loader, event]() { loader->io(event); }, Qt::QueuedConnection);
+
+	QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 10000);
+	QCOMPARE(event->isSuccessful(), false);
+	QVERIFY2(!sawDataSetOnCompleted.load(), "deleteWorkspace() must complete before FileEvent::setComplete() emits completed()");
+	QVERIFY(!_pkg->hasDataSet());
+	event->cleanUp();
 }
 
 

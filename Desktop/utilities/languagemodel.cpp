@@ -38,6 +38,7 @@ QMap<QString, bool> LanguageModel::LanguageInfo::_allowedLanguages =
 	{ "eu"		,	true	},
 	{ "ar"		,	true	},
 	{ "fa"		,	true	},
+	{ "et"		,	true	},
 	{ "id"		,	false	},
 	{ "ru"		,	false	},
 	{ "it"		,	false	},

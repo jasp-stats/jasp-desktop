@@ -221,6 +221,8 @@ void DataSetView::_copy(QPoint where, bool clear)
 	{
 		if(allSelected)
 		{
+			//One undo step for the whole cut: the removals/insertions below open their own macros,
+			//which UndoStack folds into this outer one instead of destroying it.
 			UndoStack::singleton()->startMacro(tr("Cutting all data"));
 			_expandedModel->removeColumns(	minIdx.x(), 1+(maxIdx.x() - minIdx.x()));
 			_expandedModel->removeRows(		minIdx.y(), rowsSelected);
@@ -273,23 +275,10 @@ void DataSetView::paste(QPoint where)
 		if(!isColumnHeader(where))
 			_expandedModel->pasteSpreadsheet(where.y(), where.x(), _lastJaspCopyValues, _lastJaspCopyLabels, {}, _lastJaspCopySelect);
 		else
-		{
-			QStringList	colNames;
-			auto		vals = _lastJaspCopyValues,
-				labs = _lastJaspCopyLabels;
-			auto		sels = _lastJaspCopySelect;
-
-			for(size_t c=0; c<vals.size(); c++)
-			{
-				colNames.push_back(vals[c][0]);
-
-				vals[c].erase(vals[c].begin());
-				labs[c].erase(labs[c].begin());
-				sels[c].erase(sels[c].begin());
-			}
-
-			_expandedModel->pasteSpreadsheet(0, where.x(), vals, labs, colNames, sels);
-		}
+			//A copy of CELLS pasted onto a column header is plain data: its first row must stay
+			//data, it is not a set of column names (a copy that includes headers goes through
+			//copyColumns above). Columns pasted past the end get default names.
+			_expandedModel->pasteSpreadsheet(0, where.x(), _lastJaspCopyValues, _lastJaspCopyLabels, {}, _lastJaspCopySelect);
 
 	}
 	else //its external data:
@@ -297,6 +286,12 @@ void DataSetView::paste(QPoint where)
 		std::vector<qstringvec> newData;
 		QStringList				colNames,
 			rows = clipboardStr.contains("\r\n") ? clipboardStr.split("\r\n") : clipboardStr.split("\n");
+
+		//An empty clipboard (or one holding only newlines) must paste nothing: splitting "" gives
+		//one empty row, which used to land as a single cleared cell at the target. Trailing empty
+		//rows are the "empty line some editors throw onto the end" the row loop already skips.
+		while(!rows.isEmpty() && rows.last().isEmpty())
+			rows.removeLast();
 
 		if (rows.isEmpty()) return;
 

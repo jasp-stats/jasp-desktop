@@ -99,15 +99,17 @@ void ArchiveReader::writeEntryToTempFiles(std::function<void(float)> progressCal
     if(!_exists)
         throw runtime_error("No entry '"+_entryPath+"' loaded for writeEntryToTempFiles!");
 
-    float totalBytes = bytesAvailable();
-
-    totalBytes = 1.0 / totalBytes;
-
-    if (bytesAvailable() == 0)
+    if (bytesAvailable() <= 0)
 	{
 		Log::log() << "Entry '" << _entryPath << "' has zero bytes data, skipping it..." << std::endl;
 		return;
 	}
+
+    //The division base for progress fractions: check before dividing (the old code
+    //divided first, so a zero/negative declared size became inf). The streaming copy
+    //below writes no more than the entry actually contains - no big allocation, so a
+    //multi-GB legitimate entry and a hostile declared-huge header are both safe here.
+    const float totalBytes = 1.0f / float(bytesAvailable());
 
 
     std::ofstream file(TempFiles::createSpecific("", _entryPath).c_str(),  std::ios::out | std::ios::binary);
@@ -202,24 +204,28 @@ int64_t ArchiveReader::readData(char *data, int64_t maxSize, int &errorCode)
 
 std::string ArchiveReader::readAllData(int blockSize, int &errorCode)
 {
-    int64_t size = bytesAvailable();
-	if (size == 0) //No archive, no entry or an empty one. (NULL here made a std::string of a null pointer: a crash)
-		return std::string();
+    errorCode = 0;
 
-	size++;
+    //Archive headers are untrusted: an entry can declare an absurd size, and the old
+    //`new char[declaredSize]` turned that into bad_alloc or OOM. Memory now scales with
+    //the data actually read - libarchive itself stops at the entry's real end - so a
+    //legitimate multi-GB resource (a big internal.sqlite, say) still works while a
+    //hostile declaration costs nothing. Appending also means binary-safe content and
+    //no reads of never-filled buffer tails.
+    std::string out;
+    if(const int64_t declared = bytesAvailable(); declared > 0)
+        out.reserve(size_t(std::min<int64_t>(declared, 64 * 1024 * 1024)));
 
-	char *data = new char[size];
-	data[size - 1] = '\0';
+    std::vector<char> block(size_t(std::max(blockSize, 8192)));
+    while (true)
+    {
+        const int64_t count = readData(block.data(), int(block.size()), errorCode);
+        if (count <= 0 || errorCode != 0)
+            break;
+        out.append(block.data(), size_t(count));
+    }
 
-    int64_t startOffset = _currentRead;
-
-	errorCode = 0;
-	while (readData(&data[_currentRead - startOffset], blockSize, errorCode) > 0 && errorCode == 0);
-
-	std::string out(data);
-	delete[] data;
-
-	return out;
+    return out;
 }
 
 
@@ -352,10 +358,22 @@ bool ArchiveReader::parseJsonEntry(Json::Value &root, const std::string &path,  
 	int64_t size = dataEntry->bytesAvailable();
 	if (size > 0)
 	{
-		char *data = new char[size];
-		int64_t startOffset = dataEntry->pos();
+		//Same untrusted-declared-size treatment as readAllData: grow with the data actually
+		//read (libarchive stops at the entry's real end) and never parse past it - the old
+		//code parsed uninitialized memory whenever an entry delivered fewer bytes than its
+		//header declared, and pre-allocated whatever the header claimed.
+		std::string data;
+		data.reserve(size_t(std::min<int64_t>(size, 64 * 1024 * 1024)));
+
 		int errorCode = 0;
-		while (dataEntry->readData(&data[dataEntry->pos() - startOffset], 8016, errorCode) > 0 && errorCode == 0) ;
+		std::vector<char> block(8016);
+		while (true)
+		{
+			const int64_t count = dataEntry->readData(block.data(), int(block.size()), errorCode);
+			if (count <= 0 || errorCode != 0)
+				break;
+			data.append(block.data(), size_t(count));
+		}
 
 		if (errorCode < 0)
 		{
@@ -364,9 +382,7 @@ bool ArchiveReader::parseJsonEntry(Json::Value &root, const std::string &path,  
 		}
 
 		Json::Reader jsonReader;
-		jsonReader.parse(data, (char*)(data + (size * sizeof(char))), root);
-
-		delete[] data;
+		jsonReader.parse(data.data(), data.data() + data.size(), root);
 	}
 
 	dataEntry->close();

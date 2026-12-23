@@ -65,6 +65,9 @@ public:
 	static QString			exampleRoot(const QString & path);
 	static bool				isExample(const QString & path) { return !exampleRoot(path).isEmpty(); }
 
+	///Whether the entries marked as debug are shown: in a debug build of JASP, or in developer mode
+	static bool				showDebugEntries();
+
 	static const QString	rootelementname;
 
 private:

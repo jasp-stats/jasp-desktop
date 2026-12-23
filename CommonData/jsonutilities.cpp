@@ -1,12 +1,31 @@
 #include "jsonutilities.h"
 #include <functional>
+#include "log.h"
+
+namespace
+{
+///Parse a stored filter JSON. On failure log loudly and let the caller keep the
+///original value: an unparseable constructorJson must never be rewritten (the old
+///unchecked parses turned a broken JSON into "null" and silently wiped the user's
+///filter definition).
+bool parseFilterJsonOrKeep(const std::string & jsonStr, Json::Value & json, const std::string & what)
+{
+	Json::Reader reader;
+	if(reader.parse(jsonStr, json))
+		return true;
+
+	Log::log() << "JsonUtilities: could not parse " << what << " (" << reader.getFormattedErrorMessages() << "); leaving the original value untouched." << std::endl;
+	return false;
+}
+}
 
 std::set<std::string> JsonUtilities::convertDragNDropFilterJSONToSet(std::string jsonStr)
 {
 	std::set<std::string> returnThis;
 
 	Json::Value json;
-	Json::Reader().parse(jsonStr, json);
+	if(!parseFilterJsonOrKeep(jsonStr, json, "a drag'n'drop filter json"))
+		return returnThis;
 
 	std::stack<Json::Value> jsonStack;
 	jsonStack.push(json);
@@ -40,9 +59,14 @@ std::string JsonUtilities::removeColumnsFromDragNDropFilterJSONStr(const std::st
 std::string JsonUtilities::removeColumnsFromDragNDropFilterJSONStr(const std::string & jsonStr, const std::set<std::string> & columnNames)
 {
 	Json::Value json;
-	Json::Reader().parse(jsonStr, json);
+	if(!parseFilterJsonOrKeep(jsonStr, json, "a drag'n'drop filter json (column removal)"))
+		return jsonStr; //Unparseable: do not turn the user's filter definition into "null"
 
-	removeColumnsFromDragNDropFilterJSON(json, columnNames);
+	//NB: the const-ref overload returns a modified COPY (keep-original semantics); this Str
+	//variant must apply the change, so it mutates in place. It used to call the copy-returning
+	//overload and discard the result - renaming/removing a column never updated the filter's
+	//constructorJson at all (filter.cpp's rename/remove callers were silent no-ops).
+	removeColumnsFromDragNDropFilterJSONRef(json, columnNames);
 
 	return json.toStyledString();
 }
@@ -85,9 +109,12 @@ Json::Value JsonUtilities::removeColumnsFromDragNDropFilterJSON(const Json::Valu
 std::string JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(const std::string & jsonStr, const std::map<std::string, std::string> & changeNameColumns)
 {
 	Json::Value json;
-	Json::Reader().parse(jsonStr, json);
+	if(!parseFilterJsonOrKeep(jsonStr, json, "a drag'n'drop filter json (column rename)"))
+		return jsonStr; //Unparseable: do not turn the user's filter definition into "null"
 
-	replaceColumnNamesInDragNDropFilterJSON(json, changeNameColumns);
+	//Same as removeColumnsFromDragNDropFilterJSONStr: mutate in place, the copy-returning
+	//overload's result used to be discarded.
+	replaceColumnNamesInDragNDropFilterJSONRef(json, changeNameColumns);
 
 	return json.toStyledString();
 }

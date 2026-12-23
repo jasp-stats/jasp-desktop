@@ -360,9 +360,18 @@ ComponentsListBase
 			{
 				id						: removeIconID
 				source					: jaspTheme.iconPath + removeIcon
-				visible					: rowComponentItem.enabled && itemWrapperWithDelete.isDeletable && index >= componentsList.minimumItems
+				visible					: rowComponentItem && rowComponentItem.enabled && itemWrapperWithDelete.isDeletable && index >= componentsList.minimumItems
 				height					: jaspTheme.iconSize
 				width					: jaspTheme.iconSize
+				activeFocusOnTab		: visible
+
+				Keys.onReturnPressed		: (event)=>	removeItem(index)
+				Keys.onEnterPressed			: removeItem(index)
+				Keys.onSpacePressed			: removeItem(index)
+
+				Accessible.role				: Accessible.Button
+				Accessible.name				: removeTooltip !== "" ? removeTooltip : qsTr("Remove")
+				Accessible.onPressAction	: removeItem(index)
 
 				QtControls.ToolTip.text			: removeTooltip
 				QtControls.ToolTip.visible		: removeTooltip !== "" && deleteMouseArea.containsMouse

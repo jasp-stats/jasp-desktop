@@ -31,9 +31,13 @@ private slots:
 	void	testScriptConstructorFuzz();
 	void	testQualifiedSliceReferencesEndToEnd();
 	void	testQualifiedConstructorReferencesEndToEnd();
+	void	testFilterVectorReferencesEndToEnd();
+	void	testFilterVectorReadSideBehavior();
+	void	testAnalysisRunEncodesOptionsAgainstTheShownFilter();
 	void    testBatchAnalysis();
 	void    testBatchCreationGate();
 	void	testDateDatetimeNativeDelivery();
+	void	testDescriptivesSingleVariableCompletes();
 
 private:
 	EngineSync				*	_engines	= nullptr;

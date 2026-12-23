@@ -277,10 +277,6 @@ msgid "Nominal"
 msgstr "名義"
 
 msgctxt "CreateComputeColumnDialog|"
-msgid "Text"
-msgstr "文字"
-
-msgctxt "CreateComputeColumnDialog|"
 msgid "Open Documentation"
 msgstr "開啟檔案"
 
@@ -514,10 +510,6 @@ msgstr "固定小數點位數"
 msgctxt "PrefsResults|"
 msgid "Plot options"
 msgstr "圖選項"
-
-msgctxt "PrefsResults|"
-msgid "Use PPI of screen in plots: "
-msgstr "圖的每英寸像素數（PPI）設定為: "
 
 msgctxt "PrefsResults|"
 msgid "Use the Pixels Per Inch of your screen to render your plots."
@@ -1608,10 +1600,6 @@ msgstr ""
 "\n"
 "未來的JASP版本將提供說明。"
 
-msgctxt "QObject|"
-msgid "valid R code"
-msgstr "有效的 R 語法"
-
 #, qt-format
 msgctxt "ComboBoxBase|"
 msgid "Unknown option %1 in DropDown %2"
@@ -1662,10 +1650,6 @@ msgid "File Types"
 msgstr "檔案類型"
 
 msgctxt "FileMenu|"
-msgid "Failed to open file from OSF"
-msgstr "無法從 OSF 打開檔案"
-
-msgctxt "FileMenu|"
 msgid "No associated data file"
 msgstr "沒有連結的資料檔"
 
@@ -1682,10 +1666,6 @@ msgstr ""
 msgctxt "FileMenu|"
 msgid "Find Data File"
 msgstr "尋找資料檔"
-
-msgctxt "FileMenu|"
-msgid "Data File"
-msgstr "資料檔"
 
 msgctxt "OSF|"
 msgid "Username and/or password are not correct. Please try again."
@@ -3074,23 +3054,6 @@ msgstr "刪除列"
 msgctxt "FilterWindow|"
 msgid "Close filter window"
 msgstr "關閉篩選器視窗"
-
-msgctxt "RenameColumnDialog|"
-msgid "Rename column"
-msgstr "行重新命名"
-
-msgctxt "RenameColumnDialog|"
-msgid "Rename"
-msgstr "重新命名"
-
-#, qt-format
-msgctxt "RenameColumnDialog|"
-msgid "Rename column %1 to %2"
-msgstr "將行 %1 重新命名為 %2"
-
-msgctxt "RenameColumnDialog|"
-msgid "Close without renaming column"
-msgstr "關閉而不重新命名\"行\""
 
 msgctxt "VariablesWindow|"
 msgid "Close variable window"
@@ -4613,14 +4576,6 @@ msgstr ""
 "\n"
 "是否重新整理分析？"
 
-msgctxt "QObject|"
-msgid ""
-"Failed to activate Security Sandbox. Your system does not allow security "
-"sandboxing. Do you wish to continue without it? (probably fine)"
-msgstr ""
-"無法啟用安全沙盒。您的系統不支援安全沙盒功能。是否要在無沙盒情況下繼續？（通"
-"常無礙）"
-
 msgctxt "AutoSaves|"
 msgid "Recovery"
 msgstr "復原"
@@ -4842,17 +4797,6 @@ msgstr "%1 已被修改"
 msgctxt "MainWindow|"
 msgid "Would you like to save your changes?"
 msgstr "是否要儲存您的變更？"
-
-#, qt-format
-msgctxt "JASPImporter|"
-msgid ""
-"The JASP file is too old (%1) and is not supported anymore.\n"
-"Load and save it first in an intermediate JASP version (between %2 and "
-"0.96.1) to upgrade your JASP file to a compatible version"
-msgstr ""
-"JASP 檔案版本過舊（%1），已不再支援。\n"
-"請先在介於 %2 與 0.96.1 之間的中間 JASP 版本中載入並儲存該檔案，以將其升級至"
-"相容之版本"
 
 #, qt-format
 msgctxt "DynamicModules|"
@@ -5138,10 +5082,6 @@ msgstr "停用以移除所有數字之千分位分隔符號。"
 msgctxt "PrefsLanguage|"
 msgid "Use an alternative language and territory dependent display for numbers"
 msgstr "以其他語言或區域的格式顯示數字"
-
-msgctxt "PrefsLanguage|"
-msgid "Use the locale specified below for display of numbers and currency."
-msgstr "使用下面指定的區域設置來顯示數字格式和貨幣。"
 
 msgctxt "PrefsLanguage|"
 msgid "Alt. language"
@@ -5560,345 +5500,6 @@ msgstr "匯出分析"
 msgctxt "ResultsJsInterface|"
 msgid "HTML files (*.html)"
 msgstr "HTML 檔案 (*.html)"
-
-msgctxt "AllHelp|"
-msgid ""
-"\n"
-"Database\n"
-"=========\n"
-"\n"
-"JASP supports reading data directly from a database through [Qt Sql](https://"
-"doc.qt.io/qt-6/sql-driver.html#supported-databases).\n"
-"\n"
-"Support for most databases hasn't yet been tested but as the interface is "
-"basically a passthrough to qt's sql support it is made available for people "
-"to try. If you've managed to get an undocumented database running let us "
-"know with a feature request at [our issue page](https://github.com/jasp-"
-"stats/jasp-issues/issues/new/choose).\n"
-"\n"
-"The Qt database drivers are often wrappers around real drivers that must be "
-"installed and discoverable using the systems PATH environment variable.\n"
-"For example the Postgress drivers can be found [here](https://"
-"www.postgresql.org/download/).\n"
-"\n"
-"## Configuration\n"
-"\n"
-"The configuration is roughly the arguments going into [QSqlDatabase](https://"
-"doc.qt.io/qt-6/qsqldatabase.html#details) and can mean different things "
-"depending on which database driver is loaded. So describing them here is not "
-"very practical, instead some examples will probably work best.\n"
-"\n"
-"The JASP specifics are basically that you first set \"Name\", \"Hostname\", "
-"etc to the desired settings. Then you connect to your database and write a "
-"query that selects the right data. This could also be a procedure-call or "
-"from a view instead of a table.\n"
-"\n"
-"As far as the username and password go, you can check \"Remember Me\" and it "
-"will then keep the password stored in the jasp-file (obfuscated a bit but "
-"reversible with enough effort). This can be used to have easy connection to "
-"the database, for instance when you want to run JASP unattended for "
-"reporting or something. If you *do* store the password in the file it is "
-"highly recommended to make a specific user for your database that only has "
-"read-access to the necessary tables/views.\n"
-"If you do not check \"Remember Me\" whoever loads the database will be "
-"prompted for the password when they load the jasp-file, but only if the "
-"database connection is set to synchronize at a certain interval.\n"
-"\n"
-"Using the preview window to verify that it is the expected data you can then "
-"load the data into JASP using the button.\n"
-"\n"
-"This however only gets the data as it is at the moment of importing. It is "
-"also reloaded when loading a jaspfile containing database info. But to get "
-"updates while you are working in JASP you can set the \"Synching interval in "
-"minutes\" to something other than 0.\n"
-"This will make sure JASP checks for new data at that time interval whenever "
-"the file is loaded.\n"
-"\n"
-"## Examples\n"
-"\n"
-"Below examples for [Sqlite](#sqlite), [SQL server](#sql-server) and "
-"[Snowflake Warehouse](#snowflake-warehouse).\n"
-"\n"
-"### Sqlite\n"
-"\n"
-"Here the simplest possible example for a database JASP can connect to and it "
-"is with a tiny selfcontained sql database called [sqlite](https://"
-"www.sqlite.org/index.html).\n"
-"\n"
-"Databases made with sqlite are contained in a single file, while allowing "
-"for access by multiple processes at the \"same time\".\n"
-"Install it to your system and use it to make a test database as follows:\n"
-"```\n"
-"cd somewhere/nice\n"
-"sqlite3 helloWorld\n"
-"# SQLite version 3.36.0 2021-06-18 18:58:49\n"
-"# Enter \".help\" for usage hints.\n"
-"# sqlite> \n"
-"create table helloWorld ( aNumber int, aString varchar(30) );\n"
-"insert into helloWorld values ( 1, \"I\"), (2, \"am\"), (3, \"alive\"), (4, "
-"\";)\");\n"
-"# check it worked:\n"
-"select * from helloWorld;\n"
-"# 1|I\n"
-"# 2|am\n"
-"# 3|alive\n"
-"# 4|;)\n"
-"```\n"
-"Now you have a database you can load in JASP!\n"
-"\n"
-"Open it and navigate to \"Open\" and \"Database\", which will look something "
-"like this after following the instructions:\n"
-"![Filled in example of importing from sqlite ui](filemenu/SqliteImport.png)\n"
-"\n"
-"Select the \"Sqlite\" database driver in the dropdownmenu.\n"
-"You can use the \"Browse\" button to select the sqlite-database-file you've "
-"just made.\n"
-"Set the other options as they are in the image, everything empty or 0 except "
-"for \"Name\").\n"
-"Then press \"Connect to database\" to see if you can do that.\n"
-"\n"
-"If it worked you can enter a query like `select * from helloWorld` like "
-"we've used before.\n"
-"The output (a few lines) will be shown below in the preview panel and if "
-"you're satisfied simply choose \"Load into JASP\".\n"
-"\n"
-"That will give you the data from the database:\n"
-"![JASP showing the loaded data from the helloWorld table](filemenu/"
-"SqliteImported.png)\n"
-"\n"
-"### SQL Server\n"
-"\n"
-"Here an example will be shown on how to read data from SQL Server, where the "
-"assumption is made you already have that up and running.\n"
-"In this case the database is called `TestDB` and contains a table called "
-"`TestTafel` that is accessible to a database user called `JASP`.\n"
-"It is running locally and a password is required to connect.\n"
-"\n"
-"You might need to install [SQL Server Native Client](https://"
-"docs.microsoft.com/en-us/sql/relational-databases/native-client/applications/"
-"installing-sql-server-native-client?view=sql-server-ver16) to get this "
-"example to work.\n"
-"\n"
-"Select the `ODBC` driver in the dropdownmenu, it doesn't really matter what "
-"you enter for `hostname` and `port` as it is ignored by the odbc it seems.\n"
-"\n"
-"Then for the database \"name\" you enter something like:\n"
-"`DRIVER={SQL Server Native Client 11.0};SERVER=DESKTOP-"
-"C7VK7RJ\\SQLEXPRESS;DATABASE=TestDB`\n"
-"\n"
-"As you can see only a small part of that is the name of the database and the "
-"rest is specifying which particular driver should be used to connect to the "
-"database (in this case `SQL Server Native Client`) and the server is the "
-"same as \"Server name\" in the connection dialog of Sql Server Management "
-"Studio (SSMS).\n"
-"\n"
-"If you use a different driver from Sql Server Native Client you will have to "
-"replace `SQL Server Native Client 11.0` with the appropriate string.\n"
-"\n"
-"You then enter username and password and press `Connect to database\".\n"
-"\n"
-"The \"Query\" textinput should then be enabled (or you see an error below in "
-"\"Preview data\") and you can enter a `SELECT` sql statement, or something "
-"else that returns data.\n"
-"\n"
-"\"Execute\" the runs the query and if everything went alright then you "
-"should see something like this:\n"
-"![JASP showing how to connect to a SQL Server database](filemenu/"
-"SqlServerConnectionExample.png)\n"
-"\n"
-"The output (a few lines) will be shown below in the preview panel and if "
-"you're satisfied simply choose \"Load into JASP\".\n"
-"\n"
-"### Snowflake Warehouse\n"
-"\n"
-"Both described ways of connecting below make use of ODBC and you might need "
-"to get the `SnowflakeDSIIDriver` from somewhere.\n"
-"#### Simple connect\n"
-"\n"
-"This uses a SQL DB user, which of course needs to be present in the "
-"database.\n"
-"\n"
-"The settings should look like:\n"
-"```\n"
-"DB Driver: ODBC Driver\n"
-"Hostname: [your_instance].snowflakecomputing.com\n"
-"Port: 1433\n"
-"Name: "
-"DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com;WAREHOUSE=[your "
-"warehouse];DATABASE=[your database];\n"
-"Username: [SQL User]\n"
-"Password: [SQL User PW]\n"
-"```\n"
-"\n"
-"#### Using single sign on\n"
-"\n"
-"More secure and flexible, Uses SSO login, can change which role is used.\n"
-"Query must use fully qualified database.schema.table\n"
-"\n"
-"Settings should look like:\n"
-"```\n"
-"DB Driver: ODBC Driver\n"
-"Hostname: [your_instance].snowflakecomputing.com\n"
-"Port: 1433\n"
-"Name: "
-"DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com;WAREHOUSE=[your "
-"warehouse];ROLE=[select a role];AUTHENTICATOR=externalbrowser;\n"
-"Username: [sso login]\n"
-"Password:\n"
-"```\n"
-msgstr ""
-"\n"
-"資料庫\n"
-"=========\n"
-"\n"
-"JASP支持通過[Qt Sql](https://doc.qt.io/qt-6/sql-driver.html#supported-"
-"databases)直接從資料庫讀取資料。\n"
-"\n"
-"大多數資料庫的支援尚未經過測試，但由於介面基本上是對Qt SQL支援的透傳，因此可"
-"供大家嘗試。如果您成功運行了未列入文檔的資料庫，請在[我們的問題頁面](https://"
-"github.com/jasp-stats/jasp-issues/issues/new/choose)提交功能請求告知我們。\n"
-"\n"
-"Qt資料庫驅動通常是對真實驅動的封裝，這些驅動必須安裝並可通過系統的PATH環境變"
-"數找到。\n"
-"例如，Postgres驅動可在[此處](https://www.postgresql.org/download/)找到。\n"
-"\n"
-"## 配置\n"
-"\n"
-"配置大致對應於傳入[QSqlDatabase](https://doc.qt.io/qt-6/"
-"qsqldatabase.html#details)的參數，根據載入的資料庫驅動不同，含義可能有所不"
-"同。因此在此描述不太實際，一些示例可能效果最好。\n"
-"\n"
-"JASP的具體操作基本上是先設置\"名稱\"、\"主機名稱\"等為所需設置。然後連接到資"
-"料庫並編寫查詢來選擇正確的資料。這也可以是程序呼叫或來自視圖而非表。\n"
-"\n"
-"關於用戶名和密碼，您可以勾選\"記住我\"，它會將密碼存儲在jasp檔中（經過一定混"
-"淆但付出足夠努力可以還原）。這樣可以方便地連接到資料庫，例如當您想要無人值守"
-"運行JASP進行報告等。如果您*確實*將密碼存儲在檔中，強烈建議為資料庫創建一個特"
-"定使用者，該用戶僅對必要的表/視圖具有讀取許可權。\n"
-"如果不勾選\"記住我\"，任何載入資料庫的人在載入jasp檔時都會被提示輸入密碼，但"
-"前提是資料庫連接設置為按一定間隔同步。\n"
-"\n"
-"使用預覽視窗驗證是否為預期資料後，您可以使用按鈕將資料載入到JASP中。\n"
-"\n"
-"但這只能獲取導入時的資料。載入包含資料庫資訊的jasp檔時也會重新載入。但要在"
-"JASP工作中獲取更新，您可以將\"同步間隔（分鐘）\"設置為非0值。\n"
-"這將確保JASP在檔載入時按該時間間隔檢查新資料。\n"
-"\n"
-"## 示例\n"
-"\n"
-"以下是[Sqlite](#sqlite)、[SQL Server](#sql-server)和[Snowflake Warehouse]"
-"(#snowflake-warehouse)的示例。\n"
-"\n"
-"### Sqlite\n"
-"\n"
-"這是JASP可以連接的最簡單的資料庫示例，使用一個名為[sqlite](https://"
-"www.sqlite.org/index.html)的小型自包含SQL資料庫。\n"
-"\n"
-"使用sqlite創建的資料庫包含在單個檔中，同時允許多個進程\"同時\"訪問。\n"
-"將其安裝到系統中並按如下方式創建測試資料庫：\n"
-"```\n"
-"cd somewhere/nice\n"
-"sqlite3 helloWorld\n"
-"# SQLite version 3.36.0 2021-06-18 18:58:49\n"
-"# Enter \".help\" for usage hints.\n"
-"# sqlite> \n"
-"create table helloWorld ( aNumber int, aString varchar(30) );\n"
-"insert into helloWorld values ( 1, \"I\"), (2, \"am\"), (3, \"alive\"), (4, "
-"\";)\");\n"
-"# check it worked:\n"
-"select * from helloWorld;\n"
-"# 1|I\n"
-"# 2|am\n"
-"# 3|alive\n"
-"# 4|;)\n"
-"```\n"
-"現在您有了一個可以在JASP中載入的資料庫！\n"
-"\n"
-"打開JASP並導航到\"打開\"和\"資料庫\"，按照說明操作後看起來會像這樣：\n"
-"![填寫完成的sqlite導入示例](filemenu/SqliteImport.png)\n"
-"\n"
-"在下拉式功能表中選擇\"Sqlite\"資料庫驅動。\n"
-"您可以使用\"流覽\"按鈕選擇剛剛創建的sqlite資料庫檔。\n"
-"按照圖片設置其他選項，除\"名稱\"外全部留空或為0。\n"
-"然後按\"連接到資料庫\"查看是否可以連接。\n"
-"\n"
-"如果成功，您可以輸入類似之前使用的`select * from helloWorld`查詢。\n"
-"輸出（幾行）將顯示在下方的預覽面板中，如果滿意，只需選擇\"載入到JASP\"。\n"
-"\n"
-"這將為您提供資料庫中的資料：\n"
-"![JASP顯示從helloWorld表載入的資料](filemenu/SqliteImported.png)\n"
-"\n"
-"### SQL Server\n"
-"\n"
-"以下示例展示如何從SQL Server讀取資料，假設您已經運行了SQL Server。\n"
-"在本例中，資料庫名為`TestDB`，包含一個名為`TestTafel`的表，資料庫使用者`JASP`"
-"可以訪問該表。\n"
-"它在本地運行，連接需要密碼。\n"
-"\n"
-"您可能需要安裝[SQL Server Native Client](https://docs.microsoft.com/en-us/"
-"sql/relational-databases/native-client/applications/installing-sql-server-"
-"native-client?view=sql-server-ver16)才能使此示例正常工作。\n"
-"\n"
-"在下拉式功能表中選擇`ODBC`驅動，`hostname`和`port`輸入什麼似乎並不重要，因為"
-"odbc會忽略它們。\n"
-"\n"
-"然後對於資料庫\"名稱\"，輸入類似以下內容：\n"
-"`DRIVER={SQL Server Native Client 11.0};SERVER=DESKTOP-C7VK7RJ\\"
-"\\SQLEXPRESS;DATABASE=TestDB`\n"
-"\n"
-"如您所見，其中只有一小部分是資料庫名稱，其餘部分指定用於連接資料庫的特定驅動"
-"（在本例中為`SQL Server Native Client`），伺服器與SQL Server Management "
-"Studio (SSMS)連接對話方塊中的\"伺服器名稱\"相同。\n"
-"\n"
-"如果使用不同於SQL Server Native Client的驅動，則需要將`SQL Server Native "
-"Client 11.0`替換為相應的字串。\n"
-"\n"
-"然後輸入用戶名和密碼，按\"連接到資料庫\"。\n"
-"\n"
-"\"查詢\"文本輸入框應該會被啟用（或者在\"預覽資料\"下方看到錯誤），您可以輸入"
-"`SELECT` SQL語句或其他返回資料的內容。\n"
-"\n"
-"\"執行\"運行查詢，如果一切正常，您應該會看到類似以下內容：\n"
-"![JASP顯示如何連接到SQL Server資料庫](filemenu/"
-"SqlServerConnectionExample.png)\n"
-"\n"
-"輸出（幾行）將顯示在下方的預覽面板中，如果滿意，只需選擇\"載入到JASP\"。\n"
-"\n"
-"### Snowflake Warehouse\n"
-"\n"
-"以下兩種連接方式都使用ODBC，您可能需要從某處獲取`SnowflakeDSIIDriver`。\n"
-"#### 簡單連接\n"
-"\n"
-"這使用SQL資料庫使用者，當然該使用者必須存在於資料庫中。\n"
-"\n"
-"設置應如下所示：\n"
-"```\n"
-"DB Driver: ODBC Driver\n"
-"Hostname: [your_instance].snowflakecomputing.com\n"
-"Port: 1433\n"
-"Name: "
-"DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com;WAREHOUSE=[your "
-"warehouse];DATABASE=[your database];\n"
-"Username: [SQL User]\n"
-"Password: [SQL User PW]\n"
-"```\n"
-"\n"
-"#### 使用單點登錄\n"
-"\n"
-"更安全靈活，使用SSO登錄，可更改使用的角色。\n"
-"查詢必須使用完全限定的database.schema.table\n"
-"\n"
-"設置應如下所示：\n"
-"```\n"
-"DB Driver: ODBC Driver\n"
-"Hostname: [your_instance].snowflakecomputing.com\n"
-"Port: 1433\n"
-"Name: "
-"DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com;WAREHOUSE=[your "
-"warehouse];ROLE=[select a role];AUTHENTICATOR=externalbrowser;\n"
-"Username: [sso login]\n"
-"Password:\n"
-"```\n"
 
 msgctxt "AllHelp|"
 msgid ""
@@ -7902,66 +7503,18 @@ msgctxt "AnalysisFormExpander|"
 msgid "Select filter/data to use for this analysis"
 msgstr "選擇要用於此分析的篩選條件/資料"
 
-msgctxt "ComputeDataSetPanel|"
-msgid "Computed dataset"
-msgstr "計算資料集"
-
-msgctxt "ComputeDataSetPanel|"
-msgid "Input filter"
-msgstr "輸入篩選器"
-
-msgctxt "ComputeDataSetPanel|"
-msgid "R code (produces a data.frame)"
-msgstr "R 程式碼（產生資料框）"
-
-msgctxt "ComputeDataSetPanel|"
-msgid "data.frame(x = someColumn * 2, y = anotherColumn)"
-msgstr ""
-
-msgctxt "ComputeDataSetPanel|"
-msgid "Apply computed dataset"
-msgstr "套用計算資料集"
-
-msgctxt "DataSetTabButton|"
-msgid "Computed dataset"
-msgstr "計算資料集"
-
 msgctxt "DataSetTabButton|"
 msgid "Delete dataset"
 msgstr "刪除資料集"
-
-#, qt-format
-msgctxt "DataSetTabButton|"
-msgid ""
-"Are you sure you want to delete the dataset '%1'? This cannot be undone."
-msgstr "確定要刪除資料集「%1」嗎？此操作無法復原。"
-
-msgctxt "DataSetTabButton|"
-msgid "Delete"
-msgstr "刪除"
-
-msgctxt "DataSetTabButton|"
-msgid "Cancel"
-msgstr "取消"
-
-msgctxt "DataTableView|"
-msgid "Showing: "
-msgstr "顯示： "
 
 msgctxt "FilterWindowTabButton|"
 msgid "Delete filter"
 msgstr "刪除篩選器"
 
-msgctxt "FilterWindowTabButton|"
-msgid "Add filter"
-msgstr "新增篩選器"
-
-#, fuzzy
 msgctxt "Column|"
 msgid "Filter"
 msgstr "篩選規則"
 
-#, fuzzy
 msgctxt "Column|"
 msgid "Value"
 msgstr "數值"
@@ -7970,63 +7523,56 @@ msgctxt "Column|"
 msgid "Label"
 msgstr "標籤"
 
-#, fuzzy
 msgctxt "DatabaseConnectionInfo|"
 msgid ""
 "JASP thinks it's connected to the database but the QSqlDatabase isn't "
 "opened..."
-msgstr "JASP 似乎已連接到數據庫，但未打開 QSqlDatabase ..."
+msgstr "JASP 認為已連線至資料庫，但 QSqlDatabase 並未開啟..."
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DatabaseConnectionInfo|"
 msgid "Query failed with: '%1'"
 msgstr "查詢失敗：'%1'"
 
-#, fuzzy
 msgctxt "DatabaseConnectionInfo|"
 msgid "Query wasn't a SELECT-like statement and returned nothing."
 msgstr "查詢不是類似 SELECT 的語句並且沒有返回任何內容。"
 
-#, fuzzy
 msgctxt "DatabaseConnectionInfo|"
 msgid "No active result found, maybe there is something wrong with your query?"
-msgstr "未找到活動結果，也許您的查詢有問題？"
+msgstr "找不到作用中的結果，您的查詢可能有問題？"
 
-#, fuzzy
 msgctxt "DatabaseConnectionInfo|"
 msgid "Database Password"
-msgstr "數據庫密碼"
+msgstr "資料庫密碼"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DatabaseConnectionInfo|"
 msgid "The databaseconnection needs a password for user '%1'"
-msgstr "數據庫連接需要用戶“%1”的密碼"
+msgstr "資料庫連線需要使用者「%1」的密碼"
 
-#, fuzzy
 msgctxt "DatabaseConnectionInfo|"
 msgid "The databaseconnection needs a password"
-msgstr "數據庫連接需要密碼"
+msgstr "資料庫連線需要密碼"
 
-#, fuzzy
 msgctxt "DatabaseConnectionInfo|"
 msgid "Connection failed"
-msgstr "連接失敗"
+msgstr "連線失敗"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DatabaseConnectionInfo|"
 msgid ""
 "Could not connect to database because of '%1', want to try a different "
 "password?"
-msgstr "由於“%1”無法連接到數據庫，要嘗試使用不同的密碼嗎？"
+msgstr "因「%1」而無法連線至資料庫，要嘗試其他密碼嗎？"
 
 msgctxt "DatabaseConnectionInfo|"
 msgid "Database connection failed"
 msgstr "資料庫連線失敗"
 
-#, fuzzy
 msgctxt "DatabaseConnectionInfo|"
 msgid "Could not connect to the database so synchronizing will be disabled."
-msgstr "無法連接到數據庫，因此同步將被禁用。"
+msgstr "無法連線至資料庫，因此將停用同步功能。"
 
 #, qt-format
 msgctxt "DataSet|"
@@ -8038,17 +7584,16 @@ msgctxt "DataSet|"
 msgid "Filter %1"
 msgstr "篩選器 %1"
 
-#, fuzzy
 msgctxt "DataSet|"
 msgid "Changing column type failed"
-msgstr "更改變項類型失敗"
+msgstr "變更欄位類型失敗"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DataSet|"
 msgid "The column '%1' is generated by an analysis and its type is fixed."
-msgstr "欄位「%1」由分析產生，其類型為固定。"
+msgstr "欄位「%1」由分析產生，其類型固定。"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DataSet|"
 msgid ""
 "There are %1 total levels, of which %2 have a numeric value.\n"
@@ -8059,12 +7604,12 @@ msgstr ""
 "作為「%3」，其形式為：%4\n"
 "%5"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DataSet|"
 msgid "Implicit missing values: %1"
 msgstr "隱含遺漏值：%1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DataSet|"
 msgid ""
 "There are %1 total levels.\n"
@@ -8073,7 +7618,7 @@ msgstr ""
 "共有 %1 個水準。\n"
 "作為「%2」，其形式為：%3"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DataSet|"
 msgid "Column %1"
 msgstr "行 %1"
@@ -8102,22 +7647,18 @@ msgctxt "QObject|"
 msgid "Default filter"
 msgstr "預設篩選器"
 
-#, fuzzy
 msgctxt "QColumnUtils|"
 msgid "Scale"
 msgstr "連續"
 
-#, fuzzy
 msgctxt "QColumnUtils|"
 msgid "Ordinal"
 msgstr "次序"
 
-#, fuzzy
 msgctxt "QColumnUtils|"
 msgid "Nominal"
 msgstr "名義"
 
-#, fuzzy
 msgctxt "QColumnUtils|"
 msgid "Unknown"
 msgstr "未知"
@@ -8407,7 +7948,6 @@ msgid ""
 "results."
 msgstr "停止正在執行的批次處理。已處理的資料檔案會保留其結果。"
 
-#, fuzzy
 msgctxt "Batch|"
 msgid "Clear output"
 msgstr "清除報表"
@@ -8466,159 +8006,13 @@ msgctxt "MainWindow|"
 msgid "JASP internal error: %1"
 msgstr "JASP 內部錯誤：%1"
 
-msgctxt "AllHelp|"
-msgid ""
-"\n"
-"Batch\n"
-"=========\n"
-"\n"
-"Batch takes the JASP file you have open, swaps its data for another data "
-"file, waits for every analysis to finish and writes the results out again. "
-"Point it at data files, at whole folders, or at both, and it does that once "
-"per data file, which makes it useful for a monthly report, a set of "
-"measurements that arrives per subject, or any other situation where the "
-"analyses stay the same and only the data changes.\n"
-"\n"
-"Everything on this page is also available from the commandline, and the "
-"commandline that this page is going to run is shown at the bottom of it. So "
-"once a batch does what you want you can copy that line into a terminal or a "
-"script and run it there, for instance from a scheduled task. See [the "
-"commandline documentation](https://github.com/jasp-stats/jasp-desktop/blob/"
-"development/Docs/user-guide/command-line-batch-howto.md) for the options "
-"that are not on this page, such as the timeout and logging to a file.\n"
-"\n"
-"## What actually happens\n"
-"\n"
-"For each data file JASP:\n"
-"\n"
-"1. loads the JASP file, so every run starts from the same analyses and "
-"options;\n"
-"2. synchronizes the data with the data file, the way the *Synchronisation* "
-"button does inside JASP;\n"
-"3. waits until all analyses have finished refreshing on the new data;\n"
-"4. exports the results, unless you asked it not to;\n"
-"5. closes, unless you asked it to stay open.\n"
-"\n"
-"**Every data file gets its own JASP process.** JASP starts a fresh copy of "
-"itself per data file, so one file cannot influence the next: each one starts "
-"from the JASP file again.\n"
-"\n"
-"The JASP file is used *as it is on disk*, so save your workspace first if "
-"you made changes you want the batch to use. The JASP you are running the "
-"batch from must stay open while the batch runs, it is the one keeping track "
-"of it. If you would rather not have that, copy the commandline and run it "
-"from a terminal instead.\n"
-"\n"
-"## JASP file to run\n"
-"\n"
-"The JASP file you currently have open. Open (or save) the file whose "
-"analyses you want to run before starting a batch.\n"
-"\n"
-"## Data files to run it against\n"
-"\n"
-"Use *Add files...* to add data files, several at once if you like, and *Add "
-"folder...* to add all data files in a folder. A folder is searched "
-"recursively, so the data files in its subfolders are added as well. Anything "
-"JASP can import counts as a data file: `.csv`, `.txt`, `.tsv`, `.sav`, "
-"`.zsav`, `.por`, `.xpt`, `.ods`, `.xls`, `.xlsx`, `.dta`, `.sas7bdat`, "
-"`.sas7bcat`, `.rdata`, `.rds`, `.mwx` and `.mpx`.\n"
-"\n"
-"`.jasp`, `.html` and `.pdf` files are not data files, so a folder is allowed "
-"to also hold the results of an earlier run.\n"
-"\n"
-"The list shows every data file that can be run, also each one in the folders "
-"you added. Click a data file to deselect it when you do not want to run it, "
-"or click a folder to select or deselect all of its data files at once. A "
-"data file is listed only once, even when it is in more than one of the "
-"folders you added. To take a folder or a data file you added off the list "
-"again, hover over it and click the minus sign at its end.\n"
-"\n"
-"The folders are looked at again whenever you open this page and when you run "
-"the batch, so the data files that were put in them in the meantime are "
-"listed and selected as well.\n"
-"\n"
-"As long as all data files of a folder are selected, the commandline simply "
-"names the folder, so it also picks up data files that are put in that folder "
-"later on when you run the commandline yourself. Once one of them is "
-"deselected, the commandline names the selected data files one by one "
-"instead.\n"
-"\n"
-"## Results\n"
-"\n"
-"The result is named after the data file and written to the output folder, or "
-"next to the data file when you leave that empty:\n"
-"\n"
-"```\n"
-"measurements/january.csv   ->   reports/january.html\n"
-"```\n"
-"\n"
-"One thing to watch: the name is taken up to the **first** dot, not the last. "
-"A data file called `january.2026.csv` produces `january.html`, so a folder "
-"holding `january.2026.csv` and `january.2027.csv` would have them overwrite "
-"each other. Give such files a name without extra dots, or use a separate "
-"output folder per run.\n"
-"\n"
-"The folder a data file is in is not part of the name either: `2025/"
-"january.csv` and `2026/january.csv` both produce `january.html`, so in a "
-"shared output folder the one that runs last overwrites the other. Leave the "
-"output folder empty to write every result next to its own data file.\n"
-"\n"
-"With \"Do not export\" JASP only synchronizes and refreshes. That is a good "
-"way to check that a set of data files runs through without errors.\n"
-"\n"
-"## Options\n"
-"\n"
-"*Open a JASP window for each data file* shows the JASP that is started and "
-"leaves it open at the end instead of closing it, so you can look at the "
-"result yourself. This works for a folder too, but do keep in mind what it "
-"means there: every data file gets its own JASP and they all stay open, so a "
-"folder of twenty data files leaves you with twenty JASPs running at the same "
-"time. They are also started all at once rather than one after the other, "
-"since none of them ever finishes on its own.\n"
-"\n"
-"Note that this is also the one case where the batch takes the focus: a JASP "
-"meant to stay open should be one you can get at. See *While it runs* below.\n"
-"\n"
-"*Keep columns missing from the data file* changes what happens to a column "
-"that the JASP file uses but the new data file does not have. Normally such a "
-"column is removed and the analyses using it report that their variable is "
-"gone. With this option the column is kept as it is, with the data it already "
-"had, so the analyses keep their variables, and the columns of the new data "
-"file are added next to the ones already there rather than taking their "
-"place.\n"
-"\n"
-"## While it runs\n"
-"\n"
-"Batch workers run in hidden windows, so you can keep working in JASP or "
-"another application. *Open a JASP window for each data file* opens visible "
-"windows for inspection instead.\n"
-"\n"
-"The output shows progress for each data file. An empty or invalid file, an "
-"analysis error, a failed export, or a timeout counts as a failure; "
-"processing continues with the next file. JASP warning messages are reported "
-"without opening a dialog. The template's original linked data file is not "
-"automatically reloaded: the selected batch data is used.\n"
-"\n"
-"At the end, errors and warnings are listed by data file, followed by the "
-"number of successful files, failed files, and distinct JASP warning messages "
-"per file. Raw runtime diagnostics (such as Chromium output) are shown "
-"separately and are not counted as warnings. An exported report can contain "
-"an analysis error and still count as a failed file. With *Open a JASP window "
-"for each data file*, the summary reports how many windows were launched; "
-"their analyses are not monitored for completion.\n"
-"\n"
-"*Stop* ends the batch; the data files it already processed keep their "
-"results.\n"
-msgstr ""
-
 msgctxt "BatchFileMenu|"
 msgid "Select the data files to run the JASP file against"
 msgstr "選取要套用此 JASP 檔案進行分析的資料檔案"
 
-#, fuzzy
 msgctxt "BatchFileMenu|"
 msgid "Data Files"
-msgstr "資料檔案"
+msgstr "資料檔"
 
 msgctxt "BatchFileMenu|"
 msgid "Not a data file"
@@ -8839,32 +8233,26 @@ msgctxt "ScriptConstructorModel|"
 msgid "Clear all"
 msgstr "全部清除"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "returns logicals and can be the root of a filter formula"
-msgstr "回傳邏輯判斷與開根號運算結果"
+msgstr "傳回邏輯值，且可作為篩選公式的根"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "returns logicals"
-msgstr "回傳邏輯"
+msgstr "傳回邏輯值"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Addition"
 msgstr "加"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Subtraction"
 msgstr "減"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Multiplication"
 msgstr "乘"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Division"
 msgstr "除"
@@ -8878,92 +8266,82 @@ msgctxt "ScriptConstructorRegistry|"
 msgid "Modulo: returns the remainder of a division. 3%2 returns 1"
 msgstr "取餘數：傳回相除後的餘數。3%2 傳回 1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Equality: %1"
-msgstr "等同： %1"
+msgstr "等於： %1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Inequality: %1"
 msgstr "不等於：%1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Less than: %1"
-msgstr "小於: %1"
+msgstr "小於： %1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Less than or equal to: %1"
-msgstr "小於或等於: %1"
+msgstr "小於或等於： %1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Greater than: %1"
-msgstr "大於:%1"
+msgstr "大於：%1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Greater than or equal to: %1"
-msgstr "大於或等於:%1"
+msgstr "大於或等於：%1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "And: %1"
-msgstr "和:%1"
+msgstr "和：%1"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Or: %1"
-msgstr "或:%1"
+msgstr "或：%1"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Split: applies filter separately to each subgroup"
 msgstr "資料分群：將篩選器分別應用於每個子群中"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "absolute value"
 msgstr "絕對值"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "standard deviation"
 msgstr "標準差"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "variance"
 msgstr "變異數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "summation"
 msgstr "總和"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "product of values"
-msgstr "乘積"
+msgstr "數值乘積"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Standardizes the variable"
 msgstr "將變數標準化"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "returns minimum of values"
 msgstr "取最小值"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "returns maximum of values"
 msgstr "取最大值"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "mean"
 msgstr "平均數"
@@ -8972,88 +8350,75 @@ msgctxt "ScriptConstructorRegistry|"
 msgid "returns the sign of values"
 msgstr "傳回數值的正負號"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "rounds y to n decimals"
-msgstr "將y的小數點取n位數"
+msgstr "將 y 的小數點取 n 位數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "returns number of elements in y"
-msgstr "回傳y的向量長度"
+msgstr "傳回 y 中的元素個數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "median"
 msgstr "中位數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "if-else statement"
 msgstr "若-則指令"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "returns true if string contains substring at least once"
 msgstr "如果字串至少包含一個子字串，則回傳 true值"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Combine with not-operator to filter out rows with missing values (NA) for a "
 "column."
 msgstr "結合「非」運算子，來篩選出某直欄中含遺漏值（NA）的個案。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Square root"
 msgstr "平方根"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "ScriptConstructorRegistry|"
 msgid "Not: %1"
-msgstr "非:%1"
+msgstr "非：%1"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "natural logarithm"
 msgstr "自然對數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "base 2 logarithm"
 msgstr "二進位對數(2為底)"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "base 10 logarithm"
 msgstr "標準對數(10為底)"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "logarithm of y in 'base'"
-msgstr "自訂對數"
+msgstr "以「base」為底，y 的對數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "exponential"
 msgstr "指數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Fisher's Z-transform (i.e., the inverse hyperbolic tangent) to transform "
 "correlations, numbers between -1 and 1 to the real line"
-msgstr "Fisher's Z轉換，(以反雙曲線函數)將相關係數(值介於-1到1之間)轉為Z值"
+msgstr ""
+"Fisher's Z 轉換，(以反雙曲線函數)將相關係數(值介於 -1 到 1 之間)轉為 Z 值"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Inverse Fisher's Z-transform (i.e., the hyperbolic tangent) to transform "
 "real numbers to numbers between -1 and 1"
-msgstr "反Fisher's Z轉換，(以反雙曲線函數)將Z值轉為相關係數(值介於-1到1之間)"
+msgstr ""
+"反Fisher's Z 轉換，(以反雙曲線函數)將 Z 值轉為相關係數(值介於 -1 到 1 之間)"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Logit transform (i.e., the inverse of the standard logit function, or log-"
@@ -9062,14 +8427,12 @@ msgstr ""
 "Logit 變換（即標準 Logit 函數的反函數，或對數賠率變換）將 0 和 1 之間的數字轉"
 "換為實線。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Inverse logit transform (i.e., the standard logit function) converts numbers "
 "on the real line to numbers between 0 and 1."
 msgstr "逆對數變換（即標準對數函數）將實線上的數字轉換為 0 到 1 之間的數字。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Two-parameter Box-Cox transform (transforms values greater than -shift) to "
@@ -9079,7 +8442,6 @@ msgstr ""
 "雙參數 Box-Cox 變換（變換大於 -shift 的值）以穩定變異數並嘗試使數據更像正態分"
 "佈。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Two-parameter Box-Cox transform with an automatic determination of the shape "
@@ -9090,12 +8452,10 @@ msgstr ""
 "雙參數 Box-Cox 轉換，根據三種方法之一自動決定形狀參數 lambda：「loglik」、"
 "「sd」或「movingRange」。最佳 lambda 之搜尋範圍限於「下限」與「上限」之間。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Inverse two-parameter Box-Cox transform."
 msgstr "逆雙參數 Box-Cox 變換。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Two-parameter power transform (scale-invariant Box-Box; transforms values "
@@ -9105,7 +8465,6 @@ msgstr ""
 "雙參數冪次轉換（尺度不變之 Box-Cox；轉換大於 -shift 之數值），用以穩定變異數"
 "並試圖使資料更接近常態分配。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Two-parameter power transform with an automatic determination of the shape "
@@ -9115,7 +8474,6 @@ msgstr ""
 "雙參數冪次轉換，自動決定形狀參數 lambda。最佳 lambda 之搜尋範圍限於「下限」與"
 "「上限」之間。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Yeo-Johnson transform (transforms any real values) to stabilize variance and "
@@ -9123,7 +8481,6 @@ msgid ""
 msgstr ""
 "Yeo-Johnson 變換（變換任何實數值）以穩定變異數並嘗試使數據更像正態分佈。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Yeo-Johnson transform (transforms any real values) with an automatic "
@@ -9133,7 +8490,6 @@ msgstr ""
 "Yeo-Johnson 轉換（可轉換任意實數值），自動決定形狀參數 lambda。最佳 lambda 之"
 "搜尋範圍限於「下限」與「上限」之間。"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "Johnson transform (transforms any real values). The search for optimal "
@@ -9146,58 +8502,50 @@ msgctxt "ScriptConstructorRegistry|"
 msgid "break your data up in numBreaks levels"
 msgstr "根據某變數將資料分成 numBreaks 指定的幾等分"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "replace any missing values (NA) in column by the value in replaceWith"
 msgstr "將直行中任何的遺漏值(NA)以replaceWith中指定的數值取代"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "generates data from a Gaussian distribution with specified mean and standard "
 "deviation sd"
 msgstr "根據指定的平均數與標準差以Gaussian分配產生資料"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "generates data from t distribution with degrees of freedom df and non-"
 "centrality parameter ncp"
 msgstr "根據指定自由度之t分配與非中心參數產生資料"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "generates data from a chi-squared distribution with degrees of freedom df "
 "and non-centrality parameter ncp"
-msgstr "根據指定自由度之卡方分配與非中心參數產生資料"
+msgstr "從卡方分配產生資料，自由度為 df、非中心參數為 ncp"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "generates data from an F distribution with specified degrees of freedoms "
 "df1, df2 and non-centrality parameter ncp"
-msgstr "根據指定自由度之F分配與非中心參數產生資料"
+msgstr "從 F 分配產生資料，指定自由度為 df1、df2，非中心參數為 ncp"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "generates data from a binomial distribution with specified trials and "
 "probability prob"
-msgstr "根據試驗次數與機率以二項式分配產生資料"
+msgstr "從二項分配產生資料，指定試驗次數（trials）與機率 prob"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "generates data from a negative binomial distribution with specified trials "
 "and probability prob"
-msgstr "根據試驗次數與機率以負二項式分配產生資料"
+msgstr "從負二項分配產生資料，指定試驗次數（trials）與機率 prob"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid ""
 "generates data from a geometric distribution with specified probability prob"
-msgstr "根據指定的機率以幾何分配產生資料"
+msgstr "從幾何分配產生資料，指定機率 prob"
 
 msgctxt "ScriptConstructorRegistry|"
 msgid "generates data from a Poisson distribution with specified rate lambda"
@@ -9208,7 +8556,6 @@ msgid ""
 "generates data from a beta distribution with specified shapes alpha and beta"
 msgstr "根據指定的 alpha 與 beta 值以 Beta 分配產生資料"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "generates data from a uniform distribution between min and max"
 msgstr "根據指定的最小值與最大值以均勻分配產生資料"
@@ -9217,7 +8564,6 @@ msgctxt "ScriptConstructorRegistry|"
 msgid "generates data from a gamma distribution with specified shape and scale"
 msgstr "根據指定的形狀與與尺度以 gamma 分配產生資料"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "generates data from an exponential distribution with specified rate"
 msgstr "根據指定的比率以指數分配來產生資料"
@@ -9233,37 +8579,30 @@ msgid ""
 "generates data from a Weibull distribution with specified shape and scale"
 msgstr "根據指定的形狀與尺規以 Weibull 分配產生資料"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Rowwise mean"
 msgstr "列平均數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Rowwise sum"
 msgstr "列總和"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Rowwise standard deviation"
 msgstr "列標準差"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Rowwise variance"
 msgstr "列變異數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Rowwise median"
 msgstr "列中位數"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Rowwise minimum"
 msgstr "列最小值"
 
-#, fuzzy
 msgctxt "ScriptConstructorRegistry|"
 msgid "Rowwise maximum"
 msgstr "列最大值"
@@ -9272,25 +8611,21 @@ msgctxt "ScriptConstructorView|"
 msgid "Filter cleared"
 msgstr "篩選器已清除"
 
-#, fuzzy
 msgctxt "ScriptConstructorView|"
 msgid "Filter applied"
 msgstr "已應用篩選器"
 
-#, fuzzy
 msgctxt "ScriptConstructorView|"
 msgid "Computed columns code clear(ed)"
-msgstr "已清除計算新變數的語法"
+msgstr "已清除計算欄位的程式碼"
 
-#, fuzzy
 msgctxt "ScriptConstructorView|"
 msgid "Computed columns code applied"
-msgstr "已套用計算新變數之語法"
+msgstr "已套用計算欄位的程式碼"
 
-#, fuzzy
 msgctxt "ScriptConstructorView|"
 msgid "Please enter all arguments - see fields marked in red."
-msgstr "請輸入所有指令-看紅字區。"
+msgstr "請輸入所有引數——請見以紅色標示的欄位。"
 
 msgctxt "ScriptConstructorView|"
 msgid ""
@@ -9298,75 +8633,37 @@ msgid ""
 "used in the filter."
 msgstr "公式未傳回一組邏輯值，因此無法用於篩選。"
 
-#, fuzzy
 msgctxt "ScriptConstructorView|"
 msgid "Only one formula per computed column allowed."
-msgstr "每個新增之變數僅能有一個公式。"
+msgstr "每個計算欄位只允許一個公式。"
 
-#, fuzzy
 msgctxt "ScriptConstructorView|"
 msgid "Dump unwanted snippets here; double-click to erase the entire slate"
-msgstr "無用的程式片段放在此處; 滑鼠雙擊以刪除整個內容"
+msgstr "無用的程式片段放在此處； 滑鼠雙擊以刪除整個內容"
 
 msgctxt "ScriptConstructorView|"
 msgid "Welcome to the drag and drop filter!"
 msgstr "歡迎使用拖放篩選功能！"
 
-#, fuzzy
 msgctxt "ScriptConstructorView|"
 msgid "Welcome to the drag and drop computed column constructor!"
-msgstr "歡迎使用拖曳方式新增變數!"
+msgstr "歡迎使用拖曳方式新增變數！"
 
-#, fuzzy
 msgctxt "ScriptNodeItem|"
 msgid "Click icon to change column type"
 msgstr "點擊圖示可更改變數類型"
 
-#, fuzzy
 msgctxt "ScriptNodeItem|"
 msgid "Column description: "
 msgstr "欄說明： "
-
-#, qt-format
-msgctxt "ScriptNodeItem|"
-msgid "Only %1 allowed in this context."
-msgstr "此情境下僅允許 %1。"
-
-msgctxt "ScriptNodeItem|"
-msgid "/"
-msgstr ""
 
 msgctxt "AnalysisFormExpander|"
 msgid "Select the default data source for this analysis, a filter."
 msgstr "選取此分析的預設資料來源，即篩選器。"
 
 msgctxt "ComputeColumnWindow|"
-msgid "Note: "
-msgstr "備註： "
-
-msgctxt "ComputeColumnWindow|"
 msgid "Insert a column reference from another dataset or filter"
 msgstr "從其他資料集或篩選器插入欄位參照"
-
-msgctxt "ComputeDataSetPanel|"
-msgid "Note: "
-msgstr "備註： "
-
-msgctxt "ComputeDataSetPanel|"
-msgid "Insert reference"
-msgstr "插入參照"
-
-msgctxt "ComputeDataSetPanel|"
-msgid "Insert a column reference from another dataset or filter"
-msgstr "從其他資料集或篩選器插入欄位參照"
-
-msgctxt "PrefsAdvanced|"
-msgid ""
-"Strengthen security by isolating Engines running R-code from the network "
-"(and on Windows also from the rest of the filesystem)"
-msgstr ""
-"透過隔離執行 R 程式碼的引擎與網路 (在 Windows 上亦與檔案系統其餘部分隔離)，以"
-"強化安全性"
 
 msgctxt "PrefsAI|"
 msgid "API key"
@@ -9376,7 +8673,6 @@ msgctxt "PrefsAI|"
 msgid "Connect with an API key to a provider of your choice."
 msgstr "使用 API 金鑰連線至您選擇的供應商。"
 
-#, fuzzy
 msgctxt "PrefsAI|"
 msgid "Sign in"
 msgstr "登入"
@@ -9589,10 +8885,6 @@ msgstr ""
 "您重新登入。"
 
 msgctxt "FilterWindow|"
-msgid "Note: "
-msgstr "備註： "
-
-msgctxt "FilterWindow|"
 msgid "Insert a column reference from another dataset or filter"
 msgstr "從其他資料集或篩選器插入欄位參照"
 
@@ -9614,7 +8906,6 @@ msgctxt "WelcomePage|"
 msgid "How to Use"
 msgstr "使用方式"
 
-#, fuzzy
 msgctxt "FilterSelect|"
 msgid "Data"
 msgstr "資料"
@@ -9657,9 +8948,1633 @@ msgctxt "RCommander|"
 msgid "Added %1 analyses"
 msgstr "已新增 %1 項分析"
 
+#, qt-format
+msgctxt "RCommander|"
+msgid "Could not create analysis %1: %2"
+msgstr "無法建立分析 %1：%2"
+
+#, qt-format
+msgctxt "RCommander|"
+msgid "Could not create analysis %1 (%2): %3"
+msgstr "無法建立分析 %1 (%2)：%3"
+
+msgctxt "RCommander|"
+msgid "the entry is not valid JSON"
+msgstr "此項目不是有效的 JSON"
+
+msgctxt "RCommander|"
+msgid "the entry is not a JASP analysis"
+msgstr "此項目不是 JASP 分析"
+
+msgctxt "RCommander|"
+msgid ""
+"'module' and 'analysis' must be the names of a module and one of its analyses"
+msgstr "'模組' 與 '分析' 必須是某個模組及其其中一項分析的名稱"
+
+msgctxt "RCommander|"
+msgid "'options' must be a named list"
+msgstr "'選項' 必須是具名清單"
+
+#, qt-format
+msgctxt "RCommander|"
+msgid "module '%1' not found"
+msgstr "找不到模組「%1」"
+
+#, qt-format
+msgctxt "AnalysisForm|"
+msgid "The version '%1' is not understood"
+msgstr "無法辨識版本「%1」"
+
+#, qt-format
+msgctxt "AnalysisForm|"
+msgid "The options of version %1 could not be upgraded: %2"
+msgstr "版本 %1 的選項無法升級：%2"
+
+#, qt-format
+msgctxt "AnalysisForm|"
+msgid "The option '%1' is not known and is ignored"
+msgstr "選項「%1」未知，已忽略"
+
+#, qt-format
+msgctxt "Modules::DynamicModule|"
+msgid "JASP %1 up to and including %2"
+msgstr "JASP %1 至 %2 (含)"
+
+#, qt-format
+msgctxt "Modules::DynamicModule|"
+msgid "JASP %1 or newer"
+msgstr "JASP %1 或更新版本"
+
+#, qt-format
+msgctxt "Modules::DynamicModule|"
+msgid "JASP %1 or older"
+msgstr "JASP %1 或更舊版本"
+
+#, qt-format
+msgctxt "Modules::DynamicModule|"
+msgid "This module requires %1, but this is JASP %2."
+msgstr "此模組需要 %1，但目前為 JASP %2。"
+
+msgctxt "DatabaseFileMenu|"
+msgid "ClickHouse (HTTP interface)"
+msgstr ""
+
+msgctxt "AnalysisForms|"
+msgid "Analysis Forms"
+msgstr "分析表單"
+
+msgctxt "ComputeColumnWindow|"
+msgid "R code editor"
+msgstr "R 程式碼編輯器"
+
+msgctxt "ComputeColumnWindow|"
+msgid "Enter R code for the computed column"
+msgstr "輸入計算欄位的 R 程式碼"
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Computed column name"
+msgstr "計算欄位名稱"
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Enter a name for the new computed column"
+msgstr "輸入新計算欄位的名稱"
+
+msgctxt "DataPanel|"
+msgid "Data Panel"
+msgstr "資料面板"
+
+msgctxt "DataTableView|"
+msgid "Data Table View"
+msgstr "資料表檢視"
+
+msgctxt "DataTableView|"
+msgid "Fill down"
+msgstr "向下填滿"
+
+#, qt-format
+msgctxt "DataTableView|"
+msgid "%1+D"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Fill right"
+msgstr "向右填滿"
+
+msgctxt "DataTableView|"
+msgid "Context menu"
+msgstr "快顯功能表"
+
+msgctxt "DataTableView|"
+msgid "None"
+msgstr "無"
+
+msgctxt "DataTableView|"
+msgid ""
+"Type part of a column name to show only the columns whose names contain it "
+"(case-sensitive)"
+msgstr "輸入部分欄位名稱，即可只顯示名稱中包含該字串的欄位（大小寫敏感）"
+
+msgctxt "DataTableView|"
+msgid "Go to"
+msgstr "前往"
+
+#, qt-format
+msgctxt "DataTableView|"
+msgid "Type a row number or a column name and press Enter to go there (%1)"
+msgstr "輸入列號或欄位名稱，然後按 Enter 鍵前往該處（%1）"
+
+msgctxt "DataTableView|"
+msgid "Cmd+G"
+msgstr ""
+
+msgctxt "DataTableView|"
+msgid "Ctrl+G"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Column: %1"
+msgstr "欄位：%1"
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Column type menu for %1"
+msgstr "%1 的欄位類型選單"
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Change column type: %1"
+msgstr "變更欄位類型：%1"
+
+#, qt-format
+msgctxt "DataTableViewColumnHeader|"
+msgid "Open menu to change type for column %1"
+msgstr "開啟選單以變更欄位 %1 的類型"
+
+msgctxt "DataTableViewColumnHeader|"
+msgid "Sorted ascending, click for the sort options"
+msgstr "已遞增排序，按一下查看排序選項"
+
+msgctxt "DataTableViewColumnHeader|"
+msgid "Sorted descending, click for the sort options"
+msgstr "已遞減排序，按一下查看排序選項"
+
+msgctxt "DataTableViewColumnHeader|"
+msgid "Drag to resize the column, doubleclick to fit it to its contents"
+msgstr "拖曳以調整欄位寬度，雙擊使其符合內容大小"
+
+#, qt-format
+msgctxt "DataTableViewEdit|"
+msgid "Row %1, Col %2: %3 (editing)"
+msgstr "列 %1，欄 %2：%3（編輯中）"
+
+#, qt-format
+msgctxt "DataTableViewEdit|"
+msgid "Editing data cell at row %1, column %2"
+msgstr "正在編輯第 %1 列、第 %2 欄的資料儲存格"
+
+msgctxt "DataTableViewEdit|"
+msgid "Edit cell value"
+msgstr "編輯儲存格值"
+
+msgctxt "DataTableViewFind|"
+msgid "Replaced"
+msgstr "已取代"
+
+msgctxt "DataTableViewFind|"
+msgid "Current cell does not match"
+msgstr "目前的儲存格不相符"
+
+msgctxt "DataTableViewFind|"
+msgid "Not found"
+msgstr "找不到"
+
+msgctxt "DataTableViewFind|"
+msgid "Too many to count"
+msgstr "數量太多，無法計數"
+
+#, qt-format
+msgctxt "DataTableViewFind|"
+msgid "%1 of %2"
+msgstr "%1 / %2"
+
+#, qt-format
+msgctxt "DataTableViewFind|"
+msgid "%1 matches"
+msgstr "%1 筆相符"
+
+msgctxt "DataTableViewFind|"
+msgid "Find"
+msgstr "尋找"
+
+msgctxt "DataTableViewFind|"
+msgid "Find previous (Shift+F3)"
+msgstr "尋找上一個（Shift+F3）"
+
+msgctxt "DataTableViewFind|"
+msgid "Find next (F3)"
+msgstr "尋找下一個（F3）"
+
+msgctxt "DataTableViewFind|"
+msgid "Match case"
+msgstr "大小寫須相符"
+
+msgctxt "DataTableViewFind|"
+msgid "Whole words only"
+msgstr "僅限全字"
+
+msgctxt "DataTableViewFind|"
+msgid "Replace with"
+msgstr "取代為"
+
+msgctxt "DataTableViewFind|"
+msgid "Replace"
+msgstr "取代"
+
+msgctxt "DataTableViewFind|"
+msgid "Replace in the current cell and find the next match"
+msgstr "取代目前的儲存格並尋找下一個相符項"
+
+msgctxt "DataTableViewFind|"
+msgid "Replace All"
+msgstr "全部取代"
+
+msgctxt "DataTableViewFind|"
+msgid "Replace every match in the shown data as one undoable step"
+msgstr "將顯示資料中的每個相符項全部取代，並視為一個可復原的步驟"
+
+#, qt-format
+msgctxt "DataTableViewFind|"
+msgid "Replaced %1"
+msgstr "已取代 %1 筆"
+
+msgctxt "DataTableViewFind|"
+msgid "Nothing replaced"
+msgstr "未取代任何內容"
+
+msgctxt "DataTableViewFind|"
+msgid "Hide replace"
+msgstr "隱藏取代"
+
+msgctxt "DataTableViewFind|"
+msgid "Show replace (switches to the data editing mode)"
+msgstr "顯示取代（切換至資料編輯模式）"
+
+msgctxt "DataTableViewFind|"
+msgid "Close (Escape)"
+msgstr "關閉（跳脫）"
+
+#, qt-format
+msgctxt "DataTableViewItem|"
+msgid "Row %1, Col %2: %3"
+msgstr "列 %1，欄 %2：%3"
+
+#, qt-format
+msgctxt "DataTableViewItem|"
+msgid "Data cell at row %1, column %2"
+msgstr "第 %1 列、第 %2 欄的資料儲存格"
+
+#, qt-format
+msgctxt "DataTableViewItem|"
+msgid "%1 - %2"
+msgstr ""
+
+#, qt-format
+msgctxt "DataTableViewRowHeader|"
+msgid "Row %1"
+msgstr "行 %1"
+
+#, qt-format
+msgctxt "DataTableViewRowHeader|"
+msgid "Row header for row %1. Click to select, shift for multi-select."
+msgstr "第 %1 列的列標頭。按一下選取，按 Shift 可多重選取。"
+
+msgctxt "FileMenu|"
+msgid "File menu"
+msgstr "檔案選單"
+
+#, qt-format
+msgctxt "ListItem|"
+msgid "Folder %1"
+msgstr "資料夾 %1"
+
+#, qt-format
+msgctxt "ListItem|"
+msgid "File %1"
+msgstr "檔案 %1"
+
+#, qt-format
+msgctxt "ListItem|"
+msgid "Datafile %1"
+msgstr "資料檔 %1"
+
+msgctxt "MenuHeader|"
+msgid "Help"
+msgstr "說明"
+
+msgctxt "PrefsLanguage|"
+msgid "Currency:"
+msgstr "貨幣："
+
+msgctxt "PrefsLanguage|"
+msgid "ISO 4217 currency code, e.g. EUR, USD or JPY"
+msgstr "ISO 4217 貨幣代碼，例如 EUR、USD 或 JPY"
+
+msgctxt "PrefsLanguage|"
+msgid ""
+"Currency symbol, e.g. €, $ or ¥. When it belongs to a currency the code "
+"follows it."
+msgstr "貨幣符號，例如 €、$ 或 ¥。若屬於某種貨幣，貨幣代碼會接在其後。"
+
+msgctxt "PrefsLanguage|"
+msgid "Override default currency"
+msgstr "覆寫預設貨幣"
+
+msgctxt "PrefsLanguage|"
+msgid ""
+"Use a currency of your own choosing instead of the one that belongs to the "
+"language and territory selected above."
+msgstr "使用您自行選擇的貨幣，而非上述所選語言與地區對應的貨幣。"
+
+msgctxt "FilterWindow|"
+msgid "Filter Window"
+msgstr "篩選視窗"
+
+msgctxt "JASPSplitHandle|"
+msgid "Split handle"
+msgstr "分割控點"
+
+msgctxt "MainPage|"
+msgid "Main Page"
+msgstr "主頁"
+
+msgctxt "MainPage|"
+msgid "Markdown • click away or Ctrl+Enter to save • Esc to cancel"
+msgstr "Markdown • 點擊他處或按 Ctrl+Enter 儲存 • 按 Esc 取消"
+
+msgctxt "ModulesMenu|"
+msgid "Modules menu"
+msgstr "模組選單"
+
+msgctxt "MenuArrowButton|"
+msgid "Scroll ribbon left"
+msgstr "將功能區向左捲動"
+
+msgctxt "MenuArrowButton|"
+msgid "Main menu"
+msgstr "主選單"
+
+msgctxt "MenuArrowButton|"
+msgid "Scroll ribbon right"
+msgstr "將功能區向右捲動"
+
+msgctxt "MenuArrowButton|"
+msgid "Modules menu"
+msgstr "模組選單"
+
+msgctxt "MenuArrowButton|"
+msgid "Workspace tools"
+msgstr "工作區工具"
+
+msgctxt "RibbonBar|"
+msgid "Ribbon Bar"
+msgstr "功能區列"
+
+msgctxt "Ribbons|"
+msgid "Ribbonbar"
+msgstr "功能區列"
+
+#, qt-format
+msgctxt "SpinBox|"
+msgid "Spinbox %1"
+msgstr "微調方塊 %1"
+
+msgctxt "VariablesWindow|"
+msgid "Variables Window"
+msgstr "變數視窗"
+
+#, qt-format
+msgctxt "VariablesWindow|"
+msgid "Switch to %1 tab"
+msgstr "切換至 %1 標籤頁"
+
+msgctxt "WelcomePage|"
+msgid "Welcome Page"
+msgstr "歡迎頁面"
+
+#, qt-format
+msgctxt "AddColumnField|"
+msgid "Add a column textfield %1"
+msgstr "新增欄位文字欄位 %1"
+
+#, qt-format
+msgctxt "AssignButton|"
+msgid "Assignbutton for variable list %1"
+msgstr "變數清單 %1 的指派按鈕"
+
+#, qt-format
+msgctxt "AssignButton|"
+msgid "Unassignbutton for variablelist %1"
+msgstr "變數清單 %1 的取消指派按鈕"
+
+#, qt-format
+msgctxt "Button|"
+msgid "Button %1"
+msgstr "按鈕 %1"
+
+#, qt-format
+msgctxt "CheckBox|"
+msgid "A checkbox %1"
+msgstr "核取方塊 %1"
+
+#, qt-format
+msgctxt "ComponentsList|"
+msgid "A list of other components %1"
+msgstr "其他元件清單 %1"
+
+#, qt-format
+msgctxt "ComputedColumnField|"
+msgid "Add a computed column textfield %1"
+msgstr "新增計算欄位文字欄位 %1"
+
+#, qt-format
+msgctxt "DoubleField|"
+msgid "Double entry field %1"
+msgstr "雙欄位 %1"
+
+msgctxt "DropDown|"
+msgid "Dropdown"
+msgstr "下拉式選單"
+
+msgctxt "DropDown|"
+msgid "Select an option from the dropdown list"
+msgstr "從下拉式清單中選取一個選項"
+
+#, qt-format
+msgctxt "FormulaField|"
+msgid "R Formula field %1"
+msgstr "R 公式欄位 %1"
+
+msgctxt "Group|"
+msgid "A section of an analysis"
+msgstr "分析的一個區段"
+
+#, qt-format
+msgctxt "IntegerField|"
+msgid "Integer entry field %1"
+msgstr "整數輸入欄位 %1"
+
+#, qt-format
+msgctxt "JAGSTextArea|"
+msgid "A JAGS text area %1"
+msgstr "JAGS 文字區 %1"
+
+msgctxt "Label|"
+msgid "A label"
+msgstr "標籤"
+
+#, qt-format
+msgctxt "MenuButton|"
+msgid "A menubutton %1"
+msgstr "選單按鈕 %1"
+
+#, qt-format
+msgctxt "PercentField|"
+msgid "Percentage field %1"
+msgstr "百分比欄位 %1"
+
+#, qt-format
+msgctxt "RadioButton|"
+msgid "A radiobutton %1"
+msgstr "選項按鈕 %1"
+
+msgctxt "RectangularButton|"
+msgid "A button"
+msgstr "按鈕"
+
+#, qt-format
+msgctxt "Section|"
+msgid "Analysis Section %1"
+msgstr "分析區段 %1"
+
+#, qt-format
+msgctxt "Text|"
+msgid "Text %1"
+msgstr "文字 %1"
+
+#, qt-format
+msgctxt "TextArea|"
+msgid "A text area %1"
+msgstr "文字區 %1"
+
+msgctxt "DataLibrary|"
+msgid "Books"
+msgstr "書籍"
+
+msgctxt "DataLibrary|"
+msgid ""
+"This folder contains the data sets from Field, A. P. (2017). <i>Discovering "
+"Statistics Using IBM SPSS Statistics</i> (5th ed.). London: Sage. These data "
+"sets were constructed by Andy Field who therefore owns the copyright. Andy "
+"Field generously agreed that we can include these data sets in the JASP data "
+"library. These data sets are also publicly available on the website that "
+"accompanies Andy Field's book: https://edge.sagepub.com/field5e. Without "
+"Andy Field's explicit consent, these data sets may not be distributed for "
+"commercial purposes, these data sets may not be edited, and these data sets "
+"may not be presented without acknowledging their source (i.e., the terms of  "
+"a CC BY-NC-ND license <br><br>"
+msgstr ""
+"此資料夾包含 Field, A. P.（2017）《<i>Discovering Statistics Using IBM SPSS "
+"Statistics<i>》（第 5 版，London: Sage）的資料集。這些資料集由 Andy Field 建"
+"構，因此著作權歸其所有。Andy Field 慷慨同意我們將這些資料集納入 JASP 資料庫。"
+"這些資料集亦公開於 Andy Field 一書的專屬網站：https://edge.sagepub.com/"
+"field5e。未經 Andy Field 明確同意，這些資料集不得用於商業目的散布、不得編輯，"
+"亦不得在未註明出處的情況下呈現（即 CC BY-NC-ND 授權條款）<br><br>"
+
+msgctxt "DataLibrary|"
+msgid ""
+"This folder contains the data sets from Moore, D. S., McCabe, G. P., & "
+"Craig, B. A. (2012). <i>Introduction to the Practice of Statistics</i> (7th "
+"ed.). New York: W. H. Freeman and Company. Moore, McCabe, and Craig "
+"generously agreed that we can include the data sets in the JASP data "
+"library. These data sets are also publicly available on the website that "
+"accompanies their book: whfreeman.com/ips7e. Without the authors' explicit "
+"consent, these data sets may not be distributed for commercial purposes, "
+"these data sets may not be edited, and these data sets may not be presented "
+"without acknowledging their source (i.e., the terms of a CC BY-NC-ND license "
+"<br><br>"
+msgstr ""
+"此資料夾包含 Moore, D. S.、McCabe, G. P. 與 Craig, B. A.（2012）"
+"《<i>Introduction to the Practice of Statistics<i>》（第 7 版，New York: W. "
+"H. Freeman and Company）的資料集。Moore、McCabe 與 Craig 慷慨同意我們將這些資"
+"料集納入 JASP 資料庫。這些資料集亦公開於其著作的專屬網站：whfreeman.com/"
+"ips7e。未經作者明確同意，這些資料集不得用於商業目的散布、不得編輯，亦不得在未"
+"註明出處的情況下呈現（即 CC BY-NC-ND 授權條款）<br><br>"
+
+msgctxt "QObject|"
+msgid "Remove row sort"
+msgstr "移除列排序"
+
+#, qt-format
+msgctxt "QObject|"
+msgid "Sort rows on column '%1'"
+msgstr "依欄位「%1」排序列"
+
+#, qt-format
+msgctxt "DataLibraryFileSystem|"
+msgid "This example needs the module %1, which is not installed."
+msgstr "此範例需要模組 %1，但該模組尚未安裝。"
+
+#, qt-format
+msgctxt "DataLibraryFileSystem|"
+msgid "This example is not found in the module %1."
+msgstr "在模組 %1 中找不到此範例。"
+
+msgctxt "DataLibraryListModel|"
+msgid "Module missing"
+msgstr "缺少模組"
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Replace all '%1'"
+msgstr "全部取代「%1」"
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "%1 cells selected"
+msgstr "已選取 %1 個儲存格"
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "N: %1"
+msgstr "N：%1"
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Missing: %1"
+msgstr "遺漏值：%1"
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Sum: %1"
+msgstr "總和：%1"
+
+#, qt-format
+msgctxt "DataSetViewBase|"
+msgid "Mean: %1"
+msgstr "平均數：%1"
+
+msgctxt "AnalysisFormExpander|"
+msgid "Generate an Autostat Report"
+msgstr "產生 Autostat 報告"
+
+msgctxt "ColumnBasicInfo|"
+msgid "Currency: "
+msgstr "貨幣： "
+
+msgctxt "ColumnBasicInfo|"
+msgid "<ISO 4217 code, e.g. EUR>"
+msgstr "<ISO 4217 代碼，例如 EUR>"
+
+#, qt-format
+msgctxt "ColumnBasicInfo|"
+msgid "Shown as: %1"
+msgstr "顯示為：%1"
+
+msgctxt "ColumnBasicInfo|"
+msgid "<Unknown symbol for this code>"
+msgstr "<此代碼的符號未知>"
+
+msgctxt "ColumnBasicInfo|"
+msgid "Timezone: "
+msgstr "時區： "
+
+msgctxt "ColumnBasicInfo|"
+msgid "<IANA id, e.g. Europe/Amsterdam; empty means UTC>"
+msgstr "<IANA 代碼，例如 Europe/Amsterdam；留空表示 UTC>"
+
+msgctxt "ComputeColumnWindow|"
+msgid "Enter your R code here"
+msgstr "在此輸入您的 R 程式碼"
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Date"
+msgstr "日期"
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Date/Time"
+msgstr "日期/時間"
+
+msgctxt "CreateComputeColumnDialog|"
+msgid "Currency"
+msgstr "貨幣"
+
+msgctxt "DataPanel|"
+msgid "Delete dataset"
+msgstr "刪除資料集"
+
+#, qt-format
+msgctxt "DataPanel|"
+msgid ""
+"Are you sure you want to delete the dataset '%1'? This cannot be undone."
+msgstr "確定要刪除資料集「%1」嗎？此操作無法復原。"
+
+msgctxt "DataPanel|"
+msgid "Delete"
+msgstr "刪除"
+
+msgctxt "DataPanel|"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "DataPanel|"
+msgid "New dataset"
+msgstr "新資料集"
+
+msgctxt "DataSetTabButton|"
+msgid "Add filter"
+msgstr "新增篩選器"
+
+msgctxt "DataSetWindow|"
+msgid "scale"
+msgstr "連續"
+
+msgctxt "DataSetWindow|"
+msgid "ordinal"
+msgstr "次序"
+
+msgctxt "DataSetWindow|"
+msgid "nominal"
+msgstr "名義"
+
+msgctxt "DataSetWindow|"
+msgid "date"
+msgstr "日期"
+
+msgctxt "DataSetWindow|"
+msgid "date/time"
+msgstr "日期/時間"
+
+msgctxt "DataSetWindow|"
+msgid "currency"
+msgstr "貨幣"
+
+msgctxt "DataSetWindow|"
+msgid "Show columns"
+msgstr "顯示欄位"
+
+#, qt-format
+msgctxt "DataSetWindow|"
+msgid "Hide %1 columns"
+msgstr "隱藏 %1 個欄位"
+
+#, qt-format
+msgctxt "DataSetWindow|"
+msgid "Show %1 columns"
+msgstr "顯示 %1 個欄位"
+
+msgctxt "DataSetWindow|"
+msgid "Dataset: "
+msgstr "資料集： "
+
+msgctxt "DataSetWindow|"
+msgid "Dataset"
+msgstr "資料集"
+
+msgctxt "DataSetWindow|"
+msgid "Open Documentation"
+msgstr "開啟文件"
+
+msgctxt "DataSetWindow|"
+msgid "Expand dataset window"
+msgstr "展開資料集視窗"
+
+msgctxt "DataSetWindow|"
+msgid "Collapse dataset window"
+msgstr "摺疊資料集視窗"
+
+msgctxt "DataSetWindow|"
+msgid "Close dataset window"
+msgstr "關閉資料集視窗"
+
+msgctxt "DataSetWindow|"
+msgid "Description"
+msgstr "描述"
+
+msgctxt "DataSetWindow|"
+msgid "Dataset type"
+msgstr "資料集類型"
+
+msgctxt "DataSetWindow|"
+msgid "Input filter"
+msgstr "輸入篩選器"
+
+msgctxt "DataSetWindow|"
+msgid "data.frame(x = someColumn * 2, y = anotherColumn)"
+msgstr ""
+
+msgctxt "DataSetWindow|"
+msgid "Id columns (one wide row per unique combination)"
+msgstr "識別碼欄位（每個唯一組合對應一個寬列）"
+
+msgctxt "DataSetWindow|"
+msgid "Condition columns (the levels become separate wide columns)"
+msgstr "條件欄位（各水準會成為個別的寬欄位）"
+
+msgctxt "DataSetWindow|"
+msgid "Measure columns (the values spread over the conditions)"
+msgstr "測量欄位（數值會散佈到各條件）"
+
+msgctxt "DataSetWindow|"
+msgid "Custom name"
+msgstr "自訂名稱"
+
+msgctxt "DataSetWindow|"
+msgid ""
+"Condition columns need levels (nominal or ordinal) to preview the wide "
+"column names; the conversion itself runs on the data's values."
+msgstr ""
+"條件欄位需要水準（名義或次序）才能預覽寬欄位名稱；轉換本身會依資料的數值執"
+"行。"
+
+msgctxt "DataSetWindow|"
+msgid "Id columns (kept as they are)"
+msgstr "識別碼欄位（原樣保留）"
+
+#, qt-format
+msgctxt "DataSetWindow|"
+msgid "Measure columns of '%1' (levels: %2)"
+msgstr "「%1」的測量欄位（水準：%2）"
+
+#, qt-format
+msgctxt "DataSetWindow|"
+msgid "Measure columns (group %1)"
+msgstr "測量欄位（組別 %1）"
+
+msgctxt "DataSetWindow|"
+msgid "Remove this measure group"
+msgstr "移除此測量組別"
+
+msgctxt "DataSetWindow|"
+msgid "Add measure group"
+msgstr "新增測量組別"
+
+msgctxt "DataSetWindow|"
+msgid "Levels column name"
+msgstr "水準欄位名稱"
+
+msgctxt "DataSetWindow|"
+msgid ""
+"Combine datasets side by side: rows are matched on the key columns (for "
+"instance a participant id), and every input adds the columns you include."
+msgstr ""
+"將資料集並排合併：各列依鍵值欄位（例如參與者編號）配對，每個輸入都會加入您納"
+"入的欄位。"
+
+#, qt-format
+msgctxt "DataSetWindow|"
+msgid "Input %1"
+msgstr "輸入 %1"
+
+msgctxt "DataSetWindow|"
+msgid "Keep rows"
+msgstr "保留列"
+
+msgctxt "DataSetWindow|"
+msgid "Only matching rows"
+msgstr "僅保留相符的列"
+
+msgctxt "DataSetWindow|"
+msgid "All rows of the first dataset"
+msgstr "第一個資料集的所有列"
+
+msgctxt "DataSetWindow|"
+msgid "All rows of this dataset"
+msgstr "此資料集的所有列"
+
+msgctxt "DataSetWindow|"
+msgid "All rows of both"
+msgstr "兩者的所有列"
+
+msgctxt "DataSetWindow|"
+msgid "Remove this input"
+msgstr "移除此輸入"
+
+msgctxt "DataSetWindow|"
+msgid "Match rows on (key columns)"
+msgstr "列配對依據（鍵值欄位）"
+
+msgctxt "DataSetWindow|"
+msgid "Match rows on (key columns, in the same order as input 1)"
+msgstr "列配對依據（鍵值欄位，順序與輸入 1 相同）"
+
+msgctxt "DataSetWindow|"
+msgid "Columns to include"
+msgstr "納入的欄位"
+
+msgctxt "DataSetWindow|"
+msgid "Add input dataset"
+msgstr "新增輸入資料集"
+
+msgctxt "DataSetWindow|"
+msgid "Insert reference"
+msgstr "插入參照"
+
+msgctxt "DataSetWindow|"
+msgid "Insert a column reference from another dataset or filter"
+msgstr "從其他資料集或篩選器插入欄位參照"
+
+msgctxt "DataSetWindow|"
+msgid "Apply dataset"
+msgstr "套用資料集"
+
+msgctxt "DataTableView|"
+msgid "Sort ascending"
+msgstr "遞增排序"
+
+msgctxt "DataTableView|"
+msgid "Sort descending"
+msgstr "遞減排序"
+
+#, qt-format
+msgctxt "DataTableView|"
+msgid "Show or hide %1 columns"
+msgstr "顯示或隱藏 %1 個欄位"
+
+msgctxt "DataTableView|"
+msgid "Show columns"
+msgstr "顯示欄位"
+
+msgctxt "PrefsAdvanced|"
+msgid ""
+"Strengthen security by isolating Engines running R code from the network and "
+"the rest of the filesystem (AppContainer on Windows, Landlock + seccomp on "
+"Linux, Seatbelt on macOS)."
+msgstr ""
+"透過將執行 R 程式碼的引擎與網路及檔案系統其餘部分隔離來強化安全性（Windows 上"
+"為 AppContainer，Linux 上為 Landlock + seccomp，macOS 上為 Seatbelt）。"
+
+msgctxt "PrefsAdvanced|"
+msgid "Allow RPC connections from web browsers"
+msgstr "允許來自網頁瀏覽器的 RPC 連線"
+
+msgctxt "PrefsAdvanced|"
+msgid ""
+"Only for browser-based clients you trust: while this is on, any web page "
+"open in your browser can control JASP and run R code on this computer."
+msgstr ""
+"僅供您信任的瀏覽器用戶端使用：開啟此選項期間，您瀏覽器中開啟的任何網頁都能控"
+"制 JASP 並在此電腦上執行 R 程式碼。"
+
+msgctxt "PrefsAdvanced|"
+msgid "Autostat Report"
+msgstr "Autostat 報告"
+
+msgctxt "PrefsAdvanced|"
+msgid "Enable Autostat Report"
+msgstr "啟用 Autostat 報告"
+
+msgctxt "PrefsAdvanced|"
+msgid ""
+"Show the Autostat Report button on supported analyses to generate "
+"deterministic statistical reports."
+msgstr "在支援的分析上顯示 Autostat 報告按鈕，以產生確定性的統計報告。"
+
+msgctxt "PrefsData|"
+msgid "Ask to recover unsaved files at startup"
+msgstr "啟動時詢問是否復原未儲存的檔案"
+
+msgctxt "PrefsData|"
+msgid ""
+"When enabled JASP offers to recover autosaved files from a previous session "
+"at startup. Turning this off also hides the 'Don't show again' prompt."
+msgstr ""
+"啟用時，JASP 會在啟動時提供復原前一工作階段自動儲存檔案的功能。關閉此選項也會"
+"隱藏「不要再顯示」提示。"
+
+msgctxt "PrefsLanguage|"
+msgid ""
+"Use the locale specified below for display of numbers, currency, dates and "
+"times."
+msgstr "使用下方指定的地區設定來顯示數字、貨幣、日期與時間。"
+
+#, qt-format
+msgctxt "PrefsResults|"
+msgid "Use PPI of screen in plots: (%1)"
+msgstr "繪圖時使用螢幕的 PPI：（%1）"
+
+msgctxt "JASPSplitHandle|"
+msgid "Toggle panel"
+msgstr "切換面板"
+
+msgctxt "LoadingIndicator|"
+msgid "Loading"
+msgstr "載入中"
+
+msgctxt "MainWindow|"
+msgid "Import dataset…"
+msgstr "匯入資料集…"
+
+msgctxt "MainWindow|"
+msgid "Empty dataset"
+msgstr "空白資料集"
+
+msgctxt "MainWindow|"
+msgid "R code"
+msgstr "R 程式碼"
+
+msgctxt "MainWindow|"
+msgid "Constructor"
+msgstr "建構器"
+
+msgctxt "MainWindow|"
+msgid "Long to wide"
+msgstr "長格式轉寬格式"
+
+msgctxt "MainWindow|"
+msgid "Wide to long"
+msgstr "寬格式轉長格式"
+
+msgctxt "MainWindow|"
+msgid "Merge datasets"
+msgstr "合併資料集"
+
+msgctxt "MainWindow|"
+msgid "New dataset"
+msgstr "新資料集"
+
+msgctxt "MainWindow|"
+msgid "Toggle AI Chat"
+msgstr "切換 AI 對話"
+
+msgctxt "ModuleInstaller|"
+msgid "Please choose a JASP Module to install"
+msgstr "請選擇要安裝的 JASP 模組"
+
+msgctxt "ModuleInstaller|"
+msgid "Install"
+msgstr "安裝"
+
+msgctxt "ModulesMenu|"
+msgid "Uninstall module"
+msgstr "解除安裝模組"
+
+#, qt-format
+msgctxt "ModulesMenu|"
+msgid ""
+"Are you sure you want to uninstall the module '%1'? Any analyses of this "
+"module that are currently open will be removed."
+msgstr "您確定要解除安裝模組「%1」嗎？此模組目前開啟的任何分析都會被移除。"
+
+msgctxt "ModulesMenu|"
+msgid "Uninstall"
+msgstr "解除安裝"
+
+msgctxt "PlotEditor|"
+msgid "Redo last change"
+msgstr "重做上一次變更"
+
+msgctxt "PlotEditor|"
+msgid "Undo last change"
+msgstr "復原上一次變更"
+
+#, qt-format
+msgctxt "ResizeDataDialog|"
+msgid "%1 rows and %2 columns"
+msgstr "%1 列與 %2 欄"
+
+#, qt-format
+msgctxt "ResizeDataDialog|"
+msgid "%1 rows"
+msgstr "%1 列"
+
+#, qt-format
+msgctxt "ResizeDataDialog|"
+msgid "%1 columns"
+msgstr "%1 欄"
+
+msgctxt "ResizeDataDialog|"
+msgid "Resize data"
+msgstr "調整資料大小"
+
+#, qt-format
+msgctxt "ResizeDataDialog|"
+msgid ""
+"Resizing the data will remove %1, including any that are currently hidden by "
+"filters. Do you want to continue?"
+msgstr "調整資料大小將移除 %1，包括目前被篩選器隱藏的部分。您要繼續嗎？"
+
+#, qt-format
+msgctxt "RibbonButton|"
+msgid "Opens the modules menu to update %1"
+msgstr "開啟模組選單以更新 %1"
+
+#, qt-format
+msgctxt "SpinBox|"
+msgid "The value must be between %1 and %2"
+msgstr "此值必須介於 %1 與 %2 之間"
+
+#, qt-format
+msgctxt "SpinBox|"
+msgid "The value must be at least %1"
+msgstr "此值至少為 %1"
+
+#, qt-format
+msgctxt "SpinBox|"
+msgid "The value must be at most %1"
+msgstr "此值最多為 %1"
+
+msgctxt "SpinBox|"
+msgid "The value must be a number"
+msgstr "此值必須是數字"
+
+#, qt-format
+msgctxt "SpinBox|"
+msgid "Restoring last correct value: %1"
+msgstr "回復上一次正確值: %1"
+
+msgctxt "WelcomePage|"
+msgid "Visit the JASP website"
+msgstr "前往 JASP 網站"
+
+msgctxt "AllowedTypeIcons|"
+msgid "Indicates which variable types are allowed here"
+msgstr "指出此處允許哪些變數類型"
+
+msgctxt "ComponentsList|"
+msgid "Remove"
+msgstr "移除"
+
+msgctxt "CrossButton|"
+msgid "Close"
+msgstr "關閉"
+
+#, qt-format
+msgctxt "Switch|"
+msgid "A switch %1"
+msgstr "開關 %1"
+
+msgctxt "TabView|"
+msgid "Remove"
+msgstr "移除"
+
+msgctxt "TextField|"
+msgid "Show password"
+msgstr "顯示密碼"
+
+msgctxt "TextField|"
+msgid "Hide password"
+msgstr "隱藏密碼"
+
+msgctxt "TextField|"
+msgid "Toggles whether the password is shown in plain text"
+msgstr "切換是否以明文顯示密碼"
+
+#, qt-format
+msgctxt "TextField|"
+msgid "A text field %1"
+msgstr "文字欄位 %1"
+
+#, qt-format
+msgctxt "VariablesList|"
+msgid "List of variables %1"
+msgstr "變數清單 %1"
+
+#, qt-format
+msgctxt "Column|"
+msgid "%1 of %2 rows can't be parsed as '%3': %4"
+msgstr "%2 列中有 %1 列無法解析為「%3」：%4"
+
+msgctxt "QColumnUtils|"
+msgid "Currency"
+msgstr "貨幣"
+
+msgctxt "QColumnUtils|"
+msgid "Date"
+msgstr "日期"
+
+msgctxt "QColumnUtils|"
+msgid "Date & time"
+msgstr "日期與時間"
+
+msgctxt "WideToLongParams|"
+msgid "Pick the measure columns of at least one group."
+msgstr "至少為一個組別選擇測量欄位。"
+
+#, qt-format
+msgctxt "WideToLongParams|"
+msgid ""
+"The measure groups do not share the same levels: the group for '%1' gives "
+"(%2), the group for '%3' gives (%4). Every group needs one column per "
+"measurement occasion, derived from a shared name prefix."
+msgstr ""
+"各測量組別的水準不一致：「%1」的組別提供（%2），「%3」的組別提供（%4）。每個"
+"組別在每個測量時點都需要一個欄位，且這些欄位須由共同的名稱前綴衍生。"
+
+msgctxt "MergeParams|"
+msgid "Add at least two input datasets."
+msgstr "至少新增兩個輸入資料集。"
+
+msgctxt "MergeParams|"
+msgid "Pick a dataset for every input."
+msgstr "為每個輸入選擇一個資料集。"
+
+msgctxt "MergeParams|"
+msgid "Pick the key columns of every input."
+msgstr "選擇每個輸入的鍵值欄位。"
+
+msgctxt "MergeParams|"
+msgid ""
+"Every input needs the same number of key columns (matched positionally "
+"against the first input's)."
+msgstr "每個輸入都需要相同數量的鍵值欄位（依位置與第一個輸入的鍵值欄位對應）。"
+
+msgctxt "ScriptConstructorModel|"
+msgid "Edit argument name"
+msgstr "編輯引數名稱"
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Builds a dataset: every argument becomes a column. Switch to R code to name "
+"or reshape the columns."
+msgstr "建立資料集：每個引數會成為一個欄位。切換至 R 程式碼以命名或重塑欄位。"
+
+#, qt-format
+msgctxt "QObject|"
+msgid "Change currency of '%1' from '%2' to '%3'"
+msgstr "將「%1」的貨幣從「%2」變更為「%3」"
+
+#, qt-format
+msgctxt "QObject|"
+msgid "Change timezone of '%1' from '%2' to '%3'"
+msgstr "將「%1」的時區從「%2」變更為「%3」"
+
+msgctxt "Workspace|"
+msgid "Data"
+msgstr "資料"
+
+msgctxt "Workspace|"
+msgid "R code"
+msgstr "R 程式碼"
+
+msgctxt "Workspace|"
+msgid "Constructor"
+msgstr "建構器"
+
+msgctxt "Workspace|"
+msgid "Long to wide"
+msgstr "長格式轉寬格式"
+
+msgctxt "Workspace|"
+msgid "Wide to long"
+msgstr "寬格式轉長格式"
+
+msgctxt "Workspace|"
+msgid "Merge datasets"
+msgstr "合併資料集"
+
+msgctxt "AutostatReportManager|"
+msgid "Autostat Report"
+msgstr "Autostat 報告"
+
+#, qt-format
+msgctxt "AutostatReportManager|"
+msgid "No Autostat Report script is available for %1::%2."
+msgstr "%1::%2 沒有可用的 Autostat 報告指令碼。"
+
+msgctxt "AutostatReportManager|"
+msgid "Could not start the JASP-RPC server required for report generation."
+msgstr "無法啟動產生報告所需的 JASP-RPC 伺服器。"
+
+msgctxt "AutostatReportManager|"
+msgid "Could not start the R engine required for report generation."
+msgstr "無法啟動產生報告所需的 R 引擎。"
+
+msgctxt "AutostatReportManager|"
+msgid "Autostat Report failed"
+msgstr "Autostat 報告失敗"
+
+#, qt-format
+msgctxt "AutostatReportManager|"
+msgid ""
+"The Autostat Report script failed with the following error:\n"
+"\n"
+"%1"
+msgstr ""
+"Autostat 報告指令碼失敗，錯誤如下：\n"
+"\n"
+"%1"
+
+msgctxt "AutostatReportManager|"
+msgid "The R engine stopped while the report script was running."
+msgstr "R 引擎在報告指令碼執行期間停止。"
+
+msgctxt "AutostatReportManager|"
+msgid ""
+"The R engine did not start in time, so the report was not created. Please "
+"try again."
+msgstr "R 引擎未及時啟動，因此未建立報告。請再試一次。"
+
+msgctxt "AutostatReportManager|"
+msgid ""
+"The R engine is currently busy. Please wait for any running R commands to "
+"finish and try again."
+msgstr "R 引擎目前忙碌中。請等待所有執行中的 R 指令完成後再試一次。"
+
+msgctxt "QObject|"
+msgid "Currency"
+msgstr "貨幣"
+
+msgctxt "QObject|"
+msgid "Date"
+msgstr "日期"
+
+msgctxt "QObject|"
+msgid "Date & time"
+msgstr "日期與時間"
+
+#, qt-format
+msgctxt "PreferencesModel|"
+msgid "Sandbox status: Active (%1)"
+msgstr "沙盒狀態：啟用中（%1）"
+
+#, qt-format
+msgctxt "PreferencesModel|"
+msgid "Sandbox status: Degraded (%1)"
+msgstr "沙盒狀態：降級（%1）"
+
+#, qt-format
+msgctxt "PreferencesModel|"
+msgid "Sandbox status: Degraded (%1) — %2"
+msgstr "沙盒狀態：降級（%1）— %2"
+
+msgctxt "PreferencesModel|"
+msgid "Sandbox status: Disabled"
+msgstr "沙盒狀態：已停用"
+
+msgctxt "MainWindow|"
+msgid "Recovery file found"
+msgstr "找到復原檔案"
+
+#, qt-format
+msgctxt "MainWindow|"
+msgid ""
+"A recovery file from a previous session was found (saved at %1).\n"
+"\n"
+"Do you want to load it?"
+msgstr ""
+"發現先前工作階段的復原檔案（儲存於 %1）。\n"
+"\n"
+"您要載入它嗎？"
+
+msgctxt "MainWindow|"
+msgid "Don't show again"
+msgstr "不再顯示"
+
+#, qt-format
+msgctxt "MainWindow|"
+msgid "%1: frozen report was not re-run with the new batch data."
+msgstr "%1：凍結報告未以新的批次資料重新執行。"
+
+msgctxt "MainWindow|"
+msgid "Modules from an older JASP version"
+msgstr "舊版 JASP 的模組"
+
+msgctxt "MainWindow|"
+msgid ""
+"This version of JASP keeps its modules in a new location, and modules "
+"installed with an older version are not compatible with it: they will have "
+"to be installed again from the module library.\n"
+"\n"
+"Remove the old installed modules from disk?"
+msgstr ""
+"此版本的 JASP 將模組存放於新位置，而舊版本所安裝的模組與其不相容：必須從模組"
+"庫重新安裝。\n"
+"\n"
+"要從磁碟移除舊的已安裝模組嗎？"
+
+msgctxt "MainWindow|"
+msgid ""
+"This version of JASP keeps its modules in a new location. Leftover files "
+"from an older JASP version were found on disk.\n"
+"\n"
+"Remove them?"
+msgstr ""
+"此版本的 JASP 將模組存放於新位置。磁碟上發現舊版 JASP 遺留的檔案。\n"
+"\n"
+"要移除它們嗎？"
+
+msgctxt "MainWindow|"
+msgid "Export failed"
+msgstr "匯出失敗"
+
+#, qt-format
+msgctxt "MainWindow|"
+msgid "The results could not be written to '%1': %2"
+msgstr "無法將結果寫入「%1」：%2"
+
+msgctxt "ScriptConstructorView|"
+msgid "Dataset code cleared"
+msgstr "已清除資料集程式碼"
+
+msgctxt "ScriptConstructorView|"
+msgid "Dataset applied"
+msgstr "已套用資料集"
+
+msgctxt "ScriptConstructorView|"
+msgid "Filter columns..."
+msgstr "篩選欄位..."
+
+msgctxt "ScriptConstructorView|"
+msgid "Filter functions..."
+msgstr "篩選函式..."
+
+msgctxt "ScriptConstructorView|"
+msgid "Welcome to the drag and drop dataset constructor!"
+msgstr "歡迎使用拖放式資料集建構器！"
+
 msgctxt "ScriptNodeItem|"
-msgid "From dataset: "
-msgstr "來自資料集： "
+msgid "name"
+msgstr "名稱"
+
+msgctxt "ScriptNodeItem|"
+msgid "The 1-based row numbers of this slice, as filtered and sorted."
+msgstr "此切片在經過篩選與排序後，以 1 為起始的列號。"
+
+msgctxt "ScriptNodeItem|"
+msgid "Drops the filter's logical (TRUE/FALSE) values as a column."
+msgstr "將篩選器的邏輯值（TRUE/FALSE）作為欄位予以捨棄。"
+
+msgctxt "ScriptNodeItem|"
+msgid ""
+"This is the filter whose rows this constructor works on: it cannot be used "
+"as data in its own code."
+msgstr ""
+"這是此建構函式據以處理各列的篩選器：它不能在其自身的程式碼中當作資料使用。"
+
+msgctxt "AllHelp|"
+msgid ""
+"\n"
+"Database\n"
+"=========\n"
+"\n"
+"JASP supports reading data directly from a database through [Qt Sql](https://"
+"doc.qt.io/qt-6/sql-driver.html#supported-databases).\n"
+"\n"
+"Support for most databases hasn't yet been tested but as the interface is "
+"basically a passthrough to qt's sql support it is made available for people "
+"to try. If you've managed to get an undocumented database running let us "
+"know with a feature request at [our issue page](https://github.com/jasp-"
+"stats/jasp-issues/issues/new/choose).\n"
+"\n"
+"The Qt database drivers are often wrappers around real drivers that must be "
+"installed and discoverable using the systems PATH environment variable.\n"
+"For example the Postgress drivers can be found [here](https://"
+"www.postgresql.org/download/).\n"
+"\n"
+"## Configuration\n"
+"\n"
+"The configuration is roughly the arguments going into [QSqlDatabase](https://"
+"doc.qt.io/qt-6/qsqldatabase.html#details) and can mean different things "
+"depending on which database driver is loaded. So describing them here is not "
+"very practical, instead some examples will probably work best.\n"
+"\n"
+"The JASP specifics are basically that you first set \"Name\", \"Hostname\", "
+"etc to the desired settings. Then you connect to your database and write a "
+"query that selects the right data. This could also be a procedure-call or "
+"from a view instead of a table.\n"
+"\n"
+"As far as the username and password go, you can check \"Remember Me\" and it "
+"will then keep the password stored in the jasp-file (obfuscated a bit but "
+"reversible with enough effort). This can be used to have easy connection to "
+"the database, for instance when you want to run JASP unattended for "
+"reporting or something. If you *do* store the password in the file it is "
+"highly recommended to make a specific user for your database that only has "
+"read-access to the necessary tables/views.\n"
+"If you do not check \"Remember Me\" whoever loads the database will be "
+"prompted for the password when they load the jasp-file, but only if the "
+"database connection is set to synchronize at a certain interval.\n"
+"\n"
+"Using the preview window to verify that it is the expected data you can then "
+"load the data into JASP using the button.\n"
+"\n"
+"This however only gets the data as it is at the moment of importing. It is "
+"also reloaded when loading a jaspfile containing database info. But to get "
+"updates while you are working in JASP you can set the \"Synching interval in "
+"minutes\" to something other than 0.\n"
+"This will make sure JASP checks for new data at that time interval whenever "
+"the file is loaded.\n"
+"\n"
+"## Examples\n"
+"\n"
+"Below examples for [Sqlite](#sqlite), [SQL server](#sql-server), [Snowflake "
+"Warehouse](#snowflake-warehouse) and [ClickHouse](#clickhouse).\n"
+"\n"
+"### Sqlite\n"
+"\n"
+"Here the simplest possible example for a database JASP can connect to and it "
+"is with a tiny selfcontained sql database called [sqlite](https://"
+"www.sqlite.org/index.html).\n"
+"\n"
+"Databases made with sqlite are contained in a single file, while allowing "
+"for access by multiple processes at the \"same time\".\n"
+"Install it to your system and use it to make a test database as follows:\n"
+"```\n"
+"cd somewhere/nice\n"
+"sqlite3 helloWorld\n"
+"# SQLite version 3.36.0 2021-06-18 18:58:49\n"
+"# Enter \".help\" for usage hints.\n"
+"# sqlite> \n"
+"create table helloWorld ( aNumber int, aString varchar(30) );\n"
+"insert into helloWorld values ( 1, \"I\"), (2, \"am\"), (3, \"alive\"), (4, "
+"\";)\");\n"
+"# check it worked:\n"
+"select * from helloWorld;\n"
+"# 1|I\n"
+"# 2|am\n"
+"# 3|alive\n"
+"# 4|;)\n"
+"```\n"
+"Now you have a database you can load in JASP!\n"
+"\n"
+"Open it and navigate to \"Open\" and \"Database\", which will look something "
+"like this after following the instructions:\n"
+"![Filled in example of importing from sqlite ui](filemenu/SqliteImport.png)\n"
+"\n"
+"Select the \"Sqlite\" database driver in the dropdownmenu.\n"
+"You can use the \"Browse\" button to select the sqlite-database-file you've "
+"just made.\n"
+"Set the other options as they are in the image, everything empty or 0 except "
+"for \"Name\").\n"
+"Then press \"Connect to database\" to see if you can do that.\n"
+"\n"
+"If it worked you can enter a query like `select * from helloWorld` like "
+"we've used before.\n"
+"The output (a few lines) will be shown below in the preview panel and if "
+"you're satisfied simply choose \"Load into JASP\".\n"
+"\n"
+"That will give you the data from the database:\n"
+"![JASP showing the loaded data from the helloWorld table](filemenu/"
+"SqliteImported.png)\n"
+"\n"
+"### SQL Server\n"
+"\n"
+"Here an example will be shown on how to read data from SQL Server, where the "
+"assumption is made you already have that up and running.\n"
+"In this case the database is called `TestDB` and contains a table called "
+"`TestTafel` that is accessible to a database user called `JASP`.\n"
+"It is running locally and a password is required to connect.\n"
+"\n"
+"You might need to install [SQL Server Native Client](https://"
+"docs.microsoft.com/en-us/sql/relational-databases/native-client/applications/"
+"installing-sql-server-native-client?view=sql-server-ver16) to get this "
+"example to work.\n"
+"\n"
+"Select the `ODBC` driver in the dropdownmenu, it doesn't really matter what "
+"you enter for `hostname` and `port` as it is ignored by the odbc it seems.\n"
+"\n"
+"Then for the database \"name\" you enter something like:\n"
+"`DRIVER={SQL Server Native Client 11.0};SERVER=DESKTOP-"
+"C7VK7RJ\\SQLEXPRESS;DATABASE=TestDB`\n"
+"\n"
+"As you can see only a small part of that is the name of the database and the "
+"rest is specifying which particular driver should be used to connect to the "
+"database (in this case `SQL Server Native Client`) and the server is the "
+"same as \"Server name\" in the connection dialog of Sql Server Management "
+"Studio (SSMS).\n"
+"\n"
+"If you use a different driver from Sql Server Native Client you will have to "
+"replace `SQL Server Native Client 11.0` with the appropriate string.\n"
+"\n"
+"You then enter username and password and press `Connect to database\".\n"
+"\n"
+"The \"Query\" textinput should then be enabled (or you see an error below in "
+"\"Preview data\") and you can enter a `SELECT` sql statement, or something "
+"else that returns data.\n"
+"\n"
+"\"Execute\" the runs the query and if everything went alright then you "
+"should see something like this:\n"
+"![JASP showing how to connect to a SQL Server database](filemenu/"
+"SqlServerConnectionExample.png)\n"
+"\n"
+"The output (a few lines) will be shown below in the preview panel and if "
+"you're satisfied simply choose \"Load into JASP\".\n"
+"\n"
+"### Snowflake Warehouse\n"
+"\n"
+"Both described ways of connecting below make use of ODBC and you might need "
+"to get the `SnowflakeDSIIDriver` from somewhere.\n"
+"#### Simple connect\n"
+"\n"
+"This uses a SQL DB user, which of course needs to be present in the "
+"database.\n"
+"\n"
+"The settings should look like:\n"
+"```\n"
+"DB Driver: ODBC Driver\n"
+"Hostname: [your_instance].snowflakecomputing.com\n"
+"Port: 1433\n"
+"Name: "
+"DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com;WAREHOUSE=[your "
+"warehouse];DATABASE=[your database];\n"
+"Username: [SQL User]\n"
+"Password: [SQL User PW]\n"
+"```\n"
+"\n"
+"#### Using single sign on\n"
+"\n"
+"More secure and flexible, Uses SSO login, can change which role is used.\n"
+"Query must use fully qualified database.schema.table\n"
+"\n"
+"Settings should look like:\n"
+"```\n"
+"DB Driver: ODBC Driver\n"
+"Hostname: [your_instance].snowflakecomputing.com\n"
+"Port: 1433\n"
+"Name: "
+"DRIVER={SnowflakeDSIIDriver};SERVER=[your_instance].snowflakecomputing.com;WAREHOUSE=[your "
+"warehouse];ROLE=[select a role];AUTHENTICATOR=externalbrowser;\n"
+"Username: [sso login]\n"
+"Password:\n"
+"```\n"
+"\n"
+"### ClickHouse\n"
+"\n"
+"JASP talks to [ClickHouse](https://clickhouse.com) directly over its HTTP "
+"interface, so unlike the other databases no driver needs to be installed.\n"
+"\n"
+"Settings should look like:\n"
+"```\n"
+"DB Driver: ClickHouse (HTTP interface)\n"
+"Hostname: localhost                          (or https://"
+"[your_instance].clickhouse.cloud)\n"
+"Port: 8123                                   (0 uses 8123 for http and 8443 "
+"for https)\n"
+"Name: [your database]                        (optional, the default database "
+"for the query)\n"
+"Username: [ClickHouse user]                  (for example \"default\")\n"
+"Password: [ClickHouse password]\n"
+"```\n"
+"\n"
+"Add `https://` in front of the hostname to connect over TLS, which is "
+"required for ClickHouse Cloud. Without it JASP uses https only for port "
+"8443, and otherwise plain http, which sends your password unencrypted, so "
+"only leave it out for a server on your own computer or a network you trust. "
+"An IPv6 address can be entered as it is, for example `::1`.\n"
+"\n"
+"Files synchronising with ClickHouse can't resume that synchronisation in "
+"versions of JASP from before ClickHouse support was added.\n"
+"\n"
+"Write the query without a `FORMAT` clause, JASP requests the results in a "
+"format it can read itself:\n"
+"```\n"
+"SELECT * FROM my_table LIMIT 1000\n"
+"```\n"
+"\n"
+"Nullable columns are imported with NULL as a missing value. Columns with "
+"types JASP has no direct equivalent for (arrays, maps, tuples, UUIDs, "
+"128/256 bit integers) are imported as text.\n"
+msgstr ""
 
 msgctxt "AllHelp|"
 msgid ""
@@ -9882,36 +10797,37 @@ msgid ""
 "10 engines. While running 10 analyses from 10 modules will go *way* faster.\n"
 "\n"
 "### Sandbox\n"
-"On Windows you will also see the \"Sandbox engine\" checkbox. When enabled "
-"this will isolate the engine process in such a way that none of the code we "
-"run in R is able to do anything with the rest of your system. No networking "
-"nor access to files on the system.\n"
-"This is good, because we rely on a lot of opensource third party R packages "
-"from CRAN and Github. And while we have not heard of any supplychain attacks "
-"via the R package ecosystem we think it is better to avoid such problems as "
-"much as possible.\n"
+"When enabled (the default on Windows, Linux, and macOS), the \"Sandbox "
+"engines\" option isolates the engine processes running R code from the "
+"network and from the rest of your filesystem:\n"
+"- **Windows:** Zero-capability AppContainer (with MSIX package-family SID "
+"support, narrowed read-only/read-write NTFS ACLs, and Job Object process "
+"cleanup).\n"
+"- **Linux:** Landlock LSM filesystem allowlist (with signal and abstract-"
+"socket scoping on kernel 6.12+) combined with a seccomp-BPF filter blocking "
+"non-`AF_UNIX` networking, `ptrace`, and `io_uring`. Works natively without "
+"root and inside Flatpak.\n"
+"- **macOS:** Strict default-deny Seatbelt profile blocking network access, "
+"arbitrary filesystem reads/writes, and OS IPC exfiltration services (`open`, "
+"Pasteboard, AppleEvents, Keychain).\n"
 "\n"
-"When developing R modules (and thus enabling \"Developer mode\") this will "
-"be disabled by default because otherwise the engine won't be able to load "
-"your development module.\n"
+"This limits the impact of compromised or malicious third-party R packages "
+"(from CRAN or GitHub) or untrusted R code inside `.jasp` files. Each "
+"sandboxed engine receives a scrubbed environment (secrets such as "
+"`GITHUB_PAT`, cloud credentials, proxies, and display/bus sockets are "
+"stripped) and a private temporary/home directory. Installed R modules are "
+"mounted read-only.\n"
 "\n"
-"On macOS the same checkbox is available and will use Apple's Seatbelt-"
-"sandbox to block the engines from the network: any R-code trying to phone "
-"home or fetch commands from the internet will simply fail. Local "
-"functionality, such as unix sockets and connections to localhost, keeps "
-"working so things like socket-based parallel-processing in R are unaffected. "
-"Filesystem access is not restricted on macOS: the operating system already "
-"implements a sandbox for applications and will ask for permission before "
-"JASP accesses files outside its \"JASP.app\".\n"
-"Installing modules still works with the sandbox enabled, because the module "
-"installation runs in a separate engine that is exempt from it.\n"
+"Analyses that directly read or write files via file pickers use the "
+"configured **Sandbox folder** (default: `JASP_Sandbox` in your home folder, "
+"chosen over `Documents` to avoid cloud-sync conflicts such as OneDrive). "
+"Installing or updating modules still works with the sandbox enabled, because "
+"module installation runs in a separate privileged engine exempt from "
+"confinement.\n"
 "\n"
-"The same goes for the flatpak distribution of JASP on Linux, which in "
-"essence is a sandbox, which mediates access through file dialogs and the "
-"like. Here however we ask for home-directory read-access so that we can get "
-"normal user readable paths to recent files.\n"
-"This is entirely disableable by changing JASP's configuration per `flatpak "
-"override org.jaspstats.JASP --nofilesystem=~`.\n"
+"The live **Sandbox status** line below the checkbox shows whether "
+"confinement is currently Active, Degraded (for instance on older Linux "
+"kernels without Landlock or inside nested CI sandboxes), or Disabled.\n"
 "\n"
 "\n"
 "### Show engines\n"
@@ -9924,656 +10840,977 @@ msgid ""
 "yet unnecessary calculation.\n"
 msgstr ""
 
-#, qt-format
-msgctxt "RCommander|"
-msgid "Could not create analysis %1: %2"
-msgstr "無法建立分析 %1：%2"
-
-#, qt-format
-msgctxt "RCommander|"
-msgid "Could not create analysis %1 (%2): %3"
-msgstr "無法建立分析 %1 (%2)：%3"
-
-msgctxt "RCommander|"
-msgid "the entry is not valid JSON"
-msgstr "此項目不是有效的 JSON"
-
-msgctxt "RCommander|"
-msgid "the entry is not a JASP analysis"
-msgstr "此項目不是 JASP 分析"
-
-msgctxt "RCommander|"
+msgctxt "AllHelp|"
 msgid ""
-"'module' and 'analysis' must be the names of a module and one of its analyses"
-msgstr "'模組' 與 '分析' 必須是某個模組及其其中一項分析的名稱"
-
-msgctxt "RCommander|"
-msgid "'options' must be a named list"
-msgstr "'選項' 必須是具名清單"
-
-#, qt-format
-msgctxt "RCommander|"
-msgid "module '%1' not found"
-msgstr "找不到模組「%1」"
-
-#, qt-format
-msgctxt "AnalysisForm|"
-msgid "The version '%1' is not understood"
-msgstr "無法辨識版本「%1」"
-
-#, qt-format
-msgctxt "AnalysisForm|"
-msgid "The options of version %1 could not be upgraded: %2"
-msgstr "版本 %1 的選項無法升級：%2"
-
-#, qt-format
-msgctxt "AnalysisForm|"
-msgid "The option '%1' is not known and is ignored"
-msgstr "選項「%1」未知，已忽略"
-
-#, qt-format
-msgctxt "Modules::DynamicModule|"
-msgid "JASP %1 up to and including %2"
-msgstr "JASP %1 至 %2 (含)"
-
-#, qt-format
-msgctxt "Modules::DynamicModule|"
-msgid "JASP %1 or newer"
-msgstr "JASP %1 或更新版本"
-
-#, qt-format
-msgctxt "Modules::DynamicModule|"
-msgid "JASP %1 or older"
-msgstr "JASP %1 或更舊版本"
-
-#, qt-format
-msgctxt "Modules::DynamicModule|"
-msgid "This module requires %1, but this is JASP %2."
-msgstr "此模組需要 %1，但目前為 JASP %2。"
-
-msgctxt "DatabaseFileMenu|"
-msgid "ClickHouse (HTTP interface)"
+"\n"
+"How to use the dataset constructor\n"
+"=======================\n"
+"\n"
+"The \"Constructor\" dataset type builds your dataset with drag &amp; drop "
+"nodes, the same way the computed column and filter constructors work - but "
+"the result is a whole dataset: the constructor generates the R code (a "
+"`data.frame`) that defines the dataset's rows and columns.\n"
+"\n"
+"The palette on the left shows the columns of the input data (the dataset as "
+"loaded, through the selected input filter). Drag a column into the "
+"constructor to use its values; drag functions from the function palette to "
+"transform or combine them. Each column's type icon shows its type, and "
+"clicking the icon on a placed column opens a menu with all column types "
+"(scale, ordinal, nominal, date, datetime, currency): pick one and the data "
+"entering the constructor is transformed to the requested type on demand, "
+"while the original column in the dataset keeps its own type. Types the slot "
+"does not accept (and the numeric-like ones on a text column) are greyed "
+"out.\n"
+"\n"
+"To use a column of another dataset or filter, use the outward-reference "
+"picker (the palette's catalog section): those columns are inserted as "
+"qualified references and the run loads that slice for you.\n"
+"\n"
+"The read-only R code display under the constructor shows exactly what will "
+"run. Clicking \"Apply dataset\" applies the constructed dataset; until then "
+"nothing changes. The constructor's own undo/redo applies to the node edits, "
+"just like in the other constructors.\n"
 msgstr ""
 
-msgctxt "AnalysisForms|"
-msgid "Analysis Forms"
-msgstr ""
-
-msgctxt "ComputeColumnWindow|"
-msgid "R code editor"
-msgstr ""
-
-msgctxt "ComputeColumnWindow|"
-msgid "Enter R code for the computed column"
-msgstr ""
-
-msgctxt "CreateComputeColumnDialog|"
-msgid "Create computed column dialog"
-msgstr ""
-
-msgctxt "CreateComputeColumnDialog|"
-msgid "Computed column name"
-msgstr ""
-
-msgctxt "CreateComputeColumnDialog|"
-msgid "Enter a name for the new computed column"
-msgstr ""
-
-msgctxt "DataPanel|"
-msgid "Data Panel"
-msgstr ""
-
-msgctxt "DataTableView|"
-msgid "Data Table View"
-msgstr ""
-
-msgctxt "DataTableView|"
-msgid "Fill down"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableView|"
-msgid "%1+D"
-msgstr ""
-
-msgctxt "DataTableView|"
-msgid "Fill right"
-msgstr ""
-
-msgctxt "DataTableView|"
-msgid "Context menu"
-msgstr ""
-
-#, fuzzy
-msgctxt "DataTableView|"
-msgid "None"
-msgstr "無"
-
-#, fuzzy
-msgctxt "DataTableView|"
-msgid "Sort by name A-Z"
-msgstr "按名稱字母A-Z 排序"
-
-#, fuzzy
-msgctxt "DataTableView|"
-msgid "Sort by name Z-A"
-msgstr "按名稱字母 Z-A排序"
-
-msgctxt "DataTableView|"
-msgid "Column filter"
-msgstr ""
-
-msgctxt "DataTableView|"
+msgctxt "AllHelp|"
 msgid ""
-"Type part of a column name to show only the columns whose names contain it "
-"(case-sensitive)"
+"\n"
+"How to use Long-to-wide\n"
+"=======================\n"
+"\n"
+"\"Long to wide\" reshapes a dataset from long form to wide form: rows that "
+"belong together (identified by the id columns) are combined into a single "
+"wide row, and the levels of the condition columns become separate columns.\n"
+"\n"
+"*   **Id columns**: identify which long rows belong to the same case. One "
+"wide row is produced per unique combination of their values, and they are "
+"kept as they are.\n"
+"*   **Condition columns**: a nominal or ordinal column whose levels indicate "
+"the measurement occasion (e.g. \"pre\"/\"post\"). Each level becomes its own "
+"wide column. Multiple condition columns are combined (their level values "
+"pasted together with \"_\").\n"
+"*   **Measure columns**: the value columns that get spread over the "
+"conditions.\n"
+"\n"
+"Example: with id column `patient`, condition column `time` (levels \"pre\"/"
+"\"post\") and measure column `bloodpressure`, the result has one row per "
+"patient with the columns `patient`, `bloodpressure.pre` and "
+"`bloodpressure.post`.\n"
+"\n"
+"The preview under the lists shows the generated wide column names (measure "
+"name, a dot, and the condition level combination). Each generated name can "
+"be overridden by typing a custom name in the field next to it. The preview "
+"needs the condition columns to have levels; for columns without labels it "
+"bows out with a warning - the conversion itself always runs on the data's "
+"values.\n"
+"\n"
+"As everywhere in JASP, clicking a column's type icon opens a menu with all "
+"column types (scale, ordinal, nominal, date, datetime, currency): picking "
+"one transforms the data entering the reshape to the requested type on "
+"demand, while the source column keeps its own type. Types the column cannot "
+"serve (the numeric-like ones on a text column) are greyed out.\n"
 msgstr ""
 
-msgctxt "DataTableView|"
-msgid "Go to"
+msgctxt "AllHelp|"
+msgid ""
+"\n"
+"How to use Merge datasets\n"
+"=======================\n"
+"\n"
+"\"Merge datasets\" combines several loaded datasets column-wise into one: "
+"rows are matched by shared key columns, and every input contributes the "
+"columns you include from it.\n"
+"\n"
+"*   **Inputs**: a merge starts with two inputs, already filled in with the "
+"loaded datasets (the merged dataset itself is never offered); \"Add input "
+"dataset\" adds more. The first input is the anchor: its rows (and the chosen "
+"\"Keep rows\" behavior) determine the result's rows. Every further input has "
+"a \"Keep rows\" dropdown: only matching rows (inner), all rows of the first "
+"dataset (left), all rows of this dataset (right), or all rows of both "
+"(full).\n"
+"*   **Key columns**: the shared identifiers that match the inputs' rows to "
+"each other. They are matched positionally: the first key column of every "
+"input is matched against the first key column of the first input, and so on "
+"- so every input needs the same number of key columns. Key columns can have "
+"different names in different datasets. When the inputs share an id-like "
+"column (such as `id` or `participantId`), it is selected as the key for you; "
+"the other inputs also follow the first input's key choice when they have a "
+"column with the same name.\n"
+"*   **Columns to include**: which of each input's columns end up in the "
+"result, besides the key columns. All columns are included by default; "
+"uncheck the ones you do not need.\n"
+"\n"
+"Example: dataset A has `patient` and `bloodpressure`, dataset B has `pid` "
+"and `medication`; merge them with A's key `patient` and B's key `pid` to get "
+"one dataset with `patient`, `bloodpressure` and `medication`.\n"
+"\n"
+"As everywhere in JASP, clicking a column's type icon opens a menu with all "
+"column types (scale, ordinal, nominal, date, datetime, currency): picking "
+"one transforms the data entering the merge to the requested type on demand, "
+"while the source column keeps its own type. Types the column cannot serve "
+"(the numeric-like ones on a text column) are greyed out.\n"
 msgstr ""
 
-#, qt-format
-msgctxt "DataTableView|"
-msgid "Type a row number or a column name and press Enter to go there (%1)"
+msgctxt "AllHelp|"
+msgid ""
+"\n"
+"How to use the dataset R code\n"
+"=============================\n"
+"\n"
+"With the \"R code\" dataset type you define the whole dataset with a piece "
+"of R code, exactly like a computed column, but for all rows and columns at "
+"once. The code must return a `data.frame`: its columns become the dataset's "
+"columns and its rows the dataset's rows.\n"
+"\n"
+"To refer to a column of the input data (the dataset as it is loaded, through "
+"the selected input filter), simply enter its name. JASP makes sure it refers "
+"to the correct data. If you want the data transformed to a specific type you "
+"can append the wanted type, so a column named `chestnut` can be converted as "
+"`chestnut.scale`, `chestnut.ordinal` or `chestnut.nominal`. The original "
+"column in the dataset keeps its own type; only the data entering your code "
+"is transformed.\n"
+"\n"
+"To use a column of another dataset (or another filter), click \"Insert "
+"reference\" and pick it: the reference is inserted in the qualified form "
+"`\"Dataset\".\"Filter\".\"Column\"(\"Type\")` and the run makes sure that "
+"slice is loaded.\n"
+"\n"
+"Some examples, which of course only work if your data contains those "
+"columns:\n"
+"\n"
+"*   **New dataset with two derived columns**\n"
+"\n"
+"\tdata.frame(doubled = contNormal * 2, label = facGender)\n"
+"\n"
+"*   **Filtering rows and renaming on the way**\n"
+"\n"
+"\tdata.frame(V1 = V1, score = contNormal)[contNormal > 0, ]\n"
+"\n"
+"*   **Combining columns from another dataset**\n"
+"\n"
+"\tdata.frame(key = V1, extra = \"Second\".\"Default filter\".\"contExpon\")\n"
+"\n"
+"The code is only applied when you click \"Apply dataset\". Until then you "
+"can freely edit and preview it. The note below the editor warns about "
+"references that cannot be resolved as you type; the run itself fails loudly "
+"(with the engine's error message in the same spot) when something cannot be "
+"resolved there.\n"
 msgstr ""
 
-msgctxt "DataTableView|"
-msgid "Cmd+G"
-msgstr ""
-
-msgctxt "DataTableView|"
-msgid "Ctrl+G"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewColumnHeader|"
-msgid "Column: %1"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewColumnHeader|"
-msgid "Column type menu for %1"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewColumnHeader|"
-msgid "Change column type: %1"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewColumnHeader|"
-msgid "Open menu to change type for column %1"
-msgstr ""
-
-msgctxt "DataTableViewColumnHeader|"
-msgid "Sorted ascending, click for the sort options"
-msgstr ""
-
-msgctxt "DataTableViewColumnHeader|"
-msgid "Sorted descending, click for the sort options"
-msgstr ""
-
-msgctxt "DataTableViewColumnHeader|"
-msgid "Drag to resize the column, doubleclick to fit it to its contents"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewEdit|"
-msgid "Row %1, Col %2: %3 (editing)"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewEdit|"
-msgid "Editing data cell at row %1, column %2"
-msgstr ""
-
-msgctxt "DataTableViewEdit|"
-msgid "Edit cell value"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Replaced"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Current cell does not match"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Not found"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Too many to count"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewFind|"
-msgid "%1 of %2"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewFind|"
-msgid "%1 matches"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Find"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Find previous (Shift+F3)"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Find next (F3)"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Match case"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Whole words only"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Replace with"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Replace"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Replace in the current cell and find the next match"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Replace All"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Replace every match in the shown data as one undoable step"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewFind|"
-msgid "Replaced %1"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Nothing replaced"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Hide replace"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Show replace (switches to the data editing mode)"
-msgstr ""
-
-msgctxt "DataTableViewFind|"
-msgid "Close (Escape)"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewItem|"
-msgid "Row %1, Col %2: %3"
-msgstr ""
-
-#, qt-format
-msgctxt "DataTableViewItem|"
-msgid "Data cell at row %1, column %2"
+msgctxt "AllHelp|"
+msgid ""
+"\n"
+"How to use Wide-to-long\n"
+"=======================\n"
+"\n"
+"\"Wide to long\" reshapes a dataset from wide form to long form: columns "
+"that belong together (the repeated measurements of one variable) are stacked "
+"into a single value column, one row per measurement occasion.\n"
+"\n"
+"*   **Id columns**: identify each case; they are repeated on every stacked "
+"row.\n"
+"*   **Measure groups**: each group is one set of wide columns that belong "
+"together and becomes one value column in the result. Use \"Add measure "
+"group\" for more than one. The value column's name and the levels are "
+"derived from the group's column names: the longest common prefix becomes the "
+"value name and the remainders become the levels (e.g. `RT_pre`/`RT_post` "
+"gives value column `RT` with levels `pre`/`post`). All groups must span the "
+"same levels - one column per measurement occasion - otherwise the pane warns "
+"and blocks the apply.\n"
+"*   **Levels column name**: the name of the new column that holds the levels "
+"(the measurement occasions).\n"
+"\n"
+"Example: with id column `patient` and one measure group `RT_pre`/`RT_post`, "
+"the result has one row per patient per occasion, with the columns `patient`, "
+"a levels column (named in the field below) containing \"pre\"/\"post\", and "
+"the value column `RT`.\n"
+"\n"
+"As everywhere in JASP, clicking a column's type icon opens a menu with all "
+"column types (scale, ordinal, nominal, date, datetime, currency): picking "
+"one transforms the data entering the reshape to the requested type on "
+"demand, while the source column keeps its own type. Types the column cannot "
+"serve (the numeric-like ones on a text column) are greyed out.\n"
 msgstr ""
 
 #, qt-format
-msgctxt "DataTableViewItem|"
-msgid "%1 - %2"
+msgctxt "QObject|"
+msgid ""
+"Failed to activate the Security Sandbox (%1).\n"
+"\n"
+"%2\n"
+"\n"
+"Do you wish to continue without sandboxing?"
 msgstr ""
-
-#, fuzzy, qt-format
-msgctxt "DataTableViewRowHeader|"
-msgid "Row %1"
-msgstr "行 %1"
+"無法啟用安全沙盒（%1）。\n"
+"\n"
+"%2\n"
+"\n"
+"您要在不使用沙盒的情況下繼續嗎？"
 
 #, qt-format
-msgctxt "DataTableViewRowHeader|"
-msgid "Row header for row %1. Click to select, shift for multi-select."
-msgstr ""
+msgctxt "QObject|"
+msgid "Disabled for this session after sandbox failure: %1"
+msgstr "因沙盒失敗，已於本次工作階段停用：%1"
+
+msgctxt "QObject|"
+msgid "Engine sandbox degraded"
+msgstr "引擎沙盒已降級"
+
+#, qt-format
+msgctxt "QObject|"
+msgid "JASP engine sandboxing is running in degraded mode (%1): %2"
+msgstr "JASP 引擎沙盒正以降級模式執行（%1）：%2"
+
+#, qt-format
+msgctxt "QObject|"
+msgid "Sandbox status: Active (%1)"
+msgstr "沙盒狀態：啟用中（%1）"
+
+#, qt-format
+msgctxt "QObject|"
+msgid "Sandbox status: Degraded (%1)"
+msgstr "沙盒狀態：降級（%1）"
+
+#, qt-format
+msgctxt "QObject|"
+msgid "Sandbox status: Degraded (%1) — %2"
+msgstr "沙盒狀態：降級（%1）— %2"
+
+msgctxt "QObject|"
+msgid "Sandbox status: Disabled"
+msgstr "沙盒狀態：已停用"
 
 msgctxt "FileMenu|"
-msgid "File menu"
-msgstr ""
+msgid "Failed to save file"
+msgstr "儲存檔案失敗"
 
-#, qt-format
-msgctxt "ListItem|"
-msgid "Folder %1"
-msgstr ""
+msgctxt "FileMenu|"
+msgid "No dataset"
+msgstr "無資料集"
 
-#, qt-format
-msgctxt "ListItem|"
-msgid "File %1"
-msgstr ""
-
-#, qt-format
-msgctxt "ListItem|"
-msgid "Datafile %1"
-msgstr ""
-
-msgctxt "MenuHeader|"
-msgid "Help"
-msgstr ""
-
-msgctxt "PrefsLanguage|"
-msgid "Currency:"
-msgstr ""
-
-msgctxt "PrefsLanguage|"
-msgid "ISO 4217 currency code, e.g. EUR, USD or JPY"
-msgstr ""
-
-msgctxt "PrefsLanguage|"
+msgctxt "FileMenu|"
 msgid ""
-"Currency symbol, e.g. €, $ or ¥. When it belongs to a currency the code "
-"follows it."
+"There is no dataset loaded to synchronize.\n"
+"Open or create a dataset first."
 msgstr ""
+"目前沒有已載入的資料集可供同步。\n"
+"請先開啟或建立資料集。"
 
-msgctxt "PrefsLanguage|"
-msgid "Override default currency"
-msgstr ""
+#, qt-format
+msgctxt "FileMenu|"
+msgid "Data File %1"
+msgstr "資料檔 %1"
 
-msgctxt "PrefsLanguage|"
+msgctxt "OSF|"
+msgid "Overwrite file"
+msgstr "覆寫檔案"
+
+#, qt-format
+msgctxt "OSF|"
 msgid ""
-"Use a currency of your own choosing instead of the one that belongs to the "
-"language and territory selected above."
+"A file named '%1' already exists here on OSF.\n"
+"If you continue it will be replaced by a new version of your file.\n"
+"\n"
+"Do you want to continue?"
 msgstr ""
-
-msgctxt "FilterWindow|"
-msgid "Filter Window"
-msgstr ""
-
-msgctxt "JASPSplitHandle|"
-msgid "Split handle"
-msgstr ""
-
-msgctxt "MainPage|"
-msgid "Main Page"
-msgstr ""
-
-msgctxt "MainPage|"
-msgid "Markdown • click away or Ctrl+Enter to save • Esc to cancel"
-msgstr ""
-
-msgctxt "ModulesMenu|"
-msgid "Modules menu"
-msgstr ""
-
-msgctxt "RenameColumnDialog|"
-msgid "Rename column dialog"
-msgstr ""
-
-msgctxt "RenameColumnDialog|"
-msgid "Rename column to a new name"
-msgstr ""
-
-msgctxt "RenameColumnDialog|"
-msgid "New column name"
-msgstr ""
-
-msgctxt "RenameColumnDialog|"
-msgid "Enter a new name for the column"
-msgstr ""
-
-msgctxt "MenuArrowButton|"
-msgid "Scroll ribbon left"
-msgstr ""
-
-msgctxt "MenuArrowButton|"
-msgid "Main menu"
-msgstr ""
-
-msgctxt "MenuArrowButton|"
-msgid "Scroll ribbon right"
-msgstr ""
-
-msgctxt "MenuArrowButton|"
-msgid "Modules menu"
-msgstr ""
-
-msgctxt "MenuArrowButton|"
-msgid "Workspace tools"
-msgstr ""
-
-msgctxt "RibbonBar|"
-msgid "Ribbon Bar"
-msgstr ""
-
-msgctxt "Ribbons|"
-msgid "Ribbonbar"
-msgstr ""
+"OSF 上已存在名稱為「%1」的檔案。\n"
+"若繼續，該檔案將被您檔案的新版本取代。\n"
+"\n"
+"您要繼續嗎？"
 
 #, qt-format
-msgctxt "SpinBox|"
-msgid "Spinbox %1"
-msgstr ""
-
-msgctxt "VariablesWindow|"
-msgid "Variables Window"
-msgstr ""
-
-#, qt-format
-msgctxt "VariablesWindow|"
-msgid "Switch to %1 tab"
-msgstr ""
-
-msgctxt "WelcomePage|"
-msgid "Welcome Page"
-msgstr ""
-
-#, qt-format
-msgctxt "AddColumnField|"
-msgid "Add a column textfield %1"
-msgstr ""
-
-#, qt-format
-msgctxt "AssignButton|"
-msgid "Assignbutton for variable list %1"
-msgstr ""
-
-#, qt-format
-msgctxt "AssignButton|"
-msgid "Unassignbutton for variablelist %1"
-msgstr ""
-
-#, qt-format
-msgctxt "Button|"
-msgid "Button %1"
-msgstr ""
-
-#, qt-format
-msgctxt "CheckBox|"
-msgid "A checkbox %1"
-msgstr ""
-
-#, qt-format
-msgctxt "ComponentsList|"
-msgid "A list of other components %1"
-msgstr ""
-
-#, qt-format
-msgctxt "ComputedColumnField|"
-msgid "Add a computed column textfield %1"
-msgstr ""
-
-#, qt-format
-msgctxt "DoubleField|"
-msgid "Double entry field %1"
-msgstr ""
-
-msgctxt "DropDown|"
-msgid "Dropdown"
-msgstr ""
-
-msgctxt "DropDown|"
-msgid "Select an option from the dropdown list"
-msgstr ""
-
-#, qt-format
-msgctxt "FormulaField|"
-msgid "R Formula field %1"
-msgstr ""
-
-msgctxt "Group|"
-msgid "A section of an analysis"
-msgstr ""
-
-#, qt-format
-msgctxt "HelpButton|"
-msgid "Helpbutton %1"
-msgstr ""
-
-#, qt-format
-msgctxt "IntegerField|"
-msgid "Integer entry field %1"
-msgstr ""
-
-#, qt-format
-msgctxt "JAGSTextArea|"
-msgid "A JAGS text area %1"
-msgstr ""
-
-msgctxt "Label|"
-msgid "A label"
-msgstr ""
-
-#, qt-format
-msgctxt "MenuButton|"
-msgid "A menubutton %1"
-msgstr ""
-
-#, qt-format
-msgctxt "PercentField|"
-msgid "Percentage field %1"
-msgstr ""
-
-#, qt-format
-msgctxt "RadioButton|"
-msgid "A radiobutton %1"
-msgstr ""
-
-msgctxt "RectangularButton|"
-msgid "A button"
-msgstr ""
-
-#, qt-format
-msgctxt "Section|"
-msgid "Analysis Section %1"
-msgstr ""
-
-#, qt-format
-msgctxt "Text|"
-msgid "Text %1"
-msgstr ""
-
-#, qt-format
-msgctxt "TextArea|"
-msgid "A text area %1"
-msgstr ""
-
-#, qt-format
-msgctxt "TextField|"
-msgid "Textfield %1"
-msgstr ""
-
-#, qt-format
-msgctxt "VariablesList|"
-msgid "A button %1"
-msgstr ""
-
-msgctxt "DataLibrary|"
-msgid "Books"
-msgstr ""
-
-msgctxt "DataLibrary|"
+msgctxt "OSF|"
 msgid ""
-"This folder contains the data sets from Field, A. P. (2017). <i>Discovering "
-"Statistics Using IBM SPSS Statistics</i> (5th ed.). London: Sage. These data "
-"sets were constructed by Andy Field who therefore owns the copyright. Andy "
-"Field generously agreed that we can include these data sets in the JASP data "
-"library. These data sets are also publicly available on the website that "
-"accompanies Andy Field's book: https://edge.sagepub.com/field5e. Without "
-"Andy Field's explicit consent, these data sets may not be distributed for "
-"commercial purposes, these data sets may not be edited, and these data sets "
-"may not be presented without acknowledging their source (i.e., the terms of  "
-"a CC BY-NC-ND license <br><br>"
+"A folder with the name '%1' already exists.\n"
+"Please choose a different name."
+msgstr ""
+"名稱為「%1」的資料夾已存在。\n"
+"請選擇不同的名稱。"
+
+msgctxt "MessageForwarder|"
+msgid "Don't show again"
+msgstr "不再顯示"
+
+msgctxt "DataSetSyncer|"
+msgid "Data synchronization failed"
 msgstr ""
 
-msgctxt "DataLibrary|"
+#, qt-format
+msgctxt "DataSetSyncer|"
 msgid ""
-"This folder contains the data sets from Moore, D. S., McCabe, G. P., & "
-"Craig, B. A. (2012). <i>Introduction to the Practice of Statistics</i> (7th "
-"ed.). New York: W. H. Freeman and Company. Moore, McCabe, and Craig "
-"generously agreed that we can include the data sets in the JASP data "
-"library. These data sets are also publicly available on the website that "
-"accompanies their book: whfreeman.com/ips7e. Without the authors' explicit "
-"consent, these data sets may not be distributed for commercial purposes, "
-"these data sets may not be edited, and these data sets may not be presented "
-"without acknowledging their source (i.e., the terms of a CC BY-NC-ND license "
-"<br><br>"
-msgstr ""
-
-msgctxt "QObject|"
-msgid "Remove row sort"
+"Could not synchronize data file:\n"
+"\n"
+"%1\n"
+"\n"
+"Your existing data has been preserved."
 msgstr ""
 
 #, qt-format
-msgctxt "QObject|"
-msgid "Sort rows on column '%1'"
+msgctxt "ScriptConstructorRegistry|"
+msgid "In (element of a set): %1"
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Converts values to numbers. Use it to compare or compute with a nominal or "
+"ordinal column through its codes."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Converts values to whole numbers (rounding towards zero), e.g. to turn an "
+"ordinal column into plain integers for arithmetic."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Converts values to text, so they can be compared or concatenated, e.g. "
+"as.character(facGender) == 'm' in a filter."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Converts values to a factor (a categorical variable with levels). Useful "
+"before relevel or droplevels in a computed column."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Converts values to TRUE/FALSE (0/1 and the texts 'TRUE'/'FALSE' count as "
+"TRUE), so a 0/1 column can root a filter formula."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Parses text (e.g. '2024-01-31') or a day number into a date, enabling date "
+"arithmetic with difftime and date parts such as weekdays()."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Parses text (e.g. '2024-01-31 13:45') into a date-time, enabling date "
+"arithmetic with difftime and date parts such as weekdays()."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Concatenates two texts (or numbers) without separator, e.g. paste0('ID-', "
+"Row) builds labels. Either argument may be a column."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Concatenates two texts (or numbers) separated by a single space, e.g. "
+"paste(facGender, facExperim). For another separator use the R code view."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Extracts the characters from position start up to and including stop, e.g. "
+"substr(debString, 1, 3) takes the first three characters."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Replaces the FIRST match of the regular expression pattern by the "
+"replacement text, e.g. sub('f', 'F', debString). Uses regular expressions, "
+"unlike hasSubstring."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Replaces ALL matches of the regular expression pattern by the replacement "
+"text, e.g. gsub(' ', '_', debString). Uses regular expressions, unlike "
+"hasSubstring."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Converts text to lower case, so comparisons become case-insensitive: "
+"tolower(debString) == 'abc'."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Converts text to upper case, so comparisons become case-insensitive: "
+"toupper(debString) == 'ABC'."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Removes leading and trailing whitespace, so ' a ' and 'a' compare equal "
+"after trimws."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Returns the number of characters of a text, e.g. nchar(debString) > 5 keeps "
+"the long labels in a filter."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Returns TRUE where the text matches the regular expression pattern, e.g. "
+"grepl('^f', debString). Returns logicals and can be the root of a filter "
+"formula."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Returns TRUE where the text starts with the prefix, e.g. "
+"startsWith(debString, 'ID'). Returns logicals and can be the root of a "
+"filter formula."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Returns TRUE where the text ends with the suffix, e.g. endsWith(debString, "
+"'.csv'). Returns logicals and can be the root of a filter formula."
 msgstr ""
 
 #, qt-format
-msgctxt "DataLibraryFileSystem|"
-msgid "This example needs the module %1, which is not installed."
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Formats values according to a C-style format string, e.g. sprintf('%05.2f', "
+"contNormal) produces fixed-width labels in computed columns."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Rounds down to the nearest whole number, e.g. floor(contNormal) groups "
+"values into unit-wide bins."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid "Rounds up to the nearest whole number, the counterpart of floor."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Cuts off the decimals (rounds towards zero), unlike floor which rounds "
+"towards minus infinity for negative values."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Rounds to the given number of significant digits, e.g. signif(contNormal, 2) "
+"keeps two significant digits."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Returns the element-wise minimum of two columns, e.g. pmin(contNormal, "
+"contBinom). For row-wise minima across many columns use the row functions."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Returns the element-wise maximum of two columns, e.g. pmax(contNormal, "
+"contBinom). For row-wise maxima across many columns use the row functions."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Running total: element i is the sum of the first i values. Note that this "
+"depends on the row order of the (filtered) data."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Returns the rank (1 = smallest) of each value, ties averaged, e.g. "
+"rank(contNormal) as a non-parametric version of a column."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Mean of the values weighted by the weights column, e.g. "
+"weighted.mean(contNormal, contBinom)."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Interquartile range: the distance between the 25th and 75th percentile, a "
+"robust spread measure. Combine with median() for robust summaries."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Time difference between two date or date-time columns, in days. Lets a "
+"filter keep the rows less than N days apart, for example."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Day of the week of a date or date-time column ('Monday', ...), so a filter "
+"can keep only weekdays."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Month of a date or date-time column ('January', ...), for seasonal filters "
+"and labels."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Quarter of a date or date-time column ('Q1', ...), for seasonal filters and "
+"labels."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Removes unused levels from a factor, so empty categories disappear from "
+"computed columns built on it."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Moves the level named ref to the front of a factor, making it the reference "
+"category for contrasts in analyses."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Normal density: the height of the Gaussian curve with the given mean and sd "
+"at each value, e.g. to overlay a fitted distribution on a computed column."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Normal cumulative probability: the chance of a value <= x under the Gaussian "
+"with the given mean and sd, e.g. pnorm(contNormal) gives the percentile of "
+"each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Normal quantile: the value with cumulative probability p, e.g. qnorm(0.975) "
+"is the two-sided 95% critical value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"t density: the height of the t distribution with df degrees of freedom at "
+"each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"t cumulative probability: the chance of a value <= x under the t "
+"distribution with df degrees of freedom, e.g. for per-row t-style p-values."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Poisson probability mass: the chance of exactly x events with the given rate "
+"lambda."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Poisson cumulative probability: the chance of at most x events with the "
+"given rate lambda."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Binomial probability mass: the chance of exactly x successes in the given "
+"number of trials with success probability prob."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Binomial cumulative probability: the chance of at most x successes in the "
+"given number of trials with success probability prob."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Exponential density: the height of the exponential distribution with the "
+"given rate at each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Exponential cumulative probability: the chance of a waiting time <= x with "
+"the given rate."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Chi-squared density: the height of the chi-squared distribution with df "
+"degrees of freedom at each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Chi-squared cumulative probability: the chance of a value <= x under the chi-"
+"squared distribution with df degrees of freedom, e.g. to convert a chi-"
+"squared statistic to a p-value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Uniform density: the height of the uniform distribution between min and max "
+"at each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Uniform cumulative probability: the chance of a value <= x drawn uniformly "
+"between min and max."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Gamma density: the height of the gamma distribution with the given shape and "
+"rate at each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Gamma cumulative probability: the chance of a value <= x under the gamma "
+"distribution with the given shape and rate."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Log-normal density: the height of the log-normal distribution with the given "
+"logarithmic mean and sd at each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Log-normal cumulative probability: the chance of a value <= x under the log-"
+"normal distribution with the given logarithmic mean and sd."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Weibull density: the height of the Weibull distribution with the given shape "
+"and scale at each value."
+msgstr ""
+
+msgctxt "ScriptConstructorRegistry|"
+msgid ""
+"Weibull cumulative probability: the chance of a value <= x under the Weibull "
+"distribution with the given shape and scale."
+msgstr ""
+
+msgctxt "WorkspaceMessages|"
+msgid ""
+"A loop was found between your computed datasets and the datasets they use in "
+"their definitions. Change one of the definitions to break the circle."
+msgstr ""
+
+msgctxt "WorkspaceMessages|"
+msgid ""
+"A loop was found between your filters and the filters they use in their "
+"definitions. Change one of the definitions to break the circle."
+msgstr ""
+
+msgctxt "Analyses|"
+msgid "Analysis could not be created"
 msgstr ""
 
 #, qt-format
-msgctxt "DataLibraryFileSystem|"
-msgid "This example is not found in the module %1."
+msgctxt "Analyses|"
+msgid ""
+"The analysis %1::%2 failed to start (the module may still be loading - try "
+"again)."
 msgstr ""
 
-msgctxt "DataLibraryListModel|"
-msgid "Module missing"
+msgctxt "AsyncLoader|"
+msgid "No dataset found for sync"
 msgstr ""
 
-#, qt-format
-msgctxt "DataSetViewBase|"
-msgid "Replace all '%1'"
-msgstr ""
-
-#, qt-format
-msgctxt "DataSetViewBase|"
-msgid "%1 cells selected"
+msgctxt "FileEvent|"
+msgid "Loading Minitab File"
 msgstr ""
 
 #, qt-format
-msgctxt "DataSetViewBase|"
-msgid "N: %1"
+msgctxt "Excel|"
+msgid "Could not open Excel file for reading (Windows error %1)"
+msgstr ""
+
+msgctxt "Excel|"
+msgid "File is empty or still being written"
 msgstr ""
 
 #, qt-format
-msgctxt "DataSetViewBase|"
-msgid "Missing: %1"
+msgctxt "Excel|"
+msgid "Could not create temporary snapshot for Excel file (Windows error %1)"
 msgstr ""
 
 #, qt-format
-msgctxt "DataSetViewBase|"
-msgid "Sum: %1"
+msgctxt "Excel|"
+msgid "Could not read Excel file (Windows error %1)"
 msgstr ""
 
 #, qt-format
-msgctxt "DataSetViewBase|"
-msgid "Mean: %1"
+msgctxt "Excel|"
+msgid "Could not write temporary snapshot for Excel file (Windows error %1)"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Could not access Excel file: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Could not create temporary snapshot for Excel file: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Could not read Excel file: %1"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Could not write temporary snapshot for Excel file: %1"
+msgstr ""
+
+msgctxt "Excel|"
+msgid "File is empty"
+msgstr ""
+
+msgctxt "Excel|"
+msgid ""
+"This Excel file appears to be encrypted or password-protected (e.g. "
+"Microsoft Purview sensitivity label or workbook encryption) and cannot be "
+"read directly by JASP. Remove protection or export as CSV."
+msgstr ""
+
+msgctxt "Excel|"
+msgid ""
+"Excel file appears incomplete or not a valid .xlsx archive (the file may "
+"still be saving)"
+msgstr ""
+
+msgctxt "Excel|"
+msgid "Excel file appears incomplete (the file may still be saving)"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Unsupported file format: %1"
+msgstr ""
+
+msgctxt "Excel|"
+msgid "Could not access Excel file"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Unexpected error while loading Excel file: %1 (error code: %2)"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Could not select active worksheet: %1 (error code: %2)"
+msgstr ""
+
+#, qt-format
+msgctxt "Excel|"
+msgid "Could not read worksheet dimensions: %1 (error code: %2)"
+msgstr ""
+
+msgctxt "Importer|"
+msgid "No dataset found for sync"
+msgstr ""
+
+msgctxt "Importer|"
+msgid "Could not apply synchronized data to dataset."
+msgstr ""
+
+#, qt-format
+msgctxt "JASPImporter|"
+msgid ""
+"The JASP file is too old (%1) and is not supported anymore.\n"
+"Load and save it first in an intermediate JASP version (between %2 and %3) "
+"to upgrade your JASP file to a compatible version"
+msgstr ""
+
+#, qt-format
+msgctxt "MinitabOldImporter|"
+msgid ""
+"The mtw-ffi library linked into JASP has ABI version %1, but this build "
+"expects version 1. Please reinstall or rebuild JASP."
+msgstr ""
+
+#, qt-format
+msgctxt "MinitabOldImporter|"
+msgid "Cannot read %1 as a Minitab file: %2"
+msgstr ""
+
+#, qt-format
+msgctxt "MinitabOldImporter|"
+msgid "Cannot read the number of rows of %1"
+msgstr ""
+
+#, qt-format
+msgctxt "MinitabOldImporter|"
+msgid "Cannot read the number of columns of %1"
+msgstr ""
+
+#, fuzzy
+msgctxt "MinitabOldImporter|"
+msgid "The Minitab file contains no valid columns."
+msgstr "Minitab 檔案中不包含有效欄位。"
+
+#, qt-format
+msgctxt "MinitabOldImporter|"
+msgid "Cannot read column %1 of %2"
+msgstr ""
+
+msgctxt "AllHelp|"
+msgid ""
+"\n"
+"Batch\n"
+"=========\n"
+"\n"
+"Batch takes the JASP file you have open, swaps its data for another data "
+"file, waits for every analysis to finish and writes the results out again. "
+"Point it at data files, at whole folders, or at both, and it does that once "
+"per data file, which makes it useful for a monthly report, a set of "
+"measurements that arrives per subject, or any other situation where the "
+"analyses stay the same and only the data changes.\n"
+"\n"
+"Everything on this page is also available from the commandline, and the "
+"commandline that this page is going to run is shown at the bottom of it. So "
+"once a batch does what you want you can copy that line into a terminal or a "
+"script and run it there, for instance from a scheduled task. See [the "
+"commandline documentation](https://github.com/jasp-stats/jasp-desktop/blob/"
+"development/Docs/user-guide/command-line-batch-howto.md) for the options "
+"that are not on this page, such as the timeout and logging to a file.\n"
+"\n"
+"## What actually happens\n"
+"\n"
+"For each data file JASP:\n"
+"\n"
+"1. loads the JASP file, so every run starts from the same analyses and "
+"options;\n"
+"2. synchronizes the data with the data file, the way the *Synchronisation* "
+"button does inside JASP;\n"
+"3. waits until all analyses have finished refreshing on the new data;\n"
+"4. exports the results, unless you asked it not to;\n"
+"5. closes, unless you asked it to stay open.\n"
+"\n"
+"**Every data file gets its own JASP process.** JASP starts a fresh copy of "
+"itself per data file, so one file cannot influence the next: each one starts "
+"from the JASP file again.\n"
+"\n"
+"The JASP file is used *as it is on disk*, so save your workspace first if "
+"you made changes you want the batch to use. The JASP you are running the "
+"batch from must stay open while the batch runs, it is the one keeping track "
+"of it. If you would rather not have that, copy the commandline and run it "
+"from a terminal instead.\n"
+"\n"
+"## JASP file to run\n"
+"\n"
+"The JASP file you currently have open. Open (or save) the file whose "
+"analyses you want to run before starting a batch.\n"
+"\n"
+"## Data files to run it against\n"
+"\n"
+"Use *Add files...* to add data files, several at once if you like, and *Add "
+"folder...* to add all data files in a folder. A folder is searched "
+"recursively, so the data files in its subfolders are added as well. Anything "
+"JASP can import counts as a data file: `.csv`, `.txt`, `.tsv`, `.sav`, "
+"`.zsav`, `.por`, `.xpt`, `.ods`, `.xls`, `.xlsx`, `.dta`, `.sas7bdat`, "
+"`.sas7bcat`, `.rdata`, `.rds`, `.mwx`, `.mpx`, `.mtw`, `.mpj` and `.mtp`.\n"
+"\n"
+"`.jasp`, `.html` and `.pdf` files are not data files, so a folder is allowed "
+"to also hold the results of an earlier run.\n"
+"\n"
+"The list shows every data file that can be run, also each one in the folders "
+"you added. Click a data file to deselect it when you do not want to run it, "
+"or click a folder to select or deselect all of its data files at once. A "
+"data file is listed only once, even when it is in more than one of the "
+"folders you added. To take a folder or a data file you added off the list "
+"again, hover over it and click the minus sign at its end.\n"
+"\n"
+"The folders are looked at again whenever you open this page and when you run "
+"the batch, so the data files that were put in them in the meantime are "
+"listed and selected as well.\n"
+"\n"
+"As long as all data files of a folder are selected, the commandline simply "
+"names the folder, so it also picks up data files that are put in that folder "
+"later on when you run the commandline yourself. Once one of them is "
+"deselected, the commandline names the selected data files one by one "
+"instead.\n"
+"\n"
+"## Results\n"
+"\n"
+"The result is named after the data file and written to the output folder, or "
+"next to the data file when you leave that empty:\n"
+"\n"
+"```\n"
+"measurements/january.csv   ->   reports/january.html\n"
+"```\n"
+"\n"
+"One thing to watch: the name is taken up to the **first** dot, not the last. "
+"A data file called `january.2026.csv` produces `january.html`, so a folder "
+"holding `january.2026.csv` and `january.2027.csv` would have them overwrite "
+"each other. Give such files a name without extra dots, or use a separate "
+"output folder per run.\n"
+"\n"
+"The folder a data file is in is not part of the name either: `2025/"
+"january.csv` and `2026/january.csv` both produce `january.html`, so in a "
+"shared output folder the one that runs last overwrites the other. Leave the "
+"output folder empty to write every result next to its own data file.\n"
+"\n"
+"With \"Do not export\" JASP only synchronizes and refreshes. That is a good "
+"way to check that a set of data files runs through without errors.\n"
+"\n"
+"## Options\n"
+"\n"
+"*Open a JASP window for each data file* shows the JASP that is started and "
+"leaves it open at the end instead of closing it, so you can look at the "
+"result yourself. This works for a folder too, but do keep in mind what it "
+"means there: every data file gets its own JASP and they all stay open, so a "
+"folder of twenty data files leaves you with twenty JASPs running at the same "
+"time. They are also started all at once rather than one after the other, "
+"since none of them ever finishes on its own.\n"
+"\n"
+"Note that this is also the one case where the batch takes the focus: a JASP "
+"meant to stay open should be one you can get at. See *While it runs* below.\n"
+"\n"
+"*Keep columns missing from the data file* changes what happens to a column "
+"that the JASP file uses but the new data file does not have. Normally such a "
+"column is removed and the analyses using it report that their variable is "
+"gone. With this option the column is kept as it is, with the data it already "
+"had, so the analyses keep their variables, and the columns of the new data "
+"file are added next to the ones already there rather than taking their "
+"place.\n"
+"\n"
+"## While it runs\n"
+"\n"
+"Batch workers run in hidden windows, so you can keep working in JASP or "
+"another application. *Open a JASP window for each data file* opens visible "
+"windows for inspection instead.\n"
+"\n"
+"The output shows progress for each data file. An empty or invalid file, an "
+"analysis error, a failed export, or a timeout counts as a failure; "
+"processing continues with the next file. JASP warning messages are reported "
+"without opening a dialog. The template's original linked data file is not "
+"automatically reloaded: the selected batch data is used.\n"
+"\n"
+"At the end, errors and warnings are listed by data file, followed by the "
+"number of successful files, failed files, and distinct JASP warning messages "
+"per file. Raw runtime diagnostics (such as Chromium output) are shown "
+"separately and are not counted as warnings. An exported report can contain "
+"an analysis error and still count as a failed file. With *Open a JASP window "
+"for each data file*, the summary reports how many windows were launched; "
+"their analyses are not monitored for completion.\n"
+"\n"
+"*Stop* ends the batch; the data files it already processed keep their "
+"results.\n"
+msgstr ""
+
+#, qt-format
+msgctxt "Computer|"
+msgid "Minitab Files %1"
 msgstr ""

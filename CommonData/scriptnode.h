@@ -62,7 +62,7 @@ public:
 	std::string		toolTip() const { return _toolTip; }
 	void			setToolTip(const std::string & tip) { _toolTip = tip; }
 
-	static ScriptNode * fromJson(const Json::Value & json, ScriptNode * parent = nullptr);
+	static ScriptNode * fromJson(const Json::Value & json, ScriptNode * parent = nullptr, int depth = 0);
 	static void			deleteTree(ScriptNode * node);
 
 	std::string		nodeTypeString() const;
@@ -210,9 +210,14 @@ public:
 	{
 		// the clone must keep the outward source stamp (and the user type that
 		//carries the source column's type) - the palette spawns drag nodes through cloneEmpty.
+		//The provenance stamps of the redesigned palette ride along the same way.
 		ScriptNodeColumn * clone = new ScriptNodeColumn(_columnName, _columnTypeUser);
 		clone->setDataSetName(_dataSetName);
 		clone->setFilterName(_filterName);
+		clone->setIsFilterRef(_isFilterRef);
+		clone->setIsRowRef(_isRowRef);
+		clone->setDataSetId(_dataSetId);
+		clone->setFilterId(_filterId);
 		return clone;
 	}
 
@@ -223,6 +228,29 @@ public:
 	///< the source slice's filter NAME for an outward node ("" = the dataset's
 	///  default filter - the v1 dataset-level reference). Serialized alongside dataSetName.
 	const std::string & filterName() const { return _filterName; }
+
+	///< true = the node references a FILTER as data (the filter's logical vector), not a
+	///  column. The referenced filter's NAME then lives in _filterName ONLY - _columnName
+	///  stays EMPTY, mirroring the emitted surface form "DataSet"."Filter"("logical") which
+	///  has no column segment (and keeping a ref built from this node from naming the
+	///  filter twice). _dataSetName keeps its meaning (the dataset TITLE); the ids below
+	///  are the invariant handles the view displays. Serialized as filterRef/dataSetId/filterId.
+	bool isFilterRef() const { return _isFilterRef; }
+	void setIsFilterRef(bool filterRef) { _isFilterRef = filterRef; }
+
+	///< true = the node is the "Row" pseudo-column: the referenced slice's 1-based row
+	///  numbers as data (properly filtered and sorted - the numbers the frame's row names
+	///  carry). _dataSetName/_filterName + the ids carry the slice's provenance, and the
+	///  emission composes the "DataSet name.Filter name.Row" chain. Serialized as isRowRef.
+	bool isRowRef() const { return _isRowRef; }
+	void setIsRowRef(bool rowRef) { _isRowRef = rowRef; }
+	///< invariant id of the source dataset for the display (-1 = unstamped, legacy node);
+	///  toR resolves the CURRENT title through it, so a renamed dataset still emits rightly.
+	int dataSetId() const { return _dataSetId; }
+	void setDataSetId(int id) { _dataSetId = id; }
+	///< invariant id of the referenced filter for the display (-1 = unstamped, legacy node).
+	int filterId() const { return _filterId; }
+	void setFilterId(int id) { _filterId = id; }
 
 	void setColumnName(const std::string & name) { _columnName = name; }
 	void setColumnTypeUser(int t);
@@ -238,6 +266,10 @@ private:
 				_columnTypeDrop = -1;
 	std::string	_dataSetName,
 				_filterName;
+	bool		_isFilterRef	= false,
+				_isRowRef		= false;
+	int			_dataSetId		= -1,
+				_filterId		= -1;
 };
 
 class ScriptNodeLiteral : public ScriptNode

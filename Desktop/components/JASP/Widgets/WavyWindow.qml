@@ -10,8 +10,9 @@ Window
 {
 	id:				aboutWindow
 
-	Accessible.role:	Accessible.Window
-	Accessible.name:	title
+	//NB: no Accessible attached properties on the Window root: it is not an Item, and Qt
+	//rejects the attachment ("must be attached to an object deriving from Item or Action").
+	//The window's AX representation is the platform window itself.
 
 	width:			1200 * preferencesModel.uiScale
 	height:			600 * preferencesModel.uiScale
@@ -20,7 +21,7 @@ Window
 	minimumHeight:	Math.min(500, 500 * preferencesModel.uiScale)
 
 	default property alias	content:			contentInfo.children
-			property string labelcolor:			"#F99800"
+			property string labelcolor:			jaspTheme.blueDarker //was hardcoded "#F99800" (~2.2:1 on white); blueDarker keeps the accent and is readable
 			property string closebuttoncolor:	jaspTheme.blue
 
 	visible:				false
@@ -131,12 +132,21 @@ Window
 	{
 		id:					closeButton
 		z:					12
-		x:					aboutWindow.width / 2 - parent.x -width / 2
 		anchors.centerIn:	bottomWave
 		color:				closebuttoncolor
 		radius:				5 * preferencesModel.uiScale
 		height:				25 * preferencesModel.uiScale
 		width:				75 * preferencesModel.uiScale
+		activeFocusOnTab:	true
+
+		Keys.onEnterPressed:	(event) => { closeModel() }
+		Keys.onReturnPressed:	(event) => { closeModel() }
+		Keys.onEscapePressed:	(event) => { closeModel() }
+		Keys.onSpacePressed:	(event) => { closeModel() }
+
+		Accessible.role:			Accessible.Button
+		Accessible.name:			qsTr("Close")
+		Accessible.onPressAction:	closeModel()
 
 		JC.Text
 		{
@@ -152,13 +162,6 @@ Window
 			onClicked:				(event) => { closeModel() }
 			anchors.fill:			parent
 			cursorShape:			Qt.PointingHandCursor
-			focus:					true
-			Keys.onEnterPressed:	(event) => { closeModel() }
-			Keys.onReturnPressed:	(event) => { closeModel() }
-			Keys.onEscapePressed:	(event) => { closeModel() }
-
-			Accessible.role:		Accessible.Button
-			Accessible.name:		qsTr("Close")
 		}
 	}
 

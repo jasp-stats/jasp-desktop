@@ -154,7 +154,6 @@ public:
 
 	std::string			generateModuleLoadingR(bool shouldReturnSucces = true);
 	std::string			generateModuleUnloadingR();
-	std::string			generateModuleUninstallingR();
 
 	Json::Value			requestJsonForPackageLoadingRequest();
 	Json::Value			requestJsonForPackageUninstallingRequest();
@@ -230,9 +229,7 @@ public slots:
 
 signals:
 	void		installLogChanged();
-	void		loadLogChanged();
 	void		statusChanged();
-	void		requiredPackagesChanged();
 	void		readyForUseChanged();
 	void		loadedChanged(		bool loaded);
 	void		installedChanged(	bool installed);

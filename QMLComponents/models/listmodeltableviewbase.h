@@ -114,7 +114,6 @@ signals:
 	void columnCountChanged();
 	void rowCountChanged();
 	void variableCountChanged();
-	void itemChangedSignal(int column, int row, double value);
 
 	void requestComputedColumnCreation(		std::string columnName);
 	void requestComputedColumnDestruction(	std::string columnName);

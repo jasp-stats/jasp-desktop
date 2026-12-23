@@ -119,7 +119,7 @@ void sendLogCfg();
 	std::string		moduleRequested()		const { return _requestModName; }
 	void			moduleLoad();
 
-	void			setState(engineState newState);
+	void			setState(engineState newState, const std::string & reason = "");
 
 	const QString	analysisStatus() const;
 	bool			isComputingDataSet(int dataSetId) const { return _lastCompDataSetId == dataSetId && state() == engineState::computeDataSet; }
@@ -172,7 +172,6 @@ signals:
 	void			moduleInstallationFailed(		const QString & moduleName, const QString & errorMessage);
 	void			moduleLoadingSucceeded(			const QString & moduleName, int channelID);
 	void			moduleLoadingFailed(			const QString & moduleName, const QString & errorMessage, int channelID);
-	void			moduleUnloadingFinished(		const QString & moduleName, int channelID);
 	void			moduleUninstallationSucceeded(	const QString & moduleName);
 	void			moduleUninstallationFailed(		const QString & moduleName, const QString & errorMessage);
 
@@ -221,6 +220,7 @@ private:
 				*	_analysisAborted	= nullptr;	///<To make sure we know that the response we got was from this aborted analysis or not
 	int64_t			_idRemovedAnalysis	= -1,		///<If the analysis was deleted we should ignore its results
 					_lastRequestId		= -1,		///<for R code requests from qml components, so that we can send it back to the right element
+					_idleCrashes		= 0,		///<how often this engine crashed while idle; see handleEngineCrash
 					_lastFilterByNameRequestId = -1,///<for named filter runs: replies for superseded requests are dropped (see processFilterByNameReply)
 													 ///<TODO: this gate is per engine channel: two superseded requests dispatched to two channels
 													 ///<each pass their own channel's gate (and engines write results to the shared DB unordered),
@@ -228,6 +228,7 @@ private:
 													 ///<dataset+filter (tracked in EngineSync) would close it completely.
 					_abortTime			= -1,		///<When did we tell the analysis to abort? So that we can kill it if it takes too long
 					_idleStartSecs		= -1,
+					_sendCount			= 0,		///<ENGSTATE instrumentation: how many messages this engine sent
 					_lastCompColDataSet = -1,
 					_lastCompDataSetId	= -1;
 	bool			_pauseRequested		= false,	///<should tell the engine to pause as soon as possible

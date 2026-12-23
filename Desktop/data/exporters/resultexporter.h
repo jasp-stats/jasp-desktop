@@ -36,6 +36,7 @@ private:
 
 private:
 	QString			_pdfPath;
+	bool			_pdfOk = true;
 	QMutex			_exportPrepMutex;
 	QWaitCondition	_exportPrep;
 	QMutex			_writingToPdfMutex;

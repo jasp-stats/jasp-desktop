@@ -48,10 +48,12 @@ DynamicModules::DynamicModules(QObject *parent) : QObject(parent)
 	if(_singleton) throw std::runtime_error("Can only instantiate DynamicModules once!");
 	_singleton = this;
 
-	_modulesInstallDirectory = AppDirs::userModulesDir().toStdWString() + L"/module_libs/";
+	//The module_libs folder must exist even when nothing is installed yet (the R bundle
+	//manager and the UI both expect it); the member was written but never read.
+	const std::filesystem::path modulesInstallDirectory = std::filesystem::path(AppDirs::userModulesDir().toStdWString()) / L"module_libs";
 
-	if(!std::filesystem::exists(_modulesInstallDirectory))
-		std::filesystem::create_directories(_modulesInstallDirectory);
+	if(!std::filesystem::exists(modulesInstallDirectory))
+		std::filesystem::create_directories(modulesInstallDirectory);
 
 	registerRpcHandlers();
 }
@@ -283,18 +285,6 @@ void DynamicModules::uninstallModule(const std::string & moduleName)
 	if(!replacedWithBundled)	emit dynamicModuleUninstalled(QString::fromStdString(moduleName));
 
 }
-
-Modules::DynamicModule* DynamicModules::requestModuleForSomethingAndRemoveIt(std::set<std::string> & theSet)
-{
-	if(theSet.size() == 0)
-		return nullptr;
-
-	std::string installMe = *theSet.begin();
-	theSet.erase(installMe);
-
-	return _modules[installMe];
-}
-
 
 stringset DynamicModules::moduleBundlesNeedingInstall() const
 {

@@ -34,6 +34,9 @@ jobs:
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
         with:
+            # WARNING: Windows stays on Qt 6.10 for now: no released aqtinstall (up to 3.3.0) supports Qt 6.11 on Windows yet
+            # (6.11 moved the Windows packages into per-compiler folders; fixed in miurahr/aqtinstall#1000, unreleased).
+            # Bump to 6.11.* once an aqtinstall release includes that fix.
             version: 6.10.*
             aqtversion: '==3.1.*'
             host: 'windows'
@@ -159,6 +162,9 @@ jobs:
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
         with:
+            # WARNING: Windows stays on Qt 6.10 for now: no released aqtinstall (up to 3.3.0) supports Qt 6.11 on Windows yet
+            # (6.11 moved the Windows packages into per-compiler folders; fixed in miurahr/aqtinstall#1000, unreleased).
+            # Bump to 6.11.* once an aqtinstall release includes that fix.
             version: 6.10.*
             aqtversion: '==3.1.*'
             host: 'windows'
@@ -211,9 +217,12 @@ jobs:
            conan config show *
       
       - uses: ilammy/msvc-dev-cmd@v1
-      
+
       - uses: actions/checkout@v4
-      
+
+      - name: Install Rust toolchain (builds the Libraries/MTW-FFI submodule)
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Configure JASP desktop
         run: |
             git submodule update --init
@@ -298,6 +307,7 @@ jobs:
             $timeoutSec = 3600
             $tests = @(
                 "JASPTest",
+                "JASPTestEditing",
                 "JASPTestParsedArgs",
                 "JASPTestCsvPrev",
                 "JASPTestDbMigration",

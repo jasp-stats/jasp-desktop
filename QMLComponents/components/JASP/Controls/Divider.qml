@@ -48,7 +48,7 @@ Item
 {
 	property alias label: titleText.text
 
-	Layout.columnSpan: parent.columns
+	Layout.columnSpan: parent && parent.columns !== undefined ? parent.columns : 1
 	implicitWidth: parent.width
 	implicitHeight: separator.height
 

@@ -24,7 +24,7 @@
 #include "columnutils.h"
 #include "qutils.h"
 #include "databaseinterface.h"
-#include "r_functionwhitelist.h"
+#include "filterexception.h"
 #include <algorithm>
 
 //Installed once per engine session, together with options(JASP.find.package.map), right before a
@@ -350,7 +350,23 @@ bool Engine::receiveMessages(int timeout)
 			return false;
 		}
 
-		_lastRequest = engineStateFromString(typeSend);
+		//A single malformed/unknown message must not kill the engine (engineStateFromString
+		//throws on unknown names, and run() has no catch): version skew or a corrupted slot
+		//would otherwise terminate the process and trigger the desktop's kill/restart
+		//cascade with a full dataset re-send. Log it verbatim and resume idling.
+		try
+		{
+			_lastRequest = engineStateFromString(typeSend);
+			Log::log() << "ENGSTATE-E: engine #" << _engineNum << " recv " << engineStateToString(_lastRequest)
+					   << " (engineState " << engineStateToString(_engineState)
+					   << ", analysisStatus " << engineAnalysisStatusToString(_analysisStatus) << ")" << std::endl;
+		}
+		catch(std::exception & e)
+		{
+			Log::log() << "Engine received an unknown typeRequest '" << typeSend << "': " << e.what() << "; ignoring it." << std::endl;
+			_lastRequest = engineState::idle;
+			return false;
+		}
 
 #ifdef PRINT_ENGINE_MESSAGES
 		Log::log() << "Engine received " << engineStateToString(_lastRequest) <<" message" << std::endl;
@@ -573,21 +589,21 @@ void Engine::receiveRCodeMessage(const Json::Value & jsonRequest)
 	std::string rCode			= jsonRequest.get("rCode",			"").asString();
 	int			rCodeRequestId	= jsonRequest.get("requestId",		-1).asInt(),
 				dataSetId		= jsonRequest.get("dataSetId",		-1).asInt();
-	bool		whiteListed		= jsonRequest.get("whiteListed",	true).asBool(),
+	bool		useDataSetEnv	= jsonRequest.get("useDataSetEnv",	true).asBool(),
 				returnLog		= jsonRequest.get("returnLog",		false).asBool(),
 				columnsByName	= jsonRequest.get("columnsByName",	false).asBool();
 
 	if(returnLog)	runRCodeCommander(dataSetId, rCode, columnsByName);
-	else			runRCode(dataSetId, rCode, rCodeRequestId, whiteListed);
+	else			runRCode(dataSetId, rCode, rCodeRequestId, useDataSetEnv);
 }
 
 // Evaluating arbitrary R code (as string) which returns a string
-void Engine::runRCode(int dataSetId, const std::string & rCode, int rCodeRequestId, bool whiteListed)
+void Engine::runRCode(int dataSetId, const std::string & rCode, int rCodeRequestId, bool useDataSetEnv)
 {
 	provideAndUpdateDataSet(dataSetId);
 	
 
-	std::string rCodeResult = whiteListed ? rbridge_evalRCodeWhiteListed(rCode.c_str(), true) : jaspRCPP_evalRCode(rCode.c_str(), true);
+	std::string rCodeResult = useDataSetEnv ? rbridge_evalRCode(rCode.c_str(), true) : jaspRCPP_evalRCode(rCode.c_str(), true);
 	bool		hadError	= rCodeResult == "null";
 
 	if (hadError)	sendRCodeError(rCodeRequestId);
@@ -918,8 +934,20 @@ void Engine::receiveAnalysisMessage(const Json::Value & jsonRequest)
 		case performType::abort:		_analysisStatus = Status::aborted;		break;
 		default:						_analysisStatus = Status::error;		break;
 		}
-		
+
 		Log::log(false) << engineAnalysisStatusToString(_analysisStatus) << std::endl;
+
+		//An abort for an analysis the engine is not running arrives while we are idle
+		//(_engineState stays idle here: only the run-type performs above set analysis).
+		//The main loop only reaches runAnalysis() - and its sendAbortAck() for the
+		//aborted status - from engineState analysis, so without acking here the desktop
+		//waits ENGINE_KILLTIME for an answer that never comes and then kills+restarts
+		//the engine (abort-while-idle degenerated into exactly that kill+restart loop).
+		if(_analysisStatus == Status::aborted && _engineState == engineState::idle)
+		{
+			Log::log() << "Abort received while idle, acknowledging immediately." << std::endl;
+			sendAbortAck();
+		}
 
 	}
 
@@ -985,8 +1013,21 @@ void Engine::sendString(Json::Value message)
 	else if(message.isString())
 		msgStr = message.asString();
 	
-	ColumnUtils::convertEscapedUnicodeToUTF8(msgStr);
-	
+	try
+	{
+		ColumnUtils::convertEscapedUnicodeToUTF8(msgStr);
+	}
+	catch(const std::exception & e)
+	{
+		//The converter throws std::range_error on surrogate <U+XXXX> escapes. This runs on
+		//R's C stack inside a module callback: an escaping exception would abort the whole
+		//engine process over one malformed string. Sanitize instead: invalid escapes become
+		//U+FFFD, and the rest of the payload (valid escapes after the invalid one) is still
+		//converted as usual.
+		Log::log() << "Engine::sendString: escaped-unicode conversion failed (" << e.what() << "); replacing invalid escapes with U+FFFD" << std::endl;
+		ColumnUtils::sanitizeEscapedUnicodeToUTF8(msgStr);
+	}
+
 	_channel->send(msgStr);
 }
 
@@ -1022,8 +1063,28 @@ void Engine::runAnalysis()
 	DataSet * dataset = provideAndUpdateDataSet(_analysisDataSetId);
 	Log::log() << "Analysis will be run now, it has DataSet id " << _analysisDataSetId << " and filter '" << _analysisFilter << "', it " << (dataset ? " found a loaded one" : " did not find one though..") << "." << std::endl;
 
+	//Switch the dataset's shown filter to the analysis' own filter BEFORE anything encodes.
+	//The options walk (and the aware plan's unqualified fallback) resolves names through the
+	//SHOWN filter's view, and the preload read hands R the frame of that same view: both must
+	//agree. Doing this after the encode (the old order) left the options in the PREVIOUS
+	//filter's namespace while the frame used the new one - switching the per-analysis filter
+	//then made the run index columns that do not exist (every statistic became Inf and the
+	//results serializer threw a fatal error). Only show a filter that actually exists:
+	//showFilter(name) creates a new filter for an unknown name, which would silently
+	//fabricate one from a stale analysis request.
+	if(dataset && !_analysisFilter.empty() && dataset->filter(_analysisFilter))
+	{
+		dataset->showFilter(_analysisFilter);
+
+		//showFilter() does not re-point the process-global encoder (the slice reads do that
+		//explicitly): anchor the legacy indirection at the newly shown view so the encode
+		//below and the frame it describes live in the same namespace.
+		if(ColumnEncoder * view = dataset->shownEncoder())
+			ColumnEncoder::setCurrentEncoder(view);
+	}
+
 	Json::Value encodedAnalysisOptions = _analysisOptions;
-	
+
 	updateOptionsAccordingToMeta(encodedAnalysisOptions);
 
 	std::string multiDataSetJson;
@@ -1048,11 +1109,6 @@ void Engine::runAnalysis()
 		//Non-aware: the classic single (shown) dataset path, encoded against the current encoder.
 		_analysisColsTypes = ColumnEncoder::encodeColumnNamesinOptions(encodedAnalysisOptions, _analysisPreloadData);
 	}
-
-	if(dataset && !_analysisFilter.empty() && dataset->filter(_analysisFilter))
-		dataset->showFilter(_analysisFilter); //Only show a filter that actually exists: showFilter(name)
-		                                        //creates a new filter for an unknown name, which would
-		                                        //silently fabricate one from a stale analysis request.
 
 	// strip the transient `.filterIds` provenance from the ENCODED copy at the
 	//very last moment before R sees it (prepareMultiDataSetRun consumed it above; the unencoded
@@ -1236,6 +1292,9 @@ void Engine::sendAnalysisResults()
 
 	response["results"] = _analysisResults.get("results", _analysisResults);
 	response["status"]  = analysisResultStatusToString(resultStatus);
+
+	Log::log() << "ENGSTATE-E: engine #" << _engineNum << " reply analysis #" << _analysisId << " rev " << _analysisRevision
+			   << " status " << analysisResultStatusToString(resultStatus) << std::endl;
 
 	sendString(response);
 }

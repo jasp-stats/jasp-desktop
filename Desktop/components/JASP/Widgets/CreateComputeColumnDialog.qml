@@ -8,8 +8,7 @@ Popup
 	id:			popupCreateComputedColumn;
 	modal:		true;
 
-	Accessible.role:		Accessible.Dialog
-	Accessible.name:		qsTr("Create computed column dialog")
+	//NB: no Accessible on the Popup root: it is not an Item, Qt rejects the attachment.
 
 	y:			(parent.height / 2) - (height / 2)
 	x:			(parent.width / 2) - (width / 2)
@@ -200,6 +199,7 @@ Popup
 
 				JaspControls.RoundedButton
 				{
+					activeFocusOnTab:	true
 					id:						rCodeSelectah
 
 					anchors.top:			parent.top
@@ -220,6 +220,7 @@ Popup
 
 				JaspControls.RoundedButton
 				{
+					activeFocusOnTab:	true
 					id:					jsonSelectah
 
 					anchors.top:		parent.top
@@ -265,7 +266,7 @@ Popup
 					Repeater
 					{
 						id:		iconRepeater
-						model:	[columnTypeScale, columnTypeOrdinal, columnTypeNominal] //these are set in the rootcontext in mainwindow!
+						model:	[columnTypeScale, columnTypeOrdinal, columnTypeNominal, columnTypeDate, columnTypeDatetime, columnTypeCurrency] //these are set in the rootcontext in mainwindow!
 	
 						Rectangle
 						{
@@ -309,7 +310,12 @@ Popup
 								Text
 								{
 									id:						popupText
-									text:					iconRepeater.model[index] === columnTypeScale ? qsTr("Scale") : ( iconRepeater.model[index] === columnTypeOrdinal ? qsTr("Ordinal") :  iconRepeater.model[index] === columnTypeNominal ? qsTr("Nominal") : qsTr("Text"))
+									text:					iconRepeater.model[index] === columnTypeScale		? qsTr("Scale")
+															: iconRepeater.model[index] === columnTypeOrdinal	? qsTr("Ordinal")
+															: iconRepeater.model[index] === columnTypeNominal	? qsTr("Nominal")
+															: iconRepeater.model[index] === columnTypeDate		? qsTr("Date")
+															: iconRepeater.model[index] === columnTypeDatetime	? qsTr("Date/Time")
+															: qsTr("Currency")
 									font:					jaspTheme.font
 									color:					jaspTheme.textEnabled
 									anchors.left:			popupIconComputeImage.right
@@ -358,6 +364,7 @@ Popup
 
 			JaspControls.RoundedButton
 			{
+				activeFocusOnTab:	true
 				id:						createButton
 				text:					qsTr("Create Column")
 				enabled:				nameEdit.validEntry
@@ -376,6 +383,7 @@ Popup
 
 			JaspControls.RoundedButton
 			{
+				activeFocusOnTab:	true
 				id:						closeButtonCross
 				iconSource:				jaspTheme.iconPath + "cross.png"
 				width:					height

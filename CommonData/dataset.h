@@ -18,6 +18,8 @@
 #ifndef DATASET_H
 #define DATASET_H
 
+#include <atomic>
+#include <QMutex>
 #include "databaseconnectioninfo.h"
 #include "datasetbasenode.h"
 #include "emptyvalues.h"
@@ -128,9 +130,20 @@ public:
 			void			dbLoad(int id = -1, std::function<void(float)> progressCallback = [](float){}, Version doUpgradeFrom = Version());
 			void			dbDelete();
 
-			void			beginBatchedToDB();
+			///< Opens a db-write batch. `deferModelAnnouncements` (the importer's load/sync):
+			///  while the batch is open, refresh() skips its modelReset and the batch end emits
+			///  exactly ONE covering the whole burst - an N-column import then costs one
+			///  viewport rebuild instead of 2N (createColumn's own refresh() plus SortedData's
+			///  forwarded reset, one pair per column). Editing batches keep the default: their
+			///  resets must stay synchronous (the editing suite reads the view right after).
+			void			beginBatchedToDB(bool deferModelAnnouncements = false);
 			void			endBatchedToDB(std::function<void(float)> progressCallback = [](float){}, Columns columns={});
 			void			endBatchedToDB(Columns columns) { endBatchedToDB([](float){}, columns); }
+			///< True while a batch that deferred model announcements is open: SortedData skips
+			///  forwarding the per-event resets (the batch end's single reset supersedes them).
+			bool			modelAnnouncementsDeferred()	const { return _modelAnnouncementDeferred.load(std::memory_order_relaxed);	}
+			void			markModelAnnouncementDirty()		  { _modelAnnouncementDirty.store(true, std::memory_order_relaxed);			}
+			void			markColumnTypeChanged(const QString & columnName);
 			
 			void			removeColumn(	const	std::string &	name	);
 			void			removeColumn(			size_t			index	);
@@ -157,7 +170,6 @@ public:
 			void			columnRefreshed(Column * column);
 			void			columnsSetAutoSortForColumns(std::map<std::string,bool> sortPerColumn);
 			void			columnsReverseValues(stringset columnIndexes);
-			void			invalidateAllComputedColumns();
 
 			bool			allColumnsPassFilter()					const;
 			
@@ -248,7 +260,9 @@ public:
 			bool					setErrorQ(				const QString		& error)				{ return setError(fq(error));			}
 			bool					setDefaultInputFilterId(int defaultInputFilterId);
 			bool					tryAndRunComputedDataset();
-			bool					iShouldBeSentAgain();
+			///< `ignoreFilterId`: a filter being removed right now (Workspace::onFilterRemoved)
+			///  stops counting as a pending input for this one check.
+			bool					iShouldBeSentAgain(int ignoreFilterId = -1);
 			void					checkForDependentDatasetsToBeSent(bool refreshMe = false);
 			void					dbUpdateComputedDatasetStuff();
 
@@ -389,7 +403,11 @@ private:
 	int						_dataSetId				= -1,
 							_rowCount				= -1,
 							_writeBatchedToDBDepth	= 0;
+	std::atomic<bool>		_modelAnnouncementDeferred	{false},
+							_modelAnnouncementDirty		{false};
+	QMutex					_batchChangedMutex;
 	ColumnSet				_changedDuringBatch		= {};
+	QStringList				_deferredColumnTypeChanges;
 	long					_dataFileTimestamp		= 0;
 	std::string				_dataFilePath,
 							_title;

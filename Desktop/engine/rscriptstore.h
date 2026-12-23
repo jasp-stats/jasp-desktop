@@ -10,14 +10,14 @@
 /// Base class for storing requests to run some R-script in an engine
 struct RScriptStore
 {
-	RScriptStore(int dataSetId, int requestId, QString script, QString module, engineState typeScript = engineState::rCode, bool whiteListedVersion = true, bool returnLog = false, bool columnsByName = false)
-		: typeScript(typeScript), script(script), module(module), requestId(requestId), dataSetId(dataSetId), whiteListedVersion(whiteListedVersion), returnLog(returnLog), columnsByName(columnsByName) {}
+	RScriptStore(int dataSetId, int requestId, QString script, QString module, engineState typeScript = engineState::rCode, bool useDataSetEnv = true, bool returnLog = false, bool columnsByName = false)
+		: typeScript(typeScript), script(script), module(module), requestId(requestId), dataSetId(dataSetId), useDataSetEnv(useDataSetEnv), returnLog(returnLog), columnsByName(columnsByName) {}
 
 	engineState typeScript; //should be filter/rcode/etc
 	QString		script, module;
 	int			requestId,
 				dataSetId;
-	bool		whiteListedVersion,
+	bool		useDataSetEnv, //run wrapped in the dataset environment (encoded columns, data attached); false runs the script raw in the session
 				returnLog,
 				columnsByName; //Only meaningful for the R Commander: whether data/filteredData should hold only the columns named in the code
 

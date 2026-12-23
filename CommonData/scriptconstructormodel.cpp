@@ -262,6 +262,12 @@ void ScriptConstructorModel::resolveColumnTypeDrop(ScriptNodeColumn * col, const
 	// column type, then scale/ordinal/nominal in order.
 	col->setColumnTypeDrop(-1);
 
+	// A filter reference is not a column: its data is the filter's logical vector, so it
+	//has no column type to resolve - a slot accepting "number" must not stamp a type
+	//override onto it (the view would render a type icon, toR would carry a dead segment).
+	if(col->isFilterRef() || col->isRowRef())
+		return;
+
 	if(slotKeys.empty())
 		return;
 
@@ -284,7 +290,7 @@ void ScriptConstructorModel::resolveColumnTypeDrop(ScriptNodeColumn * col, const
 		return;
 	}
 
-	for(int t : {int(columnType::scale), int(columnType::ordinal), int(columnType::nominal)})
+	for(int t : _usedColumnTypes())
 	{
 		if(accepts(t))
 		{
@@ -405,12 +411,12 @@ DropTarget ScriptConstructorModel::findReasonableInsertionSpot(ScriptNode * node
 std::vector<int> ScriptConstructorModel::allowedColumnTypes(ScriptNode * node) const
 {
 	if(!node || !node->parent())
-		return {int(columnType::scale), int(columnType::ordinal), int(columnType::nominal)}; // root: unconstrained
+		return _usedColumnTypes(); // root: unconstrained
 
 	const stringvec keys = containingSlotKeys(node, _mode);
 
 	std::vector<int> out;
-	for(int t : {int(columnType::scale), int(columnType::ordinal), int(columnType::nominal)})
+	for(int t : _usedColumnTypes())
 		if(keysOverlap(ScriptConstructorRegistry::dropKeysForColumnType(t), keys))
 			out.push_back(t);
 	return out;
@@ -483,8 +489,18 @@ void ScriptConstructorModel::moveNode(ScriptNode * node, DropTarget target)
 	if(target.isValid() && isAncestor(node, target.parent))
 		return;
 
+	// A Root target's index counts positions in the layout the drop spots were built from,
+	// i.e. BEFORE the detach below: a node moved to a spot at or after its own old position
+	// lands one slot earlier in the shortened list. Compensating keeps the adjacency
+	// contract of the root spots ("the spot directly below a row leaves that row put",
+	// drop-just-below-itself is a no-op) instead of shuffling everything down.
+	const int oldRootIndex = rootIndexOf(node);
+
 	beginEdit();
 	detachFromParent(node);
+
+	if(target.isRoot() && oldRootIndex >= 0 && oldRootIndex < target.index)
+		target.index--;
 
 	if(target.isValid())
 		placeAt(node, target);
@@ -547,6 +563,23 @@ void ScriptConstructorModel::clear()
 	beginEdit();
 	deleteAllFormulas();
 	endEdit(tr("Clear all"));
+	emit reset();
+}
+
+void ScriptConstructorModel::seedComputedDataSetDefault()
+{
+	// Initialization, not an edit: the dataset constructor must open with an empty
+	//data.frame row to drop columns into, but Ctrl+Z right after opening must not undo
+	//the constructor into nothing - so this bypasses beginEdit/endEdit (and thus the
+	//undo stack) entirely, and reset() (not changed()) tells the view to rebuild items.
+	//The shape matches what fromJson seeds for an empty row function: one free slot.
+	if(_mode != ScriptConstructorMode::ComputedDataSet || !_formulas.empty())
+		return;
+
+	auto * rowFunc = new ScriptNodeRowFunction("data.frame");
+	rowFunc->ensureTrailingEmptySlot();
+	_formulas.push_back(rowFunc);
+
 	emit reset();
 }
 

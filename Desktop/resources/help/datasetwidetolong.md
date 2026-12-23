@@ -9,4 +9,4 @@ How to use Wide-to-long
 
 Example: with id column `patient` and one measure group `RT_pre`/`RT_post`, the result has one row per patient per occasion, with the columns `patient`, a levels column (named in the field below) containing "pre"/"post", and the value column `RT`.
 
-As everywhere in JASP, a column's type icon can be clicked to cycle scale -> ordinal -> nominal: the data entering the reshape is transformed to the requested type on demand, while the source column keeps its own type.
+As everywhere in JASP, clicking a column's type icon opens a menu with all column types (scale, ordinal, nominal, date, datetime, currency): picking one transforms the data entering the reshape to the requested type on demand, while the source column keeps its own type. Types the column cannot serve (the numeric-like ones on a text column) are greyed out.

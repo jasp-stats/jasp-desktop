@@ -24,6 +24,7 @@
 #include <QRegularExpression>
 #include <QQuickItem>
 #include <QQuickTextDocument>
+#include "columnrefclassifier.h"
 #include "variableinfo.h"
 
 class RSyntaxHighlighter : public QSyntaxHighlighter, public VariableInfoConsumer
@@ -49,10 +50,16 @@ public:
     
   VariableInfo *	varInfo() const { return VariableInfoConsumer::varInfo(); }
 	void			setVarInfo(VariableInfo * info);
+
+	/// Rebuilds the cached column-reference state: the extended bare-name chains of the
+	/// workspace (one referenceChainCatalog sweep) plus the context namespace's bare names.
+	/// Called on the VariableInfo change signals, on setVarInfo, and from highlightBlock when
+	/// the shown filter - the catalog's context - changed.
+	void			refreshColumnRefState();
 	
 protected slots:
-	void			handleNamesChanged(QMap<QString, QString> changedNames)	{ rehighlight(); }
-	void			handleRowCountChanged()									{ rehighlight(); }
+	void			handleNamesChanged(QMap<QString, QString> changedNames)	{ refreshColumnRefState(); rehighlight(); }
+	void			handleRowCountChanged()									{ refreshColumnRefState(); rehighlight(); }
 	
 signals:
 	void			varInfoChanged();
@@ -72,6 +79,7 @@ private:
 								_numberFormat,
 								_columnFormat;
 	HighlightingRule			_commentRule;
+	ColumnRefClassifier			_columnRefs;
 };
 
 class RSyntaxHighlighterQuick : public QQuickItem

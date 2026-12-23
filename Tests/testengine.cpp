@@ -1,8 +1,12 @@
 #include "dirs.h"
 #include "qutils.h"
 #include "testengine.h"
+#include <QThread>
 #include <QSignalSpy>
+#include <QFile>
+#include <QTextStream>
 #include <QElapsedTimer>
+#include <QFile>
 #include "testinfo.h"
 #include "tempfiles.h"
 #include "processinfo.h"
@@ -293,6 +297,10 @@ void TestEngine::testComputedDataSet()
 
 	//The dispatch goes through this connection (normally set up by MainWindow), replicate it here.
 	connect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet, Qt::QueuedConnection);
+	//...and the filter dispatch too: a compute invalidates the computed dataset's own default
+	//filter (its rows changed, runFilters), and the dispatch gate holds downstream computes
+	//until that filter's fresh mask has landed - exactly like production.
+	connect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName, Qt::QueuedConnection);
 
 	QSignalSpy spy(_engineRep, SIGNAL(computeDataSetSucceeded(int, const QString &, bool)));
 
@@ -335,6 +343,21 @@ void TestEngine::testComputedDataSet()
 	QVERIFY2(computed->column("x"),		"Computed dataset should have the produced column x");
 	QVERIFY2(computed->column("y"),		"Computed dataset should have the produced column y");
 	QVERIFY2(computed->rowCount() == _data->rowCount(),	"Computed dataset should have the same number of rows as its input");
+
+	//The compute changed the dataset's rows, so its default filter re-runs (runFilters); the
+	//dispatch gate holds the downstream compute until that fresh mask has landed. The first
+	//dbLoad of the INPUT dataset's own filter can also funnel its stored invalidated flag
+	//through the walk (which re-marks this dataset as its consumer) - so wait for the whole
+	//dataset+filter pair to settle before asserting the gate state.
+	QElapsedTimer	filterWait;
+	filterWait.start();
+	while((computed->invalidated() || computed->defaultFilter()->invalidated()) && filterWait.elapsed() < 30000)
+	{
+		QCoreApplication::processEvents();
+		QThread::msleep(10);	//do not spin a core on loaded machines; the bound is generous anyway
+	}
+	QVERIFY2(!computed->invalidated(),					"the computed dataset never settled after its compute");
+	QVERIFY2(!computed->defaultFilter()->invalidated(), "the computed dataset's own default filter never re-ran after the compute");
 
 	//A second computed dataset that uses the first one as its input must wait for it to be valid,
 	//then cascade.
@@ -390,6 +413,7 @@ void TestEngine::testComputedDataSet()
 	QCOMPARE(spy.count(), 0);
 
 	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
+	disconnect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName);
 }
 
 void TestEngine::testComputedDataSetRecipes()
@@ -402,6 +426,10 @@ void TestEngine::testComputedDataSetRecipes()
 
 	_engines->startStoppedEngine(_engineRep);
 	connect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet, Qt::QueuedConnection);
+	//...and the filter dispatch: a finished compute invalidates the computed dataset's own
+	//default filter (its rows changed), and the dispatch gate holds the next compute in the
+	//chain until that filter's fresh mask has landed - exactly like production.
+	connect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName, Qt::QueuedConnection);
 
 	QSignalSpy spy(_engineRep, SIGNAL(computeDataSetSucceeded(int, const QString &, bool)));
 	QVERIFY2(spy.isValid(), "Spy is broken!");
@@ -622,6 +650,7 @@ void TestEngine::testComputedDataSetRecipes()
 	QVERIFY2(longTyped->rowCount() == 2 * wide->rowCount(), "The typed reshape stacks the same two levels");
 
 	disconnect(DataSetPackage::pkg(), &DataSetPackage::runComputedDataSet, _engines, &EngineSync::computeDataSet);
+	disconnect(DataSetPackage::pkg(), &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName);
 }
 
 void TestEngine::testBatchAnalysis()
@@ -1332,7 +1361,7 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 	Column * target = _data->column("contGamma");
 	QVERIFY2(target, "ds1 should have contGamma");
 	target->setCodeType(computedColumnType::rCode);
-	target->setRCode("contGamma * 0 + mean(\"Beta\".\"KeepPos\".\"contNormal\")");
+	target->setRCode("contGamma * 0 + mean(Beta.KeepPos.contNormal)");
 
 	QSignalSpy computeSpy(_engineRep, SIGNAL(computeColumnSucceeded(int, const QString &, const QString &, bool)));
 	QVERIFY2(computeSpy.isValid(), "Spy is broken!");
@@ -1370,7 +1399,7 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 	QSignalSpy filterSpy(_engineRep, SIGNAL(filterDone(int)));
 	QVERIFY2(filterSpy.isValid(), "Spy is broken!");
 
-	const std::string outwardFilter = "contNormal > mean(\"Beta\".\"KeepPos\".\"contNormal\")";
+	const std::string outwardFilter = "contNormal > mean(Beta.KeepPos.contNormal)";
 	_data->defaultFilter()->setRFilter(outwardFilter);
 	_engines->sendFilter(_data->id(), "", tq(outwardFilter));
 
@@ -1405,8 +1434,10 @@ void TestEngine::testQualifiedSliceReferencesEndToEnd()
 		QCOMPARE(response[1].toString(), QString("contcor2"));
 		QVERIFY2(!response[3].toBool(), "An unresolvable reference must not report a data change");
 		const QString warning = response[2].toString();
-		QVERIFY2(warning.contains("does not resolve"), qPrintable("Expected the loud typed error, got: " + warning));
-		QVERIFY2(warning.contains("Nope"), qPrintable("The typed error should name the reference, got: " + warning));
+		//The chain grammar's documented trade: the unresolvable chain fails at R level.
+		QVERIFY2(!warning.isEmpty(), "An unresolvable reference must fail the compute loudly");
+		QVERIFY2(warning.contains("Nope") || warning.contains("not found"),
+				qPrintable("Expected the loud failure to name the broken reference, got: " + warning));
 	}
 
 	badTarget->checkForUpdates();
@@ -1482,7 +1513,7 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 	QVERIFY2(expectedSliceRows > 0, "KeepPos's filter would keep no rows - fixture is wrong");
 
 	//The constructor-generated code, built through the real ScriptConstructorModel -> toR
-	//emission: contNormal > mean("Beta"."KeepPos"."contNormal"("scale"), na.rm=TRUE).
+	//emission: contNormal > mean(Beta.KeepPos.contNormal.scale, na.rm=TRUE).
 	ScriptConstructorModel model;
 	model.setMode(ScriptConstructorMode::Filter);
 
@@ -1524,7 +1555,7 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 	model.fromJson(tree);
 
 	const QString generated = tq(model.toR());
-	QVERIFY2(generated.contains("\"Beta\".\"KeepPos\".\"contNormal\""), qPrintable("Unexpected constructor emission: " + generated));
+	QVERIFY2(generated.contains("Beta.KeepPos.contNormal"), qPrintable("Unexpected constructor emission: " + generated));
 
 	//A by-name filter whose constructor half carries the outward reference: applying it
 	//(setConstructorR, the FilterWindow easy-constructor path) auto-queues the run.
@@ -1581,15 +1612,412 @@ void TestEngine::testQualifiedConstructorReferencesEndToEnd()
 		}
 
 	QVERIFY2(invalidatedReply, "The invalidated filter never answered");
-	QVERIFY2(invalidationError.contains("does not resolve"), qPrintable("Expected the loud typed error, got: " + invalidationError));
-	QVERIFY2(invalidationError.contains("KeepPos"), qPrintable("The typed error should name the missing filter, got: " + invalidationError));
+	//The chain grammar's documented trade (see testFilterVectorReferencesEndToEnd): the rename
+	//surfaces as R's own loud failure instead of the deprecated grammar's typed message.
+	QVERIFY2(!invalidationError.isEmpty(), "The invalidated reference must fail the run");
+	QVERIFY2(invalidationError.contains("KeepPos") || invalidationError.contains("not found"),
+			qPrintable("Expected the loud failure to name the broken reference, got: " + invalidationError));
 
 	_data->checkForUpdates();
-	QTRY_VERIFY2(tq(ctorRef->errorMsg()).contains("KeepPos"), qPrintable("The filter error surface should carry the typed invalidation error, got: " + QString::fromStdString(ctorRef->errorMsg())));
+	QTRY_VERIFY2(tq(ctorRef->errorMsg()).contains("KeepPos") || tq(ctorRef->errorMsg()).contains("not found"),
+			qPrintable("The filter error surface should carry the loud invalidation, got: " + QString::fromStdString(ctorRef->errorMsg())));
 
 	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
 }
 
+///A filter referenced AS DATA (Alpha.KeepGamma.logical) must run end-to-end through
+///the by-name request path: the engine materializes the referenced filter's logical mask as a
+///reserved-token column of the run's own frame (aligned by raw row index), so the
+///constructor's generated code combines the two filters' verdicts row-wise. The referenced
+///filter must live on the SAME dataset as the run's own filter - a mask indexes its dataset's
+///raw rows, so cross-dataset filter-as-data cannot align and fails loudly at the read (the
+///prepare-level unit side is pinned in TestAll::testPrepareSliceRunScriptFilterVectors).
+///Value-pinned against the same db values the engine reads; renaming the referenced filter
+///invalidates the reference LOUDLY like any other reference kind.
+void TestEngine::testFilterVectorReferencesEndToEnd()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_data->setTitle("Alpha");
+
+	Filter * keepGamma = _data->createFilter("KeepGamma", true);
+	QVERIFY2(keepGamma, "Could not create KeepGamma!");
+	keepGamma->setRFilter("contGamma > 0");
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	//KeepGamma must have RUN once: the value-pin below needs its REAL verdicts (contGamma > 0)
+	//in the db (written on every Filter::setFilterVector -> filterWrite; the prepare pass
+	//syncs them via the sidecar-driven checkForUpdates). NB: a never-run filter would
+	//materialize its stored DEFAULT-1 verdicts (keep everything) without failing - that
+	//behavior is pinned in testFilterVectorReadSideBehavior.
+	bool keepGammaRan = false;
+	while(!keepGammaRan && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "KeepGamma")
+				keepGammaRan = response[2].toString().isEmpty();	//only a run without an error counts
+		}
+
+	QVERIFY2(keepGammaRan, "KeepGamma never ran engine-side");
+
+	//The constructor-generated code, built through the real ScriptConstructorModel -> toR
+	//emission: Alpha.KeepGamma.logical & (contNormal.scale > 0).
+	ScriptConstructorModel model;
+	model.setMode(ScriptConstructorMode::Filter);
+
+	Json::Value filterRef;
+	filterRef["nodeType"]		= "Column";
+	filterRef["filterRef"]		= true;
+	filterRef["columnName"]		= "";
+	filterRef["columnTypeUser"]	= -1;
+	filterRef["columnTypeDrop"]	= -1;
+	filterRef["dataSetName"]	= _data->title().toStdString();
+	filterRef["dataSetId"]		= _data->id();
+	filterRef["filterName"]		= "KeepGamma";
+	filterRef["filterId"]		= keepGamma->id();
+
+	Json::Value own;
+	own["nodeType"]			= "Column";
+	own["columnName"]		= "contNormal";
+	own["columnTypeUser"]	= -1;
+	own["columnTypeDrop"]	= -1;
+
+	Json::Value num;
+	num["nodeType"]	= "Number";
+	num["value"]	= 0;
+
+	Json::Value greater;
+	greater["nodeType"]			= "Operator";
+	greater["operator"]			= ">";
+	greater["leftArgument"]		= own;
+	greater["rightArgument"]	= num;
+
+	Json::Value conjunction;
+	conjunction["nodeType"]			= "Operator";
+	conjunction["operator"]			= "&";
+	conjunction["leftArgument"]		= filterRef;
+	conjunction["rightArgument"]	= greater;
+
+	Json::Value tree;
+	tree["formulas"] = Json::arrayValue;
+	tree["formulas"].append(conjunction);
+
+	model.fromJson(tree);
+
+	const QString generated = tq(model.toR());
+	QVERIFY2(generated.contains("Alpha.KeepGamma.logical"), qPrintable("Unexpected constructor emission: " + generated));
+
+	//A by-name filter whose constructor half carries the filter-as-data reference: applying
+	//it (setConstructorR, the FilterWindow easy-constructor path) auto-queues the run.
+	Filter * ctorRef2 = _data->createFilter("CtorRef2", true);
+	QVERIFY2(ctorRef2, "Could not create CtorRef2!");
+	ctorRef2->setConstructorR(fq(generated));
+
+	bool ctorRefRan		= false;
+	QString ctorRefError;
+	while(!ctorRefRan && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CtorRef2")
+			{
+				ctorRefError	= response[2].toString();
+				ctorRefRan		= ctorRefError.isEmpty();
+			}
+		}
+
+	QVERIFY2(ctorRefRan, qPrintable("The filter-as-data filter never ran cleanly: " + ctorRefError));
+
+	//Value-pinned: the run keeps exactly the rows where BOTH verdicts hold, computed from
+	//the same db values the engine reads (independent oracle, as in the outward test above).
+	_data->checkForUpdates();
+
+	{
+		const Json::Value gammaData		= _data->column("contGamma")->jsonForCompare()["data"];
+		const Json::Value normalData	= _data->column("contNormal")->jsonForCompare()["data"];
+		QVERIFY2(gammaData.isArray() && gammaData.size() > 0 && gammaData.size() == normalData.size(), "fixture columns have the wrong shape");
+
+		const boolvec & filtered = ctorRef2->filtered();
+		QCOMPARE(int(filtered.size()), int(gammaData.size()));
+
+		for(int i = 0; i < int(gammaData.size()); ++i)
+			QCOMPARE(filtered[i], std::stod(gammaData[i].asString()) > 0 && std::stod(normalData[i].asString()) > 0);
+	}
+
+	//(b) The invalidation leg: renaming the REFERENCED filter invalidates the filter-as-data
+	//reference too - the re-run fails LOUDLY with the typed message, nothing tombstoned.
+	keepGamma->setName("KeepGammaRenamed");
+	_engines->sendFilterByName(_data->id(), "CtorRef2", "*");
+
+	bool invalidatedReply = false;
+	QString invalidationError;
+	while(!invalidatedReply && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CtorRef2")
+			{
+				invalidationError	= response[2].toString();
+				invalidatedReply	= true;
+			}
+		}
+
+	QVERIFY2(invalidatedReply, "The invalidated filter never answered");
+	//The chain grammar's documented trade: an unresolvable chain is indistinguishable from an
+	//ordinary R symbol at scan time, so the rename surfaces as R's own loud failure (object
+	//not found) instead of the deprecated grammar's typed message. The run still fails
+	//loudly, nothing tombstoned; the constructor's id stamps are the hook for a future
+	//typed invalidation in the editor.
+	QVERIFY2(!invalidationError.isEmpty(), "The invalidated filter-as-data reference must fail the run");
+	QVERIFY2(invalidationError.contains("KeepGamma") || invalidationError.contains("not found"),
+			qPrintable("Expected the loud failure to name the broken reference, got: " + invalidationError));
+
+	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
+
+///Regression for the per-analysis filter switch (the user report: switching which filter an
+///analysis uses produced an R error in the results until a manual refresh): the engine encodes
+///the analysis' options against the dataset's SHOWN filter view, and the preload read hands R
+///the frame of that same view. Engine::runAnalysis used to switch the shown filter only AFTER
+///the options were encoded, so the first run after a switch sent R options in the PREVIOUS
+///filter's namespace while the frame used the new one: every statistic became Inf and the
+///results serializer threw. The fix switches the shown filter (and re-anchors the current
+///encoder) before the encode. This test drives the real Engine::runAnalysis with a hand-built
+///analysis request (exactly what the desktop sends) and pins the contract: after the switch,
+///the option tokens and the frame columns must live in the NEW filter's namespace and agree.
+///NB: the desktop-side reply is deliberately irrelevant here (no Analysis object exists, so the
+///representation would ignore it anyway); the run under test reports through a file the
+///analysis function writes into the session dir.
+void TestEngine::testAnalysisRunEncodesOptionsAgainstTheShownFilter()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+
+	_engines->startStoppedEngine(_engineRep);
+	QTRY_VERIFY_WITH_TIMEOUT(_engineRep->idle(), 60000);
+	QVERIFY2(loadJaspBase(_engineRep, moduleLib), "Could not load jaspBase in the engine");
+
+	//A second, genuinely different filter, in the state the user's world has: it EXISTS with a
+	//real mask (half the rows, written straight to the db like any computed verdict - the engine
+	//materializes it from there) and the analysis simply switches which filter it binds to. No
+	//filter run in between: the shown filter must still be the default one when the switched run
+	//arrives, which is exactly the situation the bug lived in.
+	Filter * filterOdd = _data->createFilter("Filter 2", true);
+	QVERIFY2(filterOdd != _data->defaultFilter(), "createFilter did not make a new filter");
+
+	boolvec oddMask(_data->rowCount(), false);
+	for(int r = 1; r < int(_data->rowCount()); r += 2)	//keep the odd V1 values (V1 counts 1..100)
+		oddMask[r] = true;
+	QVERIFY2(filterOdd->setFilterVector(oddMask), "Could not set Filter 2's verdicts");
+	QCOMPARE(filterOdd->filteredRowCount(), int(_data->rowCount() / 2));
+
+	//The analysis function under test: report what THIS run actually saw - the frame's column
+	//names (the namespace the preload read delivered) and the option values (the namespace the
+	//options were encoded in). They must agree, in EVERY run, whatever filter is shown.
+	const QString sessionDir	= QString::fromStdString(TempFiles::sessionDirName());
+	const QString obsFile1		= sessionDir + "/filterswitch-obs-1.txt",
+					obsFile2		= sessionDir + "/filterswitch-obs-2.txt";
+	QFile::remove(obsFile1);
+	QFile::remove(obsFile2);
+
+	const std::string rFunction =
+		"function(jaspResults, dataset, options) {"
+		"  out <- tryCatch({"
+		"    vars <- paste(unlist(options$variables), collapse=',');"
+		"    cols <- paste(colnames(dataset), collapse=',');"
+		"    paste0('rows=', nrow(dataset), ';cols=', cols, ';vars=', vars)"
+		"  }, error = function(e) paste0('error=', conditionMessage(e)));"
+		"  writeLines(out, '%1');"
+		"}";
+
+	auto makeRequest = [&](const std::string & filterName, const QString & obsFile)
+	{
+		Json::Value request(Json::objectValue);
+		request["typeRequest"]			= "analysis";
+		request["id"]					= 424242;
+		request["perform"]				= "run";
+		request["name"]					= "testFilterSwitchNamespace";
+		request["title"]				= "Filter switch namespace test";
+		request["dataSetId"]			= _data->id();
+		request["filter"]				= filterName;
+		request["preloadData"]			= true;
+		request["revision"]				= 1;
+		request["resultFont"]			= "";
+		request["dynamicModuleCall"]	= tq(rFunction).arg(obsFile).toStdString();
+
+		//Same shape the desktop sends: a {value, types} term option plus its shouldEncode meta.
+		Json::Value variables(Json::objectValue);
+		variables["value"]				= Json::Value(Json::arrayValue);
+		variables["value"].append("contNormal");
+		variables["types"]				= Json::Value(Json::arrayValue);
+		variables["types"].append("scale");
+		Json::Value options(Json::objectValue);
+		options["variables"]			= variables;
+		Json::Value varMeta(Json::objectValue);
+		varMeta["shouldEncode"]			= true;
+		Json::Value meta(Json::objectValue);
+		meta["variables"]				= varMeta;
+		options[".meta"]				= meta;
+		request["options"]				= options;
+
+		return request;
+	};
+
+	//Run 1: on the dataset's default filter. Baseline: options and frame agree in its namespace.
+	_engines->channel(_engineRep->channelNumber())->send(makeRequest("DEFAULT_FILTER", obsFile1).toStyledString());
+	QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(obsFile1), 180000);
+
+	QStringList run1;
+	{
+		QFile f(obsFile1);
+		QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable("Could not read " + obsFile1));
+		run1 = QTextStream(&f).readLine().split(';', Qt::KeepEmptyParts);
+	}
+	QVERIFY2(!run1.join(';').startsWith("error="), qPrintable("Run 1 errored in R: " + run1.join(';')));
+	QCOMPARE(run1[0], "rows=100");
+	const QString cols1 = run1[1].mid(5), vars1 = run1[2].mid(5);
+	QVERIFY2(cols1.startsWith("JASPColumn_D1_F1_") && cols1.endsWith("_Encoded"),
+			qPrintable("Run 1 frame is not in the default filter's namespace: " + run1[1]));
+	QCOMPARE(vars1, cols1);			//the option tokens are the frame's columns
+
+	//Run 2: THE SWITCH - the same analysis, the same options, now bound to Filter 2. Without the
+	//fix this run encoded the options in the default filter's namespace (the shown filter at
+	//encode time) while the frame used Filter 2's: vars stayed _F1_ while cols became _F2_ (and
+	//the statistics silently all became Inf, which is what turned the user's results into an R
+	//error). The regression pins both halves: the frame is the new namespace AND the options
+	//moved with it.
+	_engines->channel(_engineRep->channelNumber())->send(makeRequest("Filter 2", obsFile2).toStyledString());
+	QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(obsFile2), 180000);
+
+	QStringList run2;
+	{
+		QFile f(obsFile2);
+		QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable("Could not read " + obsFile2));
+		run2 = QTextStream(&f).readLine().split(';', Qt::KeepEmptyParts);
+	}
+	QVERIFY2(!run2.join(';').startsWith("error="), qPrintable("Run 2 errored in R: " + run2.join(';')));
+	QCOMPARE(run2[0], "rows=50");	//the newly shown filter's mask is what the frame carries
+	const QString cols2 = run2[1].mid(5), vars2 = run2[2].mid(5);
+	QVERIFY2(cols2.startsWith("JASPColumn_D1_F2_") && cols2.endsWith("_Encoded"),
+			qPrintable("Run 2 frame is not in Filter 2's namespace: " + run2[1]));
+	QCOMPARE(vars2, cols2);			//THE regression: the options must be re-encoded into it too
+}
+
+///The read-side behavior of filter-as-data, end-to-end: a cross-dataset reference fails the
+///run LOUDLY and TYPED (its mask indexes the other dataset's rows, which share no row space
+///with this frame) EVEN when the referenced filter never ran - the dataset check runs before
+///the mask lookup, so the error names the real problem instead of sending the user chasing a
+///mask that was never the issue. And a filter that never ran still has well-defined stored
+///verdicts: its FilterValues column is created as DEFAULT 1 (keep everything), exactly what
+///its default rFilter would produce on a first run - referencing it as data materializes
+///those verdicts and the run succeeds, value-pinned against the db. Nothing tombstoned,
+///nothing silently degraded. The prepare-level unit side of these mechanics is pinned in
+///TestAll::testPrepareSliceRunScriptFilterVectors.
+void TestEngine::testFilterVectorReadSideBehavior()
+{
+	QVERIFY2(_data,			"No dataset!");
+	QVERIFY2(_engines,		"No EngineSync!");
+	QVERIFY2(_engineRep,	"No EngineRepresentation!");
+
+	_engines->startStoppedEngine(_engineRep);
+
+	connect(_pkg, &DataSetPackage::sendFilterByName, _engines, &EngineSync::sendFilterByName,	Qt::QueuedConnection);
+
+	_data->setTitle("Alpha");
+
+	//(a) Cross-dataset: Alpha's filter references Beta's filter as data. Beta's filter is
+	//created but NEVER run (no mask anywhere - live or db), so if the mask lookup ran first
+	//the error would be the misleading "run the filter first"; the dataset-mismatch check
+	//must fire first and name the actual problem.
+	DataSet * beta = _pkg->createDataSet();
+	QVERIFY2(beta, "Could not create Beta!");
+	_importer->loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), beta, [](int){});
+	beta->setTitle("Beta");
+	Filter * betaF = beta->createFilter("BetaF", true);
+	QVERIFY2(betaF, "Could not create BetaF!");	//no setRFilter: it never runs, no mask is ever written
+
+	QSignalSpy filterByNameSpy(_engineRep, SIGNAL(filterByNameDone(int, QString, QString)));
+	QVERIFY2(filterByNameSpy.isValid(), "Spy is broken!");
+
+	Filter * crossRef = _data->createFilter("CrossRef", true);
+	QVERIFY2(crossRef, "Could not create CrossRef!");
+	crossRef->setConstructorR(fq("Beta.BetaF.logical & contNormal > 0"));
+
+	bool crossAnswered = false;
+	QString crossError;
+	while(!crossAnswered && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "CrossRef")
+			{
+				crossError		= response[2].toString();
+				crossAnswered	= true;
+			}
+		}
+
+	QVERIFY2(crossAnswered, "The cross-dataset filter never answered");
+	QVERIFY2(!crossError.isEmpty(), "A cross-dataset filter-as-data reference must fail the run");
+	QVERIFY2(crossError.contains("belongs to another dataset"), qPrintable("Expected the dataset-mismatch error, got: " + crossError));
+
+	//(b) Same dataset, never-run filter: its stored verdicts still exist - the FilterValues
+	//column is created as DEFAULT 1 (keep everything), which is exactly what the filter's
+	//default rFilter would produce on a first run - so the mask materializes and the run
+	//SUCCEEDS. Value-pinned: the combined verdicts are the never-run filter's all-TRUE
+	//conjugated with contNormal > 0, i.e. exactly the rows with contNormal > 0.
+	Filter * neverRan = _data->createFilter("NeverRan", true);
+	QVERIFY2(neverRan, "Could not create NeverRan!");	//no setRFilter/constructorR: never queued, never run
+
+	Filter * maskRef = _data->createFilter("MaskRef", true);
+	QVERIFY2(maskRef, "Could not create MaskRef!");
+	maskRef->setConstructorR(fq("Alpha.NeverRan.logical & contNormal > 0"));
+
+	bool maskAnswered = false;
+	QString maskError;
+	while(!maskAnswered && filterByNameSpy.wait(120000))
+		while(filterByNameSpy.count() > 0)
+		{
+			const QVariantList response = filterByNameSpy.takeFirst();
+			if(response[1].toString() == "MaskRef")
+			{
+				maskError		= response[2].toString();
+				maskAnswered	= true;
+			}
+		}
+
+	QVERIFY2(maskAnswered, "The mask-ref filter never answered");
+	QVERIFY2(maskError.isEmpty(), qPrintable("A never-run filter's stored (DEFAULT 1) verdicts should materialize, got: " + maskError));
+
+	//Value-pinned against the same db values the engine reads (independent oracle, as in the
+	//happy-path test above): the run keeps exactly the rows where contNormal > 0.
+	_data->checkForUpdates();
+	{
+		const Json::Value normalData = _data->column("contNormal")->jsonForCompare()["data"];
+		QVERIFY2(normalData.isArray() && normalData.size() > 0, "fixture column has the wrong shape");
+
+		const boolvec & filtered = maskRef->filtered();
+		QCOMPARE(int(filtered.size()), int(normalData.size()));
+
+		for(int i = 0; i < int(normalData.size()); ++i)
+			QCOMPARE(filtered[i], std::stod(normalData[i].asString()) > 0);
+	}
+
+	disconnect(_pkg, &DataSetPackage::sendFilterByName,	_engines, &EngineSync::sendFilterByName);
+}
 ///The R bridge delivers date/datetime columns as native R vectors: a date column
 ///requested as itself arrives as `Date`, a datetime column as `POSIXct` with the column's
 ///timezone as `tzone`, and a currency column as a plain numeric whose code comes from
@@ -1703,6 +2131,100 @@ void TestEngine::testDateDatetimeNativeDelivery()
 		QCOMPARE(evalR("jaspGetColumnFormat('NoSuchColumn')$currencyCode"),									QString(""));
 	}
 	catch(const std::exception & e) { QFAIL(e.what()); }
+}
+
+void TestEngine::testDescriptivesSingleVariableCompletes()
+{
+	//Regression: jaspTable::deriveColumnType (in the jaspBase the engine loads) classified a
+	//column whose only formatted cell ({value, type, format}) is its first one as "unknown",
+	//after which toRObject() called asString() on that object and threw
+	//"Type is not convertible to string" - a fatalError for the whole analysis. Every
+	//Descriptives run with exactly one variable hit this (the mixed cells of its table then
+	//form single-row columns); with two variables the same columns have 2+ rows and completed.
+	//
+	//The run below is the real analysis path: the commander engine loads jaspBase +
+	//jaspDescriptives from the installed module library (JASP_TEST_MODULE_LIB or the user
+	//modules dir, like the other engine tests) and runs jaspBase::runJaspResults with the
+	//options JASP itself generates for a one-variable Descriptives run, exactly like
+	//Engine::runAnalysis hands them to R. Only the desktop-side request generation is replaced
+	//by the captured fixture Tests/TestLibrary/descriptivesDefaultOptions.json (see the comment
+	//at its use below for how to regenerate it). The engine saves the jaspResults RDS alongside
+	//the JSON (JASP_RESULTS_RDS is always set for engines), which is the path that calls
+	//toRObject().
+
+	QVERIFY2(_engines, "No EngineSync!");
+
+	EngineRepresentation * rcmd = _engines->createRCmdEngine();
+	_engines->startStoppedEngine(rcmd);
+	QTRY_VERIFY_WITH_TIMEOUT(rcmd->idle(), 60000);
+
+	const QString moduleLib = batchModuleLib();
+	if(moduleLib.isEmpty())
+		QSKIP("No module library with jaspBase and jsonlite: install JASP's modules or set JASP_TEST_MODULE_LIB");
+	if(!QDir(moduleLib + "/jaspDescriptives").exists())
+		QSKIP("The module library has no jaspDescriptives: install JASP's modules to run this test");
+
+	QVERIFY2(loadJaspBase(rcmd, moduleLib), "Could not load jaspBase in the commander engine");
+
+	QSignalSpy spy(rcmd, SIGNAL(rCodeReturnedLog(const QString &, bool)));
+	QVERIFY2(spy.isValid(), "Spy is broken!");
+
+	//jaspBase is loaded already (module load request above), so library(jaspDescriptives)
+	//resolves it against the loaded one instead of pulling the bundle's second copy - which
+	//would reset all the C++ statics the engine installed (send/poll/log callbacks).
+	rcmd->runScriptOnProcess("suppressPackageStartupMessages(library(jaspDescriptives)); 'descriptivesLoaded'");
+	QVERIFY2(spy.wait(120000), "No reply while loading jaspDescriptives");
+	const QString loadLog = spy.takeFirst()[0].toString();
+	spy.clear();
+	QVERIFY2(!loadLog.contains("Error", Qt::CaseInsensitive), qPrintable("library(jaspDescriptives) failed: " + loadLog));
+
+	const QString optionsPath = _testLibrary().absoluteFilePath("descriptivesDefaultOptions.json");
+	QVERIFY2(QFileInfo::exists(optionsPath), "The descriptives options fixture is missing");
+
+	//The fixture carries the options exactly as R receives them in a Descriptives run (captured
+	//by dumping the parsed options in jaspBase::runJaspResults for a two-variable run of
+	//jaspDescriptives 0.98.1). The variables selection is replaced below with one contNormal
+	//reference (encoded the way the engine encodes option values) plus its type.
+	//runJaspResults is called with preloadData = FALSE and a wrapper that reads the dataset
+	//itself through the typed-read bridge (.readDataSetToEnd, the mechanism the engine uses for
+	//analyses that do not preload): the preloaded-delivery queue that Engine::runAnalysis fills
+	//is not reachable from R, and without it the preloaded frame would not contain the typed
+	//column descriptives indexes. Everything else - the real analysis code, the real results
+	//objects, complete() and the RDS save that calls toRObject() - runs exactly as in JASP.
+	const QString script = QString(
+		"jaspBase:::setSaveLocation(tempdir(), 'jaspResults.json')\n"
+		"jaspBase:::setWriteSealLocation(tempdir(), 'writeSeal.txt')\n"
+		"optionsJson <- readLines('%1', warn = FALSE)\n"
+		"options <- jsonlite::fromJSON(optionsJson, simplifyVector = FALSE)\n"
+		"options$variables       <- list(encodeColNames('contNormal'))\n"
+		"options$`variables.types` <- list('scale')\n"
+		"runWrapper <- function(jaspResults, dataset, options) {\n"
+		"	vars        <- unlist(options$variables)\n"
+		"	types       <- unlist(options$`variables.types`)\n"
+		"	numVars     <- vars[types == 'scale']\n"
+		"	nomVars     <- vars[types %in% c('nominal', 'ordinal')]\n"
+		"	dataset     <- .readDataSetToEnd(columns.as.numeric = if (length(numVars)) numVars else NULL,\n"
+		"	                                 columns.as.ordinal  = if (length(nomVars)) nomVars else NULL)\n"
+		"	jaspDescriptives::DescriptivesInternal(jaspResults = jaspResults, dataset = dataset, options = options)\n"
+		"}\n"
+		"	optionsJson <- jsonlite::toJSON(options, auto_unbox = TRUE, digits = NA, null = 'null')\n"
+		"	result <- jaspBase::runJaspResults(name = 'Descriptives', title = 'Descriptive Statistics',\n"
+		"	                                   dataKey = 'null', stateKey = 'null', options = optionsJson,\n"
+		"	                                   functionCall = 'runWrapper', preloadData = FALSE)\n"
+		"	cat('ENGINE_TEST_RESULT:', result, '\\n')\n").arg(fq(optionsPath));
+
+	rcmd->runScriptOnProcess(script);
+	QVERIFY2(spy.wait(180000), "No reply from the descriptives run");
+	const QString runLog = spy.takeFirst()[0].toString();
+	spy.clear();
+
+	QVERIFY2(!runLog.contains("Error", Qt::CaseInsensitive), qPrintable("The descriptives run errored: " + runLog));
+	QVERIFY2(runLog.contains("ENGINE_TEST_RESULT"), qPrintable("The analysis result marker is missing: " + runLog));
+
+	//Success returns {"keep":[...]} from finishJaspResults; a fatalError comes back as a status
+	//JSON instead (and an exception inside saveResults surfaces as an R error above).
+	QVERIFY2(!runLog.contains("fatalError"), qPrintable("The analysis hit a fatalError: " + runLog));
+	QVERIFY2(runLog.contains("\"keep\""), qPrintable("The analysis did not complete normally: " + runLog));
 }
 
 

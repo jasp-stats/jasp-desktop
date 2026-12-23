@@ -26,19 +26,16 @@ namespace DataSetRecipes
 
 std::string qualifiedColumnRef(const std::string & dataSetTitle, const std::string & filterName, const std::string & columnName, int requestedType)
 {
-	//Built through the shared surface-form grammar, so the desktop scanner and the engine's
-	//run-time rewrite parse exactly what we emit.
-	QualifiedColumnRef ref;
-	ref.dataSetName	= tq(dataSetTitle);
-	ref.filterName	= tq(filterName);
-	ref.columnName	= tq(columnName);
+	//The extended bare-name chain, composed directly: the reference catalog resolves exactly
+	//what we emit (a requested type rides the chain as the .Type suffix - the engine's
+	//run-time rewrite transforms the foreign data to it on demand). An EMPTY filter name
+	//means the dataset's default filter: the "(Filter.)" segment is optional and is skipped.
+	std::string chain = dataSetTitle + "." + (filterName.empty() ? "" : filterName + ".") + columnName;
 
-	//A requested type rides the reference as the ("Type") tail: the engine's run-time rewrite
-	//transforms the foreign data to it on demand (the source column's stored type is untouched).
 	if(requestedType > 0)
-		ref.typeName = tq(columnTypeToString(static_cast<columnType>(requestedType)));
+		chain += "." + columnTypeToString(static_cast<columnType>(requestedType));
 
-	return fq(ref.render());
+	return chain;
 }
 
 namespace
@@ -404,8 +401,7 @@ std::string mergeRCode(const Json::Value & params)
 
 		const std::string target = j == 0 ? frameNames[0] : "out";
 
-		//`by` is positional: the name collides with base R's by() function, and assigning to a
-		//whitelisted function name is exactly what the whitelist scan refuses.
+		//`by` is positional: the name collides with base R's by() function.
 		code += "out <- merge(" + target + ", " + frameNames[j + 1] + ", " + firstKeyLiteralList
 				+ ", all.x = " + (allX ? "TRUE" : "FALSE")
 				+ ", all.y = " + (allY ? "TRUE" : "FALSE") + ")\n";

@@ -21,6 +21,13 @@ Row
 	property var iconModel
 	property int count: allowedColumnsId.count
 
+	//The icons carry no per-icon text in the model, so describe the purpose instead
+	property string accessibleDescription:	qsTr("Indicates which variable types are allowed here")
+
+	Accessible.role:			Accessible.Indicator
+	Accessible.name:			accessibleDescription
+	Accessible.description:		accessibleDescription
+
 	spacing: jaspTheme.contentMargin
 
 	Repeater

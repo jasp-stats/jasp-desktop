@@ -22,7 +22,7 @@ Every JASP R analysis will consist of several types of functions:
 
 In the remainder of this document, you will learn how to write these types of functions. Explanations will be illustrated using excerpts from a few JASP analyses, mainly the relatively simple Binomial Test. If you're writing a simple analysis it may suffice to work through steps 1 to 5. During these steps you will learn how to write a straightforward analysis that contains a table and a plot. In the two sections at the end of this guide we'll delve into (1) how multiple related tables or plots may be grouped together and (2) how we write analyses whose tables and plots revolve around a single computed model (as opposed to separately calculating results for each table and/or plot).
 
-Please note that R code for JASP should follow JASP's [R style guide](https://github.com/jasp-stats/jasp-desktop/blob/development/Docs/development/r-style-guide.md).
+Please note that R code for JASP should follow JASP's [R style guide](r-style-guide.md).
 
 Table of Contents:
 - [Step 1 - Creating the Main Analysis Function](#step-1---creating-the-main-analysis-function)
@@ -72,7 +72,7 @@ Table of Contents:
 - [ADDENDUM Ⅳ - Math](#addendum-Ⅳ---math)
 
 ## Step 1 - Creating the Main Analysis Function
-Each analysis in JASP needs a main analysis function. This function will provide an overview of all output elements and steps that are needed to conduct the full analysis. The name of your analysis must match the (case sensitive) name you specified in your `inst/description.qml` file under `"function":`.
+Each analysis in JASP needs a main analysis function. This function will provide an overview of all output elements and steps that are needed to conduct the full analysis. The name of your analysis must match the (case sensitive) name you specified in your `inst/Description.qml` file under `func:`.
 
 <details>
 	<summary>Code</summary>
@@ -86,7 +86,7 @@ Each analysis in JASP needs a main analysis function. This function will provide
 ### Step 1.1 - The Arguments
 The main analysis function has the following arguments:
 - `jaspResults`: the object that will contain all results from this analysis and connects them to the output
-- `dataset`: an empty placeholder we will start using in the future when analyses can be run interactively from R through the JASP R package
+- `dataset`: the loaded dataset when the module has `preloadData: true` (the default), or `NULL` when the module sets `preloadData: false` — in that case read the data yourself with the `readDataSet*` functions described in [Step 3](#step-3---reading-the-dataset)
 - `options`: a named list of interface options selected by the user; each name matches the name of a QML component
 
 <details>
@@ -133,10 +133,10 @@ Just like you can write `columnName.scale` or `columnName.nominal` in a JASP fil
 The available column types are `scale`, `ordinal`, `nominal`, and the newer `currency`, `date` and `datetime`. The latter three store their values as plain numbers (amounts, days since 1970-01-01, seconds since 1970-01-01 UTC), so requesting `scale` gives those raw numbers and `nominal` gives formatted strings - any column can be viewed as any type regardless of what it is in the dataviewer. A `date` column requested as itself arrives as a native R `Date` vector (days since 1970-01-01, no conversion needed), a `datetime` column as `POSIXct` with the column's timezone already set as the `tzone` attribute (zone-less columns arrive as `"UTC"`), and a `currency` column as a plain numeric with the amounts - the money identity is not on the values, use `jaspGetColumnFormat(columnName)` to get it: it returns `list(currencyCode=, timezone=)` with empty strings where not applicable. Requests that would need a real conversion (a datetime asked for as a `date`, a nominal asked for as a `date`) fall back to the string/factor form for now.
 
 ### A note on column names
-Notice that the column titles in the `dataset` will look a bit jumbled, _e.g._, the first column is titled `JaspColumn_.1._Encoded`, the second column is titled `JaspColumn_.2._Encoded`. This is due to the encoding we perform on the column titles, which allows us to handle foreign characters. The values in `options$variables` are also encoded and therefore you can use them directly to subset the data. Usually, the results from an analysis are automatically decoded (e.g., tables will not show `JaspColumn_.1._Encoded` but instead the actual column name in the dataset) and the fact that encoding happens can be completely ignored by the developers. In some scenarios, however, you may need to do the decoding manually. For example, if you use column names as axis tick labels in a plot, then the width of the string becomes relevant, as a longer string means that `ggplot2` reserves more space for the tick label. In this case, you should manually decode the tick labels (Note that for the more common scenario where column names are used as axis titles this is not necessary). To this end, we can use `decodeColNames()` to decode column names and `encodeColNames` to encode column names. To exemplify this, the following would return `TRUE`:
+Notice that the column titles in the `dataset` will look a bit jumbled, _e.g._, the first column is titled `JASPColumn_D1_F0_0_Encoded`, the second `JASPColumn_D1_F0_1_Encoded` (the `<dsId>` and `<filterId>` parts depend on the dataset and filter involved, so they differ between sessions). This is due to the encoding we perform on the column titles, which allows us to handle foreign characters. The values in `options$variables` are also encoded and therefore you can use them directly to subset the data. Usually, the results from an analysis are automatically decoded (e.g., tables will not show `JASPColumn_D1_F0_0_Encoded` but instead the actual column name in the dataset) and the fact that encoding happens can be completely ignored by the developers. In some scenarios, however, you may need to do the decoding manually. For example, if you use column names as axis tick labels in a plot, then the width of the string becomes relevant, as a longer string means that `ggplot2` reserves more space for the tick label. In this case, you should manually decode the tick labels (Note that for the more common scenario where column names are used as axis titles this is not necessary). To this end, we can use `decodeColNames()` to decode column names and `encodeColNames` to encode column names. To exemplify this, the following would return `TRUE`:
 
-- `"firstColumnTitle" == decodeColNames("JaspColumn_.1._Encoded")`
-- `encodeColNames("firstColumnTitle") == "JaspColumn_.1._Encoded"`
+- `"firstColumnTitle" == decodeColNames("JASPColumn_D1_F0_0_Encoded")` (when `firstColumnTitle` is the first column of the dataset)
+- `encodeColNames("firstColumnTitle") == "JASPColumn_D1_F0_0_Encoded"` (the token depends on the column's position, its requested type variants and the dataset/filter ids, so let `encodeColNames()` mint it rather than writing it by hand)
 
 Hence, whenever you wish to match an option to a `dataset` column you must encode or decode one of the two. It is quite possible that an analysis crashes when it encounters uncommon characters. Such an error can be caused by the code in the analysis itself, but it can also be caused by a dependency that cannot handle these characters. To play it safe, we recommend only decoding column names at the very last moment before presenting output in a table of plot. To subset in a data set we recommend *encoding* the names in `options$variables`. For example,
 
@@ -963,7 +963,7 @@ ADDENDUM I - Grouping Multiple Output Elements Together
 
 It is possible to create visually and functionally distinct groupings in your analysis. An example of a visual grouping can be seen in the following image, where "Descriptives Plots" and "facGender" are both groupings:
 
-![Image Visual Grouping](/Docs/development/img/r-guide/example_visual_grouping.png)
+![Image Visual Grouping](./img/r-guide/example_visual_grouping.png)
 
 What we mean by functional grouping is a set of tables and plots that all rely on the same dependencies and/or computed results. You may not wish to create a visual grouping, but you might still want to make use of the shared properties of the different output elements. Whether you wish to create a visual and/or functional grouping does not matter terribly much, they both make use of the same mechanic: JASP containers. For all intents and purposes a container can be thought of as a normal list in R, you can add objects to it and then retrieve them again at a later point.
 

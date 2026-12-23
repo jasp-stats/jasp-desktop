@@ -46,6 +46,8 @@ private slots:
 	void	testCsvFileWithUpperCaseExtensionHasNoLabels();
 	void	testExportPathWithoutExtensionGetsDefault();
 	void	testCancelledImportLeavesTheModelUsable();
+	// Cancelling a second csv import (dismissing its preview) must keep the dataset that was already open.
+	void	testCancelledImportKeepsExistingDataSet();
 	void	testDatabaseImportNulls();
 
 	// A database driver saved by a newer JASP (in a .jasp file) leaves the driver unchosen instead of throwing.
@@ -81,6 +83,7 @@ private slots:
 	// and QColumnUtils::currencyString falls back to the default symbol when it is given none.
 	void	testCurrencyTable();
 	void	testCurrencyStringDefaultSymbol();
+	void	testResultsHtmlSanitizer();
 	void	testCsvImportNumbers_data();
 	void	testCsvImportNumbers();
 	void	testCsvSyncNumbers_data();
@@ -88,15 +91,27 @@ private slots:
 	void	testCsvSyncTextAndNumbersStayApart();
 	void	testCsvImportTypedColumns();
 	void	testCsvSyncTypedColumns();
+	void	testDataAsRDoublesAsType();
 	void	testSyncKeepsUserColumnMetadata();
 	void	testSyncKeepsCrossUnitMarkers();
 	void	testCsvMultibyteAcrossPageBoundary();
 	void	testFailedLoadOrSyncForgetsCsvChoices();
 	void	testOdsImportLocale();
 	void	testMinitabImportLocale();
+
+	// The classic Minitab formats (.mtw/.mpj/.mtp) through the mtw-ffi library:
+	// column kinds, the missing-cell conventions (numeric sentinel -> NaN, text
+	// blank -> ""), first-worksheet-only for projects, legacy-era files and the
+	// user-facing errors a broken file produces.
+	void	testMinitabOldImport();
+	void	testMinitabOldImportProjectPortableAndLegacy();
+	void	testMinitabOldRegistrationAndErrors();
+	void	testMinitabOldDateColumn();
+
 	void	testDataSetsTableUpgrade();
 	void	testSavLabels();
 	void	testFilterLabels();
+	void	testUnlabelledColumnWidthAfterReload();
 
 	// JASP reads the whitespace around a csv field as padding, but whatever sits inside quotes is data.
 	void	testCsvParserTrimsOnlyUnquotedPadding();
@@ -136,6 +151,10 @@ private slots:
 	// ...and so are the hand edits themselves: editing a second dataset must switch off *its* synching,
 	// even though another dataset was already edited by hand.
 	void	testManualEditsAreTrackedPerDataSet();
+
+	// Two datasets, each loaded from (and synching with) its own data file: editing one, changing one
+	// of the files on disk, and re-arming one must all leave the other dataset's synching untouched.
+	void	testSynchingIsDecoupledBetweenDataSets();
 
 	// The synching can also be switched back on straight on the syncer (FileMenu::setCurrentDataFile when
 	// a generated data file lands). That must clear the manual-edits flag too, or the *next* hand edit
@@ -484,34 +503,9 @@ private slots:
 	// everywhere" mechanically.
 	void	testEditsAnnounceCorrectSignals();
 
-	// the user-qualified column-reference grammar - pure
-	// parse/render: the three grammar levels + the bare production, roundtrip
-	// parse(render(x)) == x for names with dots/quotes/backslashes/unicode, exactly two
-	// escapes (\" and \\, anything else rejected), case-insensitive type segment normalized
-	// to the canonical columnType spelling, and every malformed shape rejected with a message.
-	void	testQualifiedColumnRefParseRenderRoundTrip();
 
-	// resolution against the live Workspace - full form, "DS"."Col" (default
-	// filter), unique-filter "F"."Col", the flagship same-name column addressed through two
-	// filters of one dataset (distinct filterIds), duplicate columns across datasets, the
-	// type segment winning over lookup, dataset-title precedence over filter names, and every
-	// typed rejection (ambiguous filter name listing candidates, unknown dataset/filter/
-	// column, bare refusal) distinguishable.
-	void	testQualifiedColumnRefResolveAgainstWorkspace();
 
-	// the context-aware minimal render - plain-name passthrough inside the
-	// context's default namespace, shortest still-resolvable form outside it ("DS"."Col" /
-	// unique "F"."Col" / full form), type segment only when asked for, dead/absent filter ids
-	// render empty (loud-failure doctrine), and every emitted qualified form roundtrips
-	// through parse+resolve to the exact (dataSetId, filterId, column) it was built from.
-	void	testQualifiedColumnRefRenderMinimal();
 
-	// the in-code scanner for qualified references (QualifiedColumnRef::scanText)
-	// - finds every >=2-segment surface form in R code text with byte positions, skips R
-	// comments and string literals wholesale (a surface form inside them is user text), never
-	// counts a bare name (quoted or not) as a reference, tolerates whitespace, and only ever
-	// returns candidates the strict parse accepts.
-	void	testQualifiedColumnRefScanInCode();
 
 	// Workspace::referencedFilterIdsInCode - the desktop-side scan that builds
 	// the transient `referencedFilterIds` request sidecar: distinct resolved filter ids (self-
@@ -526,6 +520,33 @@ private slots:
 	// Pure C++ (no R calls), hence unit-tested here; the out-of-process behaviour is pinned in
 	// TestEngine's slice tests.
 	void	testPrepareSliceRunScript();
+
+	// ColumnEncoder::filterVectorToken / isFilterVectorToken - the reserved
+	//filter-as-data namespace: exactly the composed shape matches, and the strict shape
+	//check can never mistake a minted token (numeric middle slot), a truncated/malformed
+	//shape or surrounding garbage for one.
+	void	testFilterVectorTokenShape();
+
+	// The import/sync batch defers the per-column model announcements: a
+	//fresh N-column load costs ONE reset at batch end (plus columnsReorder's single
+	//structural reset) instead of two per column (createColumn's refresh plus SortedData's
+	//forwarded reset) - the storm that made a 256-column load emit hundreds of resets and
+	//re-rebuild the viewport after every one of them.
+	void	testImportDoesNotStormModelResets();
+
+	// Workspace::filterByIdLive - the display-side lookup answers with LIVE filters only:
+	//a filter that lives on purely as a db row (a named filter nobody has selected yet,
+	//e.g. after a reopened file) is NOT attached by a browsing surface - no materialisation,
+	//no filter object created. The run-time paths keep materialising via filterById.
+	void	testFilterByIdLiveDoesNotMaterialise();
+
+	// rbridge_prepareSliceRunScript - the filter-as-data side: the ("logical")
+	//surface form is rewritten into the reserved filterVector token (never a column token),
+	//the (datasetId, filterId) pair rides the OWN slice (a vector-only filter gets NO slice
+	//frame - the mask is the data, not a row filter), the self-reference fails the
+	//run loudly (trivially-TRUE verdict on the own frame / circular on a filter run), and
+	//sidecar staleness is enforced like for column refs.
+	void	testPrepareSliceRunScriptFilterVectors();
 
 	// the editor-side catalog + validation surface of the qualified
 	// grammar - Workspace::qualifiedColumnCandidates (every column of every filter of every
@@ -544,6 +565,34 @@ private slots:
 	// the loud stale-slice degradation (stored names kept, typed unknownDataSet at scan).
 	// Own-dataset nodes stay byte-identical (the known-red golden payloads must not move).
 	void	testScriptConstructorQualifiedOutwardToR();
+
+	// the constructors' filter-as-data emission - ScriptNodeColumn with
+	// isFilterRef emits the full "Dataset"."Filter"("logical") surface form (no
+	// as.character/as.integer wrapping: the filter's logical vector wraps as nothing), the
+	// dataset title resolved LIVE from the stamped id (a rename is followed; only a gone
+	// dataset degrades to the stored names - the loud unknownDataSet surface), the default
+	// filter as the internal DEFAULT_FILTER spelling, and the filter refs collected by the
+	// sidecar scan like any other reference.
+	void	testScriptConstructorFilterRefToR();
+
+	// the filter-as-data node/model mechanics - serialization and clone round-trips of the
+	// filterRef/dataSetId/filterId stamps, the boolean drag keys (a filter-ref root passes
+	// allBoolean where a plain column root still fails it), and
+	// ScriptConstructorModel::seedComputedDataSetDefault (ComputedDataSet + empty slate ->
+	// exactly one data.frame node with a trailing empty slot, no undo command, idempotent,
+	// no-op in the other modes).
+	void	testScriptConstructorFilterRefModelAndSeed();
+
+	// the filter-as-data grammar + the accordion catalog - ("logical")/("boolean")
+	// tails on the 2-segment form resolve to the filter (filterAsData, ids filled; both
+	// spellings accepted), 3-segment + tail is a typed error, untyped refs still mean
+	// COLUMNS (columns win name conflicts - only the tail selects the filter), the emitted
+	// forms resolve back through the sidecar scan, fullQualifiedFilterRef (live title by
+	// id, verbatim fallback title, empty filterName -> DEFAULT_FILTER) and
+	// Workspace::paletteCatalog (THE TAB ORDER: ascending dataset id, default filter first
+	// then the named ones in registration order, all filters incl. the default flagged,
+	// every column exactly once per dataset - no context-first reshuffling).
+	void	testQualifiedFilterRefGrammarAndCatalog();
 
 	// cross-dataset dependency invalidation - a qualified reference that was
 	// valid when typed can be invalidated WITHOUT any edit on the editor side, and every kind
@@ -618,6 +667,62 @@ private slots:
 	// Guards against under-invalidation in DataSet::runFilters(editedColumn)/Filter::columnUsed.
 	void	testRunFiltersColumnAware();
 
+	// Chained filters: a filter whose code reads another filter's mask ("F.logical") is a
+	// CONSUMER of that filter. Editing the input invalidates the consumer, the consumer's run
+	// is deferred until the input's reply lands (never computed against a pending mask), and
+	// the reply dispatches it.
+	void	testChainedFilterInvalidationAndGate();
+
+	// The same walk for the other consumer kinds: a computed column reading a filter's mask
+	// (targeted: an unrelated computed column must not be touched) and a computed dataset with
+	// the filter as its input.
+	void	testFilterConsumersInvalidatedAndGated();
+
+	// A reference cycle between filters must not storm: every member waits for every other
+	// (dispatch gate), the loop message explains why nothing runs, and breaking the circle
+	// clears it (and only it).
+	void	testChainedFilterLoopWarning();
+
+	// The loop detector's edges must be exactly the references that can stall the dispatch:
+	// a filter's chain reference to its OWN namespace is legal (column/Row self-chains ride
+	// the own slice; a mask self-chain fails loudly at run time), and a chain mentioned only
+	// in a comment is no reference at all (the engine strips comments before running). Both
+	// must not be reported as a loop.
+	void	testFilterLoopDetectorSelfReferences();
+
+	// Cross-dataset churn: a computed column / filter in another dataset referencing a column
+	// through a qualified chain must re-run when that column's data changes, and must NOT when
+	// an unrelated column changes.
+	void	testCrossDataSetColumnChurnPropagates();
+
+	// Closing a dataset unsticks the consumers that were deferred on its filters: their gate
+	// opens (the reference now dangles -> the run fails loudly) and whatever the gate held
+	// back dispatches, instead of stalling invalidated forever.
+	void	testDataSetRemovalUnsticksConsumers();
+
+	// The sticky results-changed flag must ignore the FIRST materialization (at file open the
+	// in-memory mask is empty, so everything "differs" from it): a reopen may not re-mark the
+	// consumer chains for a mask that is bit-identical to the stored one.
+	void	testStickyResultsChangedNotPoisonedByFirstLoad();
+
+	// A computed column's COMPUTE FILTER masks the slice its code evaluates over: the column
+	// is a consumer of that filter even for bare-name code (no chain the scan could see), is
+	// marked when the filter is invalidated, gated while it is pending, and dispatched by its
+	// reply.
+	void	testComputeFilterDependencyInvalidated();
+
+	// Renaming a referenced filter kills every consumer's chain; the rename walk invalidates
+	// them so the re-run surfaces the breakage loudly instead of leaving stale results.
+	void	testFilterRenameInvalidatesConsumers();
+
+	// The CSV importer's duplicate-name dedup: the old single-pass check left "A, A_2, A"
+	// as "A, A_2, A_2", and ragged-row growth collided with literal V<n> headers.
+	void	testCsvDuplicateColumnNamesAreDeduped();
+
+	// TempFiles::createSpecific's id-overload carries the same containment check as the
+	// (dir, filename) overload: a traversal name must be refused, a plain name must work.
+	void	testTempFilesSpecificContainment();
+
 	// Sync + export integration tests
 	void	testSyncerExportModifyReimport();
 	void	testSyncerExportModifyReimportChangesDetected();
@@ -642,6 +747,19 @@ private slots:
 	void	testCliSyncExportChainFromFreshWorkspace();
 	void	testCliSyncExportChainFailsOnBadDataFile();
 	void	testCliSyncExportWaitsForAnalysesToSettle();
+
+	// The user's flow: open a csv, edit a cell (synching switches off), save as .jasp, close, reopen.
+	// Both the synching-off and the hand edit must survive that round trip: opening the saved file
+	// used to force the synching back on and immediately re-import the csv over the edit. Must stay
+	// below the locale-sensitive data tests (constructing a MainWindow installs the interface-locale
+	// hooks process-wide) and next to the other MainWindow-constructing tests, which carry the same
+	// constraint - see testMainWindowShowsFilterWindow's note about being last.
+	void	testManualEditsSurviveSaveAndReload();
+
+	// The complement of the above: a workspace saved with the synching ON must come back synched,
+	// with the watcher re-armed but WITHOUT re-importing the (unchanged) data file - and it must
+	// catch up when the file did change while JASP was closed.
+	void	testSavedSynchingReopensWithoutReimport();
 
 	// The msg's of an Upgrades.qml (above the form and on a control) have to be on the analysis
 	// before it is added to the Analyses model, because that is where its form gets created.
@@ -699,6 +817,12 @@ private slots:
 	// the computed-column transforms, cut/replaceNA or the random-data generators.
 	void	testScriptConstructorFunctionPalette();
 
+	// ColumnRefClassifier: the R code view's column-reference highlighting must use exactly
+	// the oracles the engine resolves references with (the reference-chain catalog + the
+	// strict decode table + the context namespace's bare names) - here without any rendering.
+	void	testColumnRefClassifier();
+
+
 	// A number literal's inline editor shows the value in full, and committing it unchanged (a
 	// focus loss) keeps the exact value.
 	void	testScriptConstructorNumberLiteralText();
@@ -717,20 +841,91 @@ private slots:
 	// and a cancelled drag (the columns model changed) gives it its row back.
 	void	testScriptConstructorDragKeepsFormulaRows();
 
+	// The per-row root drop spots ("place as its own row"): one below each formula row (a
+	// single default one when empty), a precise drop inserts at that position, undo/redo
+	// round-trips, and the computed-column one-formula cap still rejects at apply time.
+	void	testScriptConstructorRootDropSpots();
+
+	// Root spots only ever match a PRECISE hit: an empty-space drop still resolves to
+	// nothing (-> root insertion + gobble-left) and a drop on a formula body resolves to
+	// that formula's own slot, never to a root spot.
+	void	testScriptConstructorRootSpotPreciseHitOnly();
+
+	// moveNode with a Root target: the target index counts pre-detach positions, so
+	// dropping a row onto the spot directly below itself is a no-op.
+	void	testScriptConstructorMoveNodeRootIndex();
+
+	// The accordion's per-slice "Row" pseudo-column prototypes: one per filter slice
+	// (stamped, or bare under the context filter), drag -> isRowRef node with the expected
+	// qualified / bare R emission.
+	void	testScriptConstructorRowRefPalette();
+
+	// isRowRef nodes serialize stably and emit the slice chain ("DS.F.Row") or the bare
+	// context form ("Row").
+	void	testScriptConstructorRowRefRoundTrip();
+
+	// Zooming (Ctrl+=/-/0, the preferences' Zoom %) must rescale the open constructor LIVE:
+	// its metrics follow JaspTheme::uiScale, fonts are re-applied over the rebuilt items and
+	// zooming back returns the exact same geometry (no drift). The qmltest harness is
+	// window-less and cannot assert geometry (AGENTS.md), so the C++ view is driven directly.
+	void	testScriptConstructorUiScaleRelayout();
+
 	// Boots the real QML MainWindow headlessly, loads a dataset and shows the filter window
 	// (which instantiates the C++ ScriptConstructorView). Serves as a profiling harness for
 	// the ScriptConstructor initialization path (use with JASP_TIMER_USED=ON) and as a
 	// regression test that the full UI bootstrap + filter window opening works headlessly.
 	// Afterwards it opens the preferences' "Interface" page and checks the currency controls:
+	// JASPDoubleValidator must not round a value with too many decimals away (QDoubleValidator::fixup), whatever the locale.
+	void	testDoubleValidatorKeepsRejectedValue();
+
+	// Hardening regression tests (1.0 release review): each pins one of the invariants
+	// documented in AGENTS.md, so a reverted guard fails a test instead of only a fuzzer.
+	// NB: these must stay above testMainWindowShowsFilterWindow - that test leaks its
+	// MainWindow on purpose (DataSetPackage singleton included), so anything constructing
+	// a DataSetPackage afterwards would throw.
+	void	testSchemeHandlerUtils();			///< jaspPersona/plot/img containment: traversal, symlink escape, resolved-path extension checks
+	void	testJsonKeepOriginalOnParseFailure();	///< unparseable stored JSON is kept, never rewritten to "null" (filter JSON, constructorJson)
+	void	testSaveTextToFilePinning();			///< the results page can only save to paths this session handed out
+	void	testCsvLargeFileBufferRefill();			///< determineNumRows refills both buffer ends: >64KB csv keeps its exact row count
+	void	testJaspEncryptDecryptRobustness();		///< crafted encrypted .jasp files throw catchable runtime_errors, never read OOB
+	void	testUtf8EncodersGoldenTable();			///< golden in->out table for the manual UTF-8 encoders that replaced std::wstring_convert (byte-exact, platform-independent: no std-behaviour oracle)
+	void	testReferenceChainCollisionDetected();	///< a column named like another column's delivery-type variant collides on the same chain text: reported, first claim still wins
+
+	// The tooltip MouseArea every JASPControl creates for itself must be created with this control
+	// as its visual parent before the inline component's bindings are evaluated: a plain create()
+	// evaluates `anchors.fill: parent.mouseAreaZone` while `parent` is still null, one
+	// "TypeError: Cannot read property 'mouseAreaZone' of null" per created control.
+	//
+	// Modules::EntryBase shadows QQuickItem's `enabled` with its own menu-entry flag, which the QML
+	// engine announces once per run ("qt.qml.propertyCache.append: Member enabled of the object
+	// Modules::EntryBase overrides a member of the base object"). The shadow is deliberate (module
+	// Descriptions bind `enabled:` on their entries), so the property must be declared in a way Qt
+	// accepts as an intentional override and keeps silent about.
+	//
+	// Both slots create their QML in a bare engine of their own, which makes them the first
+	// Controls-2 QML of the process: run them after all the other MainWindow-constructing tests
+	// (their QQuickStyle::setStyle must not end up after QML was already loaded) but before
+	// testMainWindowShowsFilterWindow, which must stay last.
+	void	testControlMouseAreaBindingSeesItsParent();
+	void	testEntryBaseEnabledPropertyDoesNotTriggerShadowWarning();
+
+	// Windows .xlsx live-sync resilience & thread-safety regression tests
+	void	testExcelSyncPreservesDataOnReadFailure();
+	void	testExcelSyncRetriesTransientLock();
+	void	testSyncerSurvivesAtomicRename();
+	void	testSyncerDebouncesBurst();
+	void	testExcelDetectsEncryptedContainer();
+	void	testExcelClosesHandleOnParseError();
+	void	testSyncerThreadAffinityAfterAsyncLoad();
+	void	testDeferredBatchEmitsColumnTypeChanged();
+	void	testFailedAsyncOpenDeletesWorkspaceBeforeCompleted();
+
 	// a broken preferences QML only ever surfaced as "Received QML warnings" in a real run
 	// (twice), while every non-UI test stayed green. It clears the JASP_TEST_BACKENDLESS flag
 	// the command-line chain tests leave behind (why it used to fail in full runs but not on
 	// its own) and must stay the last test: only one QML MainWindow can exist per process, and
 	// this one leaks on purpose because the binary exits right after the slot.
 	void	testMainWindowShowsFilterWindow();
-
-	// JASPDoubleValidator must not round a value with too many decimals away (QDoubleValidator::fixup), whatever the locale.
-	void	testDoubleValidatorKeepsRejectedValue();
 
 private:
 	DataSetPackage		*	_pkg		= nullptr;
@@ -740,7 +935,7 @@ private:
 	void					_findTimingTest(bool useDebugCsv);				///< Shared body of the two find timing tests
 	bool					_checkDoSyncFake();
 	static bool				_writeTextFile(const QString & path, const QByteArray & contents);
-	QSignalSpy			*	_newMainWindowWithExitSpy(MainWindow *& mw);
+	QSignalSpy			*	_newMainWindowWithExitSpy(MainWindow *& mw, bool batchRun = true);
 	static QString			_writeUpgradeTestModule(const QString & moduleName, const QByteArray & upgradesQml);
 	static bool				_batchErrorsAreOnlyMissingModules(MainWindow * mw);
 	QQuickItem			*	_findQuickItemByName(const QString & objectName);

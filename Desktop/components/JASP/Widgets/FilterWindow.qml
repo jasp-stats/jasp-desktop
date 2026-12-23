@@ -86,10 +86,12 @@ FocusScope
 				clip:				true
 
 				// the column palette gains outward column sourcing - the picker
-				//catalog (every column of every other loaded slice) joins the own dataset's
-				//columns; dropping one stamps the node with its source slice and the generated
-				//R carries the full qualified surface form. The context is the EDITED filter
-				//(the same bare-name fallback namespace the R editor's picker uses).
+				//catalog joins the own dataset's columns with the OTHER FILTERS of the
+				//same dataset (the constructor is scoped to the edited filter's dataset;
+				//other datasets stay out); dropping one stamps the node with its source
+				//slice and the generated R carries the full qualified surface form. The
+				//context is the EDITED filter (the same bare-name fallback namespace the
+				//R editor's picker uses).
 				contextFilterId:	filterModel.currentFilterId
 
 				anchors
@@ -235,7 +237,7 @@ FocusScope
 				anchors
 				{
 					top:		parent.top
-					bottom:		filterRefWarning.top
+					bottom:		filterErrorScroll.top
 					left:		parent.left
 					right:		parent.right
 				}
@@ -346,6 +348,37 @@ FocusScope
 							color:					jaspTheme.textEnabled
 							text:					filterModel.filter.rFilter
 
+							//Follow external changes to the filter (an undo, a reset, another window
+							//applying it): the initial binding on text died with the user's first
+							//keystroke, and the stale text would otherwise be offered for saving over
+							//the newer filter when the window closes. While the user is editing, their
+							//text wins.
+							Connections
+							{
+								target:					filterModel.filter
+								enabled:				!filterEdit.activeFocus
+								function onRFilterChanged() { filterEdit.text = filterModel.filter.rFilter }
+							}
+
+							//Follow a SHOWN FILTER switch too: the Connections above retargets with
+							//filterModel.filter and the new filter's rFilterChanged does not fire on a
+							//swap, so after the first keystroke the editor kept showing the PREVIOUS
+							//filter's code - and applying it would have written it into the newly shown
+							//filter. Unlike an rFilter change of the same filter (the user's text wins
+							//while they type), a SWITCH is never the user editing: the resync runs even
+							//when the editor holds focus (programmatic switches via shortcut/RPC/undo
+							//do not move focus first). (The generated-filter box above keeps its live
+							//binding: it is read-only, so the binding never dies.)
+							Connections
+							{
+								target:					filterModel
+								function onFilterChanged()
+								{
+									if(filterModel.filter)
+										filterEdit.text = filterModel.filter.rFilter
+								}
+							}
+
 							property bool changedSinceLastApply: text !== filterModel.filter.rFilter
 
 							Keys.onReturnPressed:	(keyEvent) => {
@@ -403,33 +436,10 @@ FocusScope
 			// DEFINITION - there is deliberately no fallback/dataset-selection UI here.
 			// What the R editor gains is the outward surface: insertion of qualified references
 			// from the other loaded slices (the picker; insertion = the verbatim
-			// renderQualifiedColumnRef output with context = the edited filter's id) and live
-			// validation of what the user typed (non-blocking warning; the run still fails
-			// loudly at the engine). The easy constructor below stays v1: its
+			// renderQualifiedColumnRef output with context = the edited filter's id).
+			// The easy constructor below stays v1: its
 			// palette offers only the own dataset's columns (the v1 scope cut), so its JSON
 			// column references stay as today for own-dataset picks.
-			Text
-			{
-				id:					filterRefWarning
-				visible:			filterRefValidator.error !== ""
-				height:				visible ? contentHeight + 4 * jaspTheme.uiScale : 0
-
-				anchors
-				{
-					left:			parent.left
-					right:			parent.right
-					bottom:			filterErrorScroll.top
-					leftMargin:		2 * jaspTheme.uiScale
-					rightMargin:	2 * jaspTheme.uiScale
-					bottomMargin:	visible ? 2 * jaspTheme.uiScale : 0
-				}
-
-				wrapMode:	Text.Wrap
-				font.family:	jaspTheme.fontCode.family
-				font.pixelSize:	baseFontSize * preferencesModel.uiScale
-				color:		jaspTheme.controlWarningTextColor
-				text:		qsTr("Note: ") + filterRefValidator.error
-			}
 
 			ScrollView
 			{
@@ -552,9 +562,10 @@ FocusScope
 				{
 					id: applyFilter
 
-					property bool filterIsDefault: filterEdit.text === filterModel.filter.defaultRFilter
+					property bool showApplyNotApplied: filterEdit.changedSinceLastApply
 
-					text:			qsTr("Apply pass-through filter")
+					text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : qsTr("Filter applied")
+					enabled:		showApplyNotApplied
 					anchors.left:	insertColumnRefButton.right
 					anchors.right:	helpButton.left
 					anchors.bottom:	parent.bottom
@@ -562,7 +573,7 @@ FocusScope
 
 					onClicked:		{ forceActiveFocus(); filterWindow.applyAndSendFilter(filterEdit.text) }
 
-					toolTip:		qsTr("Click to apply filter")
+					toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : qsTr("Filter is already applied")
 				}
 
 				JaspControls.HelpButton
@@ -593,17 +604,6 @@ FocusScope
 			}
 
 			// outward-reference support for the R filter editor. The insertion
-			// context is the EDITED filter's id (filterModel.currentFilterId): its own dataset's
-			// columns come out of the picker as the bare names (the host-bound fallback), everything
-			// else as the minimal qualified surface form. The validator is debounced and
-			// read-only: it warns, it never triggers a run (the re-trigger belongs to the
-			// apply paths, which always re-scan fresh code at queue time).
-			JaspControls.QualifiedColumnValidator
-			{
-				id:			filterRefValidator
-				workspace:	dataSetPackage.workspace
-				target:		filterEdit
-			}
 
 			JaspControls.QualifiedColumnPicker
 			{

@@ -40,25 +40,25 @@ using namespace boost::interprocess;
 
 EngineSync * EngineSync::_singleton = nullptr;
 
+//After this many consecutive failed loads a module is given up on: its R library cannot
+//load (e.g. an R-version mismatch with the module bundles), and without the give-up the
+//engine destroy/respawn cycle repeats at ~1Hz forever (enginerepresentation.cpp emits
+//stopAndDestroyEngine on every failed load and the scheduler immediately spawns a
+//replacement), burning CPU while every pending analysis of the module stays queued.
+static constexpr int ModuleLoadFailureLimit = 3;
+
 // a filter's run code is BOTH halves - the hand-written rFilter AND the
 //constructor-generated code (generatedFilter; Engine::runFilterByName/runDefaultFilter pass
 //both into rbridge_applyFilter, which prepares them as ONE script). The referencedFilterIds
 //sidecar must therefore list the references of both, exactly like sendFilter's union scan:
 //the constructor output can carry qualified outward refs (ScriptNodeColumn::toR
 //emits them for outward nodes). Bare/label-generated code holds no references, so scanning
-//the generated half is always safe.
+//the generated half is always safe. The scan itself lives in Workspace
+//(referencedFilterIdsForFilter) so the dispatch side and the dependency walks can never
+//disagree about what a filter reads.
 static std::set<int> referencedFilterIdsOf(const Filter * filter)
 {
-	std::set<int> ids;
-
-	if(Workspace::singleton() && filter)
-	{
-		ids = Workspace::singleton()->referencedFilterIdsInCode(filter->rFilter());
-		for(const int id : Workspace::singleton()->referencedFilterIdsInCode(filter->generatedFilter()))
-			ids.insert(id);
-	}
-
-	return ids;
+	return Workspace::singleton() ? Workspace::singleton()->referencedFilterIdsForFilter(filter) : std::set<int>();
 }
 
 
@@ -302,11 +302,11 @@ EngineRepresentation * EngineSync::createNewEngine(bool addToEngines, int overri
 		connect(engine,						&EngineRepresentation::engineTerminated,				this,					&EngineSync::engineTerminated												);
 		connect(engine,						&EngineRepresentation::filterDone,						this,					&EngineSync::filterDone														);
 		connect(engine,						&EngineRepresentation::moduleInstallationFailed,		this,					&EngineSync::moduleInstallationFailed										);
-		connect(engine,						&EngineRepresentation::moduleInstallationSucceeded,		this,					&EngineSync::moduleInstallationSucceeded									);
-		connect(engine,						&EngineRepresentation::moduleUninstallationSucceeded,	this,					&EngineSync::moduleUninstallationSucceeded									);
+		connect(engine,						&EngineRepresentation::moduleInstallationSucceeded,		this,					&EngineSync::moduleInstallationSucceededHandler							);
+		connect(engine,						&EngineRepresentation::moduleUninstallationSucceeded,	this,					&EngineSync::moduleUninstallationSucceededHandler							);
 		connect(engine,						&EngineRepresentation::moduleUninstallationFailed,		this,					&EngineSync::moduleUninstallationFailed										);
-		connect(engine,						&EngineRepresentation::moduleLoadingSucceeded,			this,					&EngineSync::moduleLoadingSucceeded											);
-		connect(engine,						&EngineRepresentation::moduleLoadingFailed,				this,					&EngineSync::moduleLoadingFailed											);
+		connect(engine,						&EngineRepresentation::moduleLoadingSucceeded,			this,					&EngineSync::moduleLoadingSucceededHandler									);
+		connect(engine,						&EngineRepresentation::moduleLoadingFailed,				this,					&EngineSync::moduleLoadingFailedHandler										);
 		connect(engine,						&EngineRepresentation::logCfgReplyReceived,				this,					&EngineSync::logCfgReplyReceived											);
 		connect(engine,						&EngineRepresentation::plotEditorRefresh,				this,					&EngineSync::plotEditorRefresh												);
 		connect(engine,						&EngineRepresentation::requestEngineRestartAfterCrash,	this,					&EngineSync::restartEngineAfterCrash,				Qt::QueuedConnection	);
@@ -463,7 +463,7 @@ void EngineSync::process()
         processDynamicModules();
 
 
-        if(_rCmder->module() != "" && !_rCmder->moduleLoaded() && !_rCmder->moduleLoading())
+        if(_rCmder->module() != "" && !_rCmder->moduleLoaded() && !_rCmder->moduleLoading() && !_moduleLoadDead.count(_rCmder->module()))
             _rCmder->moduleLoad();
     }
     else 
@@ -598,8 +598,12 @@ int EngineSync::sendFilter(int dataSetId, const QString & generatedFilter, const
 	std::set<int> & referencedIds = _waitingFilters.back()->referencedFilterIds;
 	if(Workspace::singleton())
 	{
-		referencedIds = Workspace::singleton()->referencedFilterIdsInCode(filter.toStdString());
-		for(const int filterId : Workspace::singleton()->referencedFilterIdsInCode(generatedFilter.toStdString()))
+		//The context is the dataset's shown filter: the filter run's bare names resolve in its
+		//namespace, and its chains ("DS.Col" of this dataset) read through it.
+		const int contextFilterId = Workspace::singleton()->dataSetById(dataSetId) && Workspace::singleton()->dataSetById(dataSetId)->shownFilter()
+									? Workspace::singleton()->dataSetById(dataSetId)->shownFilter()->id() : -1;
+		referencedIds = Workspace::singleton()->referencedFilterIdsInCode(filter.toStdString(), contextFilterId);
+		for(const int filterId : Workspace::singleton()->referencedFilterIdsInCode(generatedFilter.toStdString(), contextFilterId))
 			referencedIds.insert(filterId);
 	}
 
@@ -676,9 +680,9 @@ void EngineSync::sendFilterByName(int dataSetId, const QString & name, const QSt
 	_waitingScripts.push(store);
 }
 
-void EngineSync::sendRCode(int dataSetId, const QString & rCode, int requestId, bool whiteListedVersion, QString module)
+void EngineSync::sendRCode(int dataSetId, const QString & rCode, int requestId, bool useDataSetEnv, QString module)
 {
-	_waitingScripts.push(new RScriptStore(dataSetId, requestId, rCode, module, engineState::rCode, whiteListedVersion));
+	_waitingScripts.push(new RScriptStore(dataSetId, requestId, rCode, module, engineState::rCode, useDataSetEnv));
 }
 
 void EngineSync::computeColumn(int dataSetId, const QString & columnName, const QString & computeCode, columnType colType)
@@ -705,7 +709,15 @@ void EngineSync::computeColumn(int dataSetId, const QString & columnName, const 
 	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
 	//resolve them either.
 	if(Workspace::singleton())
-		_waitingCompCols.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString());
+	{
+		//The context is the column's COMPUTE FILTER (the dropdown selection): its chains
+		//("DS.Col" of the compute filter's dataset) read through it, like the bare names do.
+		DataSet * compDataSet = Workspace::singleton()->dataSetById(dataSetId);
+		Column * compColumn = compDataSet ? compDataSet->column(fq(columnName)) : nullptr;
+		const int contextFilterId = compDataSet && compColumn
+									? Workspace::singleton()->filterIdByName(dataSetId, tq(compColumn->computeFilter())) : -1;
+		_waitingCompCols.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), contextFilterId);
+	}
 }
 
 void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int defaultInputFilterId)
@@ -732,7 +744,7 @@ void EngineSync::computeDataSet(int dataSetId, const QString & computeCode, int 
 	//are logged inside the scan; the engine fails the run loudly at run time if it cannot
 	//resolve them either.
 	if(Workspace::singleton())
-		_waitingCompDataSets.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString());
+		_waitingCompDataSets.back()->referencedFilterIds = Workspace::singleton()->referencedFilterIdsInCode(computeCode.toStdString(), defaultInputFilterId);
 }
 
 void EngineSync::processFilterScript()
@@ -829,7 +841,9 @@ stringset EngineSync::processRCodeQueue()
 							break;
 						}
 				}
-				else if(!moduleHasEngine(mod))	
+				else if(_moduleLoadDead.count(mod))
+					foundEngine = true; //Give up quietly: the filter script waits until the module is (re)installed; handing it an engine would re-enter the respawn loop
+				else if(!moduleHasEngine(mod))
 				{
 					for(auto & engine : _engines)
 						if(engine->idle() && engine->module() == "")
@@ -1049,6 +1063,16 @@ std::set<std::string> EngineSync::processAnalysisRequests()
 			{
 				const std::string modName = analysis->dynamicModule()->name();
 
+				//Give up on a module whose load keeps failing: fail the analysis instead of
+				//burning engines on a load that can never succeed. setErrorInResults sets
+				//Status::FatalError, so shouldRun() turns false and this branch is not
+				//re-entered every tick (only when the user queues the analysis again).
+				if(_moduleLoadDead.count(modName))
+				{
+					analysis->setErrorInResults("Module '" + modName + "' failed to load too many times; (re)install the module or restart JASP to run its analyses.");
+					return;
+				}
+
 				//First check if we already have an engine for this module
 				if(moduleHasEngine(modName))
 				{
@@ -1069,6 +1093,23 @@ std::set<std::string> EngineSync::processAnalysisRequests()
 						}
 						//else
 						// If the engine is being stopped it might be here	throw std::runtime_error("An engine is meant for module " + modName + " but won't process analysis " + analysis->name() + " and is also loaded, which does not make any sense.");
+					}
+					else
+					{
+						//ENGSTATE instrumentation: the silent scheduler skip - an analysis that should
+						//run but whose engine is neither idle, stopped, nor dispatchable. Log throttled
+						//(this runs every 100ms tick) so a wedge shows up as a repeating line.
+						static int64_t lastSkipLogMs = -2000;
+						int64_t nowMs = Utils::currentMillis();
+						if(nowMs - lastSkipLogMs > 2000)
+						{
+							lastSkipLogMs = nowMs;
+							Log::log() << "ENGSYNC: analysis #" << analysis->id() << " (" << modName << ", status "
+									   << Analysis::statusToString(analysis->status()) << ", rev " << analysis->revision()
+									   << ") NOT dispatched on engine #" << engine->channelNumber() << ": state="
+									   << engineStateToString(engine->state()) << " moduleLoaded=" << engine->moduleLoaded()
+									   << " stopRequested=" << engine->stopped() << std::endl;
+						}
 					}
 				}
 				else
@@ -1482,6 +1523,71 @@ void EngineSync::moduleInstallationFailedHandler(const QString &moduleName, cons
 	const std::string modName = fq(moduleName);
 	if(_moduleEngines.count(modName))
 		unregisterEngineForModule(_moduleEngines[modName], modName);
+}
+
+void EngineSync::moduleLoadingSucceededHandler(const QString & moduleName)
+{
+	//A successful (re)load wipes the failure history: the module may have been installed
+	//or repaired since the previous attempts failed.
+	_moduleLoadFailures.erase(fq(moduleName));
+	_moduleLoadDead.erase(fq(moduleName));
+
+	emit moduleLoadingSucceeded(moduleName);
+}
+
+void EngineSync::moduleInstallationSucceededHandler(const QString & moduleName)
+{
+	//A (re)install can repair a module that previously hit the load-failure give-up:
+	//clear the failure history so the fresh load attempt gets a chance (the dead flag
+	//would otherwise block every load path until JASP restarts).
+	_moduleLoadFailures.erase(fq(moduleName));
+	_moduleLoadDead.erase(fq(moduleName));
+
+	emit moduleInstallationSucceeded(moduleName);
+}
+
+void EngineSync::moduleUninstallationSucceededHandler(const QString & moduleName)
+{
+	//Symmetric with the install handler: after an uninstall the module is gone, so any
+	//load-failure history is stale.
+	_moduleLoadFailures.erase(fq(moduleName));
+	_moduleLoadDead.erase(fq(moduleName));
+
+	emit moduleUninstallationSucceeded(moduleName);
+}
+
+void EngineSync::moduleLoadingFailedHandler(const QString & moduleName, const QString & errorMessage)
+{
+	const std::string modName = fq(moduleName);
+	const int failures = ++_moduleLoadFailures[modName];
+
+	if(_moduleLoadDead.count(modName))
+		Log::log() << "EngineSync: module '" << modName << "' failed to load yet again (" << errorMessage.toStdString() << ")" << std::endl;
+	else if(failures >= ModuleLoadFailureLimit)
+	{
+		_moduleLoadDead.insert(modName);
+		Log::log() << "EngineSync: module '" << modName << "' failed to load " << failures << " times (" << errorMessage.toStdString() << "); giving up on it until a (re)install or restart. Pending analyses of this module are failed instead of respawning engines forever." << std::endl;
+		failAnalysesOfDeadModule(modName, errorMessage);
+	}
+	else
+		Log::log() << "EngineSync: module '" << modName << "' failed to load (" << failures << "/" << ModuleLoadFailureLimit << "): " << errorMessage.toStdString() << std::endl;
+
+	emit moduleLoadingFailed(moduleName, errorMessage);
+}
+
+void EngineSync::failAnalysesOfDeadModule(const std::string & modName, const QString & errorMessage)
+{
+	if(!Analyses::analyses())
+		return; //Only for testing!
+
+	const std::string msg = "Module '" + modName + "' failed to load (" + errorMessage.toStdString() +
+							"), so its analyses cannot run until the module is (re)installed or JASP is restarted.";
+
+	Analyses::analyses()->applyToAll([&](Analysis * analysis)
+	{
+		if(analysis && analysis->shouldRun() && analysis->dynamicModule() && analysis->dynamicModule()->name() == modName)
+			analysis->setErrorInResults(msg);
+	});
 }
 
 void EngineSync::killModuleEngine(Modules::DynamicModule * mod)

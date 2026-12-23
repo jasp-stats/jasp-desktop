@@ -1,7 +1,8 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2025-12-16 18:00+0000\n"
-"Last-Translator: Jose Ramon Rueda <joseramon.rueda@ehu.eus>\n"
+"PO-Revision-Date: 2026-12-22 13:51+0000\n"
+"Last-Translator: Jose Ramon Rueda "
+"<joserra@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Basque <https://hosted.weblate.org/projects/jasp/jaspdesktop/"
 "eu/>\n"
 "Language: eu\n"
@@ -9,7 +10,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.15.1-dev\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Qt-Contexts: true\n"
 
 msgctxt "ComponentsList|"
@@ -1105,7 +1106,6 @@ msgctxt "FilterWindow|"
 msgid "median"
 msgstr "mediana"
 
-#, fuzzy
 msgctxt "FilterWindow|"
 msgid "if-else statement"
 msgstr "if-else adierazpena"
@@ -1537,10 +1537,9 @@ msgctxt "JASPControl|"
 msgid "Section"
 msgstr "Atala"
 
-#, fuzzy
 msgctxt "JASPControl|"
 msgid "CheckBox"
-msgstr "Kontrol-Laukia??"
+msgstr "Aukera-laukia"
 
 msgctxt "JASPControl|"
 msgid "Switch"
@@ -1622,10 +1621,9 @@ msgctxt "JASPDoubleValidator|"
 msgid "No validation error"
 msgstr "Balidazio errorerik ez"
 
-#, fuzzy
 msgctxt "KnownIssues|"
 msgid "Problem loading known issues"
-msgstr "Arazo??? ezagunak kargatzean arazoa"
+msgstr "Arazoa gaia ezagunak kargatzean"
 
 msgctxt "AsyncLoader|"
 msgid "Loading Data Set"
@@ -3268,10 +3266,9 @@ msgstr ""
 "Tokiko edo jostailuzko datu-base baterako, hau gehiegizkoa da ziurrenik, "
 "baina erabili zure irizpidea."
 
-#, fuzzy
 msgctxt "Database|"
 msgid "Hostname"
-msgstr "Ostalari-izena???"
+msgstr "Ostalari-izena"
 
 msgctxt "Database|"
 msgid "Port"
@@ -3834,10 +3831,9 @@ msgctxt "ListModelTableViewBase|"
 msgid "Row %1"
 msgstr "%1 errenkada"
 
-#, fuzzy
 msgctxt "PrefsResults|"
 msgid "Miscellaneous options"
-msgstr "Aukera desberdinak"
+msgstr "Aukera desberdin gehiago"
 
 msgctxt "PrefsResults|"
 msgid "Show R syntax"
@@ -3968,20 +3964,17 @@ msgctxt "MainPage|"
 msgid "Click here to add text"
 msgstr "Egin klik hemen testua gehitzeko"
 
-#, fuzzy
 msgctxt "MainPage|"
 msgid "Copied to clipboard"
-msgstr "Arbelean??? kopiatu da"
+msgstr "Arbelean kopiatu da"
 
-#, fuzzy
 msgctxt "MainPage|"
 msgid "Citations copied to clipboard"
-msgstr "Aipamenak arbelean??? kopiatu dira"
+msgstr "Aipamenak arbelean kopiatu dira"
 
-#, fuzzy
 msgctxt "MainPage|"
 msgid "LaTeX code copied to clipboard"
-msgstr "LaTeX kodea arbelean?? kopiatu da"
+msgstr "LaTeX kodea arbelean kopiatu da"
 
 msgctxt "MainPage|"
 msgid "Introduction:"
@@ -4706,10 +4699,9 @@ msgctxt "ColumnBasicInfo|"
 msgid "Computed type: "
 msgstr "Kalkulatutako mota: "
 
-#, fuzzy
 msgctxt "ColumnBasicInfo|"
 msgid "Show parent analysis"
-msgstr "Erakutsi gurasoen? analisia"
+msgstr "Erakutsi gurasoen analisia"
 
 msgctxt "ColumnBasicInfo|"
 msgid "Long name: "

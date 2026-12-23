@@ -57,9 +57,8 @@ signals:
 	void beginLoad(FileEvent*);
 	void beginSave(FileEvent*);
 	void progress(QString status, int progress);
-	void beginFileUpload(QString nodePath, QString sourcePath);
 	bool checkDoSync();
-	void syncCompleted(int dataSetId, bool success);
+	void syncCompleted(int dataSetId, bool success, const QString & errorMessage);
 	///Emitted after a (non-sync) load added a dataset to the workspace. The workspace table model
 	///was mutated on the loader thread, so the GUI thread connects to this to refresh it (and any
 	///views bound to it, e.g. the dataset tabbuttons) from the correct thread.

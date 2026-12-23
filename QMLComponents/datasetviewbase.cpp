@@ -159,7 +159,7 @@ QSizeF DataSetViewBase::getColumnSize(int col)
 	
 	//A user-dragged width wins, either the in-session one or the one persisted on the column.
 	//Explicit overrides ignore the global maxColWidth cap on purpose.
-	double	totalWidth = -1;
+	int		totalWidth = -1;
 	auto	localOverride = _colWidthOverrides.find(col);
 	
 	if(localOverride != _colWidthOverrides.end())
@@ -2080,9 +2080,11 @@ void DataSetViewBase::updateColumnResize(double globalX)
 	//Scaled like every other size in this view: a 32px minimum is unreadable at 200% uiScale.
 	const double minWidth = 32 * PreferencesModelBase::preferences()->uiScale();
 
-	double newWidth = std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX));
+	//Whole pixels only: the width is persisted as an int, and a fractional width (the auto-fit width a
+	//drag starts from usually is one) would show a different width than the one that gets stored.
+	const int newWidth = qRound(std::max(minWidth, _resizeStartWidth + (globalX - _resizeStartGlobalX)));
 
-	if(_colWidthOverrides.count(_resizingColumn) && int(_colWidthOverrides[_resizingColumn]) == int(newWidth))
+	if(_colWidthOverrides.count(_resizingColumn) && _colWidthOverrides[_resizingColumn] == newWidth)
 		return;
 
 	_colWidthOverrides[_resizingColumn] = newWidth;
@@ -2155,9 +2157,7 @@ void DataSetViewBase::endColumnResize()
 	auto overrideWidth = _colWidthOverrides.find(column);
 	if(overrideWidth != _colWidthOverrides.end())
 	{
-		//The override is a double from the drag; the stored width is an int, so round (not truncate)
-		//to the nearest pixel the user actually saw.
-		persistColumnWidth(column, qRound(overrideWidth->second));
+		persistColumnWidth(column, overrideWidth->second);
 
 		//Reconcile the viewport after the drag: a fast drag can have moved the right edge past the
 		//laid-out items and the in-drag updates deliberately do not maintain viewport membership.
@@ -2738,7 +2738,15 @@ void DataSetViewBase::commitEdit(int row, int col, QVariant editedValue)
 	else
 	{
 		QModelIndex modelIndex = _model->index(row, col);
-		QVariant oldValue = _model->data(modelIndex);
+		//The editor was prefilled with the no-separator representation (noSepaDisplay), while the
+		//DisplayRole formats numbers with thousand separators: comparing against the DisplayRole
+		//made committing an unchanged value of 1000+ create a do-nothing undo entry. The missing-
+		//value marker maps to "" in the editor exactly like setStyleDataItem does, so committing
+		//an untouched missing cell is a no-op too.
+		QVariant oldValue = _model->data(modelIndex, getRole("noSepaDisplay"));
+
+		if(oldValue.toString() == tq(EmptyValues::displayString()))
+			oldValue = "";
 
 		Log::log() << "editing finished! old value: '" << oldValue.toString() << "'  and new value: '" << editedValue.toString() << "' (row=" << row << ", col=" << col << ")" << std::endl;
 

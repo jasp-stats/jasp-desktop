@@ -1,6 +1,7 @@
 ﻿#include "log.h"
 #include <cassert>
 #include <QDateTime>
+#include <QThread>
 #include <QTimeZone>
 #include "qutils.h"
 #include "column.h"
@@ -36,6 +37,9 @@ Column::Column(DataSet * data, int id)
 	_emptyValues(		new EmptyValues(data->emptyValues())),
 	_autoSortByValue(	_autoSortByValuesByDefault)
 {
+	if(_emptyValues->thread() != thread())
+		_emptyValues->moveToThread(thread());
+
 	if(_id != -1)
 		db().columnSetAutoSort(_id, _autoSortByValue); //Store autosort in db
 	
@@ -308,7 +312,8 @@ bool Column::setName(const std::string &name)
 	db().columnSetName(_id, _name);
 	incRevision();
 	
-	emit nameChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit nameChanged();
 
 	return true;
 }
@@ -329,7 +334,8 @@ void Column::setTitle(const std::string &title)
 	db().columnSetTitle(_id, _title);
 	incRevision();
 	
-	emit titleChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit titleChanged();
 	
 	refresh();
 	data()->refresh(false);
@@ -408,7 +414,8 @@ void Column::setCurrencyCode(const std::string &currencyCode)
 	db().columnSetCurrencyCode(_id, _currencyCode);
 	incRevision();
 
-	emit currencyCodeChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit currencyCodeChanged();
 
 	//Every cell re-renders through the new code (doubleToDisplayString reads _currencyCode at
 	//display time) and the rendered strings change shape, so re-measure the widths exactly like
@@ -468,7 +475,8 @@ void Column::setTimezone(const std::string &timezone)
 	db().columnSetTimezone(_id, _timeZone);
 	incRevision();
 
-	emit timezoneChanged();
+	if(!(data() && data()->modelAnnouncementsDeferred()))
+		emit timezoneChanged();
 
 	//The wall-clock rendering of every datetime cell shifts with the zone (and can change shape,
 	//e.g. offsets/minutes), so re-measure the widths like a type flip does (see setType).
@@ -529,10 +537,19 @@ void Column::setType(columnType colType)
 	
 	if(!wasUnknown)
 	{
-		emit columnTypeChanged();
-		emit data()->columnTypeChanged(nameQ());
+		if(data() && data()->modelAnnouncementsDeferred())
+		{
+			//Defer DataSet::columnTypeChanged until DataSet::endBatchedToDB() (which also updates
+			//the encoder and calls Column::refresh() to emit Column::columnTypeChanged()).
+			data()->markColumnTypeChanged(nameQ());
+		}
+		else
+		{
+			emit columnTypeChanged();
+			emit data()->columnTypeChanged(nameQ());
 
-		data()->encoder().updateColumnTypesOnly(data()->getColumnTypesMap());
+			data()->encoder().updateColumnTypesOnly(data()->getColumnTypesMap());
+		}
 
 		invalidate();
 	}
@@ -642,8 +659,14 @@ void Column::setCodeType(computedColumnType codeType)
 bool Column::setConstructorJson(const std::string & constructorJson)
 {
 	Json::Value parsed;
-	Json::Reader().parse(constructorJson, parsed);
-	
+	//A constructorJson that does not parse must not clear the column's constructor
+	//(parsed would be null and wipe the computed column's definition silently).
+	if(!Json::Reader().parse(constructorJson, parsed))
+	{
+		Log::log() << "Column '" << name() << "': constructorJson could not be parsed; keeping the previous constructor." << std::endl;
+		return false;
+	}
+
 	return setConstructorJson(parsed);
 }
 
@@ -755,14 +778,23 @@ void Column::setIndex(int index)
 	incRevision();
 }
 
-bool Column::iShouldBeSentAgain()
+bool Column::iShouldBeSentAgain(int ignoreFilterId)
 {
-	if(!invalidated()) 
+	if(!invalidated())
 		return false;
 
 	for(Column * col : _data->columns())
 		if(col->isComputed() && dependsOn(col->name()) && col->invalidated())
 			return false;
+
+	//A chained compute must not run while a filter it reads (its mask, or a column delivered
+	//through its slice) is still waiting for its own fresh result: the run would bake the
+	//stale mask into the values. The filter's reply re-dispatches the gated compute
+	//(Workspace::propagateFilterValidation), exactly like an invalidated input column does.
+	//`ignoreFilterId` is a filter being removed right now: it stops counting as pending.
+	if(_data->workspace() && !_data->workspace()->computedColumnInputsSettled(this, ignoreFilterId))
+		return false;
+
 	return true;
 }
 
@@ -1017,6 +1049,7 @@ columnType Column::setValues(size_t rows, const std::function<std::string(size_t
 		_hasShadows = false;
 		_maxWidthValue = 0;
 		_maxWidthLabel = 0;
+		_maxWidthUnlabelledShadow = -1;
 		
 		_dbls.resize(rows);
 		_strs.resize(rows);
@@ -1398,6 +1431,7 @@ void Column::labelsClear(bool doIncRevision)
 	
 	_maxWidthLabel	= -1;
 	_maxWidthValue	= -1;
+	_maxWidthUnlabelledShadow = -1;
 	_hasShadows		= false;
 	
 	_highestIntsId = 0;
@@ -1417,6 +1451,7 @@ void Column::_resetLabelValueMap()
 	
 	_maxWidthLabel	= -1;
 	_maxWidthValue	= -1;
+	_maxWidthUnlabelledShadow = -1;
 	_hasShadows		= false;
 	
 	_highestIntsId = 0;
@@ -2239,13 +2274,19 @@ stringvec Column::dataAsRLevels(intvec & values, const boolvec & filter)
 	}
 }
 
-doublevec Column::dataAsRDoubles(const boolvec &filter) const
+doublevec Column::dataAsRDoubles(const boolvec &filter, columnType asType) const
 {
 	JASPTIMER_SCOPE(Column::dataAsRDoubles);
-	
+
 	doublevec doubles;
-		
+
 	assert(filter.size() == rowCount() || filter.size() == 0);
+
+	//The cells are interpreted AT `asType` (storage v2's converter handles the cross-unit
+	//marked cells and the plain doubles take the requested type's default unit) - this is the
+	//transform-on-demand the constructor/recipe type overrides ride on. `unknown` means the
+	//column's own type: the historical behavior (and what a plain scale request keeps getting).
+	const columnType	interpretAs	= asType == columnType::unknown ? _type : asType;
 
 	//depending on whether filter is usable (length is data length) we filter out rows we dont need
 	bool useFilter = filter.size() == rowCount();
@@ -2264,13 +2305,13 @@ doublevec Column::dataAsRDoubles(const boolvec &filter) const
 				const Cell c = cell(row);
 				
 				if(!std::isnan(c.number))
-					doubles.push_back(isEmptyValue(c.number) ? EmptyValues::missingValueDouble : _interpretCellAsType(c.number, c.marker, _type));
+					doubles.push_back(isEmptyValue(c.number) ? EmptyValues::missingValueDouble : _interpretCellAsType(c.number, c.marker, interpretAs));
 				else
 				{
 					double parsed = EmptyValues::missingValueDouble;
 					
 					if(c.text && !c.text->empty() && !isEmptyValue(*c.text))
-						_parseStoredStringForType(*c.text, _type, parsed);
+						_parseStoredStringForType(*c.text, interpretAs, parsed);
 					
 					doubles.push_back(parsed);
 				}
@@ -2293,14 +2334,14 @@ doublevec Column::dataAsRDoubles(const boolvec &filter) const
 				//materialized (its original is text, e.g. after a nominal -> currency/date/datetime
 				//flip) parses lazily as this column's type. Nothing is rewritten, failures land as
 				//missing (NA), never dropped.
-				value = _interpretCellAsType(l->originalValueAsDouble(), l->marker(), _type);
+				value = _interpretCellAsType(l->originalValueAsDouble(), l->marker(), interpretAs);
 
 				if(std::isnan(value))
 				{
 					const std::string raw = l->originalValueAsString(false, true);
-					
+
 					if(!raw.empty() && !isEmptyValue(raw))
-						_parseStoredStringForType(raw, _type, value);
+						_parseStoredStringForType(raw, interpretAs, value);
 				}
 			}
 			
@@ -2338,9 +2379,10 @@ void Column::labelValueChanged(Label *label, const Json::Value & previousOrigina
 
 void Column::_handleWidthChangeWithoutLabels()
 {
-	_hasShadows		= false;
 	_maxWidthValue	= 0;
 	_maxWidthLabel	= 0;
+	_maxWidthUnlabelledShadow = 0;
+	const bool numeric = columnTypeIsNumeric(_type);
 
 	for(int r=0; r<_dbls.size(); r++)
 	{
@@ -2353,9 +2395,15 @@ void Column::_handleWidthChangeWithoutLabels()
 		_maxWidthValue = std::max(_maxWidthValue, int(lv));
 		_maxWidthLabel = std::max(_maxWidthLabel, int(ll));
 
-		if(l != "" && v != l)
-			_hasShadows = true;
+		if((numeric ? v : l).empty())
+		{
+			const auto shadow = numeric ? getLabel(r, false, true) : getValue(r, false, true);
+			const auto shadowWidth = stringUtils::approximateVisualLength(shadow);
+			_maxWidthUnlabelledShadow = std::max(_maxWidthUnlabelledShadow, int(shadowWidth));
+		}
 	}
+
+	_hasShadows = _maxWidthUnlabelledShadow > 0;
 }
 
 ///Recomputes _maxWidthValue/_maxWidthLabel/_hasShadows from the current state, however the values
@@ -2365,6 +2413,12 @@ void Column::_handleWidthChangeWithoutLabels()
 ///_dbls, which is empty for labeled columns and would zero their widths.
 void Column::_recomputeWidthCaches()
 {
+	if(!_hasLabels)
+	{
+		_handleWidthChangeWithoutLabels();
+		return;
+	}
+
 	_hasShadows		= false;
 	_maxWidthValue	= 0;
 	_maxWidthLabel	= 0;
@@ -3736,26 +3790,57 @@ bool Column::isEmptyValue(const double val) const
 
 size_t Column::getMaximumWidthInCharactersIncludingShadow()
 {
-	if(!_hasShadows)
-		return getMaximumWidthInCharacters(true, false);
+	//What a cell shows besides its display is the shadow. Labeled columns can show both side by
+	//side (label + original value), so their widths add; an unlabeled column has a shadow only
+	//where the display is empty, so there the wider of the two sizes the column. The padding is
+	//added once at the end: the per-cache getters pad by default, hence the extraPad 0 here.
+	constexpr size_t widthPad = 4;	//the default extraPad of getMaximumWidthInCharacters
 	
-	return getMaximumWidthInCharacters(true, false) + getMaximumWidthInCharacters(true, true, 0);
+	const size_t	display	= getMaximumWidthInCharacters(true, WidthCache::Display,	0),
+					shadow	= _hasShadows ? getMaximumWidthInCharacters(true, WidthCache::Shadow,	0) : 0;
+	
+	return (_hasLabels ? display + shadow : std::max(display, shadow)) + widthPad;
 }
 
 
-size_t Column::getMaximumWidthInCharacters(bool fancyEmptyValue, bool valuesPlease, size_t	extraPad)
+size_t Column::getMaximumWidthInCharacters(bool fancyEmptyValue, WidthCache which, size_t	extraPad)
 {
-	int		&	_maxWidth = valuesPlease ? _maxWidthValue : _maxWidthLabel;
+	switch(which)
+	{
+	//What the data editor displays: the labels of a labeled column, the values of an unlabeled one.
+	case WidthCache::Display:
+		return getMaximumWidthInCharacters(fancyEmptyValue, _hasLabels ? WidthCache::Label : WidthCache::Value, extraPad);
 	
-	std::string takeWidth;
+	//What a cell shows besides its display: a labeled column's shadow is the original value; an
+	//unlabeled column's shadow is the raw text behind its empty-display cells (its own cache).
+	case WidthCache::Shadow:
+		if(!_hasLabels)
+		{
+			if(_maxWidthUnlabelledShadow < 0)	//-1: not computed since the last reset, exactly like _maxWidthValue/_maxWidthLabel
+				_handleWidthChangeWithoutLabels();
+			
+			return size_t(_maxWidthUnlabelledShadow) + extraPad;
+		}
+		return getMaximumWidthInCharacters(fancyEmptyValue, WidthCache::Value, extraPad);
+	
+	case WidthCache::Label:
+	case WidthCache::Value:
+		break;
+	}
+	
+	int		&	_maxWidth = which == WidthCache::Value ? _maxWidthValue : _maxWidthLabel;
 	
 	if(_maxWidth < 0)
-		for(Label * label : labels())
-			if(!label->isEmptyValue())
-			{
-				takeWidth	= !valuesPlease ? label->label() : label->originalValueAsString(fancyEmptyValue, false);
-				_maxWidth	= std::max(_maxWidth, int(stringUtils::approximateVisualLength(takeWidth)));
-			}
+	{
+		if(!_hasLabels)
+			_handleWidthChangeWithoutLabels();	//Fills both caches (and the shadow width): the label loop below would find nothing and leave -1.
+		else
+			for(Label * label : labels())
+				if(!label->isEmptyValue())
+					_maxWidth	= std::max(_maxWidth, int(stringUtils::approximateVisualLength(
+													which == WidthCache::Value	? label->originalValueAsString(fancyEmptyValue, false)
+																				: label->label())));
+	}
 	
 	
 	return size_t(_maxWidth) + extraPad;
@@ -4036,6 +4121,12 @@ bool Column::setData(const QModelIndex &index, const QVariant &value, int role)
 
 void Column::refresh(bool doDataChanged)	
 { 
+	if(data() && data()->modelAnnouncementsDeferred())
+	{
+		data()->markModelAnnouncementDirty();
+		return;
+	}
+
 	beginResetModel();
 	
 	
@@ -4048,6 +4139,8 @@ void Column::refresh(bool doDataChanged)
 	emit columnTypeChanged();
 	emit codeTypeChanged();
 	emit hasLabelsChanged();
+	emit currencyCodeChanged();
+	emit timezoneChanged();
 	
 	endResetModel(); 
 }

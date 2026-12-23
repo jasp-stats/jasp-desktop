@@ -156,9 +156,21 @@ PrefsScrollView
 			onValueChanged:		preferencesModel.autoSaveIntervalSec = (value  * 60)
 			from:				1
 
-			KeyNavigation.tab:	orderByDefault
+			KeyNavigation.tab:	askRecoveryFiles
 
 			toolTip:	qsTr("Interval in minutes between autosaves.")
+		}
+
+		CheckBox
+		{
+			id:					askRecoveryFiles
+			enabled:			!preferencesModel.settingIsForced("askRecoveryFiles")
+			label:				qsTr("Ask to recover unsaved files at startup")
+			checked:			preferencesModel.askRecoveryFiles
+			onCheckedChanged:	preferencesModel.askRecoveryFiles = checked
+			toolTip:			qsTr("When enabled JASP offers to recover autosaved files from a previous session at startup. Turning this off also hides the 'Don't show again' prompt.")
+
+			KeyNavigation.tab:	orderByDefault
 		}
 
 	}

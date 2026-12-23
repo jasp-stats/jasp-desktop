@@ -609,6 +609,9 @@ def main() -> int:
     crashes: list[dict] = []
     totals: dict[str, int] = {}
     option_coverage: dict[str, dict] = {}
+    #Per-run wall times grouped per analysis ("module/analysis" -> seconds), purely
+    #observational: nothing here touches the RNG, so a given seed replays identically.
+    analysis_timings: dict[str, list[float]] = {}
     creates_attempted = 0
     analysis_id: int | None = None
 
@@ -810,6 +813,7 @@ def main() -> int:
                         bump("create-failed")
                         continue
 
+                    run_t0 = time.perf_counter()
                     try:
                         outcome, layer, res = run_one_mutation(client, fresh_id, options, cfg.timeout_per_run)
                     except GateFailure as e:
@@ -818,6 +822,9 @@ def main() -> int:
                         outcome = classify_failure(str(e))
                         res = {"message": str(e)}
                     finally:
+                        #Wall time of the mutation run itself (create/remove excluded). Clock
+                        #reading only: the RNG stream stays identical for a given seed.
+                        run_duration_s = time.perf_counter() - run_t0
                         if jasp_proc.poll() is None:  # against a dead server this is pure spam
                             try:
                                 client.call("analysis_remove", {"analysisId": fresh_id}, timeout_s=60)
@@ -835,9 +842,11 @@ def main() -> int:
 
                     rec = {"module": module, "analysis": analysis, "run": i + 1,
                            "options": options, "mutated": mutated, "outcome": outcome,
+                           "duration_s": round(run_duration_s, 3),
                            "message": str(res.get("message") or (res.get("results") or {}).get("errorMessage", ""))[:300] if isinstance(res, dict) else ""}
                     records.append(rec)
                     bump(outcome)
+                    analysis_timings.setdefault(f"{module}/{analysis}", []).append(run_duration_s)
 
                     prev_mod, prev_ana = module, analysis
                     prev_mutation = options if isinstance(options, dict) else None
@@ -921,6 +930,12 @@ def main() -> int:
             log(f"Blind options:      {blind_total} option name(s) without an optionMeta kind in "
                 f"{blind_analyses} analysis(es) - only ever poked blind (see option_coverage in the report)")
 
+        if analysis_timings:
+            slowest = sorted(analysis_timings.items(), key=lambda kv: sum(kv[1]) / len(kv[1]), reverse=True)[:5]
+            log("Run timings (per analysis, wall time of the mutation runs):")
+            for key, ts in slowest:
+                log(f"  {key:<50} n={len(ts):<3} avg={sum(ts) / len(ts):6.2f}s max={max(ts):6.2f}s")
+
         if crashes:
             log(f"\nCRASH-CLASS FAILURES: {len(crashes)}")
             for c in crashes:
@@ -966,6 +981,12 @@ def main() -> int:
                     "crashes": crashes,
                     "run_level_failures": run_level_failures,
                     "suspicious": [r for r in records if r.get("outcome") == "internal-error"],
+                    "elapsed_s": round(elapsed, 1),
+                    "analysis_timings": {
+                        key: {"n": len(ts),
+                              "avg_s": round(sum(ts) / len(ts), 3),
+                              "max_s": round(max(ts), 3)}
+                        for key, ts in analysis_timings.items()},
                     "option_coverage": {
                         key: {"total": len(c["names"]),
                               "mutated": sorted(c["mutated"]),

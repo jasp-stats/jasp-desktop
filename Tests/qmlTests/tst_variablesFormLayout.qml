@@ -28,6 +28,7 @@ Item
 			property alias dropDown:	dropDown
 			property alias listB:		listB
 			property alias fixedList:	fixedList
+			property alias debugList:	debugList
 
 			Form { id: jaspForm }
 
@@ -43,6 +44,8 @@ Item
 				AvailableVariablesList	{ name: "allVars";		id: allVars }
 				AssignedVariablesList	{ name: "listA";		id: listA;		title: "List A" }
 				AssignedVariablesList	{ name: "singleList";	id: singleList;	title: "Single variable";	singleVariable: true }
+				// This form does not come from the module loaded by developer mode: its debug controls are hidden and out of the layout
+				AssignedVariablesList	{ name: "debugList";	id: debugList;	title: "Debug";				debug: true }
 				DropDown				{ name: "dropDown";		id: dropDown;	label: "Drop down";			values: ["one", "two"] }
 				AssignedVariablesList	{ name: "listB";		id: listB }
 				AssignedVariablesList	{ name: "fixedList";	id: fixedList;	title: "Fixed size";		height: 90;		width: 150 }
@@ -64,6 +67,7 @@ Item
 		readonly property var	dropDown:		formLoader.item ? formLoader.item.dropDown		: null
 		readonly property var	listB:			formLoader.item ? formLoader.item.listB			: null
 		readonly property var	fixedList:		formLoader.item ? formLoader.item.fixedList		: null
+		readonly property var	debugList:		formLoader.item ? formLoader.item.debugList		: null
 		readonly property real	margin:			varsForm ? varsForm.marginBetweenVariablesLists : 0
 		readonly property real	titleHeight:	jaspTheme.variablesListTitle
 
@@ -197,6 +201,25 @@ Item
 			dropDown.visible			= false
 			checkColumn([listA, singleList, listB, fixedList], "DropDown invisible")
 			fuzzyCompare(listB.height, listBHeight + dropDownSpace / 2, 0.5, "The space of the invisible DropDown is shared by the 2 lists")
+		}
+
+		function test_debugControlIsLeftOut()
+		{
+			verify(!debugList.visible,						"The debug list is invisible")
+			compare(debugList.parent, varsForm,				"The debug list is taken by the VariablesForm")
+
+			// Without removeInvisibles an invisible control keeps its place, but a control hidden by debug has none
+			checkColumn([listA, singleList, dropDown, listB, fixedList], "The debug list has no place in the column")
+
+			try
+			{
+				debugList.visible = true
+				verify(!debugList.visible, "Setting visible does not show a control hidden by debug")
+			}
+			finally
+			{
+				debugList.visible = false
+			}
 		}
 
 		function test_widths()

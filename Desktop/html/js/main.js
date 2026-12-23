@@ -587,28 +587,36 @@ $(document).ready(function () {
     var spacer = $("#spacer");
 
     if (analyses.initialised === undefined) {
-      analyses.initialised = true;
+      // One-time init of the results collection. `analyses.initialised` is
+      // only set *after* this block succeeds: if anything in here throws, the
+      // next analysisChanged retries the init instead of leaving a blank page
+      // for the rest of the session.
+      try {
+        analyses.on("toolbar:showMenu", function (obj, options) {
+          jasp.showAnalysesMenu(JSON.stringify(options));
 
-      analyses.on("toolbar:showMenu", function (obj, options) {
-        jasp.showAnalysesMenu(JSON.stringify(options));
+          window.menuObject = obj;
+        });
 
-        window.menuObject = obj;
-      });
+        analyses.on("analyses:userDataChanged", function () {
+          window.getResultsMeta();
+        });
 
-      analyses.on("analyses:userDataChanged", function () {
-        window.getResultsMeta();
-      });
+        analyses.render();
 
-      analyses.render();
+        // Top-level noteboxes are rendered by AnalysesView itself, not by an
+        // individual analysis, so enrich the whole results tree once here too.
+        if (JASPWidgets.a11y && JASPWidgets.a11y.enrichActions)
+          JASPWidgets.a11y.enrichActions(analyses.$el);
 
-      // Top-level noteboxes are rendered by AnalysesView itself, not by an
-      // individual analysis, so enrich the whole results tree once here too.
-      if (JASPWidgets.a11y && JASPWidgets.a11y.enrichActions)
-        JASPWidgets.a11y.enrichActions(analyses.$el);
+        analyses.$el.css("opacity", 0);
+        spacer.before(analyses.$el);
+        analyses.$el.animate({ opacity: 1 }, 400, "easeOutCubic");
 
-      analyses.$el.css("opacity", 0);
-      spacer.before(analyses.$el);
-      analyses.$el.animate({ opacity: 1 }, 400, "easeOutCubic");
+        analyses.initialised = true;
+      } catch (err) {
+        console.error("Initialising the results view failed:", err);
+      }
     }
 
     var jaspWidget = analyses.getAnalysis(analysis.id);
@@ -670,7 +678,27 @@ $(document).ready(function () {
 
     jaspWidget.setHasReport(analysis.hasReport);
 
-    jaspWidget.render();
+    try {
+      jaspWidget.render();
+    } catch (err) {
+      // One broken analysis must not blank the whole page: show the same
+      // inline error box the tables use, scoped to this analysis only.
+      console.error("Rendering analysis " + analysis.id + " failed:", err);
+      var renderError = err && err.message ? err.message : String(err);
+      jaspWidget.$el.addClass("error-state");
+      jaspWidget.$el.append(
+        '<div class="error-message-positioner" role="alert" aria-live="assertive" aria-atomic="true">' +
+        '<div class="error-message-box ui-state-error" role="alert" tabindex="0">' +
+        '<span class="error-message-symbol ui-icon ui-icon-alert" aria-hidden="true"></span>' +
+        '<div class="error-message-message">' +
+        (typeof escapeHTML === "function"
+          ? escapeHTML("An error occurred while rendering this analysis: " + renderError)
+          : "An error occurred while rendering this analysis.") +
+        "</div>" +
+        "</div>" +
+        "</div>"
+      );
+    }
 
     // using mathJax after result page ready
     var MathJax = window.MathJax;

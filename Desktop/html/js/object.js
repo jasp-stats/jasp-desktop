@@ -5,6 +5,29 @@ JASPWidgets.object = Backbone.Model.extend({
 	}
 });
 
+// A stand-in for results objects whose model/view classes could not be
+// constructed (malformed engine output, missing widget type): renders the
+// same inline error box the tables use (see table.js) so a single broken
+// object cannot blank the whole page.
+JASPWidgets.ErrorBoxView = JASPWidgets.View.extend({
+
+	initialize: function (options) {
+		this.errorMessage = (options && options.message) ? options.message : "An error occurred while rendering this part of the results.";
+	},
+
+	render: function () {
+		this.$el.addClass("jasp-error-object");
+		this.$el.append(
+			'<div class="error-message-positioner" role="alert" aria-live="assertive" aria-atomic="true">' +
+			'<div class="error-message-box ui-state-error" role="alert" tabindex="0">' +
+			'<span class="error-message-symbol ui-icon ui-icon-alert" aria-hidden="true"></span>' +
+			'<div class="error-message-message">' + escapeHTML(this.errorMessage) + '</div>' +
+			'</div>' +
+			'</div>');
+		return this;
+	},
+});
+
 JASPWidgets.objectConstructor = function (results, params, ignoreEvents) {
 	var metaData			= params.meta;
 	var status				= params.status;
@@ -66,8 +89,17 @@ JASPWidgets.objectConstructor = function (results, params, ignoreEvents) {
 	if (type === "collection" && _.has(results, "title") && results.title === "")
 		otherClasses += ' hidden-collection';
 
-	var itemModel = new JASPWidgets[type](results);
-	var itemView = new JASPWidgets[type + "View"]({ className: "jasp-display-item " + includeNamespace + "jasp-" + type + " jasp-view" + otherClasses, model: itemModel });
+	var itemModel;
+	var itemView;
+	try {
+		itemModel = new JASPWidgets[type](results);
+		itemView = new JASPWidgets[type + "View"]({ className: "jasp-display-item " + includeNamespace + "jasp-" + type + " jasp-view" + otherClasses, model: itemModel });
+	} catch (err) {
+		//A malformed results object must not take the whole page down: surface
+		//it as an inline error box and keep rendering the rest of the analysis.
+		console.error("objectConstructor: could not construct a '" + type + "' view:", err);
+		return new JASPWidgets.ErrorBoxView({ message: "An error occurred while rendering this part of the results." });
+	}
 
 	itemModel.on("CustomOptions:changed",		function (options)			{ this.trigger("CustomOptions:changed",		options)		}, this.model);
 	itemModel.on("SaveImage:clicked",			function (options)			{ this.trigger("SaveImage:clicked",			options)		}, this.model);

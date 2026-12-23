@@ -68,7 +68,6 @@ activeFocusOnTab:	true
 	onHelpMDChanged: if (helpModel.visible) helpModel.markdown = helpMD
 
 	Accessible.role:			Accessible.Button
-	Accessible.name:			text
-	Accessible.description:		info === undefined || info == "" ? toolTip !== undefined && toolTip != "" ? toolTip :  qsTr("Helpbutton %1").arg(title) : info
-	Accessible.onPressAction:	clicked()
+	Accessible.name:			text !== "" ? text : toolTip
+	Accessible.description:		toolTip
 }

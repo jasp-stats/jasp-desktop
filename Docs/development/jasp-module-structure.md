@@ -26,17 +26,16 @@ A module folder looks like a standard R package + some [qml](https://doc.qt.io/q
 │   └── more-functions.R
 │   └── ...
 ├── README.md
-├── renv.lock               # (Optional) Environment management...
-├── _processedLockFile.lock # ...files, controlled by package renv
-├── tests/                  # (Optional) Unit tests
+├── renv.lock                 # (Optional) Environment management, controlled by package renv
+├── tests/                    # (Optional) Unit tests
 │
 │  # === So far, this is just a standard R package ===
 │  # === Interaction with JASP starts below === 
 │ 
-└──inst
+└── inst
     ├── Description.qml     # Builds the ribbon menu
     ├── Upgrades.qml        # Optional
-    ├──  qml                # Folder containing one or more...
+    ├── qml                 # Folder containing one or more...
     │   └── analysis_1.qml  # ... module's menus
     │   └── ...
     ├── help                # (Optional) Module's help files
@@ -111,14 +110,14 @@ Description
 	{
 		title:    "Analyse een"
 		qml:      "analyseEen.qml"
-		function: "analysisOne"
+		func:     "analysisOne"
 	}
 
 	Analysis
 	{
 		title:    	"Analyse twee"
 		qml:      	"analyseTwee.qml"
-		function:	"analysisTwo"
+		func:		"analysisTwo"
 		icon:    	"romanNumeralII.svg"
 	}
 }
@@ -130,17 +129,21 @@ You can see more `Description.qml` files in the wild at virtually any of [our mo
 #### Module Description
 So the root object of your `Description.qml` is a `Description` object that has the following properties:
 
-  | property       | description                                                                                                                                                                                                                                                                                                                                                     |
-  |----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-  | `name`         | Specifies the name of the module, only necessary if you are not adding your own [DESCRIPTION](#packageMetadata) file. This name should contain only ASCII letters, numbers and dots, have at least two characters and start with a letter and not end in a dot.                                                                                                 |
-  | `title`        | The user-friendly name that is shown in the ribbonbar (top of JASP) and the modules-menu (the right-hand-side menu in JASP).                                                                                                                                                                                                                                    |
-  | `description`  | A description of the module that will be shown during install.                                                                                                                                                                                                                                                                                                  |
-  | `icon`         | The filename of the icon to show in the ribbonbar.                                                                                                                                                                                                                                                                                                              
-  | `requiresData` | Optional: Whether the analyses and/or module require a dataset or not.                                                                                                                                                                                                                                                                                          |
-  | `preloadData`  | Optional: Whether the analyses can handle getting the dataset as an argument to the R-function.                                                                                                                                                                                                                                                                 |
-| `hasWrappers`  | Optional: Whether the analyses have "wrappers" generated for thm, which means they are usable with syntax mode.                                                                                                                                 |
-| `alwaysSaveState`  | Optional: Overrides whether the state and plot objects are always saved, ignoring the user preference.   |
-| `preloadData`  | Optional: Overrides whether the state and plot objects are never saved, ignoring the user preference.              |
+  | property            | description                                                                                                                                                                                                                   |
+  |---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+  | `title`             | The user-friendly name that is shown in the ribbonbar (top of JASP) and the modules-menu (the right-hand-side menu in JASP).                                                                                                  |
+  | `description`       | A description of the module that will be shown during install.                                                                                                                                                                |
+  | `icon`              | The filename of the icon to show in the ribbonbar.                                                                                                                                                                            |
+  | `requiresData`      | Optional: Default for all analyses in the module: whether they require a dataset or not.                                                                                                                                      |
+  | `preloadData`       | Optional: Default for all analyses in the module: whether they can handle getting the dataset as an argument to the R-function.                                                                                               |
+  | `hasWrappers`       | Optional: Whether the analyses have "wrappers" generated for them, which means they are usable with syntax mode. When set, JASP calls `<func>Internal` for every analysis (the generated wrapper `<func>` sets the defaults). |
+  | `alwaysSaveState`   | Optional: Overrides whether the state and plot objects are always saved, ignoring the user preference.                                                                                                                        |
+  | `neverSaveState`    | Optional: Overrides whether the state and plot objects are never saved, ignoring the user preference.                                                                                                                         |
+  | `useSubMenus`       | Optional: Present the analyses in submenus (grouped by the `GroupTitle`s) in the ribbon menu, instead of one flat list.                                                                                                       |
+  | `minJaspVersion`    | Optional: Minimum JASP version required to load the module.                                                                                                                                                                   |
+  | `maxJaspVersion`    | Optional: Maximum JASP version the module supports.                                                                                                                                                                           |
+
+Note that you may also see (and set) `name`, `version`, `author`, `maintainer`, `website` and `license` in a `Description.qml` — JASP ignores these: they always come from the module's `DESCRIPTION` file (the module name from the `Package` field there, or the folder name for a development module). They are kept in the qml for human readers and the module-registry tooling.
 
 #### Submenu(s) specification
 A very important part of [Description.qml](#Description.qml) is the menu specification, as this makes it possible for a user of your module to actually run your analyses. You specify the analyses your module offers, what their titles are, which [options form](#qml) they use and which R-functions should be called to run them. Furthermore you can add separators between groups of analyses and you can add headers with icons inside the menu to make it clearer what category each group of analyses embodies. 
@@ -159,6 +162,9 @@ Analyses are the most important element, and you should always have at least one
   | `icon`         | Optional: Filename of the icon to show next to `title` in the menu.                                                                                       |
   | `requiresData` | Optional: Whether it requires a dataset or not. If not entered the default is taken from Description.                                                     |
   | `preloadData`  | Optional: Whether it can handle getting the dataset as an argument to the R-function. If not entered the default is taken from Description.               |
+  | `hasWrapper`   | Optional: Overrides the module's `hasWrappers` for this analysis (the two are combined with a logical or, so it can only turn a wrapper on). When set JASP calls `<func>Internal` for this analysis. |
+  | `enabled`      | Optional: Whether the analysis can be run at all (default `true`).                                                                                        |
+  | `debug`        | Optional: Developer-only analysis, only shown in developer mode for the module loaded by it.                                                              |
   
   
 
@@ -168,7 +174,7 @@ It has the following fields:
 
   | fieldname | description                                                                                              |
   |-----------|----------------------------------------------------------------------------------------------------------|
-  | `title`   | Name of the analysis and, if `menu` is missing, the text shown in the ribbonbutton-menu.                 |
+  | `title`   | The header text shown in the menu.                                                                       |
   | `icon`    | Optional: Filename of the icon to show next to `title` in the menu, can be used by analyses and headers. |
   
 ##### Separator

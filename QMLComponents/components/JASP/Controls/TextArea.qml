@@ -60,7 +60,7 @@ TextAreaBase
 	id:					textArea
 	height:				jaspTheme.defaultTextAreaHeight
 	implicitHeight:		height
-	width:				parent.width
+	width:				parent ? parent.width : 0
 	implicitWidth:		width
 	focusIndicator:		flickableRectangle
 	innerControl:		control

@@ -35,7 +35,7 @@ void ResourceButtons::loadButtonData()
 
 QVariant ResourceButtons::data(const QModelIndex &index, int role)	const
 {
-	if(index.row() < 0 || index.row() > rowCount())
+	if(index.row() < 0 || index.row() >= rowCount())
 		return QVariant();
 
 	size_t row = size_t(index.row());
@@ -57,7 +57,7 @@ QVariant ResourceButtons::data(const QModelIndex &index, int role)	const
 
 bool ResourceButtons::setData(const QModelIndex &index, const QVariant &value, int role)
 {
-	if(index.row() < 0 || index.row() > rowCount() || role != VisibleRole)
+	if(index.row() < 0 || index.row() >= rowCount() || role != VisibleRole)
 		return false;
 
 	bool & ref = _data[size_t(index.row())].visible;
@@ -86,16 +86,20 @@ QHash<int, QByteArray>	ResourceButtons::roleNames() const
 
 void ResourceButtons::setVisible(ButtonType button, bool visibility)
 {
-	setData(index(int(_buttonToIndex[button]), 0), visibility, VisibleRole);
+	auto it = _buttonToIndex.find(button);
+	if(it == _buttonToIndex.end()) //unknown button: do not insert a default index
+		return;
+
+	setData(index(int(it->second), 0), visibility, VisibleRole);
 }
 
 QString ResourceButtons::qml(ResourceButtons::ButtonType button)
 {
-	size_t index = _buttonToIndex[button];
-	if(index < 0 || index >= _data.size())
+	auto it = _buttonToIndex.find(button);
+	if(it == _buttonToIndex.end() || it->second >= _data.size())
 		return "";
 
-	return _data[index].qml;
+	return _data[it->second].qml;
 }
 
 void ResourceButtons::setOnlyTheseButtonsVisible(std::set<ButtonType> buttons)
@@ -111,7 +115,11 @@ void ResourceButtons::setOnlyTheseButtonsVisible(std::set<ButtonType> buttons)
 
 void ResourceButtons::setButtonEnabled(ResourceButtons::ButtonType button, bool enabled)
 {
-	size_t buttonIndex			= _buttonToIndex[button];
+	auto it = _buttonToIndex.find(button);
+	if(it == _buttonToIndex.end() || it->second >= _data.size()) //unknown button: do not insert a default index
+		return;
+
+	size_t buttonIndex			= it->second;
 	QModelIndex modelIndex		= index(int(buttonIndex), 0);
 	_data[buttonIndex].enabled	= enabled;
 
@@ -138,14 +146,22 @@ void ResourceButtons::setSelectedButton(ButtonType selectedButton)
 
 	if(oldButton != None)
 	{
-		QModelIndex	oldIndex = index(_buttonToIndex[oldButton]);
-		emit dataChanged(oldIndex, oldIndex);
+		auto oldIt = _buttonToIndex.find(oldButton);
+		if(oldIt != _buttonToIndex.end())
+		{
+			QModelIndex oldIndex = index(int(oldIt->second));
+			emit dataChanged(oldIndex, oldIndex);
+		}
 	}
 
 	if(_selectedButton != None)
 	{
-		QModelIndex	newIndex = index(_buttonToIndex[_selectedButton]);
-		emit dataChanged(newIndex, newIndex);
+		auto newIt = _buttonToIndex.find(_selectedButton);
+		if(newIt != _buttonToIndex.end())
+		{
+			QModelIndex newIndex = index(int(newIt->second));
+			emit dataChanged(newIndex, newIndex);
+		}
 		setCurrentQML(qml(_selectedButton));
 	}
 
@@ -166,7 +182,11 @@ void ResourceButtons::selectFirstButtonIfNoneSelected()
 
 void ResourceButtons::selectButtonUp()
 {
-	int idx = _buttonToIndex[_selectedButton];
+	auto selIt = _buttonToIndex.find(_selectedButton);
+	if(selIt == _buttonToIndex.end()) //nothing selected yet: do not insert a default index
+		return;
+
+	int idx = int(selIt->second);
 
 	for(int move = 1; move < _data.size(); move++)
 	{
@@ -182,7 +202,11 @@ void ResourceButtons::selectButtonUp()
 
 void ResourceButtons::selectButtonDown()
 {
-	int idx = _buttonToIndex[_selectedButton];
+	auto selIt = _buttonToIndex.find(_selectedButton);
+	if(selIt == _buttonToIndex.end()) //nothing selected yet: do not insert a default index
+		return;
+
+	int idx = int(selIt->second);
 
 	for(int move = 1; move < _data.size(); move++)
 	{

@@ -574,7 +574,7 @@ JASPWidgets.tablePrimitive = JASPWidgets.View.extend({
 		if (optError && optError.errorMessage) {
 
 			chunks.push('<div  class="error-message-positioner" role="alert" aria-live="assertive" aria-atomic="true">')
-			chunks.push('<div  class="error-message-box ui-state-error" role="alertdialog" aria-labelledby="' + tableId + '-error-title">')
+			chunks.push('<div  class="error-message-box ui-state-error" role="alert" tabindex="0" aria-labelledby="' + tableId + '-error-title">')
 			chunks.push('<span class="error-message-symbol ui-icon ui-icon-alert" aria-hidden="true"></span>')
 			chunks.push('<div  class="error-message-message" id="' + tableId + '-error-title">' + optError.errorMessage + '</div>')
 			chunks.push('</div>')
@@ -675,10 +675,14 @@ if (newTitle == oldTitle) {
 				span = 1
 
 			if (span) {
-				var headerId = 'header-' + colNo;
+				//The header text goes inside the <th> again (it used to live only
+				//in the aria-label, which left 180+ of them empty); the label is
+				//derived from the rendered text below, in render().
+				var headerId = 'header-' + tableId + '-' + colNo;
 				var headerRole = (cell.type === 'row-header' || cell.header) ? 'rowheader' : 'columnheader';
-				var ariaLabel = cell.content ? 'aria-label="' + escapeHTML(cell.content) + '"' : '';
-				chunks.push('<th role="' + headerRole + '" colspan="' + span + '" class="' + cell.type + '" id="' + headerId + '" ' + ariaLabel + '>')
+				chunks.push('<th role="' + headerRole + '" colspan="' + span + '" class="' + cell.type + '" id="' + headerId + '">')
+				if (cell.content)
+					chunks.push(cell.content)
 				if (cell.footnotes)
 					chunks.push(cell.footnotes.join(' '))
 				chunks.push('</th>')
@@ -737,17 +741,15 @@ if (newTitle == oldTitle) {
 					var isRowHeader = isHeader || (treatFirstColumnAsRowHeaders && colNo === 0 && cellTextForA11y !== "");
 					var cellTag = isHeader ? 'th' : 'td';
 					var cellRole = isRowHeader ? 'rowheader' : 'gridcell';
-					var cellId = 'cell-' + rowNo + '-' + colNo;
+					//Table-unique ids: per-table header-<n>/cell-<r>-<c> ids collide
+					//document-wide (one Descriptives = 32 tables), which sends the
+					//headers="" associations into the wrong table.
+					var cellId = 'cell-' + tableId + '-' + rowNo + '-' + colNo;
 
 					if (isRowHeader)
 						rowHeaderIds.push(cellId)
 
-					var ariaLabel = '';
-					if (cell.content) {
-						ariaLabel = ' aria-label="' + escapeHTML(cell.content) + '"';
-					}
-
-					var headersAttr = ' headers="header-' + colNo;
+					var headersAttr = ' headers="header-' + tableId + '-' + colNo;
 					if (rowHeaderIds.length > 0 && !isRowHeader)
 						headersAttr += ' ' + rowHeaderIds.join(' ');
 					headersAttr += '"';
@@ -755,9 +757,8 @@ if (newTitle == oldTitle) {
 					cellHtml += '<' + cellTag
 					cellHtml += ' role="' + cellRole + '"'
 					cellHtml += ' id="' + cellId + '"'
-					cellHtml += ' class="' + cellClass + '"' 
+					cellHtml += ' class="' + cellClass + '" '
 					cellHtml += (cell.span ? ' rowspan="' + cell.span + '"' : '')
-					cellHtml += ariaLabel
 					cellHtml += headersAttr
 					cellHtml += '>'
 					cellHtml += (typeof cell.content != "undefined" ? cell.content : '')
@@ -827,6 +828,20 @@ chunks.push('</table>');
 		var html = chunks.join("");
 
 		this.$el.append(html);
+
+		// Accessibility: derive each narratable cell's aria-label from the
+		// *rendered* text (textContent) instead of the raw formatted HTML of
+		// cell.content, which carries markup and entities (&minus;, <sup>...)
+		// into the label read out by screen readers. Cells whose rendered text
+		// ends up empty keep no label, matching the old content-based rule.
+		var labeledCells = this.$el.find('[role="rowheader"], [role="columnheader"], [role="gridcell"]');
+		for (var labelIndex = 0; labelIndex < labeledCells.length; labelIndex++) {
+			var labelText = cellAccessibleText(labeledCells[labelIndex]);
+			if (labelText !== '')
+				labeledCells[labelIndex].setAttribute('aria-label', labelText);
+			else
+				labeledCells[labelIndex].removeAttribute('aria-label');
+		}
 	},
 
 	getExportAttributes: function (element, exportParams) {
@@ -974,4 +989,14 @@ function escapeHTML(str) {
 		.replace(/</g, '&lt;')
 		.replace(/>/g, '&gt;')
 		.replace(/\n/g, ' ');
+}
+
+// Plain text of a rendered cell, for the aria-labels set in render():
+// textContent already decodes entities, but sources can also carry literal
+// "&nbsp;"-style text (JASPWidgets.a11y normalizes the same way).
+function cellAccessibleText(el) {
+	return (el.textContent || '')
+		.replace(/\u00a0/g, ' ')
+		.replace(/&nbsp;/gi, ' ')
+		.trim();
 }

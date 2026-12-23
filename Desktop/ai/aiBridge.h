@@ -85,6 +85,12 @@ public:
 	Q_INVOKABLE void setDebugDumpEnabled(bool enabled);
 	bool debugDumpEnabled() const { return m_debugDumpEnabled; }
 
+	/// Open a link clicked inside the chat (chat-bridge.js intercepts those and routes
+	/// them here): only http/https pass through, everything else is refused - the chat
+	/// renders user/assistant-supplied markdown, so javascript:/file:/data: schemes
+	/// must never reach the OS shell.
+	Q_INVOKABLE void openUrl(const QString &url);
+
 	/// Quick connectivity test: sends a minimal request to the configured endpoint
 	/// and reports success/failure via testConnectionResult signal.
 	Q_INVOKABLE void testConnection();

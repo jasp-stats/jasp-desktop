@@ -1,8 +1,14 @@
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <cassert>
+#include <QPointer>
 #include <QSet>
+#include <QThread>
 #include <functional>
 #include "workspace.h"
+#include "columnencoder.h"
 #include "qutils.h"
+#include "stringutils.h"
 #include "log.h"
 #include "undostack.h"
 #include "jsonutilities.h"
@@ -10,6 +16,43 @@
 #include "recipeparamsmodel.h"
 
 Workspace * Workspace::_singleton = nullptr;
+
+// --- user-facing message translation hook (see workspace.h) -------------------
+
+std::function<std::string(const char *)> & workspaceUserStringTranslator()
+{
+	static std::function<std::string(const char *)> translator;
+	return translator;
+}
+
+void Workspace::setUserStringTranslator(std::function<std::string(const char *)> translator)
+{
+	workspaceUserStringTranslator() = std::move(translator);
+}
+
+std::string Workspace::userFacingString(const char * english)
+{
+	const auto & translator = workspaceUserStringTranslator();
+	return translator ? translator(english) : english;
+}
+
+const std::string & Workspace::computedDataSetLoopMessage()
+{
+	//Function-local static: minted on FIRST use, after the Desktop has installed
+	//the translator hook - a file-static would initialize before that (static-init
+	//order) and bake in the untranslated English.
+	static const std::string message = userFacingString(QT_TRANSLATE_NOOP("WorkspaceMessages",
+			"A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle."));
+	return message;
+}
+
+const std::string & Workspace::filterLoopMessage()
+{
+	static const std::string message = userFacingString(QT_TRANSLATE_NOOP("WorkspaceMessages",
+			"A loop was found between your filters and the filters they use in their definitions. Change one of the definitions to break the circle."));
+	return message;
+}
+
 
 Workspace::Workspace(QObject *parent)
 	: DataSetBaseNode{dataSetBaseNodeType::workspace, parent},
@@ -202,6 +245,15 @@ bool Workspace::checkForUpdates(std::function<void(float)> progressCallback)
 	
 	for(int id : missing)
 	{
+		//Before the dataset leaves the workspace: its filters' consumers (chained filters,
+		//computed columns, computed datasets) are gated on them, and only while the filters
+		//are still resolvable can the reference scan see who they are. onFilterRemoved
+		//dispatches whatever the gate held back - the dangling reference then fails loudly
+		//at run time instead of stalling the consumer invalidated forever. The doomed
+		//dataset's own consumers are skipped (doomedDataSetId): they are being deleted too.
+		for(Filter * f : _dataSets[id]->filters())
+			onFilterRemoved(f, false, id);
+
 		if(_shownDataSet == _dataSets[id])
 			_shownDataSet = nullptr;
 		delete _dataSets[id];
@@ -290,10 +342,24 @@ void Workspace::setShownDataSet(int dataSetId)
 
 void Workspace::deleteShownDataSet()
 {
-	if(!_shownDataSet)
+	if(_shownDataSet)
+		deleteDataSet(_shownDataSet->id());
+}
+
+void Workspace::deleteDataSet(int dataSetId)
+{
+	DataSet * dataSet = dataSetById(dataSetId);
+	if(!dataSet)
 		return;
 
-	const int deletedId = _shownDataSet->id();
+	const bool wasShown = dataSet == _shownDataSet;
+
+	//Before the dataset leaves the workspace: unstick the consumers of its filters (see the
+	//same handling in checkForUpdates' pruning), while the reference scan can still see them.
+	//The input-clearing loop below runs right after, so the datasets it touches are skipped
+	//here, as are the doomed dataset's own consumers.
+	for(Filter * f : dataSet->filters())
+		onFilterRemoved(f, true, dataSetId);
 
 	//Computed datasets that used a filter of the deleted dataset as their input would otherwise keep a
 	//dangling defaultInputFilterId and attempt to run against a dataset that no longer exists. Clear the
@@ -302,34 +368,35 @@ void Workspace::deleteShownDataSet()
 	for (const auto & idDataSet : _dataSets)
 	{
 		DataSet * ds = idDataSet.second;
-		if (ds != _shownDataSet && ds->isComputed() && ds->defaultInputDataSet() && ds->defaultInputDataSet()->id() == deletedId)
+		if (ds != dataSet && ds->isComputed() && ds->defaultInputDataSet() && ds->defaultInputDataSet()->id() == dataSetId)
 		{
 			ds->setDefaultInputFilterId(-1);
 			ds->setError("The filter used as input for this computed dataset belonged to a dataset that was removed.");
 		}
 	}
 
-	_dataSets.erase(deletedId);
-	emit dataSetRemoved(deletedId);
-	_shownDataSet->dbDelete();
-	UndoStack::setCurrent(nullptr);
-	delete _shownDataSet;
-		
-	_shownDataSet = nullptr;
-	
-	DataSet * newShown = nullptr;
-	
-	for(auto & idDataSet : _dataSets)
+	_dataSets.erase(dataSetId);
+	emit dataSetRemoved(dataSetId);
+
+	dataSet->dbDelete();
+	if(wasShown)
 	{
-		newShown = idDataSet.second;
-		break;
+		UndoStack::setCurrent(nullptr);
+		delete dataSet;
+		_shownDataSet = nullptr;
+
+		if(!_dataSets.empty())
+			setShownDataSet(_dataSets.begin()->second);
+		else
+		{
+			_varInfo->setProvider(nullptr); //No dataset left: don't leave the provider pointing at a destroyed filter
+			refresh();
+		}
 	}
-	
-	if(newShown)	setShownDataSet(newShown);
 	else
 	{
-		_varInfo->setProvider(nullptr); //No dataset left: don't leave the provider pointing at a destroyed filter
-		refresh();
+		delete dataSet;
+		refresh(); //the workspace model lost a row, even though the shown dataset did not change
 	}
 }
 
@@ -355,8 +422,19 @@ void Workspace::onShownFilterChanged(DataSet *dataSet)
 void Workspace::refreshAllCompCols(Filter *f)
 {
 	assert(f);
-	
-	f->data()->invalidateAllComputedColumns();
+
+	//Targeted: only the computed columns that read this filter's slice (its mask, or a column
+	//delivered through it) - the reference scan says who they are. They are invalidated here
+	//and dispatch when they are not gated on a still-pending filter; otherwise their filter's
+	//reply re-dispatches them (propagateFilterValidation), so they never compute against a
+	//stale mask. This replaces the old blunt invalidate-all-computed-columns-of-the-dataset.
+	for(Column * col : computedColumnsReferencingFilter(f->id()))
+	{
+		col->invalidate();
+
+		if(col->iShouldBeSentAgain())
+			col->tryAndRunComputedColumn();
+	}
 }
 
 void Workspace::setShownDataSet(QString name)
@@ -449,6 +527,21 @@ Filter *Workspace::filterById(int id)
 	return nullptr;
 }
 
+Filter *Workspace::filterByIdLive(int id) const
+{
+	//The DISPLAY-side twin of filterById, deliberately WITHOUT the db materialisation: it only
+	//answers with filters that are live objects right now. The constructor's palette, context
+	//resolution and tooltips run on every rebuild/hover - letting them attach a stored filter
+	//of another dataset (loadStoredFilter -> dbLoad) would make a browsing surface mutate real
+	//datasets. Materialisation stays the business of the run-time paths (the engine's request
+	//handling and referencedFilterIdsInCode), which keep using filterById.
+	for(auto & idDataSet : _dataSets)
+		if(idDataSet.second->filter(id))
+			return idDataSet.second->filter(id);
+
+	return nullptr;
+}
+
 Column *Workspace::shownColumn() const
 {
 	return shownDataSet() ? shownDataSet()->shownColumn() : nullptr;
@@ -489,7 +582,7 @@ DataSet * Workspace::createDataSet()
 	_dataSets[newSet->id()] = newSet;
 
 	emit dataSetCreated(newSet->id());
-	emit filtersCountChanged(); //Triggers filterDropDownListChanged in filtermodel
+	emit filtersCountChanged(); //Triggers dataSetTabListChanged in filtermodel
 
 	return newSet;
 }
@@ -858,380 +951,227 @@ bool Workspace::resolveDataSetSelectionValue(const QString &optionName, const Js
 // (the parse/render surface mirrors the selection surface above: human strings,
 // exact resolution against the live workspace, typed rejections with ready-to-show messages.)
 
-//The accepted type-segment spellings are THE columnType names (case-insensitive, canonical on
-//output), built from the enum's own map so the grammar can never drift from it.
-static bool columnTypeFromSurfaceName(const QString & raw, columnType & out)
+
+
+
+
+
+std::vector<WorkspaceChainReference> Workspace::referenceChainCatalog(int contextFilterId, std::vector<std::string> * collisions)
 {
-	static const std::map<QString, columnType> spellings = []()
+
+	//The context: the dataset the selected filter belongs with. Its short-form chains
+	//("DS.Col") resolve through the CONTEXT filter - the filter the editor's dropdown
+	//selected (a computed column's compute filter, a computed dataset's input filter) - not
+	//through the dataset's default filter. Other datasets fall back to their default filter.
+	Filter * contextFilter = contextFilterId >= 0 ? filterById(contextFilterId) : nullptr;
+	DataSet * contextDataSet = contextFilter && contextFilter->data() ? contextFilter->data() : nullptr;
+	//THE catalog of the extended bare-name grammar. Everything is matched by the ColumnEncoder
+	//scan as whole keys (longest first, boundary-checked), so the only ambiguity left is
+	//deliberate and documented: a real column's chain always wins over the pseudo chains
+	//(".logical" mask, "Row" row numbers) with the same text, and the caller's own bare names
+	//overlay the catalog last (the own namespace is the primary one).
+	std::vector<WorkspaceChainReference> out;
+	std::map<std::string, std::string> claimed;	//chain -> "dsId:filterId:columnName" of the claimant (pseudo chains claim too; only column-vs-column is a misresolution)
+
+	const auto claimIdentity = [](const WorkspaceChainReference & ref)
 	{
-		std::map<QString, columnType> map;
-		for(const auto & idName : columnTypeToStringMap())
-			map.emplace(QString::fromStdString(idName.second).toLower(), columnType(idName.first));
-		return map;
-	}();
+		return std::to_string(ref.dataSetId) + ":" + std::to_string(ref.filterId) + ":" + ref.columnName;
+	};
 
-	const auto it = spellings.find(raw.toLower());
-
-	if(it == spellings.end())
-		return false;
-
-	out = it->second;
-	return true;
-}
-
-static QStringList columnTypeSurfaceSpellings()
-{
-	QStringList spellings;
-	for(const auto & idName : columnTypeToStringMap())
-		spellings.push_back(QString::fromStdString(idName.second));
-	return spellings;
-}
-
-QString QualifiedColumnRef::escapeSegment(const QString & raw)
-{
-	QString escaped;
-	escaped.reserve(raw.size());
-
-	for(const QChar & c : raw)
+	const auto emitRef = [&out, &claimed, &claimIdentity, collisions](WorkspaceChainReference ref)
 	{
-		if(c == '"' || c == '\\')
-			escaped += '\\';
-		escaped += c;
+		const std::string identity = claimIdentity(ref);
+		const auto claimedIt = claimed.find(ref.chain);
+		if(claimedIt != claimed.end())
+		{
+			//columns win: a real column's chain suppresses the pseudo chain with the same text.
+			//A *different column* claiming the same text is reachable through dots in dataset
+			//titles / filter names (and variant-shaped column names, e.g. a column literally
+			//named "Col.scale" next to a column "Col"): the first claim wins unchanged, but
+			//the silent misresolution becomes visible here.
+			if(ref.kind == WorkspaceChainReference::Kind::column && claimedIt->second != identity)
+			{
+				Log::log() << "referenceChainCatalog: chain '" << ref.chain << "' is claimed by both "
+						   << claimedIt->second << " and " << identity << "; only the first resolves."
+						   << " Dots in dataset titles or filter names make this reachable." << std::endl;
+				if(collisions)
+					collisions->push_back(ref.chain);
+			}
+			return;
+		}
+		claimed[ref.chain] = identity;
+		out.push_back(std::move(ref));
+	};
+
+	//Filter-name uniqueness across all loaded datasets (the short "F.Col" form's rule). The
+	//default filters all share the internal DEFAULT_FILTER name, so they never pass this.
+	std::map<std::string, int> filterNameCount;
+	for(const auto & idData : _dataSets)
+		for(const Filter * f : idData.second->filters())
+			filterNameCount[f->name()]++;
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+		if(!ds)
+			continue;
+
+		const QString dsSeg = ds->title();
+
+		for(Filter * f : ds->filters())
+		{
+			const QString fSeg = tq(f->name());
+			ColumnEncoder * view = f->columnEncoder();
+			if(!view)
+				continue;
+
+			//Column chains: "DS.F.Col" (+ the delivered-type variants, exactly the mint's),
+			//plus the default-filter short form "DS.Col" and the unique-filter form "F.Col".
+			const bool isDefault = f == ds->defaultFilter();
+			const bool fUnique = filterNameCount[f->name()] == 1;
+
+			//The short-form chains of the CONTEXT dataset carry the CONTEXT filter's token
+			//and id (the filter the dropdown selected), not the default filter's - the
+			//dropdown is authoritative for its own dataset.
+			const bool dsIsContext = contextDataSet && ds->id() == contextDataSet->id();
+			ColumnEncoder * shortFormView = dsIsContext ? contextFilter->columnEncoder() : view;
+			const int shortFormFilterId = dsIsContext ? contextFilterId : f->id();
+
+			for(const Column * col : ds->columns())
+			{
+				//A just-churned name may not be minted in this view yet (the rename lands in
+				//the mint on the next refresh): no chain for it - the reference it belonged to
+				//stops resolving, which is the invalidation the editors surface.
+				if(!view->shouldEncode(col->name()))
+					continue;
+
+				const QString colSeg = col->nameQ();
+				const std::string token = view->encode(col->name());
+
+				const auto emitColumn = [&](const QString & chainText, columnType requested)
+				{
+					WorkspaceChainReference ref;
+					ref.chain		= fq(chainText);
+					ref.token		= token;
+					ref.dataSetId	= ds->id();
+					ref.filterId	= f->id();
+					ref.columnName	= col->name();
+					ref.type		= requested;
+					ref.kind		= WorkspaceChainReference::Kind::column;
+					emitRef(std::move(ref));
+				};
+
+				emitColumn(dsSeg + "." + fSeg + "." + colSeg, col->type());
+
+				for(columnType variant : ColumnEncoder::_typedVariants)
+					emitColumn(dsSeg + "." + fSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+
+				if(isDefault)
+				{
+					const std::string shortToken = shortFormView->encode(col->name());
+
+					const auto emitShort = [&](const QString & chainText, columnType requested)
+					{
+						WorkspaceChainReference ref;
+						ref.chain		= fq(chainText);
+						ref.token		= shortToken;
+						ref.dataSetId	= ds->id();
+						ref.filterId	= shortFormFilterId;
+						ref.columnName	= col->name();
+						ref.type		= requested;
+						ref.kind		= WorkspaceChainReference::Kind::column;
+						emitRef(std::move(ref));
+					};
+
+					emitShort(dsSeg + "." + colSeg, col->type());
+					for(columnType variant : ColumnEncoder::_typedVariants)
+						emitShort(dsSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+				}
+
+				if(fUnique)
+				{
+					emitColumn(fSeg + "." + colSeg, col->type());
+					for(columnType variant : ColumnEncoder::_typedVariants)
+						emitColumn(fSeg + "." + colSeg + "." + tq(columnTypeToString(variant)), variant);
+				}
+			}
+
+			//The filter-as-data mask ("logical" like the other type suffixes) and the Row
+			//row-numbers pseudo-column. Columns win: emit() suppresses these when a real
+			//column's chain claimed the same text.
+			const auto emitMask = [&](const QString & chainText)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(chainText);
+				ref.token		= ColumnEncoder::filterVectorToken(ds->id(), f->id());
+				ref.dataSetId	= ds->id();
+				ref.filterId	= f->id();
+				ref.kind		= WorkspaceChainReference::Kind::mask;
+				emitRef(std::move(ref));
+			};
+
+			emitMask(dsSeg + "." + fSeg + ".logical");
+			if(isDefault)
+			{
+				//The context dataset's short-form mask rides the CONTEXT filter - the
+				//circularity guard in prepare still rejects self-references through it.
+				WorkspaceChainReference ref;
+				ref.chain		= fq(dsSeg + ".logical");
+				ref.token		= ColumnEncoder::filterVectorToken(ds->id(), shortFormFilterId);
+				ref.dataSetId	= ds->id();
+				ref.filterId	= shortFormFilterId;
+				ref.kind		= WorkspaceChainReference::Kind::mask;
+				emitRef(std::move(ref));
+			}
+			if(fUnique)
+				emitMask(fSeg + ".logical");
+
+			const auto emitRow = [&](const QString & chainText)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(chainText);
+				ref.token		= ColumnEncoder::rowNumbersToken(ds->id(), f->id());
+				ref.dataSetId	= ds->id();
+				ref.filterId	= f->id();
+				ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+				emitRef(std::move(ref));
+			};
+
+			emitRow(dsSeg + "." + fSeg + ".Row");
+			if(isDefault)
+			{
+				WorkspaceChainReference ref;
+				ref.chain		= fq(dsSeg + ".Row");
+				ref.token		= ColumnEncoder::rowNumbersToken(ds->id(), shortFormFilterId);
+				ref.dataSetId	= ds->id();
+				ref.filterId	= shortFormFilterId;
+				ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+				emitRef(std::move(ref));
+			}
+			if(fUnique)
+				emitRow(fSeg + ".Row");
+		}
+
+		//The context slice's bare "Row": the 1-based row numbers of the rows the selected
+		//filter delivers. Only with a context (a foreign dataset has no bare Row).
+		if(contextFilter)
+		{
+			WorkspaceChainReference ref;
+			ref.chain		= "Row";
+			ref.token		= ColumnEncoder::rowNumbersToken(contextDataSet->id(), contextFilterId);
+			ref.dataSetId	= contextDataSet->id();
+			ref.filterId	= contextFilterId;
+			ref.kind		= WorkspaceChainReference::Kind::rowNumbers;
+			emitRef(std::move(ref));
+		}
 	}
-
-	return escaped;
-}
-
-QString QualifiedColumnRef::render() const
-{
-	QStringList parts;
-
-	if(!dataSetName.isEmpty())
-		parts.push_back(dataSetName);
-	if(!filterName.isEmpty())
-		parts.push_back(filterName);
-	parts.push_back(columnName); //always present
-
-	QString out;
-
-	for(const QString & part : parts)
-	{
-		if(!out.isEmpty())
-			out += '.';
-		out += '"' + escapeSegment(part) + '"';
-	}
-
-	if(!typeName.isEmpty())
-		out += "(\"" + escapeSegment(typeName) + "\")";
 
 	return out;
 }
 
-bool QualifiedColumnRef::parse(const QString & text, QualifiedColumnRef & out, QString & error)
-{
-	out		= QualifiedColumnRef();
-	error.clear();
 
-	int			pos		= 0;
-	const int	size	= text.size();
 
-	auto skipSpaces = [&pos, &text, size]()
-	{
-		while(pos < size && text[pos].isSpace())
-			++pos;
-	};
 
-	//One quoted segment; `pos` sits on the opening quote. Exactly two escapes exist (" and
-	//\); a backslash before anything else is rejected, which keeps parse(render(x)) == x and
-	//leaves no ambiguity about what a backslash inside a name means.
-	auto parseQuotedSegment = [&](QString & value) -> bool
-	{
-		++pos; //opening quote
-
-		while(pos < size)
-		{
-			const QChar c = text[pos];
-
-			if(c == '\\')
-			{
-				if(pos + 1 >= size)
-				{
-					error = "a trailing backslash at the end of the reference is not a complete escape";
-					return false;
-				}
-
-				const QChar escaped = text[pos + 1];
-
-				if(escaped != '"' && escaped != '\\')
-				{
-					error = "invalid escape '\\" + QString(escaped) + "' in a quoted segment (only \\\" and \\\\ exist)";
-					return false;
-				}
-
-				value += escaped;
-				pos += 2;
-			}
-			else if(c == '"')
-			{
-				++pos; //closing quote
-				return true;
-			}
-			else
-			{
-				value += c;
-				++pos;
-			}
-		}
-
-		error = "unterminated quoted segment (missing closing '\"')";
-		return false;
-	};
-
-	skipSpaces();
-
-	if(pos >= size)
-	{
-		error = "The column reference is empty";
-		return false;
-	}
-
-	if(text[pos] != '"')
-	{
-		//The bare production: the whole (trimmed) text is the unqualified column name. Dots
-		//are never split here - bare handling is the callers' context fallback.
-		out.columnName = text.trimmed();
-		return true;
-	}
-
-	QStringList segments;
-	QString		typeSegment;
-
-	QString segment;
-	if(!parseQuotedSegment(segment))
-		return false;
-	segments.push_back(segment);
-
-	for(;;)
-	{
-		skipSpaces();
-
-		if(pos >= size)
-			break;
-
-		if(text[pos] == '.')
-		{
-			++pos;
-			skipSpaces();
-
-			if(pos >= size || text[pos] != '"')
-			{
-				error = "expected a quoted segment after '.'";
-				return false;
-			}
-
-			if(segments.size() >= 3)
-			{
-				error = "a column reference has at most three segments: \"Dataset\".\"Filter\".\"Column\"";
-				return false;
-			}
-
-			segment.clear();
-			if(!parseQuotedSegment(segment))
-				return false;
-			segments.push_back(segment);
-		}
-		else if(text[pos] == '(')
-		{
-			++pos;
-			skipSpaces();
-
-			if(pos >= size || text[pos] != '"')
-			{
-				error = "the type segment must be a quoted column type name, e.g. (\"scale\")";
-				return false;
-			}
-
-			segment.clear();
-			if(!parseQuotedSegment(segment))
-				return false;
-
-			skipSpaces();
-			if(pos >= size || text[pos] != ')')
-			{
-				error = "expected ')' after the type segment";
-				return false;
-			}
-			++pos;
-
-			skipSpaces();
-			if(pos < size)
-			{
-				error = "unexpected text after the type segment: '" + text.mid(pos) + "'";
-				return false;
-			}
-
-			typeSegment = segment;
-			break;
-		}
-		else
-		{
-			error = "unexpected character '" + QString(text[pos]) + "' after a segment: expected '.', '(\"Type\")' or the end of the reference";
-			return false;
-		}
-	}
-
-	if(!typeSegment.isEmpty())
-	{
-		columnType parsed = columnType::unknown;
-
-		if(!columnTypeFromSurfaceName(typeSegment, parsed))
-		{
-			error = "unknown column type \"" + typeSegment + "\" (known: " + columnTypeSurfaceSpellings().join(", ") + ")";
-			return false;
-		}
-
-		out.typeName = tq(columnTypeToString(parsed)); //canonical spelling
-	}
-
-	if(segments.size() == 1)
-	{
-		//A quoted bare reference: still unqualified (the quotes change nothing about context).
-		out.columnName = segments[0];
-		return true;
-	}
-
-	out.dataSetName	= segments[0];
-	out.columnName	= segments.back();
-
-	if(segments.size() == 3)
-		out.filterName = segments[1];
-
-	return true;
-}
-
-QualifiedRefError Workspace::resolveQualifiedColumnRef(const QualifiedColumnRef & ref, ResolvedQualifiedColumn & out, QString & error) const
-{
-	out		= ResolvedQualifiedColumn();
-	error.clear();
-
-	if(ref.isBare())
-	{
-		error = "The column reference '" + ref.columnName + "' is unqualified: a bare name resolves through its context (the filter's own dataset, the selected input filter or the analysis host), not through the workspace";
-		return QualifiedRefError::unqualifiedReference;
-	}
-
-	DataSet * dataSet	= nullptr;
-	Filter	* filter	= nullptr;
-
-	if(!ref.filterName.isEmpty())
-	{
-		//Full form "Dataset"."Filter"."Column": dataset by title, filter by name inside it
-		//(DataSet::filter matches named filters and the default filter by its internal
-		//DEFAULT_FILTER_NAME spelling).
-		dataSet = dataSetByTitle(ref.dataSetName);
-
-		if(!dataSet)
-		{
-			QStringList titles;
-			for(const auto & idData : _dataSets)
-				titles.push_back(idData.second->title());
-			error = "No loaded dataset is titled '" + ref.dataSetName + "' (loaded: " + titles.join(", ") + ")";
-			return QualifiedRefError::unknownDataSet;
-		}
-
-		filter = dataSet->filter(fq(ref.filterName));
-
-		if(!filter)
-		{
-			QStringList filterNames;
-			for(const Filter * f : dataSet->filters())
-				filterNames.push_back(f->nameQ());
-
-			error = "Dataset '" + ref.dataSetName + "' has no filter named '" + ref.filterName + "' (its filters: " + filterNames.join(", ") + ")";
-			return QualifiedRefError::unknownFilterInDataSet;
-		}
-	}
-	else
-	{
-		//Two-segment form "X"."Column": X is a dataset title first (its default filter), and
-		//only when no dataset is titled X is it a filter name - and then only when UNIQUE
-		//across all loaded datasets. No clever fall-through when the title matches:
-		//dataset-title precedence is exact, like the selection surface above.
-		dataSet = dataSetByTitle(ref.dataSetName);
-
-		if(dataSet)
-		{
-			filter = dataSet->defaultFilter();
-
-			if(!filter)
-			{
-				error = "Dataset '" + ref.dataSetName + "' has no default filter (yet)";
-				return QualifiedRefError::unknownFilterInDataSet;
-			}
-		}
-		else
-		{
-			QList<DataSet *> candidates;
-			for(const auto & idData : _dataSets)
-				if(idData.second->filter(fq(ref.dataSetName)))
-					candidates.push_back(idData.second);
-
-			if(candidates.size() > 1)
-			{
-				QStringList titles;
-				for(const DataSet * candidate : candidates)
-					titles.push_back(candidate->title());
-
-				error = "The filter name '" + ref.dataSetName + "' is used in several datasets (" + titles.join(", ") + "): qualify it with the dataset, e.g. \"" + candidates.first()->title() + "\".\"" + ref.dataSetName + "\".\"" + ref.columnName + "\"";
-				return QualifiedRefError::ambiguousFilterName;
-			}
-
-			if(candidates.empty())
-			{
-				QStringList titles;
-				for(const auto & idData : _dataSets)
-					titles.push_back(idData.second->title());
-				error = "'" + ref.dataSetName + "' matches no loaded dataset title and no filter name (loaded datasets: " + titles.join(", ") + ")";
-				return QualifiedRefError::filterNameMatchesNothing;
-			}
-
-			dataSet	= candidates.first();
-			filter	= dataSet->filter(fq(ref.dataSetName));
-		}
-	}
-
-	Column * column = dataSet->column(fq(ref.columnName));
-
-	if(!column)
-	{
-		QStringList columnNames;
-		for(const Column * c : dataSet->columns())
-			columnNames.push_back(tq(c->name()));
-
-		error = "Dataset '" + ref.dataSetName + "' has no column named '" + ref.columnName + "' (its columns: " + columnNames.join(", ") + ")";
-		return QualifiedRefError::unknownColumn;
-	}
-
-	out.dataSetId	= dataSet->id();
-	out.filterId	= filter->id();
-	out.columnName	= fq(ref.columnName);
-	out.type		= column->type();
-
-	if(!ref.typeName.isEmpty())
-	{
-		columnType stamped = columnType::unknown;
-
-		if(!columnTypeFromSurfaceName(ref.typeName, stamped))
-		{
-			error = "Unknown column type \"" + ref.typeName + "\" in the reference";
-			return QualifiedRefError::unknownTypeName;
-		}
-
-		out.type = stamped; //the type segment wins over the lookup
-	}
-
-	return QualifiedRefError::none;
-}
 
 QString Workspace::renderQualifiedColumnRef(int contextFilterId, int filterId, const std::string & columnName, columnType type)
 {
@@ -1259,257 +1199,90 @@ QString Workspace::renderQualifiedColumnRef(int contextFilterId, int filterId, c
 	if(context && context->id() == target->id())
 		return tq(columnName);
 
-	QualifiedColumnRef ref;
-	ref.columnName	= tq(columnName);
-
-	if(type != columnType::unknown)
-		ref.typeName = tq(columnTypeToString(type));
-
 	DataSet * dataSet = target->data();
 
+	//The extended bare-name chain, minimal form: the plain name inside the caller's own
+	//namespace (handled above), "DS.Col" for a default filter, "F.Col" when the filter name
+	//is unique across all loaded datasets, the full "DS.F.Col" otherwise - every emitted
+	//form resolves through the reference catalog by construction.
+	std::string out = columnName;
+
 	if(dataSet->defaultFilter() && dataSet->defaultFilter()->id() == filterId)
+		out = fq(dataSet->title()) + "." + out;			//"DS.Col"
+	else
 	{
-		ref.dataSetName = dataSet->title(); //"DS"."Col" - a default filter needs no filter segment
-		return ref.render();
+		out = target->name() + "." + out;				//"F.Col"
+
+		int matches = 0;
+		for(const auto & idData : _dataSets)
+			if(idData.second->filter(target->name()))
+				++matches;
+
+		if(matches != 1)
+			out = fq(dataSet->title()) + "." + out;		//"DS.F.Col"
 	}
-
-	//"F"."Col" only when the filter name is unique across all loaded datasets - the minimal
-	//form must roundtrip through resolveQualifiedColumnRef, so an ambiguous name is never
-	//emitted (it would not resolve again).
-	int matches = 0;
-	for(const auto & idData : _dataSets)
-		if(idData.second->filter(target->name()))
-			++matches;
-
-	if(matches == 1)
-	{
-		ref.filterName = target->nameQ();
-		return ref.render();
-	}
-
-	ref.dataSetName	= dataSet->title();
-	ref.filterName	= target->nameQ();
-	return ref.render();
-}
-
-QString Workspace::fullQualifiedColumnRef(const QString & dataSetTitle, const QString & filterName, const std::string & columnName, columnType type) const
-{
-	// the constructors' outward emission composes the FULL surface form from
-	//the resolved pieces (see the header). The type segment is the caller's effective type;
-	//it is omitted when unknown (the type segment is optional, and stamping
-	//"unknown" would poison the type-wins rule at run).
-	QualifiedColumnRef ref;
-
-	ref.columnName	= tq(columnName);
 
 	if(type != columnType::unknown)
-		ref.typeName = tq(columnTypeToString(type));
+		out += "." + columnTypeToString(type);
 
-	//Resolve the slice live: a resolvable reference emits its CURRENT title/name (the
-	//resolved objects are the emission's source of truth - never re-parsed text). An
-	//unresolvable dataset title keeps the stored names verbatim: the emitted form then
-	//no longer resolves, and the run fails LOUDLY with the typed unknownDataSet error
-	//instead of silently degrading to a bare name. An
-	//empty stored filter name still means the default filter (the DEFAULT_FILTER
-	//spelling), so the emitted form stays the full form the node meant.
-	DataSet * dataSet = dataSetByTitle(dataSetTitle);
-
-	if(!dataSet)
-	{
-		ref.dataSetName	= dataSetTitle;
-		ref.filterName	= filterName.isEmpty() ? tq(DEFAULT_FILTER_NAME) : filterName;
-		return ref.render();
-	}
-
-	ref.dataSetName = dataSet->title();
-
-	//"" means the dataset's default filter (the v1 constructor nodes carry the dataset
-	//only); a stored filter name is resolved by NAME - the default filter's own name is
-	//the internal DEFAULT_FILTER spelling, which the qualified-reference grammar accepts in the full
-	//form. An unresolvable stored name keeps verbatim (loud unknownFilterInDataSet at run).
-	Filter * filter = filterName.isEmpty() ? dataSet->defaultFilter() : dataSet->filter(fq(filterName));
-
-	ref.filterName = filter ? tq(filter->name()) : filterName;
-
-	return ref.render();
+	return tq(out);
 }
 
-std::vector<QualifiedRefOccurrence> QualifiedColumnRef::scanText(const std::string & code)
+
+
+
+std::vector<WorkspaceChainReference> Workspace::resolvedReferencesInCode(const std::string & code, int contextFilterId)
 {
-	// the in-code scanner of the surface forms. The grammar is
-	//ASCII-structural (quotes, '.', '(' ')'), so the scan runs on bytes; segment CONTENT may
-	//be any UTF-8 - each candidate's exact byte range is re-parsed by the strict parse()
-	//before it counts, so the scanner and the parser can never disagree about what a
-	//reference is. The grammar's whitespace tolerance is honored between segments.
-	std::vector<QualifiedRefOccurrence> occurrences;
+	//The extended bare-name chains, with their full provenance: every chain that resolves
+	//contributes its resolved reference (filter id, dataset id, kind, column). Unresolvable
+	//chains are indistinguishable from ordinary R symbols here (the highlighting is their
+	//validation) - the run fails on them loudly at prepare time.
+	std::vector<WorkspaceChainReference> refs;
 
-	const size_t size = code.size();
-	size_t pos = 0;
+	//Cheap exact pre-filter: every chain is a dotted path except the bare "Row" pseudo-
+	//column, so code without a single dot and without "Row" cannot contain a chain. The
+	//catalog build + token scan below are O(workspace), and the dependency walks call this
+	//per consumer per event - workspaces that accumulate datasets would pay it over and
+	//over for the overwhelmingly common bare-name code. ("Row" as a mere substring
+	//over-includes; scanning is the safe direction.)
+	if(code.find('.') == std::string::npos && code.find("Row") == std::string::npos)
+		return refs;
 
-	auto skipSpaces = [&](size_t & p)
+	const std::vector<WorkspaceChainReference> catalog = referenceChainCatalog(contextFilterId);
+	std::map<std::string, const WorkspaceChainReference *> chainByChain;
+	ColumnEncoder::colMap tokens;
+	ColumnEncoder::colVec names;
+
+	for(const WorkspaceChainReference & ref : catalog)
 	{
-		while(p < size && (code[p] == ' ' || code[p] == '\t' || code[p] == '\n' || code[p] == '\r'))
-			++p;
-	};
-
-	//Skip one R string literal (either quote style) starting at `p` (code[p] is the opening
-	//quote); returns the position after the closing quote, or `size` when unterminated. An
-	//escaped anything cannot close the literal.
-	auto skipRStringLiteral = [&](size_t p) -> size_t
-	{
-		const char delim = code[p++];
-		while(p < size)
-		{
-			if(code[p] == '\\')		{ p += 2; continue; }
-			if(code[p] == delim)	return p + 1;
-			++p;
-		}
-		return size;
-	};
-
-	while(pos < size)
-	{
-		const char c = code[pos];
-
-		if(c == '#')	//an R comment: nothing inside it is a reference
-		{
-			while(pos < size && code[pos] != '\n')
-				++pos;
-			continue;
-		}
-
-		if(c != '"' && c != '\'')	{ ++pos; continue; }	//everything else: a candidate can only start at a double quote
-
-		if(c == '\'')
-		{
-			//A single-quoted R string literal: skipped wholesale, exactly like a double-quoted
-			//one - a surface form inside it is user text, not a reference.
-			pos = skipRStringLiteral(pos);
-			continue;
-		}
-
-		//Candidate: quoted segment, then ('.' quoted segment){1,2} and the optional
-		//('("Type")') tail, whitespace tolerated between the pieces.
-		size_t										p			= pos;
-		std::vector<std::pair<size_t, size_t>>		segRanges;	//[begin, end) incl. the quotes
-		bool										valid		= true;
-
-		auto trySegment = [&]() -> bool
-		{
-			if(p >= size || code[p] != '"')
-				return false;
-
-			const size_t segStart = p++;
-
-			while(p < size)
-			{
-				if(code[p] == '\\')			{ if(p + 1 >= size) return false; p += 2; continue; }
-				if(code[p] == '"')			{ segRanges.push_back({segStart, ++p}); return true; }
-				++p;
-			}
-
-			return false; //unterminated
-		};
-
-		if(trySegment())
-			for(;;)
-			{
-				size_t q = p;
-				skipSpaces(q);
-
-				if(q < size && code[q] == '.')
-				{
-					if(segRanges.size() >= 3)	{ valid = false; p = q; break; }	//4 segments: not our grammar, and the rest must not rescan as a shifted ref
-
-					++q;
-					skipSpaces(q);
-					p = q;
-
-					if(!trySegment())			{ valid = false; break; }
-					continue;
-				}
-
-				if(q < size && code[q] == '(')	//the optional type tail - only when it is ("...")
-				{
-					++q;
-					skipSpaces(q);
-
-					if(q < size && code[q] == '"')
-					{
-						p = q;
-						if(!trySegment())		{ valid = false; break; }
-						skipSpaces(p);
-						if(p < size && code[p] == ')')	++p;
-						else							{ valid = false; break; }
-					}
-					//an '(' with no quote behind it belongs to the R code (mean("B"."x")): the
-					//candidate simply ends before it
-				}
-
-				break; //no more continuation
-			}
-		else
-			valid = false;
-
-		if(valid && segRanges.size() >= 2)
-		{
-			QualifiedColumnRef ref;
-			QString error;
-			//The strict parser validates the candidate (escape discipline, type spelling,
-			//segment count); only a parse-accepted >=2-segment shape is a reference.
-			if(QualifiedColumnRef::parse(QString::fromUtf8(code.data() + pos, int(p - pos)), ref, error) && !ref.isBare())
-			{
-				occurrences.push_back({ pos, p, ref });
-				pos = p;
-				continue;
-			}
-		}
-
-		//Not a reference: skip the whole consumed candidate span. For a plain string literal
-		//that is the same as skipping the literal (the bare production IS one); for failed
-		//shapes it matters that the REMAINDER must not rescan as a shifted reference (a
-		//4-segment shape would otherwise degrade into a 3-segment one). On VALID R code this
-		//cannot swallow a real reference: an unescaped '."' after a string's closing quote is
-		//a syntax error in R, so any candidate spanning a string boundary only arises in
-		//already-invalid code - the run fails loudly there either way.
-		pos = p > pos ? p : pos + 1;
+		chainByChain[ref.chain] = &ref;
+		tokens[ref.chain] = ref.token;
 	}
 
-	return occurrences;
+	for(const auto & nameToken : tokens)
+		names.push_back(nameToken.first);
+
+	ColumnEncoder::sortVectorBigToSmall(names);
+
+	std::set<std::string> found;
+	ColumnEncoder::fallbackEncoder()->encodeRScript(code, tokens, names, &found);
+
+	for(const std::string & key : found)
+	{
+		const auto chainIt = chainByChain.find(key);
+		if(chainIt != chainByChain.end())
+			refs.push_back(*chainIt->second);
+	}
+
+	return refs;
 }
 
-std::set<int> Workspace::referencedFilterIdsInCode(const std::string & code, QString * firstError, QualifiedRefError * firstErrorKind) const
+std::set<int> Workspace::referencedFilterIdsInCode(const std::string & code, int contextFilterId)
 {
 	std::set<int> filterIds;
 
-	if(firstError)		firstError->clear();
-	if(firstErrorKind)	*firstErrorKind = QualifiedRefError::none;
-
-	for(const QualifiedRefOccurrence & occurrence : QualifiedColumnRef::scanText(code))
-	{
-		ResolvedQualifiedColumn resolved;
-		QString error;
-		const QualifiedRefError kind = resolveQualifiedColumnRef(occurrence.ref, resolved, error);
-
-		if(kind != QualifiedRefError::none)
-		{
-			//Unresolvable here: it contributes no slice, and the omission is logged - never
-			//silent. The engine re-scans the very same code at run time and fails the run
-			//LOUDLY with this kind + message when it still cannot resolve (the error
-			//surface; the loud-failure doctrine forbids a silent fallback to nothing).
-			Log::log() << "Workspace::referencedFilterIdsInCode: the reference '" << occurrence.ref.render().toStdString()
-					   << "' does not resolve: " << error.toStdString() << " (contributes no slice; the engine will fail the run loudly if it cannot resolve it at run time either)" << std::endl;
-
-			if(firstErrorKind && *firstErrorKind == QualifiedRefError::none)
-				*firstErrorKind = kind;
-			if(firstError && firstError->isEmpty())	//the FIRST error only (scan order)
-				*firstError = error;
-
-			continue;
-		}
-
-		filterIds.insert(resolved.filterId);
-	}
+	for(const WorkspaceChainReference & ref : resolvedReferencesInCode(code, contextFilterId))
+		filterIds.insert(ref.filterId);
 
 	return filterIds;
 }
@@ -1581,15 +1354,53 @@ QVariantList Workspace::qualifiedColumnCandidates(int contextFilterId)
 	return out;
 }
 
-QString Workspace::qualifiedRefErrorInCode(const QString & code) const
+std::vector<WorkspacePaletteDataSet> Workspace::paletteCatalog() const
 {
-	//Exactly the scanner's typed first error; empty string = all references resolve.
-	//Bare names are never errors here (the editors' context fallback is not this helper's
-	//business - it is codified at each editor's insertion context).
-	QString error;
-	referencedFilterIdsInCode(code.toStdString(), &error);
-	return error;
+	//Const on purpose: the accordion's catalog is a strictly read-only surface over the LIVE
+	//objects (defaultFilter()/filters()/columns()) - no materialisation, ever (the display-side
+	//doctrine of filterByIdLive).
+	std::vector<WorkspacePaletteDataSet> out;
+
+	//THE TAB ORDER, exactly: Workspace::dataSets() is _dataSets' ascending-id iteration, the
+	//same order FilterModel::filterDropDownList (the dataset tabs above the data) uses. No
+	//context-first pull-out: the accordion is a browsing surface and must never reshuffle
+	//when the edited filter's dataset differs or when a new dataset joins mid-session.
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * dataSet = idData.second;
+		if(!dataSet)
+			continue;
+
+		WorkspacePaletteDataSet entry;
+		entry.id	= dataSet->id();
+		entry.title	= dataSet->title();
+
+		//ALL filters of the dataset, the default one included and flagged: each is
+		//referenceable as data through the filter-as-data form. Default first, then the
+		//named ones in registration order - again the tabs' order (filterDropDownList).
+		//Every slice also carries its Row pseudo-column entry (hasRow): the slice's 1-based
+		//row numbers as data, static per slice (see WorkspacePaletteFilter::hasRow).
+		Filter * defaultFilter = dataSet->defaultFilter();
+		if(defaultFilter)
+			entry.filters.push_back({ defaultFilter->id(), tq(defaultFilter->name()), defaultFilter->title(), true, true });
+		for(Filter * filter : dataSet->filters())
+			if(filter != defaultFilter)
+				entry.filters.push_back({ filter->id(), tq(filter->name()), filter->title(), false, true });
+
+		//ALL columns ONCE, in DATA order (the dataset's column index order - the order the
+		//spreadsheet shows them in): the accordion groups by dataset, so unlike
+		//qualifiedColumnCandidates there is no per-(filter, column) namespace product here.
+		//getColumnTypesMap() would alphabetise (std::map), which reads wrong next to the
+		//tab-ordered datasets above.
+		for(const Column * col : dataSet->columns())
+			entry.columns.push_back({ tq(col->name()), static_cast<int>(col->type()) });
+
+		out.push_back(std::move(entry));
+	}
+
+	return out;
 }
+
 
 int Workspace::filterIdByName(int dataSetId, const QString & filterName)
 {
@@ -1621,8 +1432,6 @@ std::vector<DataSet *> Workspace::computedDataSetInputDataSets(DataSet * ds)
 	return out;
 }
 
-static const std::string kComputedDataSetLoopMessage = "A loop was found between your computed datasets and the datasets they use in their definitions. Change one of the definitions to break the circle.";
-
 void Workspace::refreshComputedDataSetLoopWarnings()
 {
 	std::string loopError;
@@ -1639,7 +1448,7 @@ void Workspace::refreshComputedDataSetLoopWarnings()
 			if(ds->invalidated())
 				ds->setError(loopError);
 		}
-		else if(ds->error() == kComputedDataSetLoopMessage)
+		else if(ds->error() == computedDataSetLoopMessage())
 			ds->setError("");	//the circle was broken: only the loop message clears, real compute errors survive
 	}
 }
@@ -1691,7 +1500,7 @@ bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage)
 
 		if(!onPath.insert(ds->id()).second)
 		{
-			errorMessage = kComputedDataSetLoopMessage;
+			errorMessage = computedDataSetLoopMessage();
 			return true;
 		}
 
@@ -1709,6 +1518,674 @@ bool Workspace::computedDataSetsHaveLoop(std::string & errorMessage)
 			return true;
 
 	return false;
+}
+
+// --- the filter-dependency walks, see workspace.h ----------------------------
+//
+// A filter's MASK (and the columns delivered through its slice) is an input of whatever code
+// references it: another filter's mask chain ("F.logical"), a computed column's code, a
+// computed dataset's input or code, an analysis' qualified references. Until now a filter
+// result change re-ran only the analyses BOUND to it and - bluntly - every computed column of
+// its own dataset; chained filters and cross-dataset consumers silently kept stale results
+// forever. The walks below close that with the same shape the computed datasets already use:
+// invalidate-on-input-change (T1) plus a dispatch gate so a consumer never runs while its
+// input filter's fresh mask is still pending, and a re-dispatch when the input's reply lands
+// (T2). In a reference cycle every member waits for every other, so nothing runs and nothing
+// storms - refreshFilterLoopWarnings() only adds the explanatory message.
+
+namespace
+{
+
+///Re-entrancy guard for the two filter walks (see propagateFilterInvalidation).
+struct FilterWalkGuard
+{
+	bool & _inWalk;
+	explicit FilterWalkGuard(bool & inWalk) : _inWalk(inWalk) { _inWalk = true; }
+	~FilterWalkGuard() { _inWalk = false; }
+};
+
+}
+
+std::vector<WorkspaceChainReference> Workspace::resolvedReferencesForFilter(const Filter * filter)
+{
+	//Both halves of the run code: the hand-written rFilter and the constructor-generated
+	//generatedFilter (EngineSync::referencedFilterIdsOf scanned exactly this union before the
+	//walk moved here - the dispatch side and the dependency walks must never disagree about
+	//what a filter reads). The context is the filter's own id: its bare names resolve in its
+	//own namespace, and its dataset's short chains ("DS.Col") read through it.
+	//
+	//The rFilter half is scanned COMMENT-STRIPPED, exactly like the engine runs it
+	//(runFilterByName strips before applying): a chain mentioned only in a comment is no
+	//reference, and a phantom one would stall the gate and poison the loop detector. The
+	//generated half is machine-generated and scanned raw, exactly like the engine's slice
+	//preparation scans it.
+	std::vector<WorkspaceChainReference> refs;
+
+	if(filter)
+	{
+		refs = resolvedReferencesInCode(stringUtils::stripRComments(filter->rFilter()), filter->id());
+		for(const WorkspaceChainReference & ref : resolvedReferencesInCode(filter->generatedFilter(), filter->id()))
+			refs.push_back(ref);
+	}
+
+	return refs;
+}
+
+std::set<int> Workspace::referencedFilterIdsForFilter(const Filter * filter)
+{
+	std::set<int> ids;
+
+	for(const WorkspaceChainReference & ref : resolvedReferencesForFilter(filter))
+		ids.insert(ref.filterId);
+
+	return ids;
+}
+
+std::set<int> Workspace::referencedFilterIdsForComputedColumn(const Column * column)
+{
+	if(!column || !column->data())
+		return {};
+
+	//The compute filter is the bare-name context, exactly like the dispatch side
+	//(EngineSync::computeColumn) stamps the sidecar; ""/unknown falls back to the default
+	//filter the same way showFilter does.
+	const int contextFilterId = filterIdByName(column->data()->id(), tq(column->computeFilter()));
+
+	return referencedFilterIdsInCode(column->rCodeStripped(), contextFilterId);
+}
+
+bool Workspace::_referencedFiltersSettled(const std::set<int> & filterIds, int ownFilterId, int ignoreFilterId)
+{
+	for(const int filterId : filterIds)
+	{
+		//A self-reference is rejected loudly at run time, never waited for; `ignoreFilterId`
+		//is a filter being removed right now (onFilterRemoved) - it is about to stop
+		//existing, so it must not count as a pending input and hold its consumers forever.
+		if(filterId == ownFilterId || filterId == ignoreFilterId)
+			continue;
+
+		//Live objects only (filterByIdLive): a stored filter this process has not materialised
+		//cannot be "pending" here, and materialising on a gate check would make dispatch depend
+		//on load side effects. A reference that resolves to nothing counts as settled: the run
+		//fails loudly on it, waiting for a ghost would stall the chain forever.
+		if(Filter * input = filterByIdLive(filterId))
+			if(input->invalidated())
+				return false;
+	}
+
+	return true;
+}
+
+bool Workspace::filterInputsSettled(const Filter * filter, int ignoreFilterId)
+{
+	if(!filter)
+		return true;
+
+	return _referencedFiltersSettled(referencedFilterIdsForFilter(filter), filter->id(), ignoreFilterId);
+}
+
+bool Workspace::computedColumnInputsSettled(const Column * column, int ignoreFilterId)
+{
+	if(!column)
+		return true;
+
+	//The compute filter gates too (the run evaluates over its masked slice - see
+	//computedColumnsReferencingFilter), exactly like the chain references in the code.
+	std::set<int> refs = referencedFilterIdsForComputedColumn(column);
+	refs.insert(filterIdByName(column->data()->id(), tq(column->computeFilter())));
+
+	return _referencedFiltersSettled(refs, -1, ignoreFilterId);
+}
+
+std::vector<Filter *> Workspace::filtersReferencingFilter(int filterId)
+{
+	std::vector<Filter *> out;
+
+	for(const auto & idData : _dataSets)
+		for(Filter * f : idData.second->filters())
+			if(f && f->id() != filterId && referencedFilterIdsForFilter(f).count(filterId) > 0)
+				out.push_back(f);
+
+	return out;
+}
+
+std::vector<Column *> Workspace::computedColumnsReferencingFilter(int filterId)
+{
+	std::vector<Column *> out;
+
+	for(const auto & idData : _dataSets)
+		for(Column * col : idData.second->computedColumns())
+		{
+			if(!col || col->id() == -1)
+				continue;
+
+			//The COMPUTE FILTER is an input even for bare-name code: the run shows it before
+			//evaluating (rbridge_evalRComputedColumn), so the slice the code computes over is
+			//masked by it - a mask change changes which rows get values. Bare names produce no
+			//catalog references, so this dependency is invisible to the chain scan.
+			if(filterIdByName(col->data()->id(), tq(col->computeFilter())) == filterId)
+				out.push_back(col);
+			else if(referencedFilterIdsForComputedColumn(col).count(filterId) > 0)
+				out.push_back(col);
+		}
+
+	return out;
+}
+
+std::vector<DataSet *> Workspace::computedDataSetsReferencingFilter(int filterId)
+{
+	std::vector<DataSet *> out;
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(ds && ds->isComputed() && ds->allInputFilterIds().count(filterId) > 0)
+			out.push_back(ds);
+	}
+
+	return out;
+}
+
+void Workspace::propagateFilterInvalidation(Filter * filter)
+{
+	if(!filter || !filter->data() || !filter->data()->workspace())
+		return;
+
+	if(QThread::currentThread() != thread())
+	{
+		//The walks traverse the workspace's datasets and the encoder mints: they belong on
+		//the workspace's own thread (the GUI one). The flag write that triggered this
+		//already happened on the caller's thread; the walk itself re-runs queued. QPointer:
+		//the filter may be gone by the time the queued call runs.
+		QPointer<Filter> safeFilter = filter;
+		QMetaObject::invokeMethod(this, [this, safeFilter]()
+		{
+			if(safeFilter)
+				propagateFilterInvalidation(safeFilter);
+		}, Qt::QueuedConnection);
+		return;
+	}
+
+	//The marking below lands in Filter::setInvalidated, which re-enters this walk: the outer
+	//walk owns the traversal, nested calls are no-ops. thread_local rather than static: the
+	//importer paths can invalidate from the loader thread while the GUI thread walks, and two
+	//independent walks are safe (marking is idempotent, duplicate requests are collapsed).
+	static thread_local bool inWalk = false;
+
+	if(inWalk)
+		return;
+
+	FilterWalkGuard walkGuard(inWalk);
+
+	std::vector<Filter *> open{ filter };
+	bool sawStuck	= false;	//a visited filter waiting for an input filter: a cycle suspect
+
+	while(!open.empty())
+	{
+		Filter * f = open.back();
+		open.pop_back();
+
+		//(a) The filter's own run: queue it when its inputs are settled. A filter waiting for
+		//an input filter's fresh mask stays invalidated WITHOUT a request; its input's reply
+		//(propagateFilterValidation) queues the run then, so it never computes against a
+		//stale mask. Re-invalidating an already-invalidated filter still lands here (the
+		//historical "re-queue on every invalidation" semantics): EngineSync collapses an
+		//identical request that is still waiting, and a superseded in-flight reply is dropped.
+		if(filterInputsSettled(f))
+			emit f->data()->sendFilterByName(f->data()->id(), f->nameQ(), "*");
+		else
+			sawStuck = true;
+
+		//(b) The consumers of this filter's mask/slice: chained filters are marked invalidated
+		//(their own request waits for this filter's reply, see (a) when the walk visits them);
+		//computed columns and computed datasets are marked too - their dispatch goes through
+		//their own iShouldBeSentAgain gates and T2. Already-invalidated consumers are skipped:
+		//they are either in flight or already waiting, and re-marking them would re-enter the
+		//walk for nothing.
+		for(Filter * dep : filtersReferencingFilter(f->id()))
+			if(!dep->invalidated())
+			{
+				dep->setInvalidated(true);	//re-enters this walk (guarded no-op), the loop below owns it
+				open.push_back(dep);
+			}
+
+		for(Column * col : computedColumnsReferencingFilter(f->id()))
+			if(!col->invalidated())
+				col->invalidate();
+
+		for(DataSet * ds : computedDataSetsReferencingFilter(f->id()))
+			if(!ds->invalidated())
+				ds->invalidate();
+	}
+
+	//A new stuck filter (or a broken circle) can change the loop picture: diagnose when the
+	//walk saw something actually waiting on a filter (a cycle suspect), or when a loop
+	//message is still around to be cleared (any carrier - a cycle member carries it while
+	//invalidated, and its clearing is exactly what this check must catch). The DFS behind
+	//refreshFilterLoopWarnings is the expensive part (a reference scan per filter), so it
+	//must not run on every plain invalidation.
+	bool messageAround = false;
+	for(const auto & idData : _dataSets)
+		for(Filter * f : idData.second->filters())
+			if(f && f->errorMsg() == filterLoopMessage())
+			{
+				messageAround = true;
+				break;
+			}
+
+	if(sawStuck || messageAround)
+		refreshFilterLoopWarnings();
+}
+
+void Workspace::propagateFilterValidation(Filter * filter, bool resultsChanged)
+{
+	if(!filter || !filter->data() || !filter->data()->workspace())
+		return;
+
+	if(QThread::currentThread() != thread())
+	{
+		QPointer<Filter> safeFilter = filter;
+		QMetaObject::invokeMethod(this, [this, safeFilter, resultsChanged]()
+		{
+			if(safeFilter)
+				propagateFilterValidation(safeFilter, resultsChanged);
+		}, Qt::QueuedConnection);
+		return;
+	}
+
+	static thread_local bool inWalk = false;
+
+	if(inWalk)
+		return;
+
+	FilterWalkGuard walkGuard(inWalk);
+
+	//(T3) The mask the consumers read actually changed: every consumer that is not already
+	//invalidated is stale now and must re-run. In a reference cycle this would ping-pong
+	//forever (each member's fresh mask changes the other's input again, whose reply changes
+	//the first's again), so the cycle's own members are frozen out of the re-marking and the
+	//loop message explains the stall - exactly like computedDataSetSucceeded, except scoped:
+	//only the cycle's members stop propagating, consumers unrelated to the cycle re-mark
+	//normally. The dispatch loop below still runs: in a cycle every member is unsettled
+	//until its own (deferred) gate opens, and that one-shot unwinding is what lets a broken
+	//circle settle.
+	if(resultsChanged)
+	{
+		std::string loopError;
+		std::set<int> frozen;
+
+		if(filterReferencesHaveLoop(loopError, frozen))
+			applyFilterLoopWarnings(loopError, frozen);
+		else
+			frozen.clear();
+
+		for(Filter * dep : filtersReferencingFilter(filter->id()))
+			if(!dep->invalidated() && !frozen.count(dep->id()))
+				dep->setInvalidated(true);	//its own T1 walk queues it right away: the input is fresh
+
+		for(Column * col : computedColumnsReferencingFilter(filter->id()))
+			if(!col->invalidated())
+				col->invalidate();
+
+		for(DataSet * ds : computedDataSetsReferencingFilter(filter->id()))
+			if(!ds->invalidated())
+				ds->invalidate();
+	}
+
+	//(T2) Dispatch whatever is invalidated and settled now: the requests T1 deferred while
+	//this filter (or another input) was pending, and the consumers just re-marked above
+	//(their marking already queued the settled ones - the duplicate emission here collapses
+	//against that waiting request in EngineSync::sendFilterByName). A dependent still gated
+	//on ANOTHER pending filter stays invalidated and waits for that one's reply. A dependent
+	//already in flight is re-queued too when it is settled: its in-flight run computed from
+	//older inputs, and the fresh request supersedes it (EngineRepresentation drops the stale
+	//reply) - the same doctrine as the re-queue on re-invalidation.
+	for(Filter * dep : filtersReferencingFilter(filter->id()))
+		if(dep->invalidated() && filterInputsSettled(dep))
+			emit dep->data()->sendFilterByName(dep->data()->id(), dep->nameQ(), "*");
+
+	//Computed columns and computed datasets that read this filter's slice: their
+	//iShouldBeSentAgain gate was holding them while the filter was pending; it just opened.
+	for(Column * col : computedColumnsReferencingFilter(filter->id()))
+		if(col->invalidated() && col->iShouldBeSentAgain())
+			col->tryAndRunComputedColumn();
+
+	for(DataSet * ds : computedDataSetsReferencingFilter(filter->id()))
+		if(ds->invalidated() && ds->iShouldBeSentAgain())
+			ds->tryAndRunComputedDataset();
+}
+
+void Workspace::onFilterRemoved(Filter * removed, bool clearingInputDatasets, int doomedDataSetId)
+{
+	if(!removed || !removed->data())
+		return;
+
+	//This entry point's contract is to run BEFORE the filter (or its whole dataset) leaves
+	//the workspace - queuing it from another thread would run it after the teardown, where
+	//the QPointer is null and the unstick is silently skipped: the exact stall it exists to
+	//prevent. All callers are on the workspace's thread; anything else is a bug, not
+	//something to paper over with a queued hop (hence the assert, and the warning for
+	//release builds where the assert compiles out).
+	if(QThread::currentThread() != thread())
+	{
+		qWarning() << "Workspace::onFilterRemoved called off the workspace thread; the unstick would run after teardown and is skipped";
+		assert(false);
+		return;
+	}
+
+	const int removedId = removed->id();
+
+	//Called from DataSet::removeFilter while the filter is still in the workspace: the
+	//reference scan can only see who reads it while it is here. Its consumers' dispatch gate
+	//counted it as a pending input; it is about to stop existing, so it stops counting (see
+	//the ignoreFilterId of the gates) and whatever the gate held back dispatches now. The run
+	//then fails loudly on the dangling reference - the visible outcome - instead of the
+	//consumer stalling invalidated forever. When a whole DATASET is being removed
+	//(doomedDataSetId), its own consumers are skipped: they are doomed anyway and would only
+	//burn a failing engine request after the teardown.
+	for(Filter * dep : filtersReferencingFilter(removedId))
+		if(dep->invalidated() && filterInputsSettled(dep, removedId))
+			if(doomedDataSetId < 0 || dep->data()->id() != doomedDataSetId)
+				emit dep->data()->sendFilterByName(dep->data()->id(), dep->nameQ(), "*");
+
+	for(Column * col : computedColumnsReferencingFilter(removedId))
+		if(col->invalidated() && col->iShouldBeSentAgain(removedId))	//ignoreFilterId: the removed filter is still live (and often invalidated) here
+			if(doomedDataSetId < 0 || col->data()->id() != doomedDataSetId)
+				col->tryAndRunComputedColumn();
+
+	//The computed datasets read the removed filter through allInputFilterIds, whose gate is
+	//DataSet::iShouldBeSentAgain - with the filter still live here it must be told to ignore
+	//it for this check. Datasets whose INPUT was the removed filter are skipped when the
+	//caller clears that input right after (removeFilter / deleteShownDataSet do): their run
+	//is forbidden anyway and they get an explanatory error instead.
+	for(DataSet * ds : computedDataSetsReferencingFilter(removedId))
+		if(ds->invalidated() && ds->iShouldBeSentAgain(removedId))
+			if(!(clearingInputDatasets && ds->defaultInputFilterId() == removedId))
+				if(doomedDataSetId < 0 || ds->id() != doomedDataSetId)
+					ds->tryAndRunComputedDataset();
+
+	//The removal changed the reference graph: a cycle may have broken, so the loop message
+	//its members still carry must be re-evaluated (and cleared when the circle is gone).
+	refreshFilterLoopWarnings();
+}
+
+bool Workspace::filterReferencesHaveLoop(std::string & errorMessage, std::set<int> & stuckMembers)
+{
+	//Depth-first over the filter->filter reference edges: a filter that re-enters the current
+	//path closes a cycle. Members of the cycle (and the path leading into it - a superset,
+	//but every member of it is equally stuck behind the cycle) get the message. Only
+	//filter->filter edges matter here: a cycle through a computed column is a value
+	//iteration that converges for deterministic code (and the computed-column loop checker
+	//covers its own kind), while a filter->filter cycle is a dispatch deadlock the gate
+	//freezes solid.
+	std::set<int>	done,
+					onPath;
+	std::vector<int>	pathStack;	//parallel to onPath: the current path in order
+
+	std::function<bool(Filter *)> visit = [&](Filter * f) -> bool
+	{
+		if(!f || done.count(f->id()))
+			return false;
+
+		if(onPath.count(f->id()))
+		{
+			errorMessage = filterLoopMessage();
+			//Only the ACTUAL cycle members are the stuck ones: the path leading into the
+			//cycle feeds it but is not frozen behind it (its own inputs are fine - it is a
+			//victim of the cycle, not part of it).
+			const auto cycleStart = std::find(pathStack.begin(), pathStack.end(), f->id());
+			stuckMembers.insert(cycleStart, pathStack.end());
+			return true;
+		}
+
+		onPath.insert(f->id());
+		pathStack.push_back(f->id());
+
+		//Self-references are not edges: a chain to the filter's OWN namespace is legal
+		//(column and "Row" self-chains ride the filter's own slice at run time) or fails
+		//loudly there (a mask self-chain), and the dispatch gate skips them too - neither
+		//can stall anything, so they must not be reported as a loop.
+		std::set<int> refs = referencedFilterIdsForFilter(f);
+		refs.erase(f->id());
+
+		for(const int id : refs)
+			if(Filter * next = filterByIdLive(id))
+				if(visit(next))
+					return true;
+
+		onPath.erase(f->id());
+		pathStack.pop_back();
+		done.insert(f->id());
+		return false;
+	};
+
+	//Do NOT stop at the first cycle: two independent cycles can coexist (A<->B and C<->D),
+	//and freezing only the first would let the second ping-pong (each member's fresh mask
+	//re-marks the other). Accumulate every cycle's members; the done set makes continuing
+	//free for fully-explored subtrees. The early returns leave the current path on the
+	//stack (the recursion skips its erases on the way out), so unwind it before the next
+	//root - only the not-yet-done cycle path gets re-walked.
+	bool found = false;
+
+	for(const auto & idData : _dataSets)
+		for(Filter * f : idData.second->filters())
+			if(visit(f))
+			{
+				found = true;
+				onPath.clear();
+				pathStack.clear();
+			}
+
+	return found;
+}
+
+void Workspace::applyFilterLoopWarnings(const std::string & loopError, const std::set<int> & stuckMembers)
+{
+	for(const auto & idData : _dataSets)
+		for(Filter * f : idData.second->filters())
+		{
+			if(!f)
+				continue;
+
+			if(!loopError.empty())
+			{
+				//The message goes on the stuck members (always invalidated: the gate keeps
+				//them from ever dispatching). A member with a REAL error keeps it - the loop
+				//message only fills an empty error box, it never overwrites diagnostics.
+				if(f->invalidated() && stuckMembers.count(f->id()) && f->errorMsg().empty())
+					f->setErrorMsg(loopError);
+			}
+			else if(f->errorMsg() == filterLoopMessage())
+				f->setErrorMsg("");	//the circle was broken: only the loop message clears, real compute errors survive
+		}
+}
+
+void Workspace::refreshFilterLoopWarnings()
+{
+	std::string loopError;
+	std::set<int> stuckMembers;
+
+	if(filterReferencesHaveLoop(loopError, stuckMembers))
+		applyFilterLoopWarnings(loopError, stuckMembers);
+	else
+		applyFilterLoopWarnings(std::string(), stuckMembers);
+}
+
+void Workspace::propagateColumnChurnToOtherDataSets(DataSet * churned, const stringset & churnedColumns)
+{
+	if(!churned || churnedColumns.empty())
+		return;
+
+	if(QThread::currentThread() != thread())
+	{
+		QPointer<DataSet> safeChurned = churned;
+		QMetaObject::invokeMethod(this, [this, safeChurned, churnedColumns]()
+		{
+			if(safeChurned)
+				propagateColumnChurnToOtherDataSets(safeChurned, churnedColumns);
+		}, Qt::QueuedConnection);
+		return;
+	}
+
+	//Renames and removals need a textual fallback: the reference scan only sees chains that
+	//still RESOLVE, and by now the old name's chain no longer does (the scan runs after the
+	//change landed). Any ".oldName" path segment in the raw code is a hit - which
+	//over-approximates across datasets that have a same-named column, but the failure
+	//directions are unequal: a spurious invalidation merely re-runs a consumer (converges),
+	//a missed one keeps it silently stale. Only dotted forms count: a chain's column segment
+	//always has a dataset/filter segment before it, and the segment must END at the hit
+	//(".oldName" followed by a dot, a non-identifier character or the end of the code - an
+	//underscore continues the identifier, so ".contNormal_x" is a different column, not a hit).
+	const auto mentionsChurnedColumn = [&churnedColumns](const std::string & code)
+	{
+		for(const std::string & churned : churnedColumns)
+		{
+			const std::string needle = "." + churned;
+			for(size_t pos = code.find(needle); pos != std::string::npos; pos = code.find(needle, pos + 1))
+			{
+				const size_t after = pos + needle.size();
+				if(after >= code.size())
+					return true;
+
+				const char next = code[after];
+				if(next == '.' || (next != '_' && !isalnum(static_cast<unsigned char>(next))))
+					return true;
+			}
+		}
+		return false;
+	};
+
+	const int churnedId = churned->id();
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(!ds || ds == churned)
+			continue;
+
+		//Computed columns in other datasets reading the churned columns through qualified
+		//chains: their slice content changed, so their result is stale. For a rename/removal
+		//the reference is even broken - the re-run is what surfaces that loudly, per the
+		//rcode doctrine (rcode texts are deliberately not rewritten).
+		for(Column * col : ds->computedColumns())
+		{
+			if(!col)
+				continue;
+
+			bool affected = mentionsChurnedColumn(col->rCodeStripped());
+			for(const WorkspaceChainReference & ref : resolvedReferencesInCode(col->rCodeStripped(), filterIdByName(ds->id(), tq(col->computeFilter()))))
+				if(ref.kind == WorkspaceChainReference::Kind::column && ref.dataSetId == churnedId && churnedColumns.count(ref.columnName) > 0)
+					affected = true;
+
+			if(affected)
+			{
+				col->invalidate();
+				if(col->iShouldBeSentAgain())
+					col->tryAndRunComputedColumn();
+			}
+		}
+
+		//Filters in other datasets reading the churned columns through qualified chains: the
+		//same reasoning, and setInvalidated runs the full T1 walk on them (their own chained
+		//consumers follow).
+		for(Filter * f : ds->filters())
+		{
+			if(!f)
+				continue;
+
+			bool affected = mentionsChurnedColumn(stringUtils::stripRComments(f->rFilter())) ||
+							mentionsChurnedColumn(f->generatedFilter());
+			for(const WorkspaceChainReference & ref : resolvedReferencesForFilter(f))
+				if(ref.kind == WorkspaceChainReference::Kind::column && ref.dataSetId == churnedId && churnedColumns.count(ref.columnName) > 0)
+					affected = true;
+
+			if(affected)
+				f->setInvalidated(true);
+		}
+	}
+}
+
+void Workspace::propagateFilterRenameToConsumers(Filter * renamed, const std::string & oldFilterName)
+{
+	if(!renamed || !renamed->data() || oldFilterName.empty() || oldFilterName == renamed->name())
+		return;
+
+	//Confined like the other walks (it marks consumers).
+	if(QThread::currentThread() != thread())
+	{
+		QPointer<Filter> safeFilter = renamed;
+		QMetaObject::invokeMethod(this, [this, safeFilter, oldFilterName]()
+		{
+			if(safeFilter)
+				propagateFilterRenameToConsumers(safeFilter, oldFilterName);
+		}, Qt::QueuedConnection);
+		return;
+	}
+
+	//The reference scan only sees chains that still RESOLVE, and by now the old name's chain
+	//no longer does - so renaming a referenced filter would leave its consumers silently
+	//stale (or silently broken). A textual fallback catches the rename: the old filter name
+	//as a PATH SEGMENT. Unlike a column segment, a filter segment can be the FIRST one (the
+	//unique-name form "F.logical"), so the match is "identifier boundary before, '.' after"
+	//- the column/type segment rides the dot. Over-approximates when a COLUMN carries the
+	//old filter's name and is used with a type suffix ("OldF.nominal"); the failure
+	//directions are unequal as everywhere in the churn fallbacks: a spurious invalidation
+	//merely re-runs a consumer, a missed one keeps it silently stale. The re-run then fails
+	//loudly on the broken reference (the rcode doctrine: rcode texts are deliberately not
+	//rewritten); constructor JSONs are patched separately (patchConstructorJsonsForFilterRename).
+	const auto mentionsRenamedFilter = [&oldFilterName](const std::string & code)
+	{
+		const std::string needle = oldFilterName + ".";
+		for(size_t pos = code.find(needle); pos != std::string::npos; pos = code.find(needle, pos + 1))
+		{
+			const bool boundaryBefore = pos == 0 ||
+					(code[pos - 1] != '_' && !isalnum(static_cast<unsigned char>(code[pos - 1])));
+
+			if(boundaryBefore)
+				return true;
+		}
+		return false;
+	};
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet * ds = idData.second;
+
+		if(!ds)
+			continue;
+
+		for(Filter * f : ds->filters())
+		{
+			if(!f || f == renamed)
+				continue;
+
+			if(	mentionsRenamedFilter(stringUtils::stripRComments(f->rFilter())) ||
+				mentionsRenamedFilter(f->generatedFilter()))
+				f->setInvalidated(true);
+		}
+
+		for(Column * col : ds->computedColumns())
+		{
+			if(!col)
+				continue;
+
+			if(mentionsRenamedFilter(col->rCodeStripped()))
+			{
+				col->invalidate();
+				if(col->iShouldBeSentAgain())
+					col->tryAndRunComputedColumn();
+			}
+		}
+
+		if(ds->isComputed() && mentionsRenamedFilter(ds->rCodeStripped()))
+		{
+			ds->invalidate();
+			if(ds->iShouldBeSentAgain())
+				ds->tryAndRunComputedDataset();
+		}
+	}
 }
 
 void Workspace::patchConstructorJsonsForColumnChurn(DataSet * churned, const strstrmap & renamed, const stringvec & removed)
@@ -2039,4 +2516,11 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 	for(Filter * f : dataSet->filters())
 		if(f->columnUsed(columnNameQ))
 			f->setInvalidated(true);
+
+	//The new values are a data change for everything reading them across datasets too:
+	//computed columns and filters in other datasets (through qualified chains), and computed
+	//datasets reading this dataset (their input slice contains this column). The same-dataset
+	//consumers were handled above (checkForDependentColumnsToBeSent / the filter loop).
+	propagateColumnChurnToOtherDataSets(dataSet, { columnName });
+	dataSet->checkForDependentDatasetsToBeSent();
 }

@@ -184,7 +184,7 @@ void RibbonModel::addSpecialRibbonButtonsEarly()
 	_analysesButton			= new RibbonButton(this, "Analyses",				[&](){ return fq(tr("Analyses"));},					"JASP_logo_green.svg",		false, [&](){ emit finishCurrentEdit(); emit showStatistics(); },	[&](){return tr("Switch JASP to analyses mode");},								true);
 	_dataSwitchButton		= new RibbonButton(this, "Data",					[&](){ return fq(tr("Edit Data"));},				"data-button.svg",			false, [&](){ emit showData(); },									[&](){return tr("Switch JASP to data editing mode");},							false, false, false);
 	_dataNewButton			= new RibbonButton(this, "Data-New",				[&](){ return fq(tr("New Data"));},					"data-button-new.svg",		false, [&](){ emit showNewData();	 },								[&](){return tr("Open a workspace without data");},								true, false, false);
-	_dataInsertButton		= new RibbonButton(this, "Data-New-Insert",			[&](){ return fq(tr("New Data"));},					"data-button-new.svg",		false,  [&](){ emit addNewDataSet();	 },								[&](){return tr("Open a workspace without data");},								true, false, false);
+	_dataInsertButton		= new RibbonButton(this, "Data-New-Insert",			[&](){ return fq(tr("New Data"));},					"data-button-new.svg",		false,  [&](){ emit addNewDataSet();	 },								[&](){return tr("Open a workspace without data");},								true, false, false);	//the QML side intercepts this button (RibbonButton::startOrShowMenu) and opens the shared "new dataset" menu instead; this callable is only reachable via a direct RibbonModel::analysisClicked (RPC/MCP)
 	_dataResizeButton		= new RibbonButton(this, "Data-Resize",				[&](){ return fq(tr("Resize Data"));},				"data-button-resize.svg",	false, [&](){ emit resizeData(); },									[&](){return tr("Resize your dataset");},										false);
 	_insertButton			= new RibbonButton(this, "Data-Insert",				[&](){ return fq(tr("Insert"));},					"data-button-insert.svg",	_entriesInsert,														[&](){return tr("Insert empty columns or rows");});
 	_removeButton			= new RibbonButton(this, "Data-Remove",				[&](){ return fq(tr("Remove"));},					"data-button-erase.svg",	_entriesDelete,														[&](){return tr("Remove columns or rows");});
@@ -198,16 +198,16 @@ void RibbonModel::addSpecialRibbonButtonsEarly()
 
 	_dataNewButton->setActive(true);
 	_dataInsertButton->setActive(true);
-	connect(this, &RibbonModel::dataLoadedChanged,							_dataSwitchButton,	[=](bool loaded)			{ _dataSwitchButton	->setEnabled(loaded);				});
-	connect(this, &RibbonModel::dataLoadedChanged,							_dataNewButton,		[=](bool loaded)			{ _dataNewButton	->setEnabled(!loaded);				});
-	connect(MainWindow::singleton(), &MainWindow::dataAvailableChanged,		_dataSwitchButton,	[=](bool dataAvailable)		{ _dataSwitchButton	->setActive(dataAvailable);			});
+	connect(this, &RibbonModel::dataLoadedChanged,							_dataSwitchButton,	[this](bool loaded)			{ _dataSwitchButton	->setEnabled(loaded);				});
+	connect(this, &RibbonModel::dataLoadedChanged,							_dataNewButton,		[this](bool loaded)			{ _dataNewButton	->setEnabled(!loaded);				});
+	connect(MainWindow::singleton(), &MainWindow::dataAvailableChanged,		_dataSwitchButton,	[this](bool dataAvailable)		{ _dataSwitchButton	->setActive(dataAvailable);			});
 
 	connect(this, &RibbonModel::dataLoadedChanged,		_insertButton,			&RibbonButton::setEnabled);
 	connect(this, &RibbonModel::dataLoadedChanged,		_removeButton,			&RibbonButton::setEnabled);
 	connect(this, &RibbonModel::dataLoadedChanged,		_dataResizeButton,		&RibbonButton::setEnabled);
 	
-	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOnButton,	[=](bool synching){ _synchroniseOnButton->setEnabled(!synching); });
-	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOffButton,	[=](bool synching){ _synchroniseOffButton->setEnabled(synching); });
+	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOnButton,	[this](bool synching){ _synchroniseOnButton->setEnabled(!synching); });
+	connect(this, &RibbonModel::synchronisationChanged, _synchroniseOffButton,	[this](bool synching){ _synchroniseOffButton->setEnabled(synching); });
 
 	{
 		DataSetView * view = DataSetView::mainDataViewer();
@@ -472,9 +472,16 @@ std::string RibbonModel::getModuleNameFromAnalysisName(const std::string & analy
 {
 	// This function is needed for old JASP file: they still have a reference to the common module that does not exist anymore.
 	for (const std::string & moduleName : _buttonNames[size_t(RowType::Analyses)])
-		for (const std::string & name : _buttonModelsByName[moduleName]->getAllEntries())
+	{
+		//find() instead of operator[]: a lookup must not insert a null default into the map
+		auto it = _buttonModelsByName.find(moduleName);
+		if (it == _buttonModelsByName.end() || it->second == nullptr)
+			continue;
+
+		for (const std::string & name : it->second->getAllEntries())
 			if (name == analysisName)
 				return moduleName;
+	}
 
 	return "Common";
 }

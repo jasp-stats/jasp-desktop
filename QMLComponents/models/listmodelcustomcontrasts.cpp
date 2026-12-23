@@ -21,7 +21,6 @@
 #include "filter.h"
 #include "listmodelcustomcontrasts.h"
 #include "analysisform.h"
-#include "r_functionwhitelist.h"
 #include "controls/tableviewbase.h"
 #include "listmodelfactorlevels.h"
 

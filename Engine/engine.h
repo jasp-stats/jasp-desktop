@@ -70,7 +70,7 @@ private:
 	void					runComputeDataSet(	int dataSet,	const std::string & computeCode,		int defaultInputFilterId,		const std::vector<int> & referencedFilterIds	);
 	void					runDefaultFilter(	int dataSet,	const std::string & filter,				const std::string & generatedFilter,	int filterRequestId,	const std::vector<int> & referencedFilterIds	);
 	void 					runFilterByName(	const std::string & name, int dataSet, int requestId = -1, const std::vector<int> & referencedFilterIds = {});
-	void					runRCode(			int dataSet,	const std::string & rCode,				int rCodeRequestId,						bool whiteListed				);
+	void					runRCode(			int dataSet,	const std::string & rCode,				int rCodeRequestId,						bool useDataSetEnv				);
 	void					runRCodeCommander(	int dataSet,	std::string   rCode,				bool columnsByName														);
 
 	///< extract the transient `referencedFilterIds` sidecar of a filter/

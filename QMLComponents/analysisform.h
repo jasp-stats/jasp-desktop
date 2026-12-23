@@ -94,7 +94,7 @@ public:
 	///< QML/test surface: 0 = Engine, 1 = Storage, canonical (key-sorted) JSON string.
 	Q_INVOKABLE QString		createOptionsJsonAsJson(int format);
 
-	void					runRScript(	const QString & script, const QString & controlName, bool whiteListedVersion);
+	void					runRScript(	const QString & script, const QString & controlName, bool useDataSetEnv);
 	void					runFilter(	const QString & name);
 	
 	Filter				*	filter();
@@ -119,6 +119,7 @@ public:
 	bool					formCompleted()					const	{ return _formCompleted;	}
 	bool					showRButton()					const	{ return _showRButton;		}
 	bool					developerMode()					const	{ return _developerMode;	}
+	bool					showDebugControls()				const;	///< Controls with `debug: true` are shown only in developer mode and only in the forms of the developer-mode module
 	QString					rSyntaxText()					const;
 	bool					showAllROptions()				const;
 	bool					isAnnotated()					const;
@@ -140,10 +141,8 @@ public slots:
 	void					toggleRSyntax();
 
 signals:
-	void					formChanged(				AnalysisBase	*	analysis);
 	void					formCompletedSignal();
 	void					refreshTableViewModels();
-	void					errorMessagesItemChanged();
 	void					languageChanged();
 	void					needsRefreshChanged();
 	void					hasVolatileNotesChanged();
@@ -196,6 +195,8 @@ Q_INVOKABLE JASPControl	*	getControl(const QString& name)											{ return _co
 	/// True while bindTo writes options into the controls: the first set up of the form, a reopened JASP file,
 	/// or a later rebind of an initialized form (R syntax through the syntax bridge, setOptions).
 	bool					bindingOptions()		const	{ return !_initialized || _bindingOptions; }
+	/// True while bindTo has still to bind this control: its current value is the one of a previous bind.
+	bool					waitsForItsBind(const JASPControl * control)	const	{ return _controlsToBind.count(control) > 0; }
 	Q_INVOKABLE QVariant	options()				const;
 	Q_INVOKABLE void		setOptions(const QVariantMap& options);
 	//Q_INVOKABLE for the wrapper-generation qml test; Form.qml uses the
@@ -365,7 +366,9 @@ private:
 	QStringList										_formErrors,
 													_formWarnings;
 	QQmlComponent*									_controlErrorMessageComponent	= nullptr;
-	QList<QQuickItem*>								_controlErrorMessageCache;
+	///< QPointer: the items are QML-created (JS ownership by default) and can be destroyed
+	///  with their parent item at any time; raw pointers here would dangle on use.
+	QList<QPointer<QQuickItem>>						_controlErrorMessageCache;
 	bool											_runOnChange					= true,
 													_formCompleted					= false,
 													_hasVolatileNotes				= false,
@@ -374,6 +377,7 @@ private:
 													_valueChangedEmittedButBlocked	= false;
 	QString											_info,
 													_infoBottom;
+	std::set<const JASPControl*>					_controlsToBind;				///< The controls bindTo has still to bind, see waitsForItsBind
 	struct DataSetSelectionRegistration
 	{
 		QPointer<JASPControl>	host;

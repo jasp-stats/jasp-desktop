@@ -25,10 +25,9 @@
 #include "log.h"
 #include "qutils.h"
 #include "timers.h"
-#include "r_functionwhitelist.h"
+#include "filterexception.h"
 #include "otoolstuff.h"
 #include "databridge.h"
-#include "r_functionwhitelist.h"
 #include <sstream>
 #include <cassert>
 
@@ -55,7 +54,7 @@ char** rbridge_getLabels(const std::vector<std::string> &levels, size_t &nbLevel
 //positionally per filter mask (Column::overwriteDataAndType), a sorted delivery there would
 //scramble the values over the rows. Analysis writes (computed == false) DO get unscrambled
 //through the shown filter's SortedData delivery order.
-static RBridgeColumn * rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery);
+static RBridgeColumn * rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery, const std::vector<DataBridge::ReservedSliceRef> & reservedRefs = {});
 static RBridgeColumn * rbridge_readDataSetRequestedImpl(size_t * colMax, bool obeyFilter, bool sortedDelivery);
 
 size_t _logWriteFunction(const void * buf, size_t len)
@@ -421,17 +420,36 @@ extern "C" RBridgeColumn* STDCALL rbridge_readFullDataSetHelper(size_t * colMax,
 	return returnThis;
 }
 
+static RBridgeColumn * rbridge_readDataSetForFilteringCompColWrapped(size_t * colMax, bool obeyFilter);
+
 extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForComputedColumns(size_t * colMax)
 {
 	//So yeah, to select a different filter the obeyFilter should be replaced with a filter name, and then that applied.
 	//But given that the dropdown only shows using a filter or not and I dont want to make this PR bigger than it already is we take a shortcut here:
 	//We just obeyFilter if there is a filter selected. And then later on we can rewrite some more stuff here
-	return rbridge_readDataSetForFilteringCompCol(colMax, computedColumnFilter != "");
+	return rbridge_readDataSetForFilteringCompColWrapped(colMax, computedColumnFilter != "");
 }
 
 extern "C" RBridgeColumn* STDCALL rbridge_readDataSetForFiltering(size_t * colMax)
 {
-	return rbridge_readDataSetForFilteringCompCol(colMax, false);
+	return rbridge_readDataSetForFilteringCompColWrapped(colMax, false);
+}
+
+///The own frame's read failure, recorded by the two wrapped entry points above and consumed
+///by the run paths right after their setup read: a C++ throw from inside the frame-read
+///script cannot propagate - Rcpp turns it into an R error and jaspRCPP_runScript (R_tryEval)
+///logs and SWALLOWS it, so a throwing read would otherwise leave the run to die later on the
+///frame with R's inferior "object '...' not found" instead of the typed message. Recorded
+///here, the run paths abort loudly with exactly the thrown message. INVARIANT: only the run
+///paths touch this - each clears it right before its setup read and reads it right after, so
+///a stale message can never leak into a later run (the "*"-code early return in
+///rbridge_applyFilter neither clears nor reads it, which is safe under that invariant).
+static std::string rbridge_ownFrameReadError;
+
+static RBridgeColumn * rbridge_readDataSetForFilteringCompColWrapped(size_t * colMax, bool obeyFilter)
+{
+	try							{ return rbridge_readDataSetForFilteringCompCol(colMax, obeyFilter); }
+	catch(std::exception & e)	{ rbridge_ownFrameReadError = e.what(); *colMax = 0; return nullptr; }	//colMax was already advanced by the read; zero it so the R-side wrapper returns an empty frame instead of reading a null array
 }
 
 ///Whether rbridge_readDataSet may stamp the native R classes on date/datetime columns. True for
@@ -473,7 +491,105 @@ extern "C" RBridgeColumn* STDCALL rbridge_readDataSet(RBridgeColumnType* colHead
 	return rbridge_readDataSetImpl(colHeaders, colMax, obeyFilter, true);
 }
 
-static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery)
+///Materialize one filter-as-data column of the OWN frame: the referenced filter's logical mask
+///(its row vector) aligned to the frame's delivered rows. The frame holds the slice filter's
+///KEPT raw rows (compute runs) or all raw rows (filter runs), and `rowNumbers` carries exactly
+///those raw row indices - 1-based, in delivery order, the very same numbers R gets as the
+///frame's row names (built by the row-number loop below, both the sorted and the mask path) -
+///so mask[rowNumbers[i] - 1] aligns the referenced filter's verdict with the frame's row i for
+///either run kind. Same-dataset references only: a foreign filter's mask indexes ITS dataset's
+///raw rows, which share no row space with this frame no matter the lengths, so that fails
+///loudly (the same doctrine as the cross-slice length guardrails).
+///
+///Delivery as 0/1 doubles: the DataFrame converter has no logical channel (an ints column would
+///arrive as a zero-level factor, on which R's & errors out), and a numeric mask keeps the
+///boolean semantics of the code that references it (&, |, !, which, ifelse all coerce 0/1).
+static void rbridge_materializeReservedColumn(RBridgeColumn & resultCol, const std::string & token, const std::vector<DataBridge::ReservedSliceRef> & reservedRefs, size_t frameRows, const int * rowNumbers, DataSet * frameDataSet, Workspace * workspace)
+{
+	resultCol.nbRows		= frameRows;
+	resultCol.isScale		= true;
+	resultCol.isDate		= false;
+	resultCol.isDatetime	= false;
+	resultCol.timezone		= nullptr;
+	resultCol.doubles		= frameRows == 0 ? nullptr : static_cast<double*>(calloc(frameRows, sizeof(double)));
+
+	if(frameRows == 0)
+		return;
+
+	//Which reference does this token name? The reserved shape can only enter a read's column
+	//list through prepareSliceRunScript's rewrite, so an unmatched token is an internal
+	//inconsistency - loud, never a silent empty column.
+	const DataBridge::ReservedSliceRef * ref = nullptr;
+
+	for(const auto & candidate : reservedRefs)
+		if((candidate.rowNumbers ? ColumnEncoder::rowNumbersToken(candidate.dataSetId, candidate.filterId)
+								: ColumnEncoder::filterVectorToken(candidate.dataSetId, candidate.filterId)) == token)
+		{
+			ref = &candidate;
+			break;
+		}
+
+	if(!ref || !workspace || ref->rowNumbers)
+		throw std::runtime_error("rbridge_readDataSet got the reserved token '" + token + "' but this run's slices do not carry that reference");
+
+	//The mask over the referenced filter's dataset's RAW rows: the engine's live vector first
+	//(resolve the filter per use - the no-caching landmine - and note the prepare pass ran
+	//checkForUpdates on its dataset, which syncs EVERY filter's live mask from the db -
+	//Filter::checkForUpdates -> dbLoad, named filters included - so live is at least as fresh
+	//as the db here), the persisted vector (written on every Filter::setFilterVector ->
+	//filterWrite) as the fallback. NB: a filter that never RAN still has a full-size stored
+	//vector - its FilterValues column is created as DEFAULT 1 (keep everything), which is
+	//exactly the verdict its default rFilter would produce on a first run - so "never run"
+	//is NOT an error case; a mask is unavailable only when the filter id is genuinely stale
+	//(e.g. the filter was deleted after the request was built). A mask shorter than its
+	//dataset cannot be honored (the lagging-mask doctrine) and neither source yielding one
+	//fails loudly, naming the filter.
+	Filter *	refFilter		= workspace->filterById(ref->filterId);
+	const size_t refDataSetRows	= refFilter && refFilter->data() ? refFilter->data()->rowCount() : 0;
+
+	//Same-dataset only, and checked BEFORE the mask is loaded: a cross-dataset reference can
+	//never succeed no matter how fresh its mask is, so its error must not be masked (pun
+	//intended) by a "run the filter first" that cannot help. The mask counts the referenced
+	//filter's dataset's rows, the frame indexes its own dataset's rows - different datasets
+	//share no row space, whatever the lengths happen to be. (A filter that no longer resolves
+	//at all stays on the mask-unavailable path below - prepare already guaranteed it existed,
+	//so that is an availability problem, not a dataset mismatch.)
+	if(refFilter && (!frameDataSet || !refFilter->data() || refFilter->data()->id() != frameDataSet->id()))
+		throw std::runtime_error("The filter referenced as data (filter " + std::to_string(ref->filterId) + ", " + token + ") belongs to another dataset: its dataset has " + std::to_string(refDataSetRows) + " rows but this run's frame has " + std::to_string(frameRows) + " - filters can only be combined as data within the same dataset.");
+
+	boolvec		mask;
+	bool		haveMask		= false;
+
+	if(refFilter && refFilter->filtered().size() == refDataSetRows)
+	{
+		mask		= refFilter->filtered();
+		haveMask	= true;
+	}
+
+	if(!haveMask && refFilter)
+	{
+		try						{ workspace->db().filterSelect(ref->filterId, mask); }	//resizes to the filter's dataset's row count
+		catch(std::exception &)	{ mask.clear(); }										//the loud error below names the filter either way
+
+		if(refDataSetRows > 0 && mask.size() == refDataSetRows)
+			haveMask = true;
+	}
+
+	if(!haveMask)
+		throw std::runtime_error("The mask of filter " + std::to_string(ref->filterId) + " (referenced as data by the code, " + token + ") is not available: no full-size filter vector could be loaded for it, live or from the database (the filter id may be stale, e.g. the filter was deleted).");
+
+	for(size_t row = 0; row < frameRows; row++)
+	{
+		const size_t rawRow = size_t(rowNumbers[row] - 1);	//the delivered row's raw index, 1-based in the row numbers
+
+		if(rawRow >= mask.size())
+			throw std::runtime_error("The mask of filter " + std::to_string(ref->filterId) + " does not cover raw row " + std::to_string(rawRow) + " of this run's frame (it has " + std::to_string(mask.size()) + " rows)");
+
+		resultCol.doubles[row] = mask[rawRow] ? 1.0 : 0.0;
+	}
+}
+
+static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, size_t colMax, bool obeyFilter, bool sortedDelivery, const std::vector<DataBridge::ReservedSliceRef> & reservedRefs)
 {
 	if (colHeaders == nullptr)
 		return nullptr;
@@ -564,6 +680,35 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 		RBridgeColumn		&	resultCol		= datasetStatic[colNo];
 		std::string				columnName		= ColumnEncoder::decode(columnInfo.name);	//context-free table
 								resultCol.name	= strdup(columnInfo.name);
+
+		//A filter-as-data column: its reserved token names a referenced filter's logical mask,
+		//not a column of this dataset (the token is deliberately outside the mint/decode
+		//namespace, so a column lookup could never find it) - materialize the mask instead.
+		//The delivered rows are already established above (row numbers + buffers), so the
+		//materialization aligns by raw row index through them.
+		if(ColumnEncoder::isRowNumbersToken(columnInfo.name))
+		{
+			//"Row" as data: the delivered rows' 1-based raw indices - the very numbers the
+			//frame's row names carry, computed above. Self-contained: no catalog, no lookup.
+			resultCol.nbRows		= filteredRowCount;
+			resultCol.isScale		= true;
+			resultCol.isDate		= false;
+			resultCol.isDatetime	= false;
+			resultCol.timezone		= nullptr;
+			resultCol.doubles		= filteredRowCount == 0 ? nullptr : static_cast<double*>(calloc(filteredRowCount, sizeof(double)));
+
+			for(size_t row = 0; row < filteredRowCount; row++)
+				resultCol.doubles[row] = datasetStatic[colMax].ints[row];
+
+			continue;
+		}
+
+		if(ColumnEncoder::isFilterVectorToken(columnInfo.name))
+		{
+			rbridge_materializeReservedColumn(resultCol, columnInfo.name, reservedRefs, filteredRowCount, datasetStatic[colMax].ints, rbridge_dataSet, data_bridge ? data_bridge->workspace() : nullptr);
+			continue;
+		}
+
 		Column				*	column			= rbridge_dataSet->column(columnName);
 
 		if(!column)
@@ -588,18 +733,13 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 		resultCol.isDatetime	= false;
 		resultCol.timezone		= nullptr;
 
-		//The doubles path serves the numeric-like requests whose values the stored doubles already
-		//represent: scale (as always), currency (plain amounts - money identity does not ride the
-		//values), and date/datetime requested as themselves (explicitly, or implicitly through the
-		//`unknown` fallback resolving to the column's own type). The last two additionally get the
-		//native R classes stamped on in jasprcpp. Any other request - a date asked of a datetime
-		//column or vice versa, or of strings - would need a real conversion (the remaining cells
-		//of the read-variant matrix (column type x requested variant)) and keeps the old levels path: no silent reinterpretation
-		//at read time.
+		//Scale requests keep the own-type interpretation (also for non-numeric sources: the
+		//historical behavior). The other numeric-like requests reinterpret the stored cells AT
+		//the requested type through the storage-v2 converter - but only from a numeric-like
+		//source: a string-based column has no doubles to reinterpret (such a request keeps the
+		//levels path; no silent string parsing at read time).
 		const bool	doublesRequest	=	requestedType == columnType::scale
-										||	(requestedType == columnType::currency && columnTypeIsNumeric(colType))
-										||	(requestedType == columnType::date     && colType == columnType::date)
-										||	(requestedType == columnType::datetime && colType == columnType::datetime);
+										||	(columnTypeIsNumeric(requestedType) && columnTypeIsNumeric(colType));
 
 		if (doublesRequest)
 		{
@@ -615,7 +755,7 @@ static RBridgeColumn* rbridge_readDataSetImpl(RBridgeColumnType* colHeaders, siz
 			//path resolves it to as well.
 			resultCol.timezone	= resultCol.isDatetime ? strdup(QColumnUtils::timeZoneIdFor(column->timezone()).c_str()) : nullptr;
 
-			doublevec values = column->dataAsRDoubles(filterToUse);
+			doublevec values = column->dataAsRDoubles(filterToUse, requestedType == columnType::scale ? columnType::unknown : requestedType);
 
 			//Bounded like the row numbers above: a lagging mask makes dataAsRDoubles return all rows
 			//(its filter contract is size == rowCount or empty), which must not run past the buffer.
@@ -676,6 +816,11 @@ static RBridgeColumn* rbridge_readDataSetRequestedImpl(size_t * colMax, bool obe
 	//dataset, its selected filter and its wanted columns before reading.
 	const DataBridge::MultiDataSetSlice * slice = data_bridge ? data_bridge->takeMultiDataSetSlice() : nullptr;
 
+	//The reserved-token references (masks, row numbers) ride the frame of their own namespace
+	//(prepareSliceRunScript queues them per slice): their reserved-token columns are appended
+	//to the read below, so the substituted code resolves them through this very frame.
+	const std::vector<DataBridge::ReservedSliceRef> reservedRefs = slice ? slice->reservedRefs : std::vector<DataBridge::ReservedSliceRef>();
+
 	// on a queued slice read, the wanted columns are encoded through the SLICE
 	//FILTER's explicit view handle - not through whatever the process-global current encoder
 	//happens to point at. The re-anchoring of currentEncoder below stays for the legacy encode
@@ -718,7 +863,7 @@ static RBridgeColumn* rbridge_readDataSetRequestedImpl(size_t * colMax, bool obe
 		rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
 
 	*colMax = 0;
-	RBridgeColumnType * requestedColumns = new RBridgeColumnType[datasetWanted.size()];
+	RBridgeColumnType * requestedColumns = new RBridgeColumnType[datasetWanted.size() + reservedRefs.size()];
 
     for(const auto & nameType : datasetWanted)
     {
@@ -727,14 +872,38 @@ static RBridgeColumn* rbridge_readDataSetRequestedImpl(size_t * colMax, bool obe
 		//Make sure this is encodable/decodable
 		if(!encoder->shouldEncode(nameType.first) && !ColumnEncoder::shouldDecode(nameType.first))
 			throw std::runtime_error("rbridge_readDataSetRequested gets '" + nameType.first + "' but its not a columnname at all");
-		
+
 		requestedColumns[*colMax].name = strdup(encoder->encodeAll(nameType.first).c_str());
         requestedColumns[*colMax].type = int(nameType.second);
 
         (*colMax)++;
     }
 
-	RBridgeColumn * theData = rbridge_readDataSetImpl(requestedColumns, *colMax, obeyFilter, sortedDelivery);
+	//The reserved-token columns come last: named by their reserved tokens (exactly what the
+	//reference catalog rewrote the chains into, so the substituted code resolves them through
+	//THIS frame) and materialized by rbridge_readDataSetImpl. Deliberately not encoded here:
+	//they are no columns of any dataset and must stay outside the encode namespace (which is
+	//also why they bypass the shouldEncode check above).
+	for(const auto & reservedRef : reservedRefs)
+	{
+		const std::string reservedToken = reservedRef.rowNumbers
+										? ColumnEncoder::rowNumbersToken(reservedRef.dataSetId, reservedRef.filterId)
+										: ColumnEncoder::filterVectorToken(reservedRef.dataSetId, reservedRef.filterId);
+
+		requestedColumns[*colMax].name = strdup(reservedToken.c_str());
+		requestedColumns[*colMax].type = int(columnType::unknown);
+
+		(*colMax)++;
+	}
+
+	//A throwing read (e.g. a filter-as-data reference that cannot be materialized) must not
+	//leak the strdup'd names: free the column-type array (which also deletes the array
+	//itself) on the way out, then rethrow. The pre-existing throw sites below the read shared
+	//this leak; the materializer added more.
+	RBridgeColumn * theData = nullptr;
+
+	try							{ theData = rbridge_readDataSetImpl(requestedColumns, *colMax, obeyFilter, sortedDelivery, reservedRefs); }
+	catch(...)					{ __freeRBridgeColumnType(requestedColumns, *colMax); throw; }
 
 	__freeRBridgeColumnType(requestedColumns, *colMax);
 
@@ -818,9 +987,7 @@ extern "C" RBridgeColumnDescription* STDCALL rbridge_readDataSetDescription(RBri
 		//that type (checked before isScale in jasprcpp), and stays a labels-factor for everything
 		//else (see the delivery path for the exact rule).
 		const bool	doublesRequest	=	requestedType == columnType::scale
-										||	(requestedType == columnType::currency && columnTypeIsNumeric(colType))
-										||	(requestedType == columnType::date     && colType == columnType::date)
-										||	(requestedType == columnType::datetime && colType == columnType::datetime);
+										||	(columnTypeIsNumeric(requestedType) && columnTypeIsNumeric(colType));
 
 		resultCol.isScale	= doublesRequest;
 		resultCol.isOrdinal = requestedType == columnType::ordinal;
@@ -1151,84 +1318,140 @@ bool rbridge_prepareSliceRunScript(const std::string & code, Filter * ownFilter,
 	std::string worked = code;
 
 	//Per referenced FOREIGN filter: the columns the code references there (name -> the
-	//resolved type, type segment wins). Reverse iteration: the replacements below shift byte
-	//positions, and the occurrences are disjoint and ordered - replacing back to front keeps
-	//every earlier position valid.
+	//resolved type, type segment wins), plus the reserved tokens its frame must materialize.
 	std::map<int, ColumnEncoder::colsPlusTypes> colsPerForeignFilter;
+	std::map<int, std::vector<DataBridge::ReservedSliceRef>> reservedPerForeignFilter;
 
 	//Qualified SELF-references (resolved to the run's own filter) ride the own slice: their
-	//columns must be read into the own data frame even though the bare-name pass below can
-	//never see them (the surface form is rewritten into a token BEFORE that pass runs, and a
-	//token is not a name the encode pass would recognize).
+	//columns must be read into the own data frame even though they arrive as chains - the scan
+	//rewrites them into the own view's tokens, and a token is not a name the encode pass would
+	//recognize (which is exactly why the scan and the read share the catalog below).
 	ColumnEncoder::colsPlusTypes ownQualifiedCols;
 
-	const std::vector<QualifiedRefOccurrence> occurrences = QualifiedColumnRef::scanText(worked);
+	//The reserved tokens the run's OWN frame must materialize: the masks the code references
+	//as data (always own-dataset - the read fails loudly for cross-dataset masks) and the
+	//own-dataset row numbers ("Row" as data).
+	std::vector<DataBridge::ReservedSliceRef> ownReserved;
 
-	for(auto occurrence = occurrences.rbegin(); occurrence != occurrences.rend(); ++occurrence)
+	//The reference catalog: every resolvable chain of the extended bare-name grammar, resolved
+	//LIVE against this workspace (the no-caching landmine). Combined with the run's own filter
+	//view (the host-bound fallback: what its bare names mean) into ONE key set - a single scan
+	//now does what the qualified rewrite and the bare pass used to do separately. The boundary
+	//checks make longer keys swallow their inner substrings ("Col" can never match inside
+	//"DS.F.Col", the char before it is a dot), so bare names and chains coexist in one pass;
+	//the own names overlay the catalog last (the own namespace is the primary one).
+	const std::vector<WorkspaceChainReference> catalog = workspace->referenceChainCatalog(ownFilterId);
+	std::map<std::string, const WorkspaceChainReference *> chainMeta;
+	std::map<std::string, std::string> chainTokens;
+
+	for(const WorkspaceChainReference & ref : catalog)
 	{
-		ResolvedQualifiedColumn resolved;
-		QString resolveError;
-		const QualifiedRefError kind = workspace->resolveQualifiedColumnRef(occurrence->ref, resolved, resolveError);
+		chainMeta[ref.chain] = &ref;
+		chainTokens[ref.chain] = ref.token;
+	}
 
-		if(kind != QualifiedRefError::none)
+	//One scan rewrites everything (own bare names, typed variants and chains alike) and
+	//reports what it found; the catalog metadata turns each found chain into its slice
+	//bookkeeping. The encoder merges the chains under the own namespace (own names win) and
+	//reports the chain keys that lost to an own bare name, so the loop below reads those
+	//matches as the own columns they are. NB: filterColumnsUsed is a static shared with the
+	//legacy encode entry point - clear it here, the scan only ever adds.
+	filterColumnsUsed.clear();
+
+	std::set<std::string> foundKeys, shadowedChainKeys;
+	worked = ownFilter->columnEncoder()->encodeRScriptWithChains(worked, chainTokens, &foundKeys, &shadowedChainKeys);
+
+	for(const std::string & shadowed : shadowedChainKeys)
+		chainMeta.erase(shadowed);
+
+	for(const std::string & key : foundKeys)
+	{
+		const auto metaIt = chainMeta.find(key);
+
+		if(metaIt == chainMeta.end())
 		{
-			//LOUD: a reference that cannot resolve at run time fails
-			//the run with the typed ready-to-show message - no crash, and no silent
-			//fallback to raw names (those would die in R as an untyped "object not found").
-			error = "The reference " + fq(occurrence->ref.render()) + " in the code does not resolve: " + fq(resolveError);
-			return false;
+			//A bare own name (or its typed variant, or a whole-string reference): the own
+			//read's business, exactly what the bare pass used to collect.
+			filterColumnsUsed.insert(key);
+			continue;
 		}
 
-		const bool selfReference = resolved.filterId == ownFilterId;
+		const WorkspaceChainReference & ref = *metaIt->second;
+		const bool selfReference = ref.filterId == ownFilterId;
 
-		if(!selfReference && std::find(referencedFilterIds.begin(), referencedFilterIds.end(), resolved.filterId) == referencedFilterIds.end())
+		if(!selfReference && std::find(referencedFilterIds.begin(), referencedFilterIds.end(), ref.filterId) == referencedFilterIds.end())
 		{
 			// the desktop owns provenance - it scanned this code at request build
 			//and stamped the sidecar. A reference outside it means the request is stale (the
 			//code or the workspace changed since the request was queued). Refusing to guess
 			//beats silently evaluating against a slice that was never materialized.
-			error = "The reference " + fq(occurrence->ref.render()) + " resolves to filter " + std::to_string(resolved.filterId)
+			//Mask and row references are in the same sidecar: the desktop's scan collects
+			//every resolved reference's filter id, also when it is only used as data.
+			error = "The reference " + key + " resolves to filter " + std::to_string(ref.filterId)
 					+ ", which this run's request did not list as a referenced slice (stale request?). Trigger the run again to refresh it.";
 			return false;
 		}
 
-		if(selfReference)
-			ownQualifiedCols.insert({ resolved.columnName, resolved.type });
-
 		//Resolve the live filter per use (the no-caching landmine).
-		Filter * refFilter = workspace->filterById(resolved.filterId);	//materialises named filters of reopened files
+		Filter * refFilter = workspace->filterById(ref.filterId);	//materialises named filters of reopened files
 
 		if(!refFilter || !refFilter->data() || !refFilter->columnEncoder())
 		{
-			error = "The reference " + fq(occurrence->ref.render()) + " resolves to filter " + std::to_string(resolved.filterId) + ", which is no longer available in the engine's workspace.";
+			error = "The reference " + key + " resolves to filter " + std::to_string(ref.filterId) + ", which is no longer available in the engine's workspace.";
 			return false;
 		}
 
-		//The surface form becomes the referenced filter view's unique token (globally
-		//unique by construction). In R it resolves through the attached slice frame - or
-		//through the own data frame for a self-reference (same namespace: the own context IS
-		//the host-bound fallback, so a qualified self-reference is just an explicit bare name).
-		const std::string token = refFilter->columnEncoder()->encode(resolved.columnName);
-		worked.replace(occurrence->begin, occurrence->end - occurrence->begin, token);
+		if(ref.kind == WorkspaceChainReference::Kind::mask)
+		{
+			if(selfReference)
+			{
+				// LOUD self-reference guard, typed and ready-to-show, no crash. Two different
+				//reasons share the rejection: on a FILTER run the code would read its own mask,
+				//which does not exist while the filter is being computed (and the persisted vector
+				//would be the PREVIOUS run's result, silently stale); on a COMPUTE/dataset run the
+				//"own" filter is the run's context filter, whose mask restricted to the kept-rows
+				//frame is trivially all-TRUE - useless as data either way.
+				error = "The filter " + key + " cannot be used as data by this run: the code is evaluated against that filter's own slice, so its verdict on this frame is trivially TRUE (for a filter run, referencing itself would be circular).";
+				return false;
+			}
 
-		if(!selfReference)
-			colsPerForeignFilter[resolved.filterId].insert({ resolved.columnName, resolved.type });
+			//The mask rides the OWN frame (it indexes the referenced dataset's raw rows; the
+			//read fails loudly for cross-dataset masks - no row space to align them in).
+			ownReserved.push_back({ ref.dataSetId, ref.filterId, false });
+			continue;
+		}
+
+		if(ref.kind == WorkspaceChainReference::Kind::rowNumbers)
+		{
+			//Row as data rides the frame of its own namespace: the own dataset's rows in the
+			//own frame, a foreign slice's kept rows in that slice's frame.
+			if(ref.dataSetId == ownDataSet->id())
+				ownReserved.push_back({ ref.dataSetId, ref.filterId, true });
+			else
+				reservedPerForeignFilter[ref.filterId].push_back({ ref.dataSetId, ref.filterId, true });
+			continue;
+		}
+
+		//kind == column
+		if(selfReference)
+			ownQualifiedCols.insert({ ref.columnName, ref.type });
+		else
+			colsPerForeignFilter[ref.filterId].insert({ ref.columnName, ref.type });
 	}
 
-	//The bare-name pass over the substituted code - through the run's OWN filter view (the host-bound fallback),
-	//never the process-global current encoder - fills filterColumnsUsed for the own read.
-	encodedScript = rbridge_encodeColumnNamesInScript(worked, ownFilter->columnEncoder());
-
 	//The queue: one read-slice per referenced FOREIGN filter, in the sidecar's order (the
-	//desktop scan deduplicated), each with the columns the code references in it.
+	//desktop scan deduplicated), each with the columns the code references in it - plus any
+	//reserved tokens its frame must materialize (a "Row"-only reference makes a legitimate
+	//columns-less slice).
 	for(const int filterId : referencedFilterIds)
 	{
 		if(filterId == ownFilterId)
 			continue;	//self-references ride the own slice; no foreign frame for them
 
 		const auto cols = colsPerForeignFilter.find(filterId);
+		const auto reserved = reservedPerForeignFilter.find(filterId);
 
-		if(cols == colsPerForeignFilter.end())
+		if(cols == colsPerForeignFilter.end() && reserved == reservedPerForeignFilter.end())
 			continue;	//the sidecar names it but the code does not reference it (cannot happen on the same text; belt)
 
 		Filter * sliceFilter = workspace->filterById(filterId);
@@ -1241,20 +1464,29 @@ bool rbridge_prepareSliceRunScript(const std::string & code, Filter * ownFilter,
 			continue;
 		}
 
-		slices.push_back({ sliceFilter->data()->id(), filterId, cols->second });
+		slices.push_back({ sliceFilter->data()->id(), filterId,
+							cols == colsPerForeignFilter.end() ? ColumnEncoder::colsPlusTypes() : cols->second,
+							reserved == reservedPerForeignFilter.end() ? std::vector<DataBridge::ReservedSliceRef>() : reserved->second });
 	}
 
 	//The run's OWN slice, LAST: the setup read pops it, so the own data frame is encoded in
 	//ownFilter's view (the output name and the data frame must share the
-	//same namespace). Its wanted columns are exactly what the bare pass found - the same set
+	//same namespace). Its wanted columns are exactly what the scan found - the same set
 	//the legacy rbridge_readDataSetForFilteringCompCol built from filterColumnsUsed, typed
 	//from the own dataset.
 	ColumnEncoder::colsPlusTypes ownCols = ownFilter->columnEncoder()->colsPlusTypesFor(filterColumnsUsed);
 
-	//Plus whatever the qualified SELF-references demand (see ownQualifiedCols above).
+	//Plus whatever the chains resolved to the run's own filter demand (see ownQualifiedCols above).
 	ownCols.insert(ownQualifiedCols.begin(), ownQualifiedCols.end());
 
-	slices.push_back({ ownDataSet->id(), ownFilterId, ownCols });
+	//And the reserved tokens the OWN frame must materialize: the masks and the own-dataset
+	//row numbers the code references as data (materialized by the read, see
+	//rbridge_materializeReservedColumn and the row-numbers branch next to it).
+	slices.push_back({ ownDataSet->id(), ownFilterId, ownCols, ownReserved });
+
+	//The single scan already rewrote everything (bare names, typed variants, chains and the
+	//deprecated quoted compat keys): encodedScript IS the worked text.
+	encodedScript = worked;
 
 	return true;
 }
@@ -1328,12 +1560,24 @@ std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std:
 
 	filter64 = "local({" + filter64 + "})";
 
-	R_FunctionWhiteList::scriptIsSafe(filter64); //can throw filterExceptions
-
 	bool * arrayPointer = nullptr;
 
 	rbridge_attachReferencedSlices(slices);	//foreign frames attached; the own slice queued for the setup read
+	rbridge_ownFrameReadError.clear();		//this run's setup read owns the flag (see the wrapped read entries)
 	rbridge_setupRCodeFilterEnv(rowCount);
+
+	//The setup read builds the own frame: if it failed (e.g. a filter-as-data reference whose
+	//mask cannot be materialized), fail the run with the recorded typed message instead of
+	//letting the code evaluation die on the incomplete frame with R's "object not found".
+	//Detach first: a failed run must not leave its foreign frames / data attached (the same
+	//cleanup the success path does below).
+	if(!rbridge_ownFrameReadError.empty())
+	{
+		rbridge_detachReferencedSlices(slices);
+		rbridge_detachRCodeEnv();
+		throw filterException(rbridge_ownFrameReadError.c_str());
+	}
+
 	int arrayLength	= jaspRCPP_runFilter(filter64.c_str(), &arrayPointer);
 	rbridge_detachReferencedSlices(slices);
 	rbridge_detachRCodeEnv();
@@ -1368,7 +1612,7 @@ std::vector<bool> rbridge_applyFilter(const std::string & filterCode, const std:
 	return returnThis;
 }
 
-std::string rbridge_evalRCodeWhiteListed(const std::string & rCode, bool setWd, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
+std::string rbridge_evalRCode(const std::string & rCode, bool setWd, Filter * ownFilter, const std::vector<int> & referencedFilterIds)
 {
 	rbridge_dataSet = data_bridge->provideAndUpdateDataSet();
 	int rowCount	= rbridge_dataSet == nullptr ? 0 : rbridge_dataSet->rowCount();
@@ -1402,9 +1646,6 @@ std::string rbridge_evalRCodeWhiteListed(const std::string & rCode, bool setWd, 
 	}
 	else
 		rCode64 = "local({" + rbridge_encodeColumnNamesInScript(rCode) + "})";	//no dataset at all: nothing to slice, the legacy encode (empty encoder, as before)
-
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); return std::string("R code is not safe because of: ") + e.what();	}
 
 
 	rbridge_attachReferencedSlices(slices);
@@ -1457,12 +1698,24 @@ std::string rbridge_evalRComputedColumn(const std::string &rCode, const std::str
 
 	std::string rCode64(prepared);
 	
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); computedColumnFilter = ""; return std::string("R code is not safe because of: ") + e.what();	}
-
-
 	rbridge_attachReferencedSlices(slices);
+
+	rbridge_ownFrameReadError.clear();		//this run's setup read owns the flag (see the wrapped read entries)
 	rbridge_setupRCodeEnv(rowCount);
+
+	//The setup read builds the own frame: if it failed (e.g. a filter-as-data reference whose
+	//mask cannot be materialized), fail the run with the recorded typed message instead of
+	//letting the code evaluation die on the incomplete frame with R's "object not found".
+	//Detach first: a failed run must not leave its foreign frames / data attached (the same
+	//cleanup the success path does below).
+	if(!rbridge_ownFrameReadError.empty())
+	{
+		rbridge_detachReferencedSlices(slices);
+		rbridge_detachRCodeEnv();
+		computedColumnFilter = "";
+		throw filterException(rbridge_ownFrameReadError.c_str());
+	}
+
 	std::string result = jaspRCPP_evalComputedColumn(rCode64.c_str(), setColumnFunc.c_str());
 	rbridge_detachReferencedSlices(slices);
 	jaspRCPP_runScript("detach(data)");	//a	nd afterwards we make sure it is detached to avoid superfluous messages and possible clobbering of analyses
@@ -1507,12 +1760,23 @@ std::string rbridge_evalRComputedDataSet(const std::string & rCode, const std::s
 
 	std::string rCode64(prepared);
 
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ jaspRCPP_setErrorMsg(e.what()); computedColumnFilter = ""; return std::string("R code is not safe because of: ") + e.what();	}
-
 	rbridge_attachReferencedSlices(slices);
 
+	rbridge_ownFrameReadError.clear();		//this run's setup read owns the flag (see the wrapped read entries)
 	rbridge_setupRCodeEnv(rowCount);
+
+	//The setup read builds the own frame: if it failed (e.g. a filter-as-data reference whose
+	//mask cannot be materialized), fail the run with the recorded typed message instead of
+	//letting the code evaluation die on the incomplete frame with R's "object not found".
+	//Detach first: a failed run must not leave its foreign frames / data attached (the same
+	//cleanup the success path does below).
+	if(!rbridge_ownFrameReadError.empty())
+	{
+		rbridge_detachReferencedSlices(slices);
+		rbridge_detachRCodeEnv();
+		computedColumnFilter = "";
+		throw filterException(rbridge_ownFrameReadError.c_str());
+	}
 
 	//The user code is expected to produce a data.frame (kept in .jaspResult), which is then written
 	//into the output (computed) dataset by name. The name is user-editable, so escape it for use inside
@@ -1547,17 +1811,6 @@ std::string rbridge_evalRComputedDataSet(const std::string & rCode, const std::s
 	computedColumnFilter = "";
 
 	return result;
-}
-
-//Isn't used anywhere at the moment but is meant to be called from jaspRCPP that is why const char * instead of std::string
-bool rbridge_rCodeSafe(const char * rCode)
-{
-	std::string rCode64("local({" +rbridge_encodeColumnNamesInScript(rCode) + "})");
-
-	try							{ R_FunctionWhiteList::scriptIsSafe(rCode64); }
-	catch(filterException & e)	{ return false;	}
-
-	return true;
 }
 
 void rbridge_setLANG(const std::string & lang)

@@ -578,7 +578,7 @@ void DatabaseInterface::filterDelete(int filterIndex)
 }
 
 
-int DatabaseInterface::filterInsert(int dataSetId, const std::string & rFilter, const std::string & generatedFilter, const std::string & constructorJson, const std::string & constructorR, const std::string & name)
+int DatabaseInterface::filterInsert(int dataSetId, const std::string & rFilter, const std::string & generatedFilter, const std::string & constructorJson, const std::string & constructorR, const std::string & name, bool invalidated)
 {
 	JASPTIMER_SCOPE(DatabaseInterface::filterInsertDataSet);
 	std::function<void(sqlite3_stmt *stmt)>  prepare = [&](sqlite3_stmt *stmt)
@@ -589,11 +589,15 @@ int DatabaseInterface::filterInsert(int dataSetId, const std::string & rFilter, 
 		sqlite3_bind_text(stmt, 4, constructorJson.c_str(),		constructorJson.length(),	SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 5, constructorR.c_str(),		constructorR.length(),		SQLITE_TRANSIENT);
 		sqlite3_bind_text(stmt, 6, name.c_str(),				name.length(),				SQLITE_TRANSIENT);
+		sqlite3_bind_int( stmt, 7, invalidated ? 1 : 0);
 	};
 
 	transactionWriteBegin();
 	
-	int id = runStatementsId("INSERT INTO Filters (dataSet, rFilter, generatedFilter, constructorJson, constructorR, name) VALUES (?, ?, ?, ?, ?, ?) RETURNING rowid;", prepare);
+	//The invalidated flag is written explicitly: the column's DEFAULT 1 would disagree with
+	//the just-constructed in-memory flag (false), and the first dbLoad would then silently
+	//flip the flag to invalidated without anybody queueing the run the flag promises.
+	int id = runStatementsId("INSERT INTO Filters (dataSet, rFilter, generatedFilter, constructorJson, constructorR, name, invalidated) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING rowid;", prepare);
 	runStatements("ALTER TABLE " + dataSetName(dataSetId) + " ADD " + filterTableName(id) +" INT NOT NULL DEFAULT 1;");
 	
 	transactionWriteEnd();
@@ -2628,12 +2632,24 @@ void DatabaseInterface::_runStatements(const std::string & statements, bindParam
 		JASPTIMER_STOP(DatabaseInterface::_runStatements prepare);
 		row = 0;
 
-		if(bindParameters)
-			(*bindParameters)(dbStmt);
-
 		JASPTIMER_RESUME(DatabaseInterface::_runStatements run statements);
 		if(ret == SQLITE_OK && dbStmt)
 		{
+			//Bind only a successfully prepared statement: a failed prepare hands a NULL
+			//stmt to sqlite3_bind_*, crashing on the very error path this exists to survive.
+			if(bindParameters)
+				(*bindParameters)(dbStmt);
+
+			//Finalize the statement no matter how the loop below exits: a throw (error,
+			//corrupt, busy-timeout) would otherwise abandon it unfinalized, and an
+			//unfinalized statement keeps sqlite3_close returning SQLITE_BUSY forever - a
+			//hang at shutdown instead of an error.
+			struct StmtFinalizer
+			{
+				sqlite3_stmt ** _stmt;
+				~StmtFinalizer() { if(*_stmt) sqlite3_finalize(*_stmt); *_stmt = nullptr; }
+			} stmtFinalizer{ &dbStmt };
+
 			do
 			{
 				ret = sqlite3_step(dbStmt);
@@ -2646,6 +2662,7 @@ void DatabaseInterface::_runStatements(const std::string & statements, bindParam
 					Log::log() << errorMsg << std::endl;
 					if(!ignoreFails)
 						throw std::runtime_error(errorMsg);
+					break;	//ignored: do NOT fall through into SQLITE_ROW - processRow must not run on an errored statement
 				}
 				 
 			   case SQLITE_ROW:
@@ -2703,7 +2720,9 @@ void DatabaseInterface::_runStatements(const std::string & statements, bindParam
 		//Log::log() << "Just ran `" + std::string(current, tail) + "` which returned " << ret << " and " << remain << " remaining." << std::endl;
 		current	= tail;
 	}
-	while(remain > 1 && (ret == SQLITE_OK && ret != SQLITE_DONE));
+	//`ret != SQLITE_DONE` was dead (SQLITE_OK != SQLITE_DONE): after an IGNORED statement
+	//error the whole remainder of a multi-statement string was silently skipped.
+	while(remain > 1 && (ret == SQLITE_OK || ret == SQLITE_DONE));
 
 	const int maxLenStatementError = 200;
 	std::string shortStatements = statements.size() <= maxLenStatementError ? statements : statements.substr(0, maxLenStatementError);
@@ -2835,7 +2854,9 @@ void DatabaseInterface::_runStatementsRepeatedly(const std::string & statements,
 		//Log::log() << "Just ran `" + std::string(current, tail) + "` which returned " << ret << " and " << remain << " remaining." << std::endl;
 		current	= tail;
 	}
-	while(remain > 1 && (ret == SQLITE_OK && ret != SQLITE_DONE));
+	//`ret != SQLITE_DONE` was dead (SQLITE_OK != SQLITE_DONE): after an IGNORED statement
+	//error the whole remainder of a multi-statement string was silently skipped.
+	while(remain > 1 && (ret == SQLITE_OK || ret == SQLITE_DONE));
 
 	if(ret == SQLITE_ERROR)
 	{
@@ -3027,6 +3048,7 @@ void DatabaseInterface::close()
 	for(auto & idDb : _dbs)
 		waitingFor.insert(idDb.second);
 					
+	int closeAttempts = 0;
 	do
 	{
 		for(auto & idDb : _dbs)
@@ -3041,8 +3063,17 @@ void DatabaseInterface::close()
 				}
 			}
 		
+		//Bounded: an unfinalized statement somewhere would spin here forever (hang at
+		//shutdown); a loud give-up beats an unkillable process. 10ms x 3000 = 30s.
 		if(waitingFor.size() > 0)
+		{
+			if(++closeAttempts > 3000)
+			{
+				Log::log() << "DatabaseInterface::close: giving up on " << waitingFor.size() << " connection(s) that refuse to close (unfinalized statements?)" << std::endl;
+				break;
+			}
 			std::this_thread::sleep_for(std::chrono::nanoseconds(10000000));
+		}
 	}
 	while(waitingFor.size() > 0);
 		
@@ -3052,8 +3083,14 @@ void DatabaseInterface::close()
 	
 	if(_dbCreated && closed.count(_dbCreated) == 0)
 	{
+		int createdAttempts = 0;
 		while(sqlite3_close(_dbCreated) != SQLITE_OK)
 		{
+			if(++createdAttempts > 3000)
+			{
+				Log::log() << "DatabaseInterface::close: giving up on the creating connection that refuses to close (unfinalized statements?)" << std::endl;
+				break;
+			}
 			std::this_thread::sleep_for(std::chrono::nanoseconds(10000000));
 		}
 	}

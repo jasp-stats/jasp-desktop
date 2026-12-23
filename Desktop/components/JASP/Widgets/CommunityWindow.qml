@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import JASP.Widgets
 import JASP.Controls
 import QtQuick.Controls as QC
@@ -7,8 +8,8 @@ WavyWindow
 {
 	id:						communityWindow
 	title:					qsTr("JASP Community")
-	height:					1200
-	width:					1200
+	width:					Math.min(1200 * preferencesModel.uiScale, Screen.desktopAvailableWidth)
+	height:					Math.min(1200 * preferencesModel.uiScale, Screen.desktopAvailableHeight) //If bigger than screenheight weird jumping behaviour observed by Rens
 
 	visible:				mainWindow.communityVisible
 	onVisibleChanged:		mainWindow.communityVisible = visible
@@ -64,16 +65,10 @@ Below the educators that helped make this release possible:
 		//selectByMouse:	true
 		//readOnly:		true
 
-		MouseArea
-		{
-			id:					mouseAreaContactText
-			anchors.fill:		parent
-			acceptedButtons:	Qt.LeftButton
-			onClicked:			(event)=>{ if (event.button === Qt.LeftButton && myText.linkHovered) Qt.openUrlExternally(myText.hoveredLink)  }
-			cursorShape:		myText.linkHovered ?  Qt.PointingHandCursor  : Qt.ArrowCursor
-			
-			property Item myText:	communityText
-		}
+		onLinkActivated:	(link)=> Qt.openUrlExternally(link)
+
+		//The text itself handles link activation through onLinkActivated above: a covering MouseArea
+		//would steal hover/clicks from the Text (and linkHovered is a signal, always truthy).
 
 		MouseArea
 		{

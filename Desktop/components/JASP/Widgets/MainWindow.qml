@@ -25,7 +25,6 @@ Window
 {
     id:					mainWindowRoot
     
-    Accessible.name:	mainWindow.windowTitle
     
     title:				mainWindow.windowTitle
 	visible:			!mainWindow.startedForBatch
@@ -82,6 +81,56 @@ Window
 		ribbonModel.showData()
 		fileMenuModel.visible = false
 		modulesMenu.opened	= true
+	}
+
+	//The "new dataset" menu: import (the Ctrl/Cmd+O open route), an empty dataset, or one of
+	//the computed dataset types. The labels deliberately match Workspace::dataSetTypeOptions().
+	//Built as the parallel arrays CustomMenu.show expects - the same pattern DataTableView's
+	//showMenu uses - with the separators' empty functions and icons. Shared by the data panel's
+	//tab-row button and the ribbon's "Data-New-Insert" button, anchored to whichever called it.
+	function showNewDataSetMenu(anchorItem)
+	{
+		var newDataSetMenuEntries =
+		[
+			{ text: qsTr("Import dataset…"),	func: function() { mainWindow.openKeyPressed()																		} },
+			{ text: "---"																																							},
+			{ text: qsTr("Empty dataset"),		func: function() { mainWindow.addNewDataSet()																		} },
+			{ text: qsTr("R code"),				func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeRCode)										} },
+			{ text: qsTr("Constructor"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeConstructorCode)								} },
+			{ text: qsTr("Long to wide"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeLongToWide)									} },
+			{ text: qsTr("Wide to long"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeWideToLong)									} },
+			{ text: qsTr("Merge datasets"),		func: function() { mainWindow.addNewComputedDataSet(computedDataSetTypeMerge)										} }
+		]
+
+		var menuText		= []
+		var menuFunctions	= []
+		var menuIcons		= []
+		var menuShortcuts	= []
+		var menuEnabled		= []
+
+		for (let i = 0; i < newDataSetMenuEntries.length; i++)
+		{
+			menuText		.push(newDataSetMenuEntries[i]["text"])
+			menuFunctions	.push(newDataSetMenuEntries[i].hasOwnProperty("func") ? newDataSetMenuEntries[i]["func"] : function() {})
+			menuIcons		.push("")
+			menuShortcuts	.push("")
+			menuEnabled		.push(true)
+		}
+
+		customMenu.show(anchorItem,
+		{
+			"hasIcons":		true,
+			"menuTitle":	qsTr("New dataset"),
+			"model":		menuText,
+			"icons":		menuIcons,
+			"shortcut":		menuShortcuts,
+			"enabled":		menuEnabled,
+			"functionCall": function (index)
+			{
+				menuFunctions[index]();
+				customMenu.hideMenus()
+			}
+		}, 0, 0);
 	}
 
 	function changeFocusToModulesMenu()
@@ -180,7 +229,7 @@ Window
 		Shortcut { onActivated: mainWindow.zoomOutKeyPressed();					sequences: ["Zoom Out", "Ctrl+\-"];			context: Qt.ApplicationShortcut; }
 		Shortcut { onActivated: mainWindow.zoomResetKeyPressed();				sequences: ["Ctrl+0", "Zoom"];								context: Qt.ApplicationShortcut; }
 		Shortcut { onActivated: mainWindow.refreshKeyPressed();					sequences: ["Ctrl+R", "Refresh"];							context: Qt.ApplicationShortcut; }
-		Shortcut { onActivated: mainWindowRoot.close();							sequences: ["Ctrl+Q", "Close"];								context: Qt.ApplicationShortcut; }
+		Shortcut { onActivated: mainWindowRoot.close();							sequences: ["Ctrl+Q", "Close"];								context: Qt.WindowShortcut; }
 		Shortcut { onActivated: fileMenuModel.close();							sequences: ["Ctrl+W"];											}
 		Shortcut { onActivated: mainWindow.toggleChat();						sequences: ["Ctrl+J"];										enabled: preferencesModel.aiEnabled }
 		Shortcut { onActivated: mainWindowRoot.toggleFullScreen();				sequences: ["Ctrl+M", "F11"];								context: Qt.ApplicationShortcut; }
@@ -333,7 +382,6 @@ Window
 		CreateComputeColumnDialog	{ id: createComputeDialog	}
 		ModuleInstaller				{ id: moduleInstallerDialog	}
 		ResizeDataDialog			{ id: resizeDataDialog		}
-		RenameColumnDialog			{ id: renameColumnDialog	}
 		PlotEditor					{ id: plotEditingDialog		}
 
 		/*MessageBox
@@ -373,6 +421,7 @@ Window
 		id:					chatToggleButton
 		z:					99
 		visible:			preferencesModel.aiEnabled
+		activeFocusOnTab:	preferencesModel.aiEnabled
 		// How many welcome-page footer rows stack below this corner:
 		// "Visit the website" (needs external links allowed), "Ask a question"
 		// (needs external links — or a PRO build — and a non-empty questionsUrl),
@@ -417,6 +466,15 @@ Window
 			hoverEnabled:	true
 			onClicked:		mainWindow.toggleChat()
 		}
+
+		Keys.onReturnPressed:	(event)=>	mainWindow.toggleChat()
+		Keys.onEnterPressed:	mainWindow.toggleChat()
+		Keys.onSpacePressed:	mainWindow.toggleChat()
+
+		Accessible.role:			Accessible.Button
+		Accessible.name:			qsTr("Toggle AI Chat")
+		Accessible.description:		qsTr("Toggle AI Chat (Ctrl+J)")
+		Accessible.onPressAction:	mainWindow.toggleChat()
 	}
 	
 	Tutorial
@@ -447,14 +505,14 @@ Window
 				placement:	"left",
 				onEnter:	function() { modulesMenu.opened = true;  },
 				onExit:		function() { modulesMenu.opened = false; }
-			},
-			{
+			}
+		//The AI assistant step only makes sense when the chat toggle is actually visible.
+		].concat(preferencesModel.aiEnabled ? [{
 				target:		chatToggleButton,
 				title:		qsTr("AI Assistant"),
 				text:		qsTr("Click the robot icon here or press Ctrl+J to bring up the AI chat panel.Detailed AI settings can be found in the preferences menu."),
 				placement:	"top"
-			}
-		]
+			}] : [])
 	}
 	
 	Component.onCompleted:

@@ -16,6 +16,8 @@
 //
 #include "log.h"
 #include <cassert>
+#include <QMutexLocker>
+#include <QThread>
 #include "timers.h"
 #include "qutils.h"
 #include "dataset.h"
@@ -39,13 +41,21 @@ DataSet::DataSet(Workspace * workspace, int id)
 	_encoder = ColumnEncoder::createCanonical();	// the DataSet owns the mint, the namespaces (views) belong to the filters
 	_syncer  = new DataSetSyncer(this);
 	_emptyValues	= new EmptyValues(nullptr);
+	//DataSetBaseNode already moved `this` to the GUI thread; keep our helper QObjects on the same
+	//thread so QFileSystemWatcher, timers, and signals never cross thread boundaries.
+	if(_syncer->thread() != thread())
+		_syncer->moveToThread(thread());
+	if(_emptyValues->thread() != thread())
+		_emptyValues->moveToThread(thread());
 	connect(_emptyValues,	&EmptyValues::emptyValuesChanged,	this,		&DataSet::emptyValuesChanged			);
 	connect(this,			&DataSet::emptyValuesChanged,		_workspace, &Workspace::emptyValuesChanged			);
 	
 	if(id == -1)			dbCreate();
 	else if(id > 0)			dbLoad(id);
 	
-	_undoStack = new UndoStack(this);
+	_undoStack = new UndoStack(nullptr);
+	if(_undoStack->thread() != thread())
+		_undoStack->moveToThread(thread());
 	
 	//Undoing the hand-made edits all the way back to the synced point (setDataFileSynch marks that
 	//spot on the stack) means the data matches its data file again, so the synching can go back on.
@@ -94,6 +104,12 @@ DataSet::~DataSet()
 	if(ColumnEncoder::currentEncoder() == _encoder)
 		ColumnEncoder::setCurrentEncoder(nullptr);
 
+	if(_undoStack)
+	{
+		disconnect(_undoStack, nullptr, this, nullptr);
+		delete _undoStack;
+		_undoStack = nullptr;
+	}
 	delete _syncer;
 	_syncer = nullptr;
 	delete _encoder;
@@ -243,6 +259,14 @@ void DataSet::removeFilter(Filter *f)
 
 	const int removedId = f->id();
 
+	//Before anything is torn down: the consumers of this filter (chained filters, computed
+	//columns, computed datasets) are gated on it, and only while it is still in the workspace
+	//can the reference scan see who they are. Workspace::onFilterRemoved dispatches whatever
+	//the gate held back on it - a dangling reference then fails loudly at run time instead of
+	//stalling the consumer invalidated forever.
+	if(_workspace)
+		_workspace->onFilterRemoved(f, true);	//the input-clearing loop below runs right after
+
 	f->dbDelete();
 
 	//Computed datasets that used this filter as their input would otherwise keep a dangling
@@ -312,11 +336,25 @@ void DataSet::dbDelete()
 	_dataSetId = -1;
 }
 
-void DataSet::beginBatchedToDB()
+void DataSet::markColumnTypeChanged(const QString & columnName)
+{
+	QMutexLocker lock(&_batchChangedMutex);
+	if(!_deferredColumnTypeChanges.contains(columnName))
+		_deferredColumnTypeChanges.append(columnName);
+}
+
+void DataSet::beginBatchedToDB(bool deferModelAnnouncements)
 {
 	if(_writeBatchedToDBDepth == 0)
+	{
+		QMutexLocker lock(&_batchChangedMutex);
 		_changedDuringBatch = {};
-	
+		_deferredColumnTypeChanges.clear();
+	}
+
+	if(deferModelAnnouncements)
+		_modelAnnouncementDeferred.store(true, std::memory_order_relaxed);
+
 	_writeBatchedToDBDepth++;
 }
 
@@ -347,6 +385,37 @@ void DataSet::endBatchedToDB(std::function<void(float)> progressCallback, Column
 		_encoder->setCurrentNames(getColumnTypesMap());
 
 		incRevision(); //Should trigger reload at engine end
+	}
+
+	//The deferred model announcements of an import/sync batch fire here, once: the whole
+	//burst (setColumnCount/setRowCount/createColumn-per-column) collapses into a single
+	//modelReset instead of one or two per column, followed by any deferred columnTypeChanged
+	//notifications for columns whose type changed from a non-unknown type during the batch.
+	if(_writeBatchedToDBDepth == 0 && _modelAnnouncementDeferred.load(std::memory_order_relaxed))
+	{
+		_modelAnnouncementDeferred.store(false, std::memory_order_relaxed);
+		const bool dirty = _modelAnnouncementDirty.exchange(false, std::memory_order_relaxed);
+		QStringList deferredTypeChanges;
+		{
+			QMutexLocker lock(&_batchChangedMutex);
+			deferredTypeChanges.swap(_deferredColumnTypeChanges);
+		}
+
+		if(dirty || !deferredTypeChanges.isEmpty())
+		{
+			auto flushAnnouncements = [this, dirty, deferredTypeChanges]()
+			{
+				if(dirty)
+					refresh();
+				for(const QString & colName : deferredTypeChanges)
+					emit columnTypeChanged(colName);
+			};
+
+			if(QThread::currentThread() == thread())
+				flushAnnouncements();
+			else
+				QMetaObject::invokeMethod(this, flushAnnouncements, Qt::BlockingQueuedConnection);
+		}
 	}
 }
 
@@ -402,6 +471,18 @@ void DataSet::columnsReorder(stringvec order)
 	}
 	
 	assert(colSet == orderSet);
+
+	bool alreadyInOrder = true;
+	for(size_t i=0; i<_columns.size(); i++)
+	{
+		if(_columns[i]->name() != order[i])
+		{
+			alreadyInOrder = false;
+			break;
+		}
+	}
+	if(alreadyInOrder)
+		return;
 	
 	for(size_t i=0; i<_columns.size(); i++)
 	{
@@ -416,6 +497,12 @@ void DataSet::columnsReorder(stringvec order)
 
 void DataSet::columnRefreshed(Column *column)
 {
+	if(_modelAnnouncementDeferred.load(std::memory_order_relaxed))
+	{
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
+		return;
+	}
+
 	int idx = columnIndex(column);
 	emit dataChanged(index(0, idx), index(qMax(rowCount() - 1, 0), idx), roleNames().keys());
 }
@@ -447,14 +534,20 @@ void DataSet::removeColumn(size_t index)
 {
 	assert(_dataSetId > 0);
 
-	beginRemoveColumns(QModelIndex(), index, index);
+	const bool announce = !_modelAnnouncementDeferred.load(std::memory_order_relaxed);
+	if(announce)
+		beginRemoveColumns(QModelIndex(), index, index);
+	else
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
+
 	Column * removeMe = _columns[index];
 	_columns.erase(_columns.begin() + index);
 
 	removeMe->dbDelete();
 	delete removeMe;
 	
-	endRemoveColumns();
+	if(announce)
+		endRemoveColumns();
 
 	incRevision();
 }
@@ -473,7 +566,11 @@ void DataSet::insertColumns(size_t index, size_t count,	bool alterDataSetTable)
 
 	assert(_dataSetId > 0);
 
-	beginInsertColumns(QModelIndex(), index, index + count);
+	const bool announce = !_modelAnnouncementDeferred.load(std::memory_order_relaxed);
+	if(announce)
+		beginInsertColumns(QModelIndex(), index, index + count - 1);	//Qt: last = first + count - 1
+	else
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
 	
 	intvec colIds = db().columnsInsert(_dataSetId, count, index, "", columnType::unknown, alterDataSetTable);
 	
@@ -486,7 +583,8 @@ void DataSet::insertColumns(size_t index, size_t count,	bool alterDataSetTable)
 		newColumn->setRowCount(_rowCount);
 	}
 	
-	endInsertColumns();
+	if(announce)
+		endInsertColumns();
 
 	incRevision();
 }
@@ -530,18 +628,24 @@ Column * DataSet::createColumn(const std::string & name, columnType columnType)
 	if(getColumnIndex(name) >= 0)
 		return nullptr;
 
-	beginInsertColumns(QModelIndex(), columnCount(), columnCount());
+	const bool announce = !_modelAnnouncementDeferred.load(std::memory_order_relaxed);
+	if(announce)
+		beginInsertColumns(QModelIndex(), columnCount(), columnCount());
+	else
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
 	
 	Column * col = new Column(this, db().columnInsert(_dataSetId, -1, name));
 	col->setName(name);
 	col->setDefaultValues(columnType, false);
 	_columns.push_back(col);
-	endInsertColumns();
+	if(announce)
+		endInsertColumns();
 
 	incRevision();
 	
 	refresh();
-	emit manualEditMade();
+	if(!_synchingDataNow)
+		emit manualEditMade();
 
 	return col;
 }
@@ -679,7 +783,7 @@ void DataSet::handleUndoCleanChanged(bool clean)
 	//Undone back to the point where the data still matched the data file (see setDataFileSynch), so
 	//the edits that switched the synching off are gone and it can go back on. Only when those edits
 	//were what switched it off, of course.
-	if(!clean || !_manualEdits || !_synchTurnedOffByManualEdits)
+	if(!clean || !_manualEdits || !_synchTurnedOffByManualEdits || !_syncer)
 		return;
 
 	//startFileSyncing() re-arms the watcher and flips dataFileSynch back on, which clears the
@@ -743,7 +847,10 @@ void DataSet::dbLoad(int id, std::function<void(float)> progressCallback, Versio
 
 	db().dataSetGetComputedInfo(_dataSetId, _invalidated, _dataSetType, _rCode, _error, _defaultInputFilterId, _constructorJson);
 
-	Json::Reader().parse(databaseJson,	_database);
+	//databaseJson was written by JASP itself, but if it ever fails to parse we must not
+	//silently store null: the dataset would lose its database connection info.
+	if(!Json::Reader().parse(databaseJson, _database))
+		Log::log() << "DataSet " << _dataSetId << ": databaseJson from the store could not be parsed; the dataset keeps no database connection info." << std::endl;
 
 	progressCallback(0.1);
 
@@ -909,6 +1016,7 @@ void DataSet::upgradeEmptyValsFrom018To019(const Json::Value & emptyVals)
 
 void DataSet::batchColumnHadChange(Column *col)
 {
+	QMutexLocker lock(&_batchChangedMutex);
 	_changedDuringBatch.insert(col);
 }
 
@@ -924,7 +1032,10 @@ void DataSet::setColumnCount(size_t colCount)
 		insertColumns(curCount, colCount-curCount, !alterTableAfterwards);
 
 	else if(colCount < curCount)
-		for(size_t i=curCount-1; i>=colCount; i--)
+		//size_t loop guard: with colCount == 0 the old `i >= colCount` wrapped at i==0
+		//(SIZE_MAX) and removed a wild column - a deterministic crash on an R-delivered
+		//empty data.frame reusing a populated dataset.
+		for(size_t i = curCount; i-- > colCount;)
 			removeColumn(i);
 	
 
@@ -1078,6 +1189,12 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 				newShownFilter = keepUs.empty() ? _defaultFilter : keepUs[std::min(indexWas, keepUs.size() - 1)];
 			}
 
+			//Before the pruned filters leave the workspace: unstick their consumers (their
+			//dispatch gate held back on them), exactly like removeFilter does.
+			if(_workspace)
+				for(Filter * f : destroyUs)
+					_workspace->onFilterRemoved(f);
+
 			_filters = keepUs;
 
 			if(newShownFilter)
@@ -1141,7 +1258,7 @@ std::set<int> DataSet::allInputFilterIds() const
 	//scan the engine-request builders do (Workspace::referencedFilterIdsInCode), so the loop
 	//walkers and the engine can never disagree about what this dataset reads.
 	if(_workspace)
-		for(const int filterId : _workspace->referencedFilterIdsInCode(_rCode))
+		for(const int filterId : _workspace->referencedFilterIdsInCode(_rCode, _defaultInputFilterId))
 			ids.insert(filterId);
 
 	return ids;
@@ -1162,7 +1279,7 @@ bool DataSet::dependsOnDataSet(DataSet * other) const
 	return false;
 }
 
-bool DataSet::iShouldBeSentAgain()
+bool DataSet::iShouldBeSentAgain(int ignoreFilterId)
 {
 	if(!invalidated())
 		return false;
@@ -1174,6 +1291,18 @@ bool DataSet::iShouldBeSentAgain()
 	for(DataSet * input : _workspace->computedDataSetInputDataSets(this))
 		if(input->isComputed() && input->invalidated())
 			return false;
+
+	//Same gate for the filters this dataset reads (its input filter, or a filter referenced
+	//through qualified chains in its code): a compute against a pending mask would bake the
+	//stale mask into the dataset. The filter's reply re-dispatches the gated dataset
+	//(Workspace::propagateFilterValidation), exactly like a pending input dataset does.
+	//`ignoreFilterId` is a filter being removed right now: it stops counting as pending.
+	if(_workspace)
+		for(const int filterId : allInputFilterIds())
+			if(filterId != ignoreFilterId)
+				if(Filter * input = _workspace->filterByIdLive(filterId))
+					if(input->invalidated())
+						return false;
 
 	return true;
 }
@@ -1403,9 +1532,18 @@ void DataSet::setDescription(const std::string &desc)
 		emit descriptionChanged();
 }
 
-void DataSet::refresh(bool doColumnsToo)	
-{ 
-	beginResetModel(); 
+void DataSet::refresh(bool doColumnsToo)
+{
+	//Inside a batch that deferred model announcements (an import/sync): skip the reset AND
+	//the change-emissions below - the batch end emits one reset covering the whole burst,
+	//and per-column description/dataFile announcements mid-import are noise anyway.
+	if(_modelAnnouncementDeferred.load(std::memory_order_relaxed))
+	{
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
+		return;
+	}
+
+	beginResetModel();
 	
 	
 	if(doColumnsToo)
@@ -1710,7 +1848,9 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 			return QVariant(section + 1);
 			
 		case int(dataPkgRoles::filter):
-			return !(section >= 0 && shownFilter()->filtered().size() > 0) || shownFilter()->filtered()[section];
+			//The mask can lag the row count (rows added before the filter reply lands): a
+			//section beyond the stored mask counts as accepted, like everywhere else.
+			return section < 0 || section >= int(shownFilter()->filtered().size()) || shownFilter()->filtered()[section];
 		}
 	else
 	{
@@ -1850,9 +1990,11 @@ bool DataSet::insertRows(int row, int count, const QModelIndex &)
 
 bool DataSet::removeRows(int row, int count, const QModelIndex &)
 {
-	if(row == -1)
+	//Out-of-range arguments would erase past the column vectors and announce a removal
+	//range outside the model: clamp here, like RemoveColumnsCommand::redo does.
+	if(row < 0 || count <= 0 || size_t(row + count) > rowCount())
 		return false;
-	
+
 	emit manualEditMade();
 	
 	beginRemoveRows(QModelIndex(), row, row + count - 1);
@@ -1938,7 +2080,7 @@ bool DataSet::insertColumns(int column, int count, const QModelIndex &)
 
 bool DataSet::removeColumns(int column, int count, const QModelIndex &)
 {
-	if(column == -1)
+	if(column < 0 || count <= 0 || size_t(column + count) > columnCount())
 		return false;
 
 	emit manualEditMade();
@@ -2055,11 +2197,41 @@ void DataSet::handleDataSetChanged( int						dataSetID,
 		missingColumns.size()		||
 		changeNameColumns.size()	||
 		rowCountChanged				||
-		hasNewColumns				
+		hasNewColumns
 	)
+	{
 		checkForDependentDatasetsToBeSent();
 
-	
+		//Cross-dataset churn: computed columns and filters in OTHER datasets reading this
+		//dataset's columns through qualified chains are stale now (a rename/removal even
+		//breaks their reference, which then fails loudly on the run). A row-count change
+		//touches every column, so the whole dataset counts as churned then.
+		if(_workspace)
+		{
+			stringset churned;
+
+			if(rowCountChanged)
+			{
+				for(Column * col : _columns)
+					if(!col->name().empty())
+						churned.insert(col->name());
+			}
+			else
+			{
+				for(const QString & changed : changedColumns)
+					churned.insert(fq(changed));
+
+				for(const QString & missing : missingColumns)
+					churned.insert(fq(missing));
+
+				for(auto it = changeNameColumns.begin(); it != changeNameColumns.end(); ++it)
+					churned.insert(fq(it.key()));
+			}
+
+			_workspace->propagateColumnChurnToOtherDataSets(this, churned);
+		}
+	}
+
 }
 
 
@@ -2235,6 +2407,12 @@ void DataSet::resetVariableTypes(int thresholdScale)
 
 void DataSet::emitColumnChanged(const QString & colName)
 {
+	if(_modelAnnouncementDeferred.load(std::memory_order_relaxed))
+	{
+		_modelAnnouncementDirty.store(true, std::memory_order_relaxed);
+		return;
+	}
+
 	emit datasetChanged(_dataSetId, {colName}, {}, {}, false, false);
 	
 	int colIndex = columnIndex(column(fq(colName)));
@@ -2272,6 +2450,13 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 	for(int c=0; c<colMax; c++)
 	{
 		Column	*	dataColumn	= column(c + col);
+
+		//Computed columns are read-only to the user (DataSet::flags leaves out ItemIsEditable, so
+		//typing and Replace respect that): paste/fill/clear funnel through here and used to
+		//bypass it. Skip such columns silently, Excel-like: they belong to their compute filter.
+		if(dataColumn->isComputed())
+			continue;
+
 		columnType	desiredType	= coltypes.size() > c								? columnType(coltypes[c])	: dataColumn->type();
 					desiredType = desiredType == columnType::unknown				? columnType::scale			: desiredType;
 		std::string colName		= (colNames.size() > c && !colNames[c].isEmpty())	? fq(colNames[c])			: dataColumn->name();
@@ -2398,8 +2583,13 @@ void DataSet::columnsApply(stringset columnNames, std::function<bool(Column * co
 
 void DataSet::columnsReverseValues(stringset columnIndexes)
 {
-	columnsApply(columnIndexes, [&](Column * column) 
-	{ 
+	columnsApply(columnIndexes, [&](Column * column)
+	{
+		//Computed columns are read-only to the user (see DataSet::pasteSpreadsheet): reversing
+		//their values is left to their compute filter, so skip them silently.
+		if(column->isComputed())
+			return false;
+
 		column->valuesReverse();
 		return true;
 	});
@@ -2432,21 +2622,6 @@ Column * DataSet::createComputedColumn(const std::string & name, columnType type
 	refresh();
 
 	return newComputedColumn;
-}
-
-
-void DataSet::invalidateAllComputedColumns()
-{
-	for(Column * col : computedColumns())
-		if(	col->codeType() != computedColumnType::analysis	&& col->codeType() != computedColumnType::analysisNotComputed)
-			col->invalidate();
-	
-	for(Column * col : computedColumns())
-		if(	col->codeType() != computedColumnType::analysis				&&
-			col->codeType() != computedColumnType::analysisNotComputed	&&
-			col->iShouldBeSentAgain()
-		)
-			col->tryAndRunComputedColumn();
 }
 
 

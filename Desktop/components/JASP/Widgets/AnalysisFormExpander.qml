@@ -15,6 +15,7 @@ DropArea
 	property alias		myAnalysis:				formParent.myAnalysis
 	property alias		myForm:					formParent.myForm
 	property alias		backgroundFlickable:	formParent.backgroundFlickable
+	property int		myAnalysisId:			-1	///< From the analysesModel analysisID role; myAnalysis exposes no id to QML
 
 	onEntered: (drag)=>
 	{
@@ -344,9 +345,43 @@ DropArea
 						anchors
 						{
 							left:			parent.left
+							//When the dataset/filter label is shown next to it, the title yields that room
+							right:			dataSpecLabel.visible ? dataSpecLabel.left : parent.right
+							rightMargin:	dataSpecLabel.visible ? jaspTheme.contentMargin : 0
+							verticalCenter:	parent.verticalCenter
+						}
+					}
+
+					Text
+					{
+						id:				dataSpecLabel
+
+						//Folded: which dataset(s)/filter this analysis runs on, e.g. "A + B" or "A - filter 1".
+						//dataSpec is empty for single-dataset single-filter analyses: nothing to show then.
+						text:			formParent.myAnalysis ? formParent.myAnalysis.dataSpec : ""
+						font:			jaspTheme.font
+						color:			jaspTheme.grayDarker
+						visible:		!expanderButton.expanded && text !== ""
+						elide:			Text.ElideRight
+						width:			Math.min(implicitWidth, parent.width / 2)
+
+						anchors
+						{
 							right:			parent.right
 							verticalCenter:	parent.verticalCenter
 						}
+
+						MouseArea
+						{
+							id:				dataSpecLabelMouseArea
+							anchors.fill:	parent
+							acceptedButtons: Qt.NoButton //clicks fall through to the expander row underneath
+							hoverEnabled:	true
+							cursorShape:	Qt.PointingHandCursor //the whole header row is a button
+						}
+
+						ToolTip.visible:	dataSpecLabelMouseArea.containsMouse && truncated //only the full text when elided
+						ToolTip.text:		text
 					}
 
 					TextInput
@@ -393,6 +428,10 @@ DropArea
 				{
 					id:						buttons
 					spacing:				2 * preferencesModel.uiScale
+					//Folded rows hide the buttons entirely instead of only greying them out; because this
+					//row is anchored to the right, hiding it hands its room to the analysis title.
+					visible:				expanderButton.expanded
+					width:					visible ? implicitWidth : 0
 					anchors
 					{
 						right:				parent.right
@@ -411,6 +450,19 @@ DropArea
 						toolTip:			qsTr("Edit the title of this analysis")
 						radius:				height
 						opacity:			enabled ? 1 : 0.1
+					}
+
+					MenuButton
+					{
+						id:					autostatreportButton
+						width:				height
+						iconSource:			jaspTheme.iconPath + "/autostatreport.svg"
+						enabled:			expanderButton.expanded
+						visible:			preferencesModel.autostatReportEnabled && myForm && myAnalysisId >= 0 ? (autostatreportManager.scriptsRevision >= 0 && !myForm.isAnnotated && autostatreportManager.hasScriptForAnalysis(myAnalysisId)) : false
+						onClicked:			autostatreportManager.runAnalysis(myAnalysisId)
+						toolTip:			qsTr("Generate an Autostat Report")
+						radius:				height
+						opacity:			editButton.opacity
 					}
 					
 					MenuButton
@@ -440,7 +492,7 @@ DropArea
 											:	qsTr("Select filter/data to use for this analysis")
 						radius:				height
 						opacity:			editButton.opacity
-						visible:			formParent.myForm
+						visible:			formParent.myForm && !formParent.myForm.isAnnotated
 						onClicked:			showPopupMenu(filterButton, filterButton.mapToGlobal(0,height))
 						
 						function showPopupMenu(fromItem, globalPos)
@@ -462,15 +514,19 @@ DropArea
 								
 								messages.log("filter: " + JSON.stringify(filter))
 								
-								let imSelected = formParent.myForm.analysis.filterId == filter["value"] || filter["value"] === "*"
+								//Selected is only the analysis' actual filter: the dataset headers ("*" and "-") are group
+								//markers, never the choice. filterId is an int while the list's value is a string: compare strings.
+								let imSelected = formParent.myForm && formParent.myForm.analysis && formParent.myForm.analysis.filterId >= 0 && filter["value"] == String(formParent.myForm.analysis.filterId)
 								
-								//The chosen data and filter are shown in bold, that reads a lot clearer than a marker in front of them
+								//The chosen data and filter get the menu's real selected highlight, that reads a lot clearer than a marker in front of them
 								menuText		.push(filter["label"])
 								menuFunctions	.push(function(){ formParent.myForm.analysis.filterId = filter["value"]; })
 								menuIcons		.push("")
 								menuShortcuts	.push("")
 								menuSelected	.push(imSelected)
-								menuEnabled		.push(!(filter["value"] == "-" || filter["value"] == "*") && !imSelected)
+								//The numeric filter entries are the real choices and stay clickable (picking the selected one is a no-op);
+								//the dataset headers stay disabled group markers.
+								menuEnabled		.push(!(filter["value"] == "-" || filter["value"] == "*"))
 							}
 			
 							var props = {
@@ -555,6 +611,32 @@ DropArea
 				}
 			}
 
+			Text
+			{
+				id:					dataSpecHeader
+
+				//Expanded: which dataset(s)/filter this analysis runs on, e.g. "A + B" or "A - filter 1".
+				text:				formParent.myAnalysis ? formParent.myAnalysis.dataSpec : ""
+				font:				jaspTheme.font
+				color:				jaspTheme.grayDarker
+				visible:			expanderButton.expanded && text !== ""
+				elide:				Text.ElideRight
+				height:				visible ? contentHeight + jaspTheme.contentMargin : 0
+
+				anchors
+				{
+					top:			expanderRectangle.bottom
+					left:			parent.left
+					right:			parent.right
+					//With the label hidden it must vanish completely: height 0 AND no topMargin, so
+					//dataSpecHeader.bottom lands on expanderRectangle.bottom and the items anchored
+					//to that bottom keep the exact pre-label geometry.
+					topMargin:		visible ? jaspTheme.formMargin : 0
+					leftMargin:		jaspTheme.formMargin
+					rightMargin:	jaspTheme.formMargin
+				}
+			}
+
 			LoadingIndicator
 			{
 
@@ -565,7 +647,7 @@ DropArea
 
 				anchors
 				{
-					top:				expanderRectangle.bottom
+					top:				dataSpecHeader.bottom
 					left:				parent.left
 					right:				parent.right
 					margins:			jaspTheme.formMargin
@@ -581,7 +663,7 @@ DropArea
 
 				anchors
 				{
-					top:				expanderRectangle.bottom
+					top:				dataSpecHeader.bottom
 					left:				parent.left
 					right:				parent.right
 					margins:			jaspTheme.formMargin
@@ -605,7 +687,8 @@ DropArea
 						verticalAlignment:	Text.AlignVCenter
 						text:				formParent.error
 						wrapMode:			Text.Wrap
-						
+						color:				jaspTheme.textEnabled //black-on-red in dark theme is barely readable otherwise
+
 						//onTextChanged:		messages.log("errorMessagesText text changed to '" + text + "'");
 					}
 				}

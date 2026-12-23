@@ -73,8 +73,14 @@ signals:
 	void	labelsReordered(	QString columnName);
 	void	dataAvailableChanged();
 
-private:	
+private:
 	VariableInfoProvider *	_provider	= nullptr;
+	///Connection to the provider's destroyed() signal: the provider (a Filter owned by a DataSet,
+	///or a ColumnsModel) is owned elsewhere and can die while consumers outlive it (an
+	///AnalysisForm's VariableInfo survives a dataset close until the analysis is removed). Without
+	///this, _provider dangles and requestInfo() calls into freed memory (segfault, seen when
+	///data_close ran while an analysis was in flight). 
+	QMetaObject::Connection	_providerDestroyedConnection;
 };
 
 class VarInfoSignaller : public QObject

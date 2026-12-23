@@ -98,7 +98,7 @@ void Filter::connectionCreation()
 void Filter::dbCreate()
 {
 	assert(_id == -1);
-	_id = db().filterInsert(_data->id(), _rFilter, _generatedFilter, _constructorJson, _constructorR, _name);
+	_id = db().filterInsert(_data->id(), _rFilter, _generatedFilter, _constructorJson, _constructorR, _name, _invalidated);
 	ensureColumnView();	//the rowid is final from here on, so the namespace view can be minted
 }
 
@@ -138,6 +138,15 @@ void Filter::dropColumnView()
 
 Filter::~Filter()
 {
+	//Explicitly tear down our proxy chain here (not just via QObject child ownership):
+	//if Filter was constructed on a worker thread and destroyed before the queued setParent()
+	//ran on the GUI thread, these helpers share our thread affinity but have no parent yet.
+	delete _varInfo;            _varInfo            = nullptr;
+	delete _rowFilteredVarInfo; _rowFilteredVarInfo = nullptr;
+	delete _rowFilteredData;    _rowFilteredData    = nullptr;
+	delete _sortedData;         _sortedData         = nullptr;
+	delete _labelGen;           _labelGen           = nullptr;
+
 	//The namespace view is the only thing the global decode table knows about this filter; with the
 	//block erased its tokens go raw. The rest of the members keep their pre-Phase-1
 	//lifetimes (QObject-parented where applicable).
@@ -198,6 +207,8 @@ bool Filter::dbLoad()
 			oldConstructorR		= _constructorR,
 			oldSortColumn		= _sortColumn;
 	bool	oldSortAscending	= _sortAscending;
+	const bool	wasInvalidated	= _invalidated;
+
 
 	//the db stores the descending flag (like QSortFilterProxyModel does), we keep ascending
 	bool	sortDescending		= false;
@@ -222,6 +233,18 @@ bool Filter::dbLoad()
 	changed = dbLoadResultAndError() || changed;
 
 	db().transactionReadEnd();
+
+	//Reconcile a loaded invalidated-flag transition through the same funnel
+	//Filter::setInvalidated uses. The db row is authoritative (another process wrote it, or
+	//it is the state the file was saved in), and the flag carries a promise: an invalidated
+	//filter gets its run queued, a validated one releases the consumers its dispatch gate
+	//held back. Silently flipping the flag here would leave chained consumers waiting on a
+	//filter nobody ever runs.
+	if(_data && _data->workspace() && wasInvalidated != _invalidated)
+	{
+		if(_invalidated)	_data->workspace()->propagateFilterInvalidation(this);
+		else				_data->workspace()->propagateFilterValidation(this, consumeResultsChanged());
+	}
 
 	return changed;
 }
@@ -292,8 +315,18 @@ bool Filter::dbLoadResultAndError()
 	
 	if(changed)
 		emit filteredChanged();
-	 
-	 calculateFilteredRowCount();
+
+	//Sticky for the reply path: checkForUpdates passes may have consumed this change before
+	//DataSet::filterByNameDone looks at the filter, and the validation walk still needs to
+	//know that the mask the consumers read actually changed. The FIRST materialization (the
+	//in-memory mask is empty and everything differs from it) is not a change: at file open
+	//every filter would otherwise poison the flag and its first reply would re-mark its
+	//whole consumer chain for a mask that is bit-identical to what was stored.
+	if(changed && _resultsMaterialized)
+		_resultsChanged = true;
+	_resultsMaterialized = true;
+
+	calculateFilteredRowCount();
 	 
 	 return changed;
 }
@@ -361,9 +394,14 @@ void Filter::setName(const std::string &name)
 	{
 		emit nameChanged();
 
-		//stamped constructor nodes reference named filters BY NAME: rewrite them everywhere.
+		//stamped constructor nodes reference named filters BY NAME: rewrite them everywhere,
+		//and the consumers of the old name (chains in other filters' and computed code) get
+		//invalidated - their reference is dead now, and the re-run surfaces that loudly.
 		if(_data && _data->workspace() && _name != DEFAULT_FILTER_NAME)
+		{
 			_data->workspace()->patchConstructorJsonsForFilterRename(this, oldName);
+			_data->workspace()->propagateFilterRenameToConsumers(this, oldName);
+		}
 	}
 }
 
@@ -494,19 +532,30 @@ void Filter::setInvalidated(bool invalidated)
 	if(wasChange)
 		emit invalidatedChanged();
 
-	//Re-queue a run whenever a filter is (re)invalidated. Since DataSet::filterByNameDone
-	//now clears the flag when a reply for the latest request is consumed, this flag is
-	//truthful and this emit is no longer load-bearing-with-weird-semantics: it simply
-	//ensures a run gets queued for the current inputs. Gating this on wasChange is
-	//tempting but WRONG: an input change while a request is already in flight would be
-	//suppressed, and the in-flight reply (computed from the older inputs) would then
-	//mark the filter fresh with outdated results. Duplicates are harmless: the newer
-	//request computes the newer inputs and EngineRepresentation drops the older reply.
-	//The historical infinite loop came from feedback paths that re-invalidated a filter
-	//on every reply; those are closed now (Filter::checkForUpdates reports only actual
-	//changes, initTableTerms skips no-op rebinds, runFilters is column-aware and the
-	//empty-result retry is bounded).
-	if(_invalidated)
+	//Re-queue a run whenever a filter is (re)invalidated, and propagate to the consumers of
+	//this filter's mask/slice (chained filters, computed columns, computed datasets) - the
+	//workspace walk owns both. Gating this on wasChange is tempting but WRONG: an input change
+	//while a request is already in flight would be suppressed, and the in-flight reply
+	//(computed from the older inputs) would then mark the filter fresh with outdated results.
+	//Duplicates are harmless: the newer request computes the newer inputs and
+	//EngineRepresentation drops the older reply. The historical infinite loop came from
+	//feedback paths that re-invalidated a filter on every reply; those are closed now
+	//(Filter::checkForUpdates reports only actual changes, initTableTerms skips no-op rebinds,
+	//runFilters is column-aware and the empty-result retry is bounded).
+	//
+	//The walk queues the run only when this filter's own inputs are settled: a chained filter
+	//waiting for an input filter's fresh mask stays invalidated without a request until that
+	//input's reply lands (propagateFilterValidation), so it never computes against a stale
+	//mask. The validated branch hands it the sticky results-changed flag (set by
+	//dbLoadResultAndError whenever the mask the consumers read actually changed - a
+	//checkForUpdates pass may have consumed the visible change before this point). Without a
+	//workspace (never in production) the legacy direct emission keeps filters runnable.
+	if(_data && _data->workspace())
+	{
+		if(_invalidated)	_data->workspace()->propagateFilterInvalidation(this);
+		else				_data->workspace()->propagateFilterValidation(this, consumeResultsChanged());
+	}
+	else if(_invalidated)
 		emit _data->sendFilterByName(data()->id(), nameQ(), "*");
 }
 
@@ -958,16 +1007,3 @@ void Filter::setStatusBarText(const QString &newStatusBarText)
 	_statusBarText  = newStatusBarText;
 }
 
-void Filter::checkFilterResults()
-{
-	//Load new filter values from database
-	if(dbLoadResultAndError())
-	{
-		emit filterErrorMsgChanged();
-		emit refreshAllAnalyses(this);
-		emit refreshAllCompCols(this);
-		data()->resetFilterCounters(); //Should really be part of filter
-		updateStatusBar();
-		emit dataSetShouldRefresh();
-	}
-}

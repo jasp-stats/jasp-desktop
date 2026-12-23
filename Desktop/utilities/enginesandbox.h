@@ -132,6 +132,24 @@ public:
 	/// Canonicalizes a path if it exists on disk, otherwise returns its cleaned absolute path.
 	static QString canonicalOrAbsolutePath(const QString & path);
 
+	/// Upper bound on the number of RUNPATH-derived directories added to a policy.
+	static constexpr int kMaxRunPathDirs = 256;
+
+	/// Scans the given root trees (recursively, ELF shared objects only) and derives the
+	/// directories named in their DT_RUNPATH / DT_RPATH as extra read-only policy entries.
+	/// Bundled module / R-home .so files legitimately carry build-time RUNPATHs to dependency
+	/// prefixes outside every static allow-list entry (e.g. a JAGS built under a CI prefix);
+	/// without these the engine's dlopen of such libraries fails with EACCES under the
+	/// Landlock fs allow-list.
+	///
+	/// Trust boundary: only pass roots that are ALREADY allow-listed and whose content is
+	/// developer/platform-controlled (bundled modules dir, R home) — never user-supplied
+	/// trees, because derivation would then let external input extend the allow-list.
+	/// Derivation itself never expands ld.so tokens ($ORIGIN et al., so "../.." chains cannot
+	/// escape), never yields "/" or dirs under /home /root /tmp /var/tmp /proc /dev /sys /run,
+	/// skips symlinks and unparseable files, de-duplicates and caps at kMaxRunPathDirs.
+	static QStringList collectRunPathDirs(const QStringList & roots);
+
 private:
 	EngineSandbox() = delete;
 };

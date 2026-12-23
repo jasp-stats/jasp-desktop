@@ -27,7 +27,7 @@ FocusScope
 	width						: menuRectangle.width
 	height						: menuRectangle.height
 	visible						: showMe
-	Accessible.role				: Accessible.Menu
+	Accessible.role				: Accessible.PopupMenu
 	Accessible.name				: menuTitle
 	Accessible.ignored			: !showMe
 	x							: Math.min(sourcePos.x + realOffsetX, sceneWidth - (width  + 2) ) // Move the custom menu to the right if there is not enough space
@@ -105,7 +105,12 @@ FocusScope
 		case Qt.Key_Return:
 		case Qt.Key_Space:
 			if (currentIndex > -1)
-				callMenuAction(currentIndex)
+			{
+				//Keyboard activation must respect the itemEnabled guard just like the mouse path does.
+				var currentItem = repeater.itemAt(currentIndex)
+				if (currentItem && currentItem.item && currentItem.item.itemEnabled)
+					callMenuAction(currentIndex)
+			}
 			break;
 		case Qt.Key_Escape:
 			menu.currentIndex = -1;
@@ -180,7 +185,23 @@ FocusScope
 	function navigate(direction)
 	{
 		if (menu.props["navigateFunc"] === undefined || typeof(menu.props["navigateFunc"]) === "undefined")
-			menu.currentIndex = mod(menu.currentIndex + direction, repeater.count)
+		{
+			//Without a custom navigateFunc, skip disabled entries so keyboard navigation
+			//stays consistent with the menus that provide their own navigateFunc.
+			var step	= direction > 0 ? 1 : -1
+			var idx		= currentIndex
+			for (var i = 0; i < repeater.count; ++i)
+			{
+				idx = mod(idx + step, repeater.count)
+				var navItem = repeater.itemAt(idx)
+				if (!navItem || !navItem.item || navItem.item.itemEnabled !== false)
+				{
+					menu.currentIndex = idx
+					return
+				}
+			}
+			menu.currentIndex = mod(currentIndex + step, repeater.count) //Everything disabled: fall back to the plain step
+		}
 		else
 			menu.currentIndex = menu.props["navigateFunc"](currentIndex, direction);
 	}
@@ -360,13 +381,20 @@ FocusScope
 									id:		menuItem
 									width:	column.columnWidth
 									height: jaspTheme.menuItemHeight
+
+									//A real selected state, like DropDown: the chosen entry keeps itemSelectedColor with white
+									//text and wins over hover and the keyboard highlight (the selected row IS the current choice).
+									readonly property bool itemSelected	: menu.props !== undefined && menu.props.hasOwnProperty("selected") && menu.props["selected"][index]
+
 									color:	(model.modelData === undefined) && !menuItem.itemEnabled
 													? "transparent"
-													: mouseArea.pressed || index == currentIndex
-														? jaspTheme.buttonColorPressed
-														: mouseArea.containsMouse
-															? jaspTheme.buttonColorHovered
-															: "transparent"
+													: menuItem.itemSelected
+														? jaspTheme.itemSelectedColor
+														: mouseArea.pressed || index == currentIndex
+															? jaspTheme.buttonColorPressed
+															: mouseArea.containsMouse
+																? jaspTheme.buttonColorHovered
+																: "transparent"
 
 									// The menuItemImage and menuItemText are anchored from the left, and menuItemShortcut from the right
 									// The implicitWidth takes care for an itemPadding at the left side (set in menuItemImage or menuItemText) and an itemPadding at the right side
@@ -404,7 +432,7 @@ FocusScope
 										id						: menuItemText
 										text					: model.modelData !== undefined ? model.modelData : displayText
 										font					: jaspTheme.font
-										color					: menuItem.itemEnabled ? jaspTheme.black : jaspTheme.gray
+										color					: menuItem.itemSelected ? jaspTheme.white : menuItem.itemEnabled ? jaspTheme.black : jaspTheme.gray
 
 										anchors
 										{

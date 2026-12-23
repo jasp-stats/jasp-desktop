@@ -30,6 +30,7 @@
 #include "tempfiles.h"
 #include "analysisform.h"
 #include "columnencoder.h"
+#include "workspace.h"
 #include "utilities/settings.h"
 #include "utilities/reporter.h"
 #include "gui/preferencesmodel.h"
@@ -93,6 +94,11 @@ Analysis::Analysis(size_t id, Analysis * duplicateMe)
 	, _rSources(						duplicateMe->_rSources							)
 {
 	_filter = duplicateMe->_filter;
+
+	// Only preserve the read-only form lock when duplicating a frozen report —
+	// never when duplicating a normal analysis temporarily locked via lockForm.
+	if (_isReport)
+		_isAnnotated = duplicateMe->_isAnnotated;
 
 	initAnalysis();
 }
@@ -352,7 +358,8 @@ void Analysis::run()
 
 void Analysis::refresh()
 {
-	if (form() && form()->hasError())
+	// Reports never run, so do not delete their (possibly own) plot files either
+	if (_isReport || (form() && form()->hasError()))
 		return;
 
 	TempFiles::deleteAll(int(_id));
@@ -837,7 +844,13 @@ Analysis::Status Analysis::parseStatus(std::string name)
 	else if (name == "aborted")			return Analysis::Aborted;
 	else if (name == "SaveImg")			return Analysis::SaveImg;
 	else if (name == "EditImg")			return Analysis::EditImg;
-	else								return Analysis::FatalError;
+	else if (name == "aborting")		return Analysis::Aborting; //statusToString writes this, so parse it back too
+	else
+	{
+		//A typo in a stored file used to become a silent FatalError; make it visible.
+		Log::log() << "Analysis::parseStatus: unknown status string '" << name << "', treating as Empty (was: FatalError)." << std::endl;
+		return Analysis::Empty;
+	}
 }
 
 void Analysis::createForm(QQuickItem* parentItem)
@@ -907,7 +920,8 @@ std::string Analysis::statusToString(Status status)
 	case Analysis::RewriteImgs:		return "RewriteImgs";
 	case Analysis::ValidationError:	return "validationError";
 	case Analysis::FatalError:		return "fatalError";
-	default:						return "?????";
+	case Analysis::KeepStatus:		return "keepStatus"; //never actually stored (setStatus ignores it), but the string form should say what it means
+	default:						return "unknownAnalysisStatus";
 	}
 }
 
@@ -1018,9 +1032,12 @@ Json::Value Analysis::asJSON(bool withRSource)
 	
 	analysisAsJson["columns"]		= Json::arrayValue;
 
-	for(Column * column : DataSetPackage::pkg()->dataSet()->columns())
-		if(column->analysisId() == _id)
-			analysisAsJson["columns"].append(column->name());
+	//Reachable with no dataset loaded (e.g. write_report before any data_load): the
+	//resultsChanged chain calls asJSON on every update, so this must not deref null.
+	if(DataSetPackage::pkg() && DataSetPackage::pkg()->dataSet())
+		for(Column * column : DataSetPackage::pkg()->dataSet()->columns())
+			if(column->analysisId() == _id)
+				analysisAsJson["columns"].append(column->name());
 
 	Log::log() << "Analysis::asJSON():\n" << analysisAsJson.toStyledString() << std::endl;
 
@@ -1197,9 +1214,55 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 {
 	if (_analysisForm)
 		_analysisForm->filterByNameDone(dataSetId, name, error);
-	
-	if(name == filter()->name())
+
+	//The broadcast reaches every analysis (the reply comes from the engine as a queued
+	//signal), so it may arrive on an analysis that has no filter at all (created before
+	//the dataset loaded, or via RPC): dereferencing filter() crashed. And the match must
+	//compare the dataset too - two datasets can have same-named filters, and then each
+	//analysis re-ran on the other dataset's reply. This mirrors the request side in
+	//Analyses::sendFilterHandler, which sends the analysis' own filter's dataset id.
+	Filter * f = filter();
+	const bool ownFilterReply = f && f->data() && f->data()->id() == dataSetId && name == f->name();
+
+	Workspace * ws = Workspace::singleton();
+
+	//Besides the analyses BOUND to the filter, every analysis that merely READS it (qualified
+	//references in its options - stamped filterIds, any dataset) must re-run: the slice
+	//content the references deliver just changed. Only the named filter's own reply triggers
+	//this; a different filter's reply of the same dataset does not.
+	Filter * named = nullptr;
+	if(!ownFilterReply && ws)
+		if(DataSet * ds = ws->dataSetById(dataSetId))
+			named = ds->filter(fq(name));
+
+	if(!ownFilterReply && !named)
+		return;
+
+	if(ownFilterReply)
+	{
 		run();
+		return;
+	}
+
+	//A referencing analysis only re-runs once every filter it reads has settled (the same
+	//guard checkForDependentAnalyses applies to columns): running on an intermediate reply
+	//would use partially fresh input, and the last referenced filter's reply re-runs it
+	//anyway. References exist only once the form attached - pending JSON is never read for
+	//behaviour.
+	std::set<int> referencedIds;
+	if(_analysisForm && _analysisForm->initialized())
+		_analysisForm->collectFilterIds(referencedIds);
+
+	if(!referencedIds.count(named->id()))
+		return;
+
+	if(ws)
+		for(const int filterId : referencedIds)
+			if(Filter * referenced = ws->filterByIdLive(filterId))
+				if(referenced->invalidated())
+					return;
+
+	run();
 }
 
 bool Analysis::shouldRun()
@@ -1515,7 +1578,9 @@ bool Analysis::isOwnComputedColumn(const std::string & colName) const
 
 	Column * col = DataSetPackage::pkg()->dataSet() ? DataSetPackage::pkg()->dataSet()->column(colName) : nullptr;
 
-	return col->analysisId() == id();
+	//column() returns nullptr for a name that does not exist (e.g. the column was removed
+	//while the analysis was waiting): it must read as "not mine", not crash.
+	return col && col->analysisId() == id();
 }
 
 void Analysis::storeUserDataEtc()

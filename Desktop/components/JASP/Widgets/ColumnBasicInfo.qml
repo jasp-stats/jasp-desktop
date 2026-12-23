@@ -163,6 +163,7 @@ Item
 
 			RoundedButton
 			{
+				activeFocusOnTab:	true
 				id:					showAnalysisButton
 				text:				qsTr("Show parent analysis")
 				width:				parent.width - x
