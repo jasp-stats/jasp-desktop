@@ -32,11 +32,12 @@ void ComponentsListBase::setUpModel()
 	_termsModel = new ListModelTermsAssigned(this);
 	JASPListControl::setUpModel();
 
-	connect(this, &ComponentsListBase::keyValueChanged,		this, &ComponentsListBase::keyValueChangedHandler);
-	connect(this, &ComponentsListBase::addItem,				this, &ComponentsListBase::addItemHandler);
-	connect(this, &ComponentsListBase::removeItem,			this, &ComponentsListBase::removeItemHandler);
-	connect(this, &ComponentsListBase::initializedChanged,	this, &ComponentsListBase::resetDefaultValue);
-	connect(this, &ComponentsListBase::headerLabelsChanged,	this, &ComponentsListBase::controlNameXOffsetMapChanged);
+	// Unique: the model is set up again each time options are set (AnalysisForm::setOptions), and one click must add one row
+	connect(this, &ComponentsListBase::keyValueChanged,		this, &ComponentsListBase::keyValueChangedHandler, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::addItem,				this, &ComponentsListBase::addItemHandler, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::removeItem,			this, &ComponentsListBase::removeItemHandler, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::initializedChanged,	this, &ComponentsListBase::resetDefaultValue, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::headerLabelsChanged,	this, &ComponentsListBase::controlNameXOffsetMapChanged, Qt::UniqueConnection);
 
 	// If the model is reset, it loses the currentIndex. So store the current index before the model is reset, and reset it afterwards.
 	// As the modelReset will remove all items, setting the currentIndex to -1, the resetCurrentIndex must be called afterwards, so that's why the connect must use QueuedConnection
