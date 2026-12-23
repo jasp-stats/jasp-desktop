@@ -32,6 +32,7 @@
 #endif
 #include <windows.h>
 #endif
+#include "atomicreplace.h"
 #include "data/importers/rdataimporter.h"
 #include "data/importers/readstatimporter.h"
 #include "data/importers/minitabimporter.h"
@@ -18200,29 +18201,24 @@ void TestAll::testSyncerSurvivesAtomicRename()
 
 	QSignalSpy syncRequiredSpy(&syncer, &DataSetSyncer::syncRequired);
 
-	auto atomicReplace = [&](const QString & srcPath, int tag)
+	auto replaceTargetBy = [&](const QString & srcPath, int tag)
 	{
 		const QString tmpPath = tempDir.filePath(QString("atomic_tmp_%1.xlsx").arg(tag));
 		QFile::remove(tmpPath);
 		QVERIFY(QFile::copy(srcPath, tmpPath));
-#ifdef _WIN32
-		QVERIFY(MoveFileExW(tmpPath.toStdWString().c_str(), targetXlsx.toStdWString().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
-#else
-		std::error_code ec;
-		std::filesystem::rename(tmpPath.toStdString(), targetXlsx.toStdString(), ec);
-		QVERIFY(!ec);
-#endif
+		const QString replaceError = atomicReplace(tmpPath, targetXlsx);
+		QVERIFY2(replaceError.isEmpty(), qPrintable(replaceError));
 	};
 
 	//Swap #1: replace with CurrencyDateTime.xlsx
 	QTest::qWait(50);
-	atomicReplace(curDt, 1);
+	replaceTargetBy(curDt, 1);
 	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 1, 5000);
 	syncer.setSyncingResult(true);
 
 	//Swap #2: replace back with Book5.xlsx (a per-file watcher would have died after swap #1)
 	QTest::qWait(50);
-	atomicReplace(book5, 2);
+	replaceTargetBy(book5, 2);
 	QTRY_COMPARE_WITH_TIMEOUT(syncRequiredSpy.count(), 2, 5000);
 	syncer.setSyncingResult(true);
 
