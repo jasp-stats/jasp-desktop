@@ -26,14 +26,15 @@ Item
 
 		VariablesForm
 		{
-			AvailableVariablesList	{ name: "allVarsTS" }
-			AssignedVariablesList	{ name: "predictorsTS" }
+			AvailableVariablesList	{ id: allVars; name: "allVarsTS" }
+			AssignedVariablesList	{ id: predictors; name: "predictorsTS" }
 		}
 
 		TermsSpecification
 		{
 			id:							terms
 			name:						"termsTS"
+			visible:					true
 			variables:					"predictorsTS"
 			continuousSpecifications:	["default", "rank"]
 			constantSpecifications:		["offsetConstant"]
@@ -81,15 +82,18 @@ Item
 			return options().modelsTS.map(m => m.components.value)
 		}
 
-		function baseControl(variable, name)	{ return terms.baseList.getRowControl(variable, name) }
-		function addedControl(row, name)		{ return terms.addedList.getRowControl(terms.addedList.columnsNames[row], name) }
+		function baseControl(variable, name)	{ return terms.list.getRowControl(variable, name) }
+		function isAdded(key)					{ return key.startsWith("(term) ") }
+		function addedCount()					{ return terms.list.columnsNames.filter(isAdded).length }
+		function baseRows()						{ return terms.list.count - addedCount() }
+		function addedControl(row, name)		{ return terms.list.getRowControl(terms.list.columnsNames[baseRows() + row], name) }
 
 		function load()
 		{
 			jaspForm.setOptions({
 				predictorsTS:	["TestDoubles", "TestLetters"],
-				termsTS:		[ { value: "TestDoubles", specification: "log" }, { value: "TestLetters", specification: "treatment", treatment_referenceLevel: "B" } ],
-				termsTSAdded:	[ { value: "term", variable: "TestDoubles", specification: "power", power_exponent: "3" } ],
+				termsTS:		[ { value: "TestDoubles", specification: "log" }, { value: "TestLetters", specification: "treatment", treatment_referenceLevel: "B" },
+								  { value: "(term) 1", variable: "TestDoubles", specification: "power", power_exponent: "3" } ],
 				modelsTS:		[
 					{ name: "Factor1", title: "Model 1", components: ["(Intercept)", "log(TestDoubles)"] },
 					{ name: "Factor2", title: "Model 2", components: ["(Intercept)", "TestDoubles^3", ["log(TestDoubles)", "TestLetters (reference B)"]] }
@@ -106,8 +110,8 @@ Item
 
 			const o = options()
 			compare(o.termsTS[0].label, "log(TestDoubles)", "the label is an option of the row")
-			compare(o.termsTSAdded[0].variable.value, "TestDoubles", "the variable of an added row is an encoded column")
-			compare(o[".meta"].termsTSAdded.variable.shouldEncode, true)
+			compare(o.termsTS[2].variable.value, "TestDoubles", "the variable of an added row is an encoded column")
+			compare(o[".meta"].termsTS.variable.shouldEncode, true)
 		}
 
 		function test_2_changedParameterRenamesTheTerm()
@@ -153,9 +157,9 @@ Item
 		function test_6_constantOffset()
 		{
 			load()
-			terms.addedList.addItem()
+			terms.list.addItem()
 			wait(150)
-			const row = terms.addedList.count - 1
+			const row = addedCount() - 1
 			addedControl(row, "variable").currentValue = "offsetConstant"
 			wait(150)
 			compare(addedControl(row, "specification").value, "offsetConstant", "a constant is chosen in place of a variable")
@@ -183,7 +187,7 @@ Item
 		function test_8_removedRowLeavesTheModels()
 		{
 			load()
-			terms.addedList.removeItem(0)
+			terms.list.removeItem(baseRows())
 			verify(available().indexOf("TestDoubles^3") < 0, "the removed term is no longer offered")
 			verify(JSON.stringify(modelValues()).indexOf("TestDoubles^3") < 0, "and no model uses it")
 		}
@@ -194,6 +198,74 @@ Item
 			const loaded = options()
 			jaspForm.setOptions(loaded)
 			compare(JSON.stringify(modelValues()), JSON.stringify(loaded.modelsTS.map(m => m.components.value)), "a reload changes nothing")
+		}
+
+		function keys() { return JSON.stringify(terms.list.columnsNames) }
+
+		function test_a_addedRowsStayWhenTheVariablesChange()
+		{
+			load()
+			compare(keys(), JSON.stringify(["TestDoubles", "TestLetters", "(term) 1"]), "the variables, then the added rows")
+			baseControl("TestDoubles", "specification").currentValue = "scale"
+			addedControl(0, "power_exponent").value = "2"
+
+			allVars.itemsDropped([0], predictors, -1)
+			wait(150)
+			verify(predictors.columnsNames.length > 2)
+			compare(keys(), JSON.stringify(predictors.columnsNames.concat("(term) 1")), "a new variable comes before the added rows")
+			compare(baseControl("TestDoubles", "specification").value, "scale", "the other variables keep what the user chose")
+			compare(addedControl(0, "variable").value, "TestDoubles")
+			compare(String(addedControl(0, "power_exponent").value), "2", "and so do the added rows")
+			compare(JSON.stringify(modelValues()), JSON.stringify([[["(Intercept)"], ["Scale(TestDoubles)"]], [["(Intercept)"], ["TestDoubles^2"], ["Scale(TestDoubles)", "TestLetters (reference B)"]]]), "the models too")
+
+			predictors.itemsDropped([predictors.columnsNames.indexOf("TestLetters")], allVars, -1)
+			wait(150)
+			verify(predictors.columnsNames.indexOf("TestLetters") < 0)
+			compare(keys(), JSON.stringify(predictors.columnsNames.concat("(term) 1")), "the row of a variable goes with it")
+			compare(String(addedControl(0, "power_exponent").value), "2")
+		}
+
+		function test_b_onlyAddedRowsAreRemoved()
+		{
+			load()
+			terms.list.removeItem(0)
+			compare(terms.list.count, 3, "the row of a variable stays")
+			terms.list.addItem()
+			compare(keys(), JSON.stringify(["TestDoubles", "TestLetters", "(term) 1", "(term) 2"]))
+			terms.list.removeItem(2)
+			compare(keys(), JSON.stringify(["TestDoubles", "TestLetters", "(term) 2"]))
+			verify(terms.list.rowAt(0).isBase)
+			verify(!terms.list.rowAt(2).isBase)
+		}
+
+		function test_c_reloadKeepsEveryRow()
+		{
+			load()
+			terms.list.addItem()
+			wait(150)
+			addedControl(1, "variable").currentValue = "offsetConstant"
+			wait(150)
+			addedControl(1, "offsetConstant_value").value = "2"
+			const saved = options()
+			jaspForm.setOptions({ predictorsTS: [], termsTS: [], modelsTS: [] })
+			wait(150)
+			compare(terms.list.count, 0)
+			jaspForm.setOptions(saved)
+			wait(150)
+			compare(JSON.stringify(options().termsTS), JSON.stringify(saved.termsTS))
+			compare(JSON.stringify(modelValues()), JSON.stringify(saved.modelsTS.map(m => m.components.value)))
+		}
+
+		function test_d_optionsWithoutTheRowOfAVariable()
+		{
+			jaspForm.setOptions({
+				predictorsTS:	["TestDoubles", "TestLetters"],
+				termsTS:		[ { value: "(term) 1", variable: "TestDoubles", specification: "power", power_exponent: "3" }, { value: "TestLetters", specification: "treatment" }, { value: "Unknown", specification: "log" } ],
+				modelsTS:		[]
+			})
+			wait(150)
+			compare(keys(), JSON.stringify(["TestDoubles", "TestLetters", "(term) 1"]), "every variable has its row, in order; the row of an unknown variable goes")
+			compare(String(addedControl(0, "power_exponent").value), "3")
 		}
 	}
 }

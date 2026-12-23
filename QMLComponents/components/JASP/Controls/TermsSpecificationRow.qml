@@ -11,23 +11,23 @@ RowLayout
 	id: row
 
 	property var	table:						null	// the TermsSpecification
-	property string	fixedVariable:				""		// a base row: its own variable, not editable
-	property string	fixedType:					""
+	property bool	isBase:						true	// the row of a variable; else a row the user added, which picks its variable
+	property string	ownVariable:				""		// of a base row
+	property string	ownType:					""
 
 	readonly property var		catalogue:		table.catalogue
-	readonly property bool		isBase:			fixedVariable !== ""
 	readonly property var		constant:		isBase ? null : Specs.constant(catalogue, table.constantSpecifications, variable.value)
-	readonly property string	variableName:	isBase ? fixedVariable : constant ? "" : variable.value
-	readonly property string	variableType:	isBase ? fixedType : variable.currentColumnType
+	readonly property string	variableName:	isBase ? ownVariable : constant ? "" : variable.value
+	readonly property string	variableType:	isBase ? ownType : variable.currentColumnType
 	readonly property string	kind:			constant ? "constant" : variableName === "" ? "" : Specs.kindOf(variableType)
 	readonly property string	specificationName:	kind === "" ? "" : specification.value
 	readonly property alias		label:			labelField.value
 	readonly property bool		isDuplicate:	labelField.value !== "" && table.duplicateLabels.indexOf(labelField.value) >= 0
 	readonly property real		parameterWidth:	40 * jaspTheme.uiScale
-	readonly property real		removeWidth:	table.addedList.columnSpacing + jaspTheme.iconSize	// an added row leaves room for its cross
+	readonly property real		removeWidth:	table.list.addItemManually ? table.list.columnSpacing + jaspTheme.iconSize : 0	// room for the cross of the added rows
 
 	// as wide as the table (its fields left, the cross at the end); wider when its fields need it: its list then scrolls
-	width:		Math.max(implicitWidth, table.rowsWidth - (isBase ? 0 : removeWidth))
+	width:		Math.max(implicitWidth, table.rowsWidth - removeWidth)
 	spacing:	8 * jaspTheme.uiScale
 
 	onLabelChanged:				table._revision++
@@ -39,17 +39,17 @@ RowLayout
 	Label
 	{
 		visible:				row.isBase
-		text:					row.fixedVariable
+		text:					row.ownVariable
 		elide:					Text.ElideRight
 		Layout.preferredWidth:	row.table.variableWidth
 	}
 
-	DropDown // an added term: its variable is chosen first, which gives it a specification
+	DropDown // an added row: its variable is chosen first, which gives it a specification (a base row leaves it empty)
 	{
 		id:					variable
 		name:				"variable"
 		visible:			!row.isBase
-		source:				row.isBase ? [] : row.table.variablesList.concat(Specs.constantValues(row.catalogue, row.table.constantSpecifications))
+		source:				row.table.variablesList.concat(Specs.constantValues(row.catalogue, row.table.constantSpecifications))
 		addEmptyValue:		true
 		placeholderText:	qsTr("Choose a variable")
 		fieldWidth:			row.table.variableWidth

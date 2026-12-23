@@ -170,7 +170,7 @@ protected:
 	bool						_keepVariablesWhenMoved			= false,
 								_addInteractionsByDefault		= true,
 								_interactionContainLowerTerms	= true;
-	QStringList					_termsWithoutInteraction;		///< terms of an interaction list that can only be used on their own (e.g. the intercept or an offset of a TermsSpecification)
+	QStringList					_termsWithoutInteraction;		///< terms of an interaction list that can only be used on their own (e.g. an intercept or an offset)
 
 	int							_columns				= 1;
 

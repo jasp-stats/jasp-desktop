@@ -15,29 +15,39 @@ import "TermSpecificationsCatalogue.js" as Catalogue
     models (a FactorsForm, a VariablesForm, a ModelTermsList, ...): when a row changes, its term is renamed in that list,
     also inside interactions.
 
-    \section1 In a FactorsForm
-    Given to the \c termsSpecification property of a FactorsForm, the table replaces its lists when the user clicks
-    Specify, until Back; Reset makes every variable a plain term again, also in the models. The FactorsForm does the rest: the variables are
-    those of its available list, which then offers the terms, and every model starts with the intercept.
+    The table is hidden until the analysis shows it, e.g. with a button: its terms are used in both cases, and without a
+    specification every variable is just a term.
+
+    \section1 With a FactorsForm
     \qml
+    Button
+    {
+        text:       terms.visible ? qsTr("Hide specifications") : qsTr("Specify variables")
+        onClicked:  terms.visible = !terms.visible
+    }
+
+    TermsSpecification
+    {
+        id:                         terms
+        name:                       "termSpecifications"
+        variables:                  ["covariates", "factors"]
+        continuousSpecifications:   ["default", "rank"]
+        extraSpecifications:        [ { name: "cube", kind: "continuous", default: true, title: qsTr("Cube: x³"), label: "{x}^3" } ]
+    }
+
     FactorsForm
     {
         name:                           "modelTerms"
         allowInteraction:               true
         allowedColumns:                 []
-        availableVariablesList.source:  ["covariates", "factors"]
-
-        termsSpecification: TermsSpecification
-        {
-            id:                         termsSpecification
-            name:                       "termSpecifications"
-            continuousSpecifications:   ["default", "rank"]
-            extraSpecifications:        [ { name: "cube", kind: "continuous", default: true, title: qsTr("Cube: x³"), label: "{x}^3" } ]
-        }
+        availableVariablesList.source:  terms.termsSource
+        initialTerms:                   terms.initialTerms                // every model starts with the intercept
+        termsWithoutInteraction:        terms.termsWithoutInteraction
+        assignAvailableVariablesToList: terms.addingTerm ? -1 : 0         // a new variable goes into the first model, an added term does not
     }
     \endqml
 
-    \section1 On its own, for another list
+    \section1 With another list
     \qml
     TermsSpecification { id: specification; name: "terms"; variables: "predictors" }
 
@@ -50,14 +60,17 @@ import "TermSpecificationsCatalogue.js" as Catalogue
 
     \section1 Properties
     \list
-    \li \b name (string) - Option of the base rows; the added rows are the option \c name + "Added". Each row: \c value
-        (base rows: the variable), \c variable (added rows: the variable, or the name of a constant specification),
+    \li \b name (string) - The option, a row per term: first a base row for every variable, then the added rows. Each row:
+        \c value (a base row: the variable; an added row: a key "(term) <number>"), \c variable (an added row: its variable,
+        or the name of a constant specification; a base row: empty),
         \c specification, a value per parameter field (\c <specification>_<parameter>) and \c label, the term (empty when it
         is just the variable: a text that equals the name of a column would be read as that column). The option
         \c name + "Active" is \c active. Read with jaspBase::specifiedModelTerms().
-    \li \b active (bool) - Whether the terms are used: when not, \c termsSource gives the variables. Default: true.
-    \li \b variables (var) - Name(s) of the list(s) whose variables get a base row and can be picked in an added row. In a
-        FactorsForm: by default the source of its available list.
+    \li \b visible (bool) - Default: false.
+    \li \b active (bool) - Whether the terms are used: when not, \c termsSource gives the variables. An analysis that got its
+        specification later can switch it off for the options that do not know it (\c initializedWithValue is then false).
+        Default: true.
+    \li \b variables (var) - Name(s) of the list(s) whose variables get a base row and can be picked in an added row.
     \li \b allowAddedTerms (bool) - Whether the user can add rows. Default: true.
     \li \b continuousSpecifications (array) - Specifications offered for a scale variable, in this order; "default"
         stands for every one the catalogue offers by default. Opt-in ones are named, e.g. ["default", "rank", "offset"].
@@ -75,6 +88,7 @@ import "TermSpecificationsCatalogue.js" as Catalogue
     \li \b catalogue (array) - Read only: the specifications this control uses (the default catalogue with the extra ones).
     \li \b termsSource (var) - Read only: the source of the list that assigns the terms.
     \li \b initialTerms (array) - Read only: the terms a new model starts with (the intercept, when offered).
+    \li \b addingTerm (bool) - Read only: the term that comes into \c termsSource now is of an added row, not a new variable.
     \li \b termsWithoutInteraction (array) - Read only: the terms that cannot be part of an interaction (the intercept, the
         offsets).
     \li \b duplicateLabels (array) - Read only: the terms given by more than one row (the rows show an error).
@@ -87,7 +101,8 @@ Item
 	Layout.columnSpan:		parent && parent.hasOwnProperty("columns") ? parent.columns : 1
 	Layout.fillWidth:		true
 	implicitWidth:			parent ? parent.width : 0
-	implicitHeight:			header.height + rowsFlickable.contentHeight + rowSpacing + buttons.height + 2 * jaspTheme.contentMargin
+	visible:				false
+	implicitHeight:			header.height + rowsFlickable.contentHeight + rowSpacing + resetButton.height + 2 * jaspTheme.contentMargin
 
 	property string	name:						""
 	property alias	active:						activeBox.checked
@@ -98,38 +113,30 @@ Item
 	property var	constantSpecifications:		[]
 	property var	extraSpecifications:		[]
 	property string	intercept:					"optional"
-	property var	host:						null	// the control that shows this table in place of its lists (a FactorsForm)
 
 	readonly property string	interceptTerm:	"(Intercept)"
 	readonly property var		variablesList:	Array.isArray(variables) ? variables : variables ? [variables] : []
 	readonly property var		catalogue:		Specs.merge(Catalogue.specifications(), extraSpecifications)
-	readonly property var		initialTerms:	intercept === "none" ? [] : [interceptTerm]
+	readonly property var		initialTerms:	!active || intercept === "none" ? [] : [interceptTerm]
 	readonly property var		termsSource:	!active ? variablesList
 													: (intercept === "none" ? [] : [ { values: [interceptTerm] } ])
 														.concat([ { name: name + ".term", discard: { values: [""] } } ])
-														.concat(allowAddedTerms ? [ { name: name + "Added.term", discard: { values: [""] } } ] : [])
-	readonly property alias		baseList:		baseList
-	readonly property alias		addedList:		addedList
-	readonly property var		controls:		[activeBox, baseList, addedList]	// bound before a list that uses the terms
-	readonly property bool		initializedWithValue:	activeBox.initializedWithValue || baseList.initializedWithValue || addedList.initializedWithValue
+	readonly property alias		list:			list
+	readonly property bool		initializedWithValue:	activeBox.initializedWithValue || list.initializedWithValue
 	property bool				addingTerm:		false	// while the term of an added row gets into termsSource (another term of a variable, not a new variable)
 
-	signal back()
-	signal reset()
-
-	// what the rows give, read from both lists (a row's change bumps _revision)
+	// what the rows give, read from the list (a row's change bumps _revision)
 	property int _revision: 0
 	readonly property var rowTerms:
 	{
-		_revision; baseList.columnsNames; addedList.columnsNames;
+		_revision; list.columnsNames;
 		var result = [];
-		for (var list of [baseList, addedList])
-			for (var i = 0; i < list.count; i++)
-			{
-				var row = list.rowAt(i);
-				if (row && row.label !== "")
-					result.push({ label: row.label, variable: row.variableName, specification: row.specificationName });
-			}
+		for (var i = 0; i < list.count; i++)
+		{
+			var row = list.rowAt(i);
+			if (row && row.label !== "")
+				result.push({ label: row.label, variable: row.variableName, specification: row.specificationName });
+		}
 		return result;
 	}
 	readonly property var duplicateLabels:
@@ -139,20 +146,15 @@ Item
 	}
 	readonly property var termsWithoutInteraction: initialTerms.concat(rowTerms.filter(function(term) { return Specs.isOffset(catalogue, term.specification); }).map(function(term) { return term.label; }))
 
-	// The variable of a term ("" for the intercept and a constant)
-	function variableOf(label)
-	{
-		var term = rowTerms.filter(function(term) { return term.label === label; })[0];
-		return term ? term.variable : "";
-	}
-
-	// Every variable gets its plain term back, and the added terms go
+	// Every variable is just a term again (a list that has its term gets it under that name), and the added terms go
 	function clear()
 	{
-		for (var i = addedList.count - 1; i >= 0; i--)
-			addedList.removeItem(i);
-		for (i = 0; i < baseList.count; i++)
-			baseList.rowAt(i).setDefaults();
+		for (var i = list.count - 1; i >= 0; i--)
+		{
+			var row = list.rowAt(i);
+			if (row && row.isBase)	row.setDefaults();
+			else					list.removeItem(i);
+		}
 	}
 
 	readonly property real	variableWidth:	130 * jaspTheme.uiScale
@@ -178,8 +180,7 @@ Item
 		Label { text: qsTr("Specification");	Layout.alignment: Qt.AlignTop; Layout.fillWidth: true												}
 	}
 
-	// In a FactorsForm the table has the height of its lists, so the page does not move: the title and the buttons stay,
-	// the rows scroll.
+	// The table is as high as its rows need; if it is given a lower height, the title and the button stay and the rows scroll.
 	Rectangle
 	{
 		id:				box
@@ -205,7 +206,7 @@ Item
 			{
 				top:			parent.top
 				topMargin:		jaspTheme.contentMargin
-				bottom:			buttons.top
+				bottom:			resetButton.top
 				bottomMargin:	root.rowSpacing
 				left:			parent.left
 				leftMargin:		jaspTheme.contentMargin
@@ -246,43 +247,34 @@ Item
 					}
 				}
 
-				ComponentsList
+				ComponentsList // the variables, then the rows the user adds
 				{
-					id:				baseList
-					name:			root.name
-					source:			root.variablesList
-					embedded:		true
-					width:			parent.width
-					visible:		count > 0
-					rowSpacing:		root.rowSpacing
-					rowComponent:	TermsSpecificationRow
-					{
-						table:					root
-						fixedVariable:			rowValue
-						fixedType:				rowType
-					}
-				}
-
-				ComponentsList
-				{
-					id:					addedList
-					name:				root.name + "Added"
+					id:					list
+					name:				root.name
+					source:				root.variablesList
+					depends:			activeBox	// bound before the lists that use the terms
+					addItemsAfterSource: root.allowAddedTerms
+					addItemManually:	root.allowAddedTerms
+					newItemValue:		"(term) 1"		// not the name of a column
 					embedded:			true
 					width:				parent.width	// also without rows: the + is in its middle
-					visible:			root.allowAddedTerms
-					addItemManually:	true
-					addTooltip:			qsTr("Add a term: choose its variable, then its specification")
-					newItemValue:		"term"
-					removeTooltip:		qsTr("Remove this term (from every model)")
 					rowSpacing:			root.rowSpacing
-					rowComponent:		TermsSpecificationRow { table: root }
+					addTooltip:			qsTr("Add a term: choose its variable, then its specification")
+					removeTooltip:		qsTr("Remove this term (from every model)")
+					rowComponent:		TermsSpecificationRow
+					{
+						table:			root
+						isBase:			rowFromSource
+						ownVariable:	rowFromSource ? rowValue : ""
+						ownType:		rowType
+					}
 				}
 			}
 		}
 
 		Connections
 		{
-			target: addedList.addIconItem
+			target: list.addIconItem
 			function onClicked()	{ root._followEnd = true; }
 		}
 
@@ -300,40 +292,19 @@ Item
 			}
 		}
 
-		Item
+		Button
 		{
-			id:		buttons
-			height:	resetButton.height
+			id:					resetButton
 			anchors
 			{
 				bottom:			parent.bottom
 				bottomMargin:	jaspTheme.contentMargin
-				left:			parent.left
-				leftMargin:		jaspTheme.contentMargin
 				right:			parent.right
 				rightMargin:	jaspTheme.contentMargin
 			}
-
-			Button // no Row for these two: it keeps polishing itself around the buttons
-			{
-				id:					resetButton
-				anchors.right:		root.host ? backButton.left : parent.right
-				anchors.rightMargin: root.host ? 8 * jaspTheme.uiScale : 0
-				text:				qsTr("Reset")
-				toolTip:			root.host ? qsTr("Clear the defined terms: every variable is a term again, also in the models.")
-											  : qsTr("Clear the defined terms: every variable is a term again.")
-				onClicked:			if (root.host) root.reset(); else root.clear()
-			}
-
-			Button
-			{
-				id:					backButton
-				anchors.right:		parent.right
-				visible:			!!root.host
-				text:				qsTr("Back")
-				toolTip:			qsTr("Back to the models: the available list now offers the terms defined here.")
-				onClicked:			root.back()
-			}
+			text:				qsTr("Reset")
+			toolTip:			qsTr("Clear the specifications: every variable is just a term again, and the added terms are removed.")
+			onClicked:			root.clear()
 		}
 	}
 }

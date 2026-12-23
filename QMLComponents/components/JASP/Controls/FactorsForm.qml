@@ -33,6 +33,9 @@ import QtQuick.Layouts
     \li \b allowTypeChange (bool) - Allow changing variable type icons. Default: false.
     \li \b addInteractionsByDefault (bool) - Automatically add interactions. Default: false.
     \li \b nested (bool) - Use nested factor structure. Default: false.
+    \li \b initialTerms (array) - Terms of the available list a new factor starts with (when not nested), e.g. an intercept. Default: [].
+    \li \b termsWithoutInteraction (array) - Terms that cannot be part of an interaction. Default: [].
+    \li \b assignAvailableVariablesToList (int) - Index of the factor list that gets the new terms of the available list, -1 for none. Default: with interactions the last initial one, else none.
     \endlist
 
     \section1 Inherited Properties
@@ -58,7 +61,7 @@ FactorsFormBase
 {
 	id:					   factorsForm
 
-	implicitHeight		: listsHeight	// also while the terms table replaces the lists: the page does not move
+	implicitHeight		: jaspTheme.defaultVariablesFormHeight + Math.max((factorsFormRepeater.count - 3), 0) * (factorsForm.factorListHeight + factorsFormColumn.spacing)
 	implicitWidth		: jaspForm.width
 	height				: implicitHeight
 	width				: implicitWidth
@@ -75,7 +78,7 @@ FactorsFormBase
 	property bool	allowTypeChange:				false
 	property bool	addInteractionsByDefault:		false
 	property alias	keepAvailableVariables:			availableVariablesList.keepVariablesWhenMoved
-	readonly property int listsHeight:				jaspTheme.defaultVariablesFormHeight + Math.max((factorsFormRepeater.count - 3), 0) * (factorsForm.factorListHeight + factorsFormColumn.spacing)
+	property var	termsWithoutInteraction:		[]
 
 	// The list of a factor is as high as its terms need, but not lower than factorListHeight: the lists share the height of
 	// this form, and those that need more than their share (_factorListMaxHeight) scroll.
@@ -83,7 +86,7 @@ FactorsFormBase
 
 	function _shareListsHeight()
 	{
-		var heights = [], rest = listsHeight - factorButtons.height;
+		var heights = [], rest = height - factorButtons.height;
 		for (var i = 0; i < factorsFormRepeater.count; i++)
 		{
 			var item = factorsFormRepeater.itemAt(i);
@@ -96,120 +99,18 @@ FactorsFormBase
 		while (heights.length > 0 && heights[0] <= rest / heights.length)
 			rest -= heights.shift(); // what this list leaves goes to the others
 
-		_factorListMaxHeight = heights.length > 0 ? Math.floor(rest / heights.length) : listsHeight;
+		_factorListMaxHeight = heights.length > 0 ? Math.floor(rest / heights.length) : height;
 	}
 
-	onListsHeightChanged:		Qt.callLater(_shareListsHeight)
+	onHeightChanged:			Qt.callLater(_shareListsHeight)
 	onFactorListHeightChanged:	Qt.callLater(_shareListsHeight)
-
-	// A TermsSpecification: its terms take the place of the variables of the available list. It replaces the lists while the
-	// user specifies the terms.
-	property var	termsSpecification:				null
-	readonly property bool specified:				!!termsSpecification && termsSpecification.active
-	property bool	specifying:						false	// the terms table is shown
-	property bool	_followingSource:				false	// the available list gets another source: its terms are not new variables
-
-	depends:		termsSpecification ? termsSpecification.controls : undefined
-	termsAreLabels:	specified
-	initialTerms:	specified ? termsSpecification.initialTerms : []
-
-	onTermsSpecificationChanged:
-	{
-		if (!termsSpecification) return;
-
-		termsSpecification.host		= factorsForm;
-		termsSpecification.parent	= factorsForm;
-		termsSpecification.z		= 1;
-		termsSpecification.width	= Qt.binding(function() { return factorsForm.width; });
-		termsSpecification.height	= Qt.binding(function() { return factorsForm.listsHeight; });
-		termsSpecification.visible	= Qt.binding(function() { return factorsForm.specifying; });
-	}
-
-	Component.onCompleted:
-	{
-		if (!termsSpecification) return;
-
-		if (termsSpecification.variablesList.length === 0)
-			termsSpecification.variables = availableVariablesList.source;
-		_followSpecification();
-	}
-
-	// Options of before the specification, or that do not know it (R syntax, RPC), have models of variables
-	onInitializedChanged:
-		if (initializedWithValue && specified && !termsSpecification.initializedWithValue
-			&& !factorsTerms().some(function(terms) { return terms.some(function(term) { return termsSpecification.initialTerms.indexOf(term[0]) >= 0; }); }))
-			termsSpecification.active = false;
-
-	Connections
-	{
-		target: factorsForm.termsSpecification
-		function onTermsSourceChanged()	{ factorsForm._followSpecification(); }
-		function onBack()				{ factorsForm.specifying = false; }
-		function onReset()				{ factorsForm.resetSpecification(); }
-	}
-
-	function _followSpecification()
-	{
-		_followingSource				= true;
-		availableVariablesList.source	= termsSpecification.termsSource;
-		_followingSource				= false;
-	}
-
-	// Shows the terms table. Models of variables become models of the terms of these variables.
-	function specify()
-	{
-		if (!specified)
-		{
-			var models = factorsTerms().map(function(terms) { return termsSpecification.initialTerms.map(function(term) { return [term]; }).concat(terms); });
-			termsSpecification.active = true;
-			setFactorsTerms(models);
-		}
-		specifying = true;
-	}
-
-	// Every variable is a plain term again, also in the models: these keep their intercept, and lose the constants
-	function resetSpecification()
-	{
-		var plain = function(label) { return termsSpecification.initialTerms.indexOf(label) >= 0 ? label : termsSpecification.variableOf(label); };
-		var models = factorsTerms().map(function(terms)
-		{
-			return terms.map(function(term) { return term.map(plain); })
-						.filter(function(term) { return term.every(function(variable, i) { return variable !== "" && term.indexOf(variable) === i; }); });
-		});
-
-		termsSpecification.clear();
-		setFactorsTerms(models);
-	}
-
-	Button // in the bottom-right corner of the available list
-	{
-		visible:		!!factorsForm.termsSpecification && !factorsForm.specifying
-		text:			qsTr("Specify")
-		z:				availableVariablesList.z + 1
-		anchors.bottom:	availableVariablesList.bottom
-		anchors.right:	availableVariablesList.right
-		anchors.margins: 6 * jaspTheme.uiScale
-		anchors.rightMargin: 6 * jaspTheme.uiScale + (availableVariablesList.scrollBar.visible ? availableVariablesList.scrollBar.width : 0) // left of the scroll bar
-		info:			factorsForm.termsSpecification ? qsTr("Specify the terms of the models: transform or code each variable, and define a variable several times with different specifications. The terms are then assigned to the models like variables, interactions included.") : "" // no help entry where there is no button
-		onClicked:		factorsForm.specify()
-	}
-
-	Binding // with a specification the models are independent: a term may go into several
-	{
-		when:		!!factorsForm.termsSpecification
-		target:		availableVariablesList
-		property:	"keepVariablesWhenMoved"
-		value:		factorsForm.specified || factorsForm.allowInteraction
-		restoreMode: Binding.RestoreNone
-	}
 
 	AvailableVariablesList
 	{
 		id:				availableVariablesList
 		name:			availableVariablesListName
-		visible:		!factorsForm.specifying
 		width:			listWidth
-		preferredHeight: listsHeight
+		preferredHeight: parent.height
 		anchors.top:	parent.top
 		anchors.left:	parent.left
     }
@@ -217,7 +118,6 @@ FactorsFormBase
     Column 
     {
         id:             factorsFormColumn
-        visible:        !factorsForm.specifying
         spacing:        10 
         width:          parent.width * 3 / 5
 		anchors.top:	parent.top
@@ -265,9 +165,8 @@ FactorsFormBase
 					isBound:			false
 					listViewType:		allowInteraction ? JASP.Interaction : JASP.AssignedVariables
 					addInteractionsByDefault: factorsForm.addInteractionsByDefault
-					addAvailableVariablesToAssigned: index === assignAvailableVariablesToList && !factorsForm._followingSource
-														&& !(factorsForm.specified && factorsForm.termsSpecification.addingTerm) // new variables only, not another term of one
-					termsWithoutInteraction:	factorsForm.specified ? factorsForm.termsSpecification.termsWithoutInteraction : []
+					addAvailableVariablesToAssigned: index === assignAvailableVariablesToList
+					termsWithoutInteraction:	factorsForm.termsWithoutInteraction
 
 					onTitleIsChanged:	factorsForm.titleChanged(index, editableTitle)
 				}
