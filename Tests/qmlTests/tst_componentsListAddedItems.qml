@@ -96,6 +96,23 @@ Item
 			compare(rows(), JSON.stringify(["b=B2", "c=", "added 1=X2"]))
 		}
 
+		function test_5_aRemovedRowDoesNotComeBack()
+		{
+			load([ { value: "added 1", content: "X" } ])
+			list.removeItem(2)
+			list.addItem()
+			compare(rows(), JSON.stringify(["a=A", "b=B", "added 1="]), "a new row with the same key starts empty")
+		}
+
+		function test_6_twoSourceTermsWithTheSameName()
+		{
+			load([])
+			names.rowAt(0).value = "b"
+			compare(rows(), JSON.stringify(["b=B"]), "the row of the other term is not taken over")
+			names.rowAt(0).value = "c"
+			compare(rows(), JSON.stringify(["c=", "b=B"]))
+		}
+
 		function test_4_aRenamedSourceTerm()
 		{
 			load([ { value: "added 1", content: "X" } ])

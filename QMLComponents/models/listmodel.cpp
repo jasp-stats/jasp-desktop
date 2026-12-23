@@ -293,16 +293,24 @@ void ListModel::_sourceRowControlValueChanged(JASPControl * control)
 	// label computed from the row). When the user did it, report it as a rename first, as for a renamed column: the lists that
 	// use the term (also inside an interaction) then keep it under its new name, instead of dropping it with the reset below.
 	// Not while the form binds options (a file, R syntax, RPC): the lists get their own values from the same options.
-	// Not when another row still gives the old value: its term stays.
+	// Not when another row still gives the old value: its term stays. Nor when another row gives the new value already: the two
+	// terms would become one, and could not be told apart when one of the rows changes again.
 	const QString	oldValue	= _sourceRowControlValues.value(control),
 					newValue	= control->property("value").toString();
 	_sourceRowControlValues[control] = newValue;
+
+	// The controls of a removed row may live on for a while: they do not count
+	QSet<JASPControl*> currentControls;
+	for (SourceItem* sourceItem : listView()->sourceItems())
+		if (sourceItem->sourceListModel() && !sourceItem->rowControlName().isEmpty())
+			for (const RowControls* rowControls : sourceItem->sourceListModel()->getAllRowControls())
+				currentControls.insert(rowControls->getJASPControlsMap().value(sourceItem->rowControlName()));
 
 	AnalysisForm * form			= listView() ? listView()->form() : nullptr;
 	bool			isRename	= !oldValue.isEmpty() && !newValue.isEmpty() && oldValue != newValue && !(form && form->valueChangeSignalBlocked());
 
 	for (auto it = _sourceRowControlValues.cbegin(); isRename && it != _sourceRowControlValues.cend(); ++it)
-		if (it.key() != control && it.value() == oldValue)
+		if (it.key() != control && (it.value() == oldValue || it.value() == newValue) && currentControls.contains(it.key()))
 			isRename = false;
 
 	if (isRename)

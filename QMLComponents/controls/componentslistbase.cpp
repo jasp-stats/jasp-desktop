@@ -17,6 +17,7 @@
 //
 
 #include "componentslistbase.h"
+#include "analysisform.h"
 #include "rowcontrols.h"
 #include "log.h"
 
@@ -504,6 +505,11 @@ void ComponentsListBase::keyValueChangedHandler(int index, QString newLabel)
 	Term newTerm(newValue, newLabel);
 	newTerm.setFilterId(term.filterId());
 	_termsModel->changeTerm(index, newTerm);
+}
+
+bool ComponentsListBase::formBindsOptions() const
+{
+	return form() && form()->bindingOptions();
 }
 
 bool ComponentsListBase::isAddedItemKey(const QString &key) const

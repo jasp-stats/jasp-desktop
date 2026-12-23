@@ -52,6 +52,7 @@ Item
 		{
 			id:							terms
 			name:						"termsFF"
+			implicitWidth:				jaspForm.width	// the theme of the test runner has no form width
 			variables:					["covariatesFF", "factorsFF"]
 			continuousSpecifications:	["default", "offset"]
 			constantSpecifications:		["offsetConstant"]
@@ -161,7 +162,7 @@ Item
 			verify(terms.visible)
 			verify(models.visible && models.availableVariablesList.visible, "the models stay")
 			compare(specifyButton.text, "Hide specifications")
-			verify(terms.height > 0 && terms.height >= terms.implicitHeight, "the table has room for its rows")
+			tryVerify(() => terms.height > 0 && terms.height >= terms.implicitHeight, 1000, "the table has room for its rows")
 			compare(modelValues(), before, "showing it changes no model")
 
 			baseControl("TestDoubles", "specification").currentValue = "scale"
@@ -195,6 +196,16 @@ Item
 
 			baseControl("TestDoubles", "specification").currentValue = "log"
 			compare(options().modelsFF[0].components.types[1], "unknown", "a transformed one is no column")
+		}
+
+		function test_3a_resetWithADuplicate()
+		{
+			load()
+			addedControl(0, "specification").currentValue = "log"
+			wait(200)
+			terms.clear()
+			compare(modelValues(), JSON.stringify([[["(Intercept)"], ["TestDoubles"]], [["TestLetters"], ["TestDoubles", "TestLetters"]]]))
+			terms.visible = false
 		}
 
 		function test_3b_specifyModelsOfVariables()
@@ -252,6 +263,71 @@ Item
 			verify(terms.active)
 			compare(models.model.rowCount(), 1, "the form starts with its initial models")
 			compare(modelValues(), JSON.stringify([[["(Intercept)"]]]))
+		}
+
+		function test_4c_aVariableThatComesBack()
+		{
+			jaspForm.setOptions({
+				covariatesFF: ["TestDoubles"], factorsFF: ["TestLetters"], termsFFActive: true,
+				termsFF:	[ { value: "TestDoubles", specification: "none" }, { value: "TestLetters", specification: "treatment" },
+							  { value: "(term) 1", variable: "TestDoubles", specification: "log" }, { value: "(term) 2", variable: "TestLetters", specification: "simple", simple_referenceLevel: "C" } ],
+				modelsFF:	[ { name: "model0", title: "Model 0", components: ["(Intercept)", "TestDoubles", "log(TestDoubles)", "TestLetters", "TestLetters (simple, reference C)"] } ]
+			})
+			wait(200)
+			const all = jaspForm.getControl("allVarsFF"), lists = [["TestDoubles", jaspForm.getControl("covariatesFF")], ["TestLetters", jaspForm.getControl("factorsFF")]]
+			for (const [variable, list] of lists)
+			{
+				list.itemsDropped([list.columnsNames.indexOf(variable)], all, -1)
+				wait(200)
+				verify(modelValues().indexOf(variable) < 0, "its terms go with it")
+				all.itemsDropped([all.columnsNames.indexOf(variable)], list, -1)
+				wait(200)
+				verify(JSON.parse(modelValues())[0].some(term => term.length === 1 && term[0] === variable), "a new variable goes into the model: " + variable)
+			}
+			compare(addedControl(0, "specification").value, "log", "its added term keeps the specification")
+			compare(addedControl(1, "specification").value, "simple")
+			compare(addedControl(1, "simple_referenceLevel").value, "C", "and the level")
+			compare(terms.duplicateLabels.length, 0)
+			verify(modelValues().indexOf("log(") < 0, "and is only offered")
+		}
+
+		function test_4d_aDuplicateIsShown()
+		{
+			load()
+			verify(!terms.visible)
+			addedControl(0, "specification").currentValue = "log"
+			wait(200)
+			verify(terms.visible, "the user sees the error that stops the analysis")
+			specifyButton.clicked()
+			wait(200)
+			verify(terms.visible, "also after hiding the table")
+			addedControl(0, "specification").currentValue = "scale"
+			wait(200)
+			specifyButton.clicked()
+			wait(200)
+			verify(!terms.visible)
+		}
+
+		function test_5b_otherWaysToAnInteraction()
+		{
+			jaspForm.setOptions({
+				covariatesFF: ["TestDoubles"], factorsFF: ["TestLetters"], termsFFActive: true,
+				termsFF:	[ { value: "TestDoubles", specification: "offset" }, { value: "TestLetters", specification: "treatment" } ],
+				modelsFF:	[ { name: "model0", title: "Model 0", components: ["(Intercept)", "TestLetters", ["offset(TestDoubles)", "TestLetters"]] } ]
+			})
+			wait(200)
+			compare(modelValues(), JSON.stringify([[["(Intercept)"], ["TestLetters"]]]), "not from options")
+
+			jaspForm.setOptions({ covariatesFF: [], factorsFF: [], termsFFActive: true, termsFF: [] })
+			wait(200)
+			models.addInteractionsByDefault = true
+			const all = jaspForm.getControl("allVarsFF")
+			all.itemsDropped([all.columnsNames.indexOf("TestDoubles")], jaspForm.getControl("covariatesFF"), -1)
+			wait(200)
+			const values = JSON.parse(modelValues())[0]
+			models.addInteractionsByDefault = false
+			verify(values.some(term => term[0] === "TestDoubles"))
+			verify(!values.some(term => term.length > 1 && term.indexOf("(Intercept)") >= 0), "nor by default")
 		}
 
 		function test_5_noInteractionWithInterceptOrOffset()

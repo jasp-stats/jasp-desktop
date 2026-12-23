@@ -251,6 +251,11 @@ void ListModelTermsAssigned::removeTerm(int index)
 
 		_rowControlsMap.remove(TermRowKey::ofTerm(term));
 	}
+
+	// A row added later may get the same key: it may not start with the values this one was loaded with
+	_rowControlsValues.remove(TermRowKey::ofTerm(term));
+	_rowControlsValues.remove(TermRowKey(term.value(), -1));	// loaded without its filter
+
 	_removeTerm(term);
 
 	endRemoveRows();

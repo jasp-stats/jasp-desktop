@@ -34,20 +34,22 @@ ListModelInteractionAssigned::ListModelInteractionAssigned(JASPListControl* list
 
 	// a term of an interaction became one that cannot be part of it (e.g. an offset)
 	if (_variablesList)
-		connect(_variablesList, &VariablesListBase::termsWithoutInteractionChanged, this, [this]()
-		{
-			const Terms forbidden = _forbiddenInteractions(terms());
-			if (forbidden.size() == 0)
-				return;
+		connect(_variablesList, &VariablesListBase::termsWithoutInteractionChanged, this, &ListModelInteractionAssigned::_removeForbiddenInteractions);
+}
 
-			beginResetModel();
-			Terms allowed = terms();
-			allowed.remove(forbidden);
-			_setTerms(allowed);
-			endResetModel();
+void ListModelInteractionAssigned::_removeForbiddenInteractions()
+{
+	const Terms forbidden = _forbiddenInteractions(terms());
+	if (forbidden.size() == 0)
+		return;
 
-			_variablesList->addControlWarningTemporary(tr("The interactions with a term that cannot be part of an interaction were removed."));
-		});
+	beginResetModel();
+	Terms allowed = terms();
+	allowed.remove(forbidden);
+	_setTerms(allowed);
+	endResetModel();
+
+	_variablesList->addControlWarningTemporary(tr("The interactions with a term that cannot be part of an interaction were removed."));
 }
 
 Terms ListModelInteractionAssigned::_forbiddenInteractions(const Terms & terms) const
@@ -94,6 +96,11 @@ void ListModelInteractionAssigned::bindTerms(const Terms &terms, const Terms::Re
 	// gave this list when its sources were bound, although the value leaves them out.
 	_setTerms(terms);
 	ListModelAssignedInterface::initTerms(this->terms(), allValuesMap);
+
+	// Options may have interactions that are not allowed (e.g. R syntax). Checked afterwards: while the options are bound,
+	// termsWithoutInteraction may still be the one of the former options.
+	if (_forbiddenInteractions(this->terms()).size() > 0)
+		QMetaObject::invokeMethod(this, &ListModelInteractionAssigned::_removeForbiddenInteractions, Qt::QueuedConnection);
 }
 
 void ListModelInteractionAssigned::removeTerms(const QList<int> &indices)
@@ -277,6 +284,7 @@ void ListModelInteractionAssigned::availableTermsResetHandler(Terms termsAdded, 
 			Terms newTerms = existingTermsWithDefaultInteraction.ffCombinations(newTermsWithDefaultInteraction);
 			newTerms.add(existingTermsWithoutDefaultInteraction);
 			newTerms.add(newTermsWithoutDefaultInteraction);
+			newTerms.remove(_forbiddenInteractions(newTerms));
 
 			_setTerms(newTerms);
 		}

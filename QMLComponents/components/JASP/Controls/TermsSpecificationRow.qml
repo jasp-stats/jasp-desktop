@@ -19,10 +19,11 @@ RowLayout
 	readonly property var		constant:		isBase ? null : Specs.constant(catalogue, table.constantSpecifications, variable.value)
 	readonly property string	variableName:	isBase ? ownVariable : constant ? "" : variable.value
 	readonly property string	variableType:	isBase ? ownType : variable.currentColumnType
-	readonly property string	kind:			constant ? "constant" : variableName === "" ? "" : Specs.kindOf(variableType)
+	readonly property bool		typeIsAwaited:	!isBase && (variableType === "" || variableType === "unknown")	// the DropDown knows it just after the name
+	readonly property string	kind:			constant ? "constant" : variableName === "" ? "" : typeIsAwaited ? _last.kind : Specs.kindOf(variableType)
 	readonly property string	specificationName:	kind === "" ? "" : specification.value
-	readonly property alias		label:			labelField.value
-	readonly property bool		isDuplicate:	labelField.value !== "" && table.duplicateLabels.indexOf(labelField.value) >= 0
+	readonly property alias		label:			labelField.value	// the term the lists have; computedLabel is the one the row asks for
+	readonly property bool		isDuplicate:	computedLabel !== "" && table.duplicateLabels.indexOf(computedLabel) >= 0
 	readonly property real		parameterWidth:	40 * jaspTheme.uiScale
 	readonly property real		removeWidth:	table.list.addItemManually ? table.list.columnSpacing + jaspTheme.iconSize : 0	// room for the cross of the added rows
 
@@ -30,10 +31,23 @@ RowLayout
 	width:		Math.max(implicitWidth, table.rowsWidth - removeWidth)
 	spacing:	8 * jaspTheme.uiScale
 
+	// While the variable of an added row is away (taken out of its list), the row keeps the specification and the level the user
+	// chose: the fields that offer them keep the values of the last variable.
+	readonly property var	_last:			({ kind: "", variable: "" })	// not to bind to
+	property var			_lastLevels:	[]
+	onKindChanged:				if (kind !== "") _last.kind = kind
+	onVariableNameChanged:
+	{
+		if (variableName === "") return;
+		if (_last.variable !== "" && _last.variable !== variableName && !table.list.formBindsOptions())
+			_setFirstLevels();	// the level of another variable means nothing for this one
+		_last.variable = variableName;
+	}
+
 	onLabelChanged:				table._revision++
 	onSpecificationNameChanged:	table._revision++
 	onIsDuplicateChanged:
-		if (isDuplicate)	specification.addControlErrorPermanent(qsTr("Another term is already %1: choose another specification or other parameters.").arg(labelField.value))
+		if (isDuplicate)	specification.addControlErrorPermanent(qsTr("Another term is already %1: choose another specification or other parameters.").arg(computedLabel))
 		else				specification.clearControlError()
 
 	Label
@@ -51,6 +65,7 @@ RowLayout
 		visible:			!row.isBase
 		source:				row.table.variablesList.concat(Specs.constantValues(row.catalogue, row.table.constantSpecifications))
 		addEmptyValue:		true
+		keepMissingValue:	true	// not another variable when this one is taken out of its list
 		placeholderText:	qsTr("Choose a variable")
 		fieldWidth:			row.table.variableWidth
 		info:				qsTr("The variable this term is made of, or a constant where offered.")
@@ -60,7 +75,10 @@ RowLayout
 	{
 		id:			specification
 		name:		"specification"
-		values:		Specs.offered(row.catalogue, row.kind, row.kind === "continuous" ? row.table.continuousSpecifications : row.kind === "categorical" ? row.table.categoricalSpecifications : row.constant ? [row.constant.name] : [])
+
+		readonly property string offeredKind: row.kind !== "" ? row.kind : row._last.kind
+		values:		Specs.offered(row.catalogue, offeredKind, offeredKind === "continuous" ? row.table.continuousSpecifications : offeredKind === "categorical" ? row.table.categoricalSpecifications : row.constant ? [row.constant.name] : [])
+		startValue:	values.length > 0 ? values[0].value : ""	// for another kind of variable: its first specification, not the one at the same place
 		fieldWidth:	143 * jaspTheme.uiScale
 		visible:	row.variableName !== ""
 		info:		qsTr("How the variable enters the models: transformed (continuous variables) or coded (categorical variables).")
@@ -74,7 +92,7 @@ RowLayout
 		{
 			name:				modelData.field
 			label:				modelData.parameter.title || modelData.parameter.name
-			value:				String(modelData.parameter["default"] || "")
+			value:				Specs.defaultOf(modelData.parameter)
 			placeholderText:	modelData.parameter.placeholder || ""
 			fieldWidth:			row.parameterWidth * (row.constant ? 2 : modelData.parameter.type === "location" ? 1.75 : 1) // a location also takes "median"
 			visible:			row.specificationName === modelData.specification
@@ -89,7 +107,7 @@ RowLayout
 		{
 			name:			modelData.field
 			label:			modelData.parameter.title || modelData.parameter.name
-			defaultValue:	Number(modelData.parameter["default"] || 0)
+			defaultValue:	Number(Specs.defaultOf(modelData.parameter) || 0)
 			min:			modelData.parameter.min !== undefined ? modelData.parameter.min : -Infinity
 			visible:		row.specificationName === modelData.specification
 		}
@@ -104,7 +122,7 @@ RowLayout
 			name:		modelData.field
 			label:		modelData.parameter.title || modelData.parameter.name
 			values:		(modelData.parameter.choices || []).map(function(c) { return { label: c.title || c.value, value: c.value }; })
-			startValue:	String(modelData.parameter["default"] || "")
+			startValue:	Specs.defaultOf(modelData.parameter)
 			visible:	row.specificationName === modelData.specification
 		}
 	}
@@ -116,6 +134,7 @@ RowLayout
 		isBound:		false
 		visible:		false
 		source:			row.variableName !== "" ? [{ values: [row.variableName] }] : []
+		onLevelsChanged: if (levels.length > 0) row._lastLevels = levels
 	}
 
 	Repeater // a level of the row's variable (default: the first level)
@@ -126,12 +145,19 @@ RowLayout
 		{
 			name:		modelData.field
 			label:		modelData.parameter.title || modelData.parameter.name
-			values:		row.kind === "categorical" ? rowVariable.levels : []
+			values:		row.kind === "categorical" && rowVariable.levels.length > 0 ? rowVariable.levels : row._lastLevels
 			visible:	row.specificationName === modelData.specification
 		}
 	}
 
 	Item { Layout.fillWidth: true }
+
+	function _setFirstLevels()
+	{
+		for (var i = 0; i < levelFields.count; i++)
+			if (levelFields.itemAt(i) && levelFields.itemAt(i).count > 0)
+				levelFields.itemAt(i).currentIndex = 0;
+	}
 
 	function setDefaults()
 	{
@@ -140,13 +166,11 @@ RowLayout
 		for (var repeater of [textFields, integerFields, choiceFields])
 			for (var i = 0; i < repeater.count; i++)
 			{
-				var control = repeater.itemAt(i), start = repeater.model[i].parameter["default"];
-				if (repeater === choiceFields)	control.currentValue = String(start || "");
-				else							control.value = repeater === integerFields ? Number(start || 0) : String(start || "");
+				var control = repeater.itemAt(i), start = Specs.defaultOf(repeater.model[i].parameter);
+				if (repeater === choiceFields)	control.currentValue = start;
+				else							control.value = repeater === integerFields ? Number(start || 0) : start;
 			}
-		for (i = 0; i < levelFields.count; i++)
-			if (levelFields.itemAt(i).count > 0)
-				levelFields.itemAt(i).currentIndex = 0;
+		_setFirstLevels();
 	}
 
 	// the term: computed from the row; a loaded value (a file, R syntax, RPC) never replaces it
@@ -163,20 +187,22 @@ RowLayout
 		return Specs.label(row.catalogue, row.specificationName, row.variableName, values);
 	}
 
-	function syncLabel()
+	// The table tells when the lists get the term (see TermsSpecification.updateTerms)
+	function giveTerm(newTerm)
 	{
-		if (String(labelField.value) === computedLabel) return;
+		if (String(labelField.value) === newTerm) return;
 		table.addingTerm	= !isBase;
-		labelField.value	= computedLabel;
+		labelField.value	= newTerm;
 		labelField.boundValueChanged(labelField);	// the lists follow the term through this signal, which only a bound control gives itself
 		table.addingTerm	= false;
 	}
-	onComputedLabelChanged:			syncLabel()
-	Component.onCompleted:			Qt.callLater(function() { syncLabel(); syncOption(); })
+	onComputedLabelChanged:			table.updateTerms(row)
+	Component.onCompleted:			Qt.callLater(function() { table.updateTerms(row); syncOption(); })
 
 	TextField // the term, for the list that assigns it to models: not an option of its own
 	{
 		id:				labelField
+		readonly property Item termRow: row
 		name:			"term"
 		isBound:		false
 		visible:		false

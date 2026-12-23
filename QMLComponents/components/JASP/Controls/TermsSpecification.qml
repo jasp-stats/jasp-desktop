@@ -66,7 +66,8 @@ import "TermSpecificationsCatalogue.js" as Catalogue
         \c specification, a value per parameter field (\c <specification>_<parameter>) and \c label, the term (empty when it
         is just the variable: a text that equals the name of a column would be read as that column). The option
         \c name + "Active" is \c active. Read with jaspBase::specifiedModelTerms().
-    \li \b visible (bool) - Default: false.
+    \li \b visible (bool) - Default: false. The table shows itself when two rows ask for the same term: the analysis does not run
+        with that error, so the user must see it. Set it, rather than bind it, if the table can be hidden again.
     \li \b active (bool) - Whether the terms are used: when not, \c termsSource gives the variables. An analysis that got its
         specification later can switch it off for the options that do not know it (\c initializedWithValue is then false).
         Default: true.
@@ -91,7 +92,8 @@ import "TermSpecificationsCatalogue.js" as Catalogue
     \li \b addingTerm (bool) - Read only: the term that comes into \c termsSource now is of an added row, not a new variable.
     \li \b termsWithoutInteraction (array) - Read only: the terms that cannot be part of an interaction (the intercept, the
         offsets).
-    \li \b duplicateLabels (array) - Read only: the terms given by more than one row (the rows show an error).
+    \li \b duplicateLabels (array) - Read only: the terms asked by more than one row. The rows show an error, and until it is solved
+        the row that asked last keeps its former term in the models.
     \endlist
 */
 Item
@@ -134,17 +136,82 @@ Item
 		for (var i = 0; i < list.count; i++)
 		{
 			var row = list.rowAt(i);
-			if (row && row.label !== "")
+			if (row && row.label !== "" && row.label === row.computedLabel)
 				result.push({ label: row.label, variable: row.variableName, specification: row.specificationName });
 		}
 		return result;
 	}
 	readonly property var duplicateLabels:
 	{
-		var labels = rowTerms.map(function(term) { return term.label; });
+		_revision; list.columnsNames;
+		var labels = [];
+		for (var i = 0; i < list.count; i++)
+			if (list.rowAt(i) && list.rowAt(i).computedLabel !== "")
+				labels.push(list.rowAt(i).computedLabel);
 		return labels.filter(function(label, index) { return labels.indexOf(label) !== index && labels.lastIndexOf(label) === index; });
 	}
 	readonly property var termsWithoutInteraction: initialTerms.concat(rowTerms.filter(function(term) { return Specs.isOffset(catalogue, term.specification); }).map(function(term) { return term.label; }))
+
+	// The user must see why the analysis does not run
+	onDuplicateLabelsChanged:	Qt.callLater(_showDuplicates)
+	onVisibleChanged:			Qt.callLater(_showDuplicates)
+	function _showDuplicates()	{ if (duplicateLabels.length > 0 && !visible) visible = true; }
+
+	// Gives the lists the terms the rows ask for. No two rows ever give the same term: the lists know a term by its name only,
+	// so they could not tell the two apart anymore. The row that had the term first keeps it; the other one stays at the term it
+	// had, and follows as soon as it asks for a free one. While the form binds options nothing waits: the rows get their values
+	// one by one, and the lists get theirs from the same options.
+	function updateTerms(changedRow)
+	{
+		if (list.formBindsOptions())
+		{
+			if (changedRow) changedRow.giveTerm(changedRow.computedLabel);
+			Qt.callLater(updateTerms);
+			return;
+		}
+
+		var rows	= _currentRows(),
+			owners	= {};
+		function own(row) { if (row.computedLabel !== "" && !owners[row.computedLabel]) owners[row.computedLabel] = row; }
+		rows.filter(function(row) { return row.label === row.computedLabel; }).forEach(own);
+		rows.forEach(own);
+
+		var waiting	= rows.filter(function(row) { return row.computedLabel !== "" && owners[row.computedLabel] !== row; }),
+			todo	= rows.filter(function(row) { return row.label !== row.computedLabel && waiting.indexOf(row) < 0; });
+
+		waiting.forEach(function(row) { if (row.label === row.computedLabel) row.giveTerm(""); }); // loaded so
+
+		function blocker(row) { return row.computedLabel === "" ? undefined : rows.find(function(other) { return other !== row && other.label === row.computedLabel; }); }
+		function inCircle(row) // rows that exchange their terms
+		{
+			var other = blocker(row);
+			for (var i = 0; i < todo.length && other && other !== row; i++)
+				other = todo.indexOf(other) >= 0 ? blocker(other) : undefined;
+			return other === row;
+		}
+
+		while (todo.length > 0)
+		{
+			var next = todo.find(function(row) { return !blocker(row); });
+			if (next)
+			{
+				todo.splice(todo.indexOf(next), 1);
+				next.giveTerm(next.computedLabel);
+			}
+			else if ((next = todo.find(inCircle)))
+				next.giveTerm("\u2060" + next.label); // makes room for the others: a name no term has
+			else
+				break; // the term is still used by a row that waits itself
+		}
+	}
+
+	// asked to the model: the items of the list follow later, and removed rows may still live for a while
+	function _currentRows()
+	{
+		return list.columnsNames.map(function(key) { return list.getRowControl(key, "term"); })
+								.filter(function(control) { return !!control; })
+								.map(function(control) { return control.termRow; });
+	}
 
 	// Every variable is just a term again (a list that has its term gets it under that name), and the added terms go
 	function clear()

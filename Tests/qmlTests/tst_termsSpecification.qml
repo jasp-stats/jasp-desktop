@@ -38,7 +38,8 @@ Item
 			variables:					"predictorsTS"
 			continuousSpecifications:	["default", "rank"]
 			constantSpecifications:		["offsetConstant"]
-			extraSpecifications:		[ { name: "cube", kind: "continuous", "default": true, title: "Cube", label: "Cube({x})" } ]
+			extraSpecifications:		[ { name: "cube", kind: "continuous", "default": true, title: "Cube", label: "Cube({x})" },
+											  { name: "plus", kind: "continuous", "default": true, title: "Plus", label: "{x} + {n}", parameters: [ { name: "n", type: "number", "default": 0, title: "n" } ] } ]
 		}
 
 		FactorsForm
@@ -146,6 +147,15 @@ Item
 			compare(JSON.stringify(levels), JSON.stringify(["A", "B", "C", "D", "E"]), "a reference level is one of the variable's levels")
 		}
 
+		function test_4b_aDefaultOfZero()
+		{
+			load()
+			baseControl("TestDoubles", "specification").currentValue = "plus"
+			verify(available().indexOf("TestDoubles + 0") >= 0, "0 is a default, not a missing number")
+			verify(JSON.stringify(modelValues()).indexOf("TestDoubles + 0") >= 0)
+			compare(String(baseControl("TestDoubles", "plus_n").value), "0")
+		}
+
 		function test_5_parametersPerSpecification()
 		{
 			load()
@@ -182,6 +192,46 @@ Item
 			wait(150)
 			compare(terms.duplicateLabels.length, 0)
 			verify(!specification.hasError, "the error goes with the duplicate")
+		}
+
+		function test_7b_aDuplicateChangesNoModel()
+		{
+			load()
+			const before = JSON.stringify(modelValues()), specification = addedControl(0, "specification")
+			specification.currentValue = "log"
+			compare(JSON.stringify(modelValues()), before, "the term waits until its name is free")
+			specification.currentValue = "scale"
+			compare(JSON.stringify(modelValues()), before.replace("TestDoubles^3", "Scale(TestDoubles)"), "and is renamed then")
+
+			load()
+			addedControl(0, "specification").currentValue = "log"
+			baseControl("TestDoubles", "specification").currentValue = "scale" // the other row solves it
+			compare(JSON.stringify(modelValues()), before.replace(/log\(TestDoubles\)/g, "Scale(TestDoubles)").replace("TestDoubles^3", "log(TestDoubles)"))
+			compare(terms.duplicateLabels.length, 0)
+		}
+
+		function test_7c_rowsExchangeTheirTerms()
+		{
+			load()
+			addedControl(0, "specification").currentValue = "log"
+			baseControl("TestDoubles", "power_exponent").value = "3"
+			baseControl("TestDoubles", "specification").currentValue = "power"
+			compare(JSON.stringify(modelValues()), JSON.stringify([[["(Intercept)"], ["TestDoubles^3"]], [["(Intercept)"], ["log(TestDoubles)"], ["TestDoubles^3", "TestLetters (reference B)"]]]))
+			compare(terms.duplicateLabels.length, 0)
+		}
+
+		function test_7d_anotherKindOfVariable()
+		{
+			load()
+			predictors.setVariableType(predictors.columnsNames.indexOf("TestDoubles"), 2) // ordinal
+			wait(150)
+			compare(baseControl("TestDoubles", "specification").value, "treatment", "the first specification of the new kind")
+
+			load()
+			addedControl(0, "variable").currentValue = "TestLetters"
+			wait(150)
+			compare(addedControl(0, "specification").value, "treatment")
+			compare(addedControl(0, "treatment_referenceLevel").currentIndex, 0)
 		}
 
 		function test_8_removedRowLeavesTheModels()

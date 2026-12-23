@@ -357,7 +357,8 @@ Json::Value FactorsFormBase::createStorageValue() const
 	const ListModelFactorsForm::FactorVec &factors = _factorsModel->getFactors();
 	Json::Value boundValue(Json::arrayValue);
 
-	// The model is new when options are set again (setUpModel): without a value for this form it starts from its default
+	// The model has no factors yet when this form is bound for the first time, or when options are set again (setUpModel):
+	// without a value for this form it starts from its default
 	if (factors.empty())
 		return createJson();
 

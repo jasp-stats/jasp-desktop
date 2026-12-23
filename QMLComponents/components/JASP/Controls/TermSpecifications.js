@@ -81,6 +81,13 @@ function fields(catalogue, types)
 	return result;
 }
 
+// The default of a parameter, as text ("" when it has none; a default of 0 is one)
+function defaultOf(parameter)
+{
+	var value = parameter ? parameter["default"] : undefined;
+	return value === undefined || value === null ? "" : String(value);
+}
+
 function _shortest(v)	{ var n = Number(v); return String(v).trim() !== "" && isFinite(n) ? String(n) : String(v); }
 function _isNumber(v)	{ return /^-?[0-9]*\.?[0-9]+(e-?[0-9]+)?$/i.test(String(v).trim()); }
 
@@ -93,11 +100,11 @@ function label(catalogue, specificationName, variable, values)
 
 	var params = s.parameters || [];
 	function param(n)		{ for (var i = 0; i < params.length; i++) if (params[i].name === n) return params[i]; return null; }
-	function valueOf(n)		{ var v = values[n]; return (v === undefined || v === null || String(v) === "") ? (param(n) ? String(param(n)["default"] || "") : "") : String(v); }
-	function isDefault(n)	{ var p = param(n); return !p || valueOf(n) === String(p["default"] || ""); }
+	function valueOf(n)		{ var v = values[n]; return (v === undefined || v === null || String(v) === "") ? defaultOf(param(n)) : String(v); }
+	function isDefault(n)	{ var p = param(n); return !p || valueOf(n) === defaultOf(p); }
 
 	// unfinished: a number without default (e.g. the value of a constant offset) not given yet
-	if (params.some(function(p) { return (p.type || "number") === "number" && String(p["default"] || "") === "" && valueOf(p.name) === ""; }))
+	if (params.some(function(p) { return (p.type || "number") === "number" && defaultOf(p) === "" && valueOf(p.name) === ""; }))
 		return "";
 
 	var withOptional = s.label.replace(/\[([^\]]*)\]/g, function(m, inner)
