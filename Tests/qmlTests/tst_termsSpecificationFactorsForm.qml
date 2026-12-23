@@ -6,7 +6,7 @@ import JASP.Controls
 // its terms take the place of the variables of the available list, and the option of the models keeps its plain format.
 //  - A model starts with the intercept, and a new variable goes, as its plain term, into the last model; another term of a
 //    variable does not.
-//  - Reset gives the models the variables of their terms.
+//  - Reset gives the models the plain terms of their variables; the table stays.
 //  - Options that do not know the specification (older files, R syntax) keep models of variables.
 //
 // Fixture (Tests/testqml.cpp): TestInts (ordinal), TestLetters (nominal: A..E), TestDoubles (scale), TestNominal (nominal).
@@ -16,6 +16,9 @@ Item
 	height:	1400
 
 	property alias form: jaspForm
+
+	// the sizes the lists use: the test runner has no preferences and an empty theme
+	property QtObject preferencesModel: QtObject { property real uiScale: 1; property bool animationsOn: false; property bool showRSyntax: false; property bool developerMode: false }
 
 	Form
 	{
@@ -125,7 +128,7 @@ Item
 			verify(!terms.visible)
 			const height = models.height
 
-			models.specify(true)
+			models.specify()
 			verify(terms.visible, "the table replaces the lists")
 			verify(!models.availableVariablesList.visible)
 			compare(models.height, height, "and the page does not move")
@@ -140,31 +143,72 @@ Item
 		function test_3_reset()
 		{
 			load()
-			models.specify(true)
+			models.specify()
+			terms.addedList.addItem()
+			wait(200)
+			addedControl(1, "variable").currentValue = "offsetConstant"
+			wait(200)
+			addedControl(1, "offsetConstant_value").value = "2"
+			wait(200)
+
 			terms.reset()
-			verify(!models.specified)
-			verify(!terms.visible)
-			compare(available(), JSON.stringify(["TestDoubles", "TestLetters"]), "the variables are offered again")
+			verify(models.specified)
+			verify(terms.visible, "the table stays")
+			verify(!models.availableVariablesList.visible)
+			compare(available(), JSON.stringify(["(Intercept)", "TestDoubles", "TestLetters"]), "every variable is a plain term again")
 			compare(terms.addedList.count, 0)
 			compare(baseControl("TestDoubles", "specification").value, "none")
-			const o = options()
-			compare(JSON.stringify(o.modelsFF[0].components.value), JSON.stringify([["TestDoubles"]]), "the intercept goes, a term gives its variable")
-			verify(o.modelsFF[1].components.value.some(t => t.length === 2), "the interaction is one of the variables")
-			compare(o.modelsFF[0].components.types[0], "scale", "a variable has its type again")
+			compare(modelValues(), JSON.stringify([[["(Intercept)"], ["TestDoubles"]], [["TestDoubles"], ["TestLetters"], ["TestDoubles", "TestLetters"]]]),
+					"the models have the plain terms, and an intercept only where they had it")
+			compare(options().modelsFF[0].components.types[1], "scale", "a plain term has the type of its variable")
 
-			models.specify(true)
-			verify(models.specified)
-			compare(available(), JSON.stringify(["(Intercept)", "TestDoubles", "TestLetters"]))
-			verify(JSON.parse(modelValues()).every(m => m[0][0] === "(Intercept)"), "every model gets the intercept")
+			terms.back()
+			verify(!terms.visible)
+			verify(models.availableVariablesList.visible)
 		}
 
-		function test_4_optionsWithoutSpecification()
+		function test_3b_specifyModelsOfVariables()
+		{
+			loadVariables()
+			verify(!models.specified)
+			models.specify()
+			verify(models.specified)
+			verify(terms.visible)
+			compare(available(), JSON.stringify(["(Intercept)", "TestDoubles", "TestLetters"]))
+			compare(modelValues(), JSON.stringify([[["(Intercept)"]], [["(Intercept)"], ["TestDoubles"], ["TestLetters"]]]), "every model gets the intercept")
+			terms.back()
+		}
+
+		function test_3c_addButton()
+		{
+			loadVariables()
+			models.specify()
+			wait(200)
+			const button = terms.addedList.addIconItem
+			compare(terms.addedList.count, 0)
+			verify(button.visible)
+			compare(terms.addedList.width, terms.rowsWidth, "the list has the width of the table, also without rows")
+			verify(button.mapToItem(terms, 0, 0).x > 0 && button.mapToItem(terms, button.width, 0).x < terms.width, "so its + is in the table")
+			button.clicked()
+			wait(200)
+			compare(terms.addedList.count, 1)
+			terms.reset()
+			terms.back()
+		}
+
+		function loadVariables() // options that do not know the specification
 		{
 			jaspForm.setOptions({
 				covariatesFF:	["TestDoubles"],
 				factorsFF:		["TestLetters"],
 				modelsFF:		[ { name: "model0", title: "Model 0", components: [] }, { name: "model1", title: "Model 1", components: ["TestDoubles", "TestLetters"] } ]
 			})
+			wait(200)
+		}
+
+		function test_4_optionsWithoutSpecification()
+		{
+			loadVariables()
 			verify(!models.specified, "models of variables: no specification")
 			compare(available(), JSON.stringify(["TestDoubles", "TestLetters"]))
 			compare(modelValues(), JSON.stringify([[], [["TestDoubles"], ["TestLetters"]]]))
@@ -175,6 +219,67 @@ Item
 			load()
 			baseControl("TestDoubles", "specification").currentValue = "offset"
 			compare(modelValues(), JSON.stringify([[["(Intercept)"], ["offset(TestDoubles)"]], [["TestDoubles^2"], ["TestLetters"]]]), "an interaction with an offset is removed")
+		}
+
+		function modelList(number, item = models) // the list of a model: it is not bound, so the form does not know it
+		{
+			if (item.editableTitle === "Model " + number) return item
+			for (let i = 0; i < item.children.length; i++)
+			{
+				const list = modelList(number, item.children[i])
+				if (list) return list
+			}
+			return null
+		}
+
+		// Models of the added terms TestDoubles^2, TestDoubles^3, ...
+		function loadModels(counts)
+		{
+			const added = [], label = i => "TestDoubles^" + (i + 2)
+			for (let i = 0; i < Math.max(...counts); i++)
+				added.push({ value: "term" + i, variable: "TestDoubles", specification: "power", power_exponent: String(i + 2) })
+			jaspForm.setOptions({
+				covariatesFF: ["TestDoubles"], factorsFF: [], termsFFActive: true,
+				termsFF: [ { value: "TestDoubles", specification: "none" } ], termsFFAdded: added,
+				modelsFF: counts.map((count, m) => ({ name: "model" + m, title: "Model " + m, components: added.slice(0, count).map((_, i) => label(i)) }))
+			})
+			wait(400)
+		}
+
+		function test_6_listsGrowWithTheirTerms()
+		{
+			const theme = { form: jaspTheme.defaultVariablesFormHeight, title: jaspTheme.variablesListTitle }
+			jaspTheme.defaultVariablesFormHeight	= 350
+			jaspTheme.variablesListTitle			= 16
+			try
+			{
+				const bottom = () => { const list = modelList(1); return list.mapToItem(models, 0, list.height).y }
+
+				loadModels([1, 8])
+				compare(modelList(1).itemGridView.count, 8)
+				compare(modelList(0).height, models.factorListHeight, "a short list keeps its height")
+				verify(modelList(1).height > models.factorListHeight, "a long list grows")
+				verify(!modelList(1).scrollBar.visible, "it shows all its terms")
+				compare(models.height, 350, "the form does not grow")
+
+				loadModels([1, 12])
+				verify(modelList(1).scrollBar.visible, "no more room: the list scrolls")
+				verify(!modelList(0).scrollBar.visible)
+				verify(bottom() <= 350, "and stays in the form")
+
+				loadModels([12, 12])
+				fuzzyCompare(modelList(0).height, modelList(1).height, 1, "long lists share the room")
+				verify(modelList(0).scrollBar.visible && modelList(1).scrollBar.visible)
+				verify(bottom() <= 350)
+
+				loadModels([1, 1])
+				compare(modelList(1).height, models.factorListHeight, "and shrink again")
+			}
+			finally
+			{
+				jaspTheme.defaultVariablesFormHeight	= theme.form
+				jaspTheme.variablesListTitle			= theme.title
+			}
 		}
 	}
 }

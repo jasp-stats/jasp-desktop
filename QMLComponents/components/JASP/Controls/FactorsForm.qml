@@ -2,7 +2,6 @@ import QtQuick
 import JASP.Controls
 import JASP
 import QtQuick.Layouts
-import QtQuick.Controls as QtControls
 
 /*!
     \qmltype FactorsForm
@@ -59,7 +58,7 @@ FactorsFormBase
 {
 	id:					   factorsForm
 
-	implicitHeight		: listsHeight	// also while the terms table or a model full width replaces the lists: the page does not move
+	implicitHeight		: listsHeight	// also while the terms table replaces the lists: the page does not move
 	implicitWidth		: jaspForm.width
 	height				: implicitHeight
 	width				: implicitWidth
@@ -78,13 +77,36 @@ FactorsFormBase
 	property alias	keepAvailableVariables:			availableVariablesList.keepVariablesWhenMoved
 	readonly property int listsHeight:				jaspTheme.defaultVariablesFormHeight + Math.max((factorsFormRepeater.count - 3), 0) * (factorsForm.factorListHeight + factorsFormColumn.spacing)
 
+	// The list of a factor is as high as its terms need, but not lower than factorListHeight: the lists share the height of
+	// this form, and those that need more than their share (_factorListMaxHeight) scroll.
+	property real	_factorListMaxHeight:			factorListHeight
+
+	function _shareListsHeight()
+	{
+		var heights = [], rest = listsHeight - factorButtons.height;
+		for (var i = 0; i < factorsFormRepeater.count; i++)
+		{
+			var item = factorsFormRepeater.itemAt(i);
+			if (!item) return; // still being filled: onItemAdded comes for it
+			heights.push(Math.max(item.factorList.contentHeight, factorListHeight));
+			rest -= factorsFormColumn.spacing;
+		}
+
+		heights.sort(function(a, b) { return a - b; });
+		while (heights.length > 0 && heights[0] <= rest / heights.length)
+			rest -= heights.shift(); // what this list leaves goes to the others
+
+		_factorListMaxHeight = heights.length > 0 ? Math.floor(rest / heights.length) : listsHeight;
+	}
+
+	onListsHeightChanged:		Qt.callLater(_shareListsHeight)
+	onFactorListHeightChanged:	Qt.callLater(_shareListsHeight)
+
 	// A TermsSpecification: its terms take the place of the variables of the available list. It replaces the lists while the
 	// user specifies the terms.
 	property var	termsSpecification:				null
 	readonly property bool specified:				!!termsSpecification && termsSpecification.active
 	property bool	specifying:						false	// the terms table is shown
-	property int	expandedFactor:					-1		// the factor shown full width with its terms
-	readonly property bool _showLists:				!specifying && expandedFactor < 0
 	property bool	_followingSource:				false	// the available list gets another source: its terms are not new variables
 
 	depends:		termsSpecification ? termsSpecification.controls : undefined
@@ -123,7 +145,7 @@ FactorsFormBase
 		target: factorsForm.termsSpecification
 		function onTermsSourceChanged()	{ factorsForm._followSpecification(); }
 		function onBack()				{ factorsForm.specifying = false; }
-		function onReset()				{ factorsForm.specify(false); }
+		function onReset()				{ factorsForm.resetSpecification(); }
 	}
 
 	function _followSpecification()
@@ -133,53 +155,43 @@ FactorsFormBase
 		_followingSource				= false;
 	}
 
-	// By the user: the models keep their variables, as the terms of these variables or back
-	function specify(on)
+	// Shows the terms table. Models of variables become models of the terms of these variables.
+	function specify()
 	{
-		if (on !== specified)
+		if (!specified)
 		{
-			var models = factorsTerms();
-			if (on)
-				models = models.map(function(terms) { return termsSpecification.initialTerms.map(function(term) { return [term]; }).concat(terms); });
-			else
-				models = models.map(function(terms)
-				{
-					return terms.map(function(term) { return term.map(termsSpecification.variableOf); }) // the intercept and the constants have no variable
-								.filter(function(term) { return term.every(function(variable, i) { return variable !== "" && term.indexOf(variable) === i; }); });
-				});
-
-			termsSpecification.active = on;
+			var models = factorsTerms().map(function(terms) { return termsSpecification.initialTerms.map(function(term) { return [term]; }).concat(terms); });
+			termsSpecification.active = true;
 			setFactorsTerms(models);
-
-			if (!on)
-				termsSpecification.clear();
 		}
-		specifying = on;
+		specifying = true;
 	}
 
-	Button // in the bottom-right corner of the available list, muted until hovered
+	// Every variable is a plain term again, also in the models: these keep their intercept, and lose the constants
+	function resetSpecification()
 	{
-		visible:		!!factorsForm.termsSpecification && factorsForm._showLists
+		var plain = function(label) { return termsSpecification.initialTerms.indexOf(label) >= 0 ? label : termsSpecification.variableOf(label); };
+		var models = factorsTerms().map(function(terms)
+		{
+			return terms.map(function(term) { return term.map(plain); })
+						.filter(function(term) { return term.every(function(variable, i) { return variable !== "" && term.indexOf(variable) === i; }); });
+		});
+
+		termsSpecification.clear();
+		setFactorsTerms(models);
+	}
+
+	Button // in the bottom-right corner of the available list
+	{
+		visible:		!!factorsForm.termsSpecification && !factorsForm.specifying
 		text:			qsTr("Specify")
 		z:				availableVariablesList.z + 1
-		opacity:		control.hovered ? 1 : 0.55
 		anchors.bottom:	availableVariablesList.bottom
 		anchors.right:	availableVariablesList.right
 		anchors.margins: 6 * jaspTheme.uiScale
 		anchors.rightMargin: 6 * jaspTheme.uiScale + (availableVariablesList.scrollBar.visible ? availableVariablesList.scrollBar.width : 0) // left of the scroll bar
 		info:			factorsForm.termsSpecification ? qsTr("Specify the terms of the models: transform or code each variable, and define a variable several times with different specifications. The terms are then assigned to the models like variables, interactions included.") : "" // no help entry where there is no button
-		onClicked:		factorsForm.specify(true)
-	}
-
-	FactorsFormModelView
-	{
-		factorsForm:	factorsForm
-		factorIndex:	factorsForm.expandedFactor
-		visible:		factorsForm.expandedFactor >= 0
-		width:			parent.width
-		height:			factorsForm.listsHeight
-		anchors.top:	parent.top
-		onBack:			factorsForm.expandedFactor = -1
+		onClicked:		factorsForm.specify()
 	}
 
 	Binding // with a specification the models are independent: a term may go into several
@@ -195,7 +207,7 @@ FactorsFormBase
 	{
 		id:				availableVariablesList
 		name:			availableVariablesListName
-		visible:		factorsForm._showLists
+		visible:		!factorsForm.specifying
 		width:			listWidth
 		preferredHeight: listsHeight
 		anchors.top:	parent.top
@@ -205,7 +217,7 @@ FactorsFormBase
     Column 
     {
         id:             factorsFormColumn
-        visible:        factorsForm._showLists
+        visible:        !factorsForm.specifying
         spacing:        10 
         width:          parent.width * 3 / 5
 		anchors.top:	parent.top
@@ -246,7 +258,9 @@ FactorsFormBase
 					//dropMode:			JASP.DropReplace
 					allowedColumns:     factorsForm.allowedColumns
 					allowTypeChange:	factorsForm.allowTypeChange
-					implicitHeight:		factorsForm.factorListHeight // preferredHeight does not work when changing the language: the height is set to the implicitHeight
+					readonly property real contentHeight: itemTitle.height + itemGridView.count * itemGridView.cellHeight + 2 * itemGridView.anchors.margins
+					onContentHeightChanged: Qt.callLater(factorsForm._shareListsHeight)
+					implicitHeight:		Math.max(factorsForm.factorListHeight, Math.min(contentHeight, factorsForm._factorListMaxHeight)) // preferredHeight does not work when changing the language: the height is set to the implicitHeight
 					implicitWidth:		listWidth
 					isBound:			false
 					listViewType:		allowInteraction ? JASP.Interaction : JASP.AssignedVariables
@@ -256,55 +270,6 @@ FactorsFormBase
 					termsWithoutInteraction:	factorsForm.specified ? factorsForm.termsSpecification.termsWithoutInteraction : []
 
 					onTitleIsChanged:	factorsForm.titleChanged(index, editableTitle)
-				}
-
-				Item // the expand icon in the top-right corner of the model's list: the model full width with its terms
-				{
-					parent:					factorList
-					visible:				!!factorsForm.termsSpecification
-					z:						10
-					width:					12 * jaspTheme.uiScale
-					height:					width
-					anchors.top:			parent.top
-					anchors.right:			parent.right
-					anchors.topMargin:		3 * jaspTheme.uiScale
-					anchors.rightMargin:	4 * jaspTheme.uiScale
-					opacity:				expandMouseArea.containsMouse ? 1 : 0.55
-
-					QtControls.ToolTip.text:				qsTr("Show this model's terms")
-					QtControls.ToolTip.visible:				expandMouseArea.containsMouse
-					QtControls.ToolTip.toolTip.background:	Rectangle { color: jaspTheme.tooltipBackgroundColor; radius: jaspTheme.borderRadius }
-
-					Canvas // four corners
-					{
-						anchors.fill:	parent
-
-						property color strokeColor:	jaspTheme.textEnabled
-						onStrokeColorChanged:		requestPaint()	// another theme
-
-						onPaint:
-						{
-							var c = getContext("2d"), w = width, h = height, k = Math.round(w * 0.38);
-							c.reset();
-							c.strokeStyle	= strokeColor;
-							c.lineWidth		= Math.max(1.2, 1.4 * jaspTheme.uiScale);
-							c.beginPath();
-							c.moveTo(1, k);			c.lineTo(1, 1);			c.lineTo(k, 1);
-							c.moveTo(w - k, 1);		c.lineTo(w - 1, 1);		c.lineTo(w - 1, k);
-							c.moveTo(w - 1, h - k);	c.lineTo(w - 1, h - 1);	c.lineTo(w - k, h - 1);
-							c.moveTo(k, h - 1);		c.lineTo(1, h - 1);		c.lineTo(1, h - k);
-							c.stroke();
-						}
-					}
-
-					MouseArea
-					{
-						id:				expandMouseArea
-						anchors.fill:	parent
-						hoverEnabled:	true
-						cursorShape:	Qt.PointingHandCursor
-						onClicked:		factorsForm.expandedFactor = index
-					}
 				}
 			}
 			onItemAdded: (index, item) =>
@@ -319,7 +284,9 @@ FactorsFormBase
 				item.factorList.activeFocusChanged.connect(item.button.setIconToLeft);
 				availableVariablesList.activeFocusChanged.connect(item.button.setIconToRight);
 				factorsForm.factorAdded(index, item.factorList);
+				Qt.callLater(factorsForm._shareListsHeight);
 			}
+			onItemRemoved:	Qt.callLater(factorsForm._shareListsHeight)
         }
 
         Row 

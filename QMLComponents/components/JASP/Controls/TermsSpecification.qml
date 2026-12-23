@@ -17,7 +17,7 @@ import "TermSpecificationsCatalogue.js" as Catalogue
 
     \section1 In a FactorsForm
     Given to the \c termsSpecification property of a FactorsForm, the table replaces its lists when the user clicks
-    Specify, until Back; Reset gives the models their variables back. The FactorsForm does the rest: the variables are
+    Specify, until Back; Reset makes every variable a plain term again, also in the models. The FactorsForm does the rest: the variables are
     those of its available list, which then offers the terms, and every model starts with the intercept.
     \qml
     FactorsForm
@@ -80,14 +80,14 @@ import "TermSpecificationsCatalogue.js" as Catalogue
     \li \b duplicateLabels (array) - Read only: the terms given by more than one row (the rows show an error).
     \endlist
 */
-Rectangle
+Item
 {
 	id: root
 
 	Layout.columnSpan:		parent && parent.hasOwnProperty("columns") ? parent.columns : 1
 	Layout.fillWidth:		true
 	implicitWidth:			parent ? parent.width : 0
-	implicitHeight:			rowsFlickable.y + rowsFlickable.contentHeight + buttons.height + 4 * jaspTheme.uiScale + jaspTheme.contentMargin
+	implicitHeight:			header.height + rowsFlickable.contentHeight + rowSpacing + buttons.height + 2 * jaspTheme.contentMargin
 
 	property string	name:						""
 	property alias	active:						activeBox.checked
@@ -155,11 +155,6 @@ Rectangle
 			baseList.rowAt(i).setDefaults();
 	}
 
-	color:			jaspTheme.controlBackgroundColor
-	border.width:	1
-	border.color:	jaspTheme.borderColor
-	radius:			jaspTheme.borderRadius
-
 	readonly property real	variableWidth:	130 * jaspTheme.uiScale
 	readonly property real	rowsWidth:		width - 2 * jaspTheme.contentMargin - (scrollBar.visible ? scrollBar.width + 4 * jaspTheme.uiScale : 0)
 	readonly property real	rowSpacing:		4 * jaspTheme.uiScale
@@ -173,162 +168,172 @@ Rectangle
 		visible:	false
 	}
 
-	// In a FactorsForm the table has the height of its lists, so the page does not move: the header and the buttons stay,
-	// the rows scroll.
-	RowLayout
+	RowLayout // the title, as above any list: one per column
 	{
 		id:			header
-		x:			jaspTheme.contentMargin
-		y:			jaspTheme.contentMargin
-		width:		root.rowsWidth
+		width:		parent.width
+		height:		jaspTheme.variablesListTitle
 		spacing:	8 * jaspTheme.uiScale
-		Label { text: qsTr("Variable");			Layout.preferredWidth: root.variableWidth	}
-		Label { text: qsTr("Specification");	Layout.fillWidth: true						}
+		Label { text: qsTr("Variable");			Layout.alignment: Qt.AlignTop; Layout.preferredWidth: jaspTheme.contentMargin + root.variableWidth	}
+		Label { text: qsTr("Specification");	Layout.alignment: Qt.AlignTop; Layout.fillWidth: true												}
 	}
 
-	Flickable
+	// In a FactorsForm the table has the height of its lists, so the page does not move: the title and the buttons stay,
+	// the rows scroll.
+	Rectangle
 	{
-		id:					rowsFlickable
-		contentHeight:		content.height
-		clip:				true
-		boundsBehavior:		Flickable.StopAtBounds
+		id:				box
 		anchors
 		{
-			top:			header.bottom
-			topMargin:		root.rowSpacing
-			bottom:			buttons.top
-			bottomMargin:	root.rowSpacing
-			left:			parent.left
-			leftMargin:		jaspTheme.contentMargin
-			right:			parent.right
-			rightMargin:	jaspTheme.contentMargin
+			top:		header.bottom
+			bottom:		parent.bottom
+			left:		parent.left
+			right:		parent.right
 		}
+		color:			jaspTheme.controlBackgroundColor
+		border.width:	1
+		border.color:	jaspTheme.borderColor
+		radius:			jaspTheme.borderRadius
 
-		onContentHeightChanged:
+		Flickable
 		{
-			if (root._followEnd)
+			id:					rowsFlickable
+			contentHeight:		content.height
+			clip:				true
+			boundsBehavior:		Flickable.StopAtBounds
+			anchors
 			{
-				root._followEnd	= false;
-				contentY		= Math.max(0, contentHeight - height);
+				top:			parent.top
+				topMargin:		jaspTheme.contentMargin
+				bottom:			buttons.top
+				bottomMargin:	root.rowSpacing
+				left:			parent.left
+				leftMargin:		jaspTheme.contentMargin
+				right:			parent.right
+				rightMargin:	jaspTheme.contentMargin
 			}
-			else
-				returnToBounds();
-		}
 
-		Column
-		{
-			id:			content
-			width:		root.rowsWidth
-			spacing:	root.rowSpacing
-
-			RowLayout
+			onContentHeightChanged:
 			{
-				visible:	root.intercept !== "none"
-				width:		parent.width
-				height:		jaspTheme.comboBoxHeight
-				spacing:	8 * jaspTheme.uiScale
-				Label { text: root.interceptTerm;	Layout.preferredWidth: root.variableWidth }
-				Label
+				if (root._followEnd)
 				{
-					text:				qsTr("A term of every model unless removed from it")
-					color:				jaspTheme.textDisabled
-					elide:				Text.ElideRight
-					Layout.fillWidth:	true
+					root._followEnd	= false;
+					contentY		= Math.max(0, contentHeight - height);
+				}
+				else
+					returnToBounds();
+			}
+
+			Column
+			{
+				id:			content
+				width:		root.rowsWidth
+				spacing:	root.rowSpacing
+
+				RowLayout
+				{
+					visible:	root.intercept !== "none"
+					width:		parent.width
+					height:		jaspTheme.comboBoxHeight
+					spacing:	8 * jaspTheme.uiScale
+					Label { text: root.interceptTerm;	Layout.preferredWidth: root.variableWidth }
+					Label
+					{
+						text:				qsTr("A term of every model unless removed from it")
+						color:				jaspTheme.textDisabled
+						elide:				Text.ElideRight
+						Layout.fillWidth:	true
+					}
+				}
+
+				ComponentsList
+				{
+					id:				baseList
+					name:			root.name
+					source:			root.variablesList
+					embedded:		true
+					width:			parent.width
+					visible:		count > 0
+					rowSpacing:		root.rowSpacing
+					rowComponent:	TermsSpecificationRow
+					{
+						table:					root
+						fixedVariable:			rowValue
+						fixedType:				rowType
+					}
+				}
+
+				ComponentsList
+				{
+					id:					addedList
+					name:				root.name + "Added"
+					embedded:			true
+					width:				parent.width	// also without rows: the + is in its middle
+					visible:			root.allowAddedTerms
+					addItemManually:	true
+					addTooltip:			qsTr("Add a term: choose its variable, then its specification")
+					newItemValue:		"term"
+					removeTooltip:		qsTr("Remove this term (from every model)")
+					rowSpacing:			root.rowSpacing
+					rowComponent:		TermsSpecificationRow { table: root }
 				}
 			}
+		}
 
-			ComponentsList
-			{
-				id:				baseList
-				name:			root.name
-				source:			root.variablesList
-				embedded:		true
-				visible:		count > 0
-				rowSpacing:		root.rowSpacing
-				rowComponent:	TermsSpecificationRow
-				{
-					table:					root
-					fixedVariable:			rowValue
-					fixedType:				rowType
-				}
-			}
+		Connections
+		{
+			target: addedList.addIconItem
+			function onClicked()	{ root._followEnd = true; }
+		}
 
-			ComponentsList
+		JASPScrollBar
+		{
+			id:				scrollBar
+			flickable:		rowsFlickable
+			manualAnchor:	true
+			vertical:		true
+			anchors
 			{
-				id:					addedList
-				name:				root.name + "Added"
-				embedded:			true
-				visible:			root.allowAddedTerms && count > 0
-				addItemManually:	true
-				showAddIcon:		false
-				newItemValue:		"term"
-				removeTooltip:		qsTr("Remove this term (from every model)")
-				rowSpacing:			root.rowSpacing
-				rowComponent:		TermsSpecificationRow { table: root }
+				top:		rowsFlickable.top
+				bottom:		rowsFlickable.bottom
+				right:		rowsFlickable.right
 			}
 		}
-	}
 
-	JASPScrollBar
-	{
-		id:				scrollBar
-		flickable:		rowsFlickable
-		manualAnchor:	true
-		vertical:		true
-		anchors
+		Item
 		{
-			top:		rowsFlickable.top
-			bottom:		rowsFlickable.bottom
-			right:		rowsFlickable.right
-		}
-	}
+			id:		buttons
+			height:	resetButton.height
+			anchors
+			{
+				bottom:			parent.bottom
+				bottomMargin:	jaspTheme.contentMargin
+				left:			parent.left
+				leftMargin:		jaspTheme.contentMargin
+				right:			parent.right
+				rightMargin:	jaspTheme.contentMargin
+			}
 
-	Item
-	{
-		id:		buttons
-		height:	Math.max(addButton.height, resetButton.height)
-		anchors
-		{
-			bottom:			parent.bottom
-			bottomMargin:	jaspTheme.contentMargin
-			left:			parent.left
-			leftMargin:		jaspTheme.contentMargin
-			right:			parent.right
-			rightMargin:	jaspTheme.contentMargin
-		}
+			Button // no Row for these two: it keeps polishing itself around the buttons
+			{
+				id:					resetButton
+				anchors.right:		root.host ? backButton.left : parent.right
+				anchors.rightMargin: root.host ? 8 * jaspTheme.uiScale : 0
+				text:				qsTr("Reset")
+				toolTip:			root.host ? qsTr("Clear the defined terms: every variable is a term again, also in the models.")
+											  : qsTr("Clear the defined terms: every variable is a term again.")
+				onClicked:			if (root.host) root.reset(); else root.clear()
+			}
 
-		MenuButton
-		{
-			id:				addButton
-			visible:		root.allowAddedTerms
-			width:			height
-			radius:			height
-			anchors.left:	parent.left
-			iconSource:		jaspTheme.iconPath + "round_addition.png"
-			toolTip:		qsTr("Add a term: choose its variable, then its specification")
-			onClicked:		{ root._followEnd = true; addedList.addItem(); }
-		}
-
-		Button // no Row for these two: it keeps polishing itself around the buttons
-		{
-			id:					resetButton
-			anchors.right:		root.host ? backButton.left : parent.right
-			anchors.rightMargin: root.host ? 8 * jaspTheme.uiScale : 0
-			text:				qsTr("Reset")
-			opacity:			control.hovered ? 1 : 0.55
-			toolTip:			root.host ? qsTr("Remove the term specification: every model gets the variables of its terms again, and the defined terms are cleared.")
-										  : qsTr("Clear the defined terms: every variable is a term again.")
-			onClicked:			if (root.host) root.reset(); else root.clear()
-		}
-
-		Button
-		{
-			id:					backButton
-			anchors.right:		parent.right
-			visible:			!!root.host
-			text:				qsTr("Back")
-			toolTip:			qsTr("Back to the models: the available list now offers the terms defined here.")
-			onClicked:			root.back()
+			Button
+			{
+				id:					backButton
+				anchors.right:		parent.right
+				visible:			!!root.host
+				text:				qsTr("Back")
+				toolTip:			qsTr("Back to the models: the available list now offers the terms defined here.")
+				onClicked:			root.back()
+			}
 		}
 	}
 }
