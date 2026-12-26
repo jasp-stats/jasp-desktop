@@ -33,6 +33,9 @@ import QtQuick.Layouts
     \li \b allowTypeChange (bool) - Allow changing variable type icons. Default: false.
     \li \b addInteractionsByDefault (bool) - Automatically add interactions. Default: false.
     \li \b nested (bool) - Use nested factor structure. Default: false.
+    \li \b initialTerms (array) - Terms of the available list a new factor starts with (when not nested), e.g. an intercept. Default: [].
+    \li \b termsWithoutInteraction (array) - Terms that cannot be part of an interaction. Default: [].
+    \li \b assignAvailableVariablesToList (int) - Index of the factor list that gets the new terms of the available list, -1 for none. Default: with interactions the last initial one, else none.
     \endlist
 
     \section1 Inherited Properties
@@ -75,6 +78,32 @@ FactorsFormBase
 	property bool	allowTypeChange:				false
 	property bool	addInteractionsByDefault:		false
 	property alias	keepAvailableVariables:			availableVariablesList.keepVariablesWhenMoved
+	property var	termsWithoutInteraction:		[]
+
+	// The list of a factor is as high as its terms need, but not lower than factorListHeight: the lists share the height of
+	// this form, and those that need more than their share (_factorListMaxHeight) scroll.
+	property real	_factorListMaxHeight:			factorListHeight
+
+	function _shareListsHeight()
+	{
+		var heights = [], rest = height - factorButtons.height;
+		for (var i = 0; i < factorsFormRepeater.count; i++)
+		{
+			var item = factorsFormRepeater.itemAt(i);
+			if (!item) return; // still being filled: onItemAdded comes for it
+			heights.push(Math.max(item.factorList.contentHeight, factorListHeight));
+			rest -= factorsFormColumn.spacing;
+		}
+
+		heights.sort(function(a, b) { return a - b; });
+		while (heights.length > 0 && heights[0] <= rest / heights.length)
+			rest -= heights.shift(); // what this list leaves goes to the others
+
+		_factorListMaxHeight = heights.length > 0 ? Math.floor(rest / heights.length) : height;
+	}
+
+	onHeightChanged:			Qt.callLater(_shareListsHeight)
+	onFactorListHeightChanged:	Qt.callLater(_shareListsHeight)
 
 	AvailableVariablesList
 	{
@@ -129,12 +158,15 @@ FactorsFormBase
 					//dropMode:			JASP.DropReplace
 					allowedColumns:     factorsForm.allowedColumns
 					allowTypeChange:	factorsForm.allowTypeChange
-					implicitHeight:		factorsForm.factorListHeight // preferredHeight does not work when changing the language: the height is set to the implicitHeight
+					readonly property real contentHeight: itemTitle.height + itemGridView.count * itemGridView.cellHeight + 2 * itemGridView.anchors.margins
+					onContentHeightChanged: Qt.callLater(factorsForm._shareListsHeight)
+					implicitHeight:		Math.max(factorsForm.factorListHeight, Math.min(contentHeight, factorsForm._factorListMaxHeight)) // preferredHeight does not work when changing the language: the height is set to the implicitHeight
 					implicitWidth:		listWidth
 					isBound:			false
 					listViewType:		allowInteraction ? JASP.Interaction : JASP.AssignedVariables
 					addInteractionsByDefault: factorsForm.addInteractionsByDefault
 					addAvailableVariablesToAssigned: index === assignAvailableVariablesToList
+					termsWithoutInteraction:	factorsForm.termsWithoutInteraction
 
 					onTitleIsChanged:	factorsForm.titleChanged(index, editableTitle)
 				}
@@ -151,7 +183,9 @@ FactorsFormBase
 				item.factorList.activeFocusChanged.connect(item.button.setIconToLeft);
 				availableVariablesList.activeFocusChanged.connect(item.button.setIconToRight);
 				factorsForm.factorAdded(index, item.factorList);
+				Qt.callLater(factorsForm._shareListsHeight);
 			}
+			onItemRemoved:	Qt.callLater(factorsForm._shareListsHeight)
         }
 
         Row 

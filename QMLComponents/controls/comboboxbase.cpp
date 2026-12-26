@@ -61,7 +61,8 @@ void ComboBoxBase::bindTo(const Json::Value& value)
 
 			if (index == -1)
 			{
-				addControlError(tr("Unknown option %1 in DropDown %2").arg(tq(selectedValue)).arg(name()));
+				if (!_keepMissingValue)
+					addControlError(tr("Unknown option %1 in DropDown %2").arg(tq(selectedValue)).arg(name()));
 
 				// Snapping to index 0 here used to rewrite the option and push the coerced
 				// value into whatever the control drives, silently destroying what the file
@@ -230,6 +231,19 @@ void ComboBoxBase::termsChangedHandler()
 
 	const Terms& terms = _model->terms();
 	int index = -1;
+
+	if (initialized() && _keepMissingValue)
+	{
+		const QString value = _unusedInitialValue.empty() ? _currentValue : tq(_unusedInitialValue);
+		if (!value.isEmpty() && terms.indexOfValue(value) == -1)
+		{
+			_unusedInitialValue	= fq(value);
+			_valueAwaitsModel	= true;
+			_setCurrentProperties(-1, false);
+			_resetItemWidth();
+			return;
+		}
+	}
 
 	if (terms.size() > 0)
 	{

@@ -34,6 +34,7 @@ class ComboBoxBase : public JASPListControl, public BoundControlBase
 	Q_PROPERTY( QString				currentText					READ currentLabel				WRITE setCurrentLabel			NOTIFY currentLabelChanged			)
 	Q_PROPERTY( QString				currentValue				READ currentValue				WRITE setCurrentValue			NOTIFY currentValueChanged			)
 	Q_PROPERTY( QString				startValue					READ startValue					WRITE setStartValue				NOTIFY startValueChanged			)
+	Q_PROPERTY( bool		keepMissingValue		READ keepMissingValue			WRITE setKeepMissingValue		NOTIFY keepMissingValueChanged			)
 	Q_PROPERTY( QString				currentColumnType			READ currentColumnType											NOTIFY currentColumnTypeChanged		)
 	Q_PROPERTY( QString				currentColumnTypeIcon		READ currentColumnTypeIcon										NOTIFY currentColumnTypeIconChanged	)
 	Q_PROPERTY( QString				longestValue				READ longestValue												NOTIFY longestValueChanged			)
@@ -60,6 +61,7 @@ public:
 	const QString&		currentLabel()								const				{ return _currentLabel;			}
 	const QString&		currentValue()								const				{ return _currentValue;			}
 	const QString&		startValue()								const				{ return _startValue;			}
+	bool				keepMissingValue()							const				{ return _keepMissingValue;			}	///< A value that is no longer offered is kept (nothing is shown) and comes back when it is offered again
 	const QString&		currentColumnType()							const				{ return _currentColumnType;	}
 	const QString&		currentColumnTypeIcon()						const				{ return _currentColumnTypeIcon;}
 	int					currentIndex()								const				{ return _currentIndex;			}
@@ -89,6 +91,7 @@ signals:
 	void currentLabelChanged();
 	void currentValueChanged();
 	void startValueChanged();
+	void keepMissingValueChanged();
 	void currentColumnTypeChanged();
 	void currentColumnTypeIconChanged();
 	void currentIndexChanged();
@@ -103,6 +106,7 @@ protected slots:
 	void activatedSlot(int index);
 
 	GENERIC_SET_FUNCTION(StartValue,	_startValue,	startValueChanged,	QString	)
+	GENERIC_SET_FUNCTION(KeepMissingValue,			_keepMissingValue,			keepMissingValueChanged,			bool		)
 
 protected:
 	bool _checkLevelsConstraints()			override;
@@ -122,6 +126,7 @@ protected:
 	///_unusedInitialValue and sets this flag: bindTo/termsChangedHandler wait instead of
 	///coercing to entry 0, until the model catches up or a user/host choice supersedes it.
 	bool						_valueAwaitsModel	= false;
+	bool						_keepMissingValue		= false;
 	int							_currentIndex			= -1;
 	QString						_longestLabel;
 

@@ -36,6 +36,11 @@ FactorsFormBase::FactorsFormBase(QQuickItem *parent)
 
 void FactorsFormBase::setUpModel()
 {
+	// The models are set up again when the options are set again (AnalysisForm::setOptions): the former model has no lists
+	// anymore, so it may not follow this form.
+	if (_factorsModel)
+		disconnect(this, nullptr, _factorsModel, nullptr);
+
 	_factorsModel = new ListModelFactorsForm(this);
 
 	JASPListControl::setUpModel();
@@ -182,6 +187,22 @@ Json::Value FactorsFormBase::createJson() const
 		row["name"] = fq(baseName() + QString::number(i + startIndex()));
 		row["title"] = fq(baseTitle() + " " + QString::number(i + startIndex()));
 		row[fq(_optionKeyValue)] = Json::Value(Json::objectValue);
+
+		if (!_initialTerms.isEmpty())
+		{
+			Json::Value terms(Json::arrayValue);
+			for (const QString & term : _initialTerms)
+			{
+				Json::Value termJson(fq(term));
+				if (allowInteraction())
+				{
+					termJson = Json::arrayValue;
+					termJson.append(fq(term));
+				}
+				terms.append(termJson);
+			}
+			row[fq(_optionKeyValue)]["value"] = terms;
+		}
 
 		result.append(row);
 	}
@@ -335,6 +356,11 @@ Json::Value FactorsFormBase::createStorageValue() const
 
 	const ListModelFactorsForm::FactorVec &factors = _factorsModel->getFactors();
 	Json::Value boundValue(Json::arrayValue);
+
+	// The model has no factors yet when this form is bound for the first time, or when options are set again (setUpModel):
+	// without a value for this form it starts from its default
+	if (factors.empty())
+		return createJson();
 
 	for (const auto &factor : factors)
 	{

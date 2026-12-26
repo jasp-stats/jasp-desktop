@@ -17,6 +17,7 @@
 //
 
 #include "componentslistbase.h"
+#include "analysisform.h"
 #include "rowcontrols.h"
 #include "log.h"
 
@@ -32,11 +33,12 @@ void ComponentsListBase::setUpModel()
 	_termsModel = new ListModelTermsAssigned(this);
 	JASPListControl::setUpModel();
 
-	connect(this, &ComponentsListBase::keyValueChanged,		this, &ComponentsListBase::keyValueChangedHandler);
-	connect(this, &ComponentsListBase::addItem,				this, &ComponentsListBase::addItemHandler);
-	connect(this, &ComponentsListBase::removeItem,			this, &ComponentsListBase::removeItemHandler);
-	connect(this, &ComponentsListBase::initializedChanged,	this, &ComponentsListBase::resetDefaultValue);
-	connect(this, &ComponentsListBase::headerLabelsChanged,	this, &ComponentsListBase::controlNameXOffsetMapChanged);
+	// Unique: the model is set up again each time options are set (AnalysisForm::setOptions), and one click must add one row
+	connect(this, &ComponentsListBase::keyValueChanged,		this, &ComponentsListBase::keyValueChangedHandler, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::addItem,				this, &ComponentsListBase::addItemHandler, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::removeItem,			this, &ComponentsListBase::removeItemHandler, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::initializedChanged,	this, &ComponentsListBase::resetDefaultValue, Qt::UniqueConnection);
+	connect(this, &ComponentsListBase::headerLabelsChanged,	this, &ComponentsListBase::controlNameXOffsetMapChanged, Qt::UniqueConnection);
 
 	// If the model is reset, it loses the currentIndex. So store the current index before the model is reset, and reset it afterwards.
 	// As the modelReset will remove all items, setting the currentIndex to -1, the resetCurrentIndex must be called afterwards, so that's why the connect must use QueuedConnection
@@ -385,7 +387,7 @@ Json::Value ComponentsListBase::createStorageValue() const
 
 void ComponentsListBase::addItemHandler()
 {
-	if (!_sourceItems.empty())
+	if (!_sourceItems.empty() && !keepsAddedItems())
 	{
 		// The source should be called to add an item.
 		// If a resetModel was already called, set the _storedCurrentIndex to the new item
@@ -479,7 +481,7 @@ void ComponentsListBase::resetCurrentIndex()
 
 void ComponentsListBase::removeItemHandler(int index)
 {
-	if (!_sourceItems.empty())
+	if (!_sourceItems.empty() && !(keepsAddedItems() && !_termsModel->isSourceRow(index)))
 		return;
 
 	_termsModel->removeTerm(index);
@@ -503,6 +505,23 @@ void ComponentsListBase::keyValueChangedHandler(int index, QString newLabel)
 	Term newTerm(newValue, newLabel);
 	newTerm.setFilterId(term.filterId());
 	_termsModel->changeTerm(index, newTerm);
+}
+
+bool ComponentsListBase::formBindsOptions() const
+{
+	return form() && form()->bindingOptions();
+}
+
+bool ComponentsListBase::isAddedItemKey(const QString &key) const
+{
+	auto withoutNumber = [](QString val)
+	{
+		while (!val.isEmpty() && val.back().isDigit())
+			val.chop(1);
+		return val;
+	};
+
+	return withoutNumber(key) == withoutNumber(_newItemValue);
 }
 
 QString ComponentsListBase::_changeLastNumber(const QString &val) const

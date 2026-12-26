@@ -262,19 +262,65 @@ void ListModel::_connectSourceControls(SourceItem* sourceItem)
 		for (const Term & term : terms)
 		{
 			JASPControl * control = sourceModel->getRowControl(TermRowKey::ofTerm(term), controlName);	// exact row identity
-			if (control)
+			if (control && controlName == sourceItem->rowControlName())
+			{
+				// The value of this row control IS a term of this list ("list.control" source): see _sourceRowControlValueChanged.
+				// It does not need to be bound: the value may be only meant for this list.
+				if (!_sourceRowControlValues.contains(control))
+				{
+					_sourceRowControlValues[control] = control->property("value").toString();
+					connect(control, &JASPControl::boundValueChanged,	this, [this, control]() { _sourceRowControlValueChanged(control); });
+					connect(control, &QObject::destroyed,				this, [this, control]() { _sourceRowControlValues.remove(control); });
+				}
+			}
+			else if (control)
 			{
 				BoundControl * boundControl = control->boundControl();
 				if (boundControl && !_rowControlsConnected.contains(boundControl))
 				{
 					connect(control, &JASPControl::boundValueChanged, this, &ListModel::sourceTermsReset);
 					_rowControlsConnected.push_back(boundControl);
-					
 				}
 			}
-			else
+			else if (sourceModel->getRowControls(TermRowKey::ofTerm(term)))	// else its rows are still being made: this list is reset again after that
 				Log::log() << "Cannot find control " << controlName << " in model " << name() << std::endl;
 		}
+}
+
+void ListModel::_sourceRowControlValueChanged(JASPControl * control)
+{
+	// A row control whose value is a term of this list changed its value: the term of that row got another name (e.g. a term
+	// label computed from the row). When the user did it, report it as a rename first, as for a renamed column: the lists that
+	// use the term (also inside an interaction) then keep it under its new name, instead of dropping it with the reset below.
+	// Not while the form binds options (a file, R syntax, RPC): the lists get their own values from the same options.
+	// Not when another row still gives the old value: its term stays. Nor when another row gives the new value already: the two
+	// terms would become one, and could not be told apart when one of the rows changes again.
+	const QString	oldValue	= _sourceRowControlValues.value(control),
+					newValue	= control->property("value").toString();
+	_sourceRowControlValues[control] = newValue;
+
+	// The controls of a removed row may live on for a while: they do not count
+	QSet<JASPControl*> currentControls;
+	for (SourceItem* sourceItem : listView()->sourceItems())
+		if (sourceItem->sourceListModel() && !sourceItem->rowControlName().isEmpty())
+			for (const RowControls* rowControls : sourceItem->sourceListModel()->getAllRowControls())
+				currentControls.insert(rowControls->getJASPControlsMap().value(sourceItem->rowControlName()));
+
+	AnalysisForm * form			= listView() ? listView()->form() : nullptr;
+	bool			isRename	= !oldValue.isEmpty() && !newValue.isEmpty() && oldValue != newValue && !(form && form->valueChangeSignalBlocked());
+
+	for (auto it = _sourceRowControlValues.cbegin(); isRename && it != _sourceRowControlValues.cend(); ++it)
+		if (it.key() != control && (it.value() == oldValue || it.value() == newValue) && currentControls.contains(it.key()))
+			isRename = false;
+
+	if (isRename)
+	{
+		sourceVariableNamesChanged({ { oldValue, newValue } });
+		// Under its new name it may have become a variable, or be one no longer (e.g. x and log(x)): the lists that use it get its type
+		sourceVariableTypeChanged(newValue, getVariableSourceType(newValue));
+	}
+
+	sourceTermsReset();
 }
 
 Terms ListModel::getSourceTerms()
@@ -663,6 +709,11 @@ void ListModel::sourceTermsReset()
 	_initTerms(getSourceTerms(), Terms::RelatedValuesPerTerm(), false);
 }
 
+bool ListModel::isSourceRow(int) const
+{
+	return listView()->hasSource();
+}
+
 int ListModel::rowCount(const QModelIndex &) const
 {
 	return int(terms().size());
@@ -831,10 +882,33 @@ Terms ListModel::termsEx(const QStringList &filters)
 	return filterTerms(terms(), filters);
 }
 
+void ListModel::_moveRowsToNewKeys(const std::vector<TermRowKey> &oldKeys, const QSet<int> &rows)
+{
+	// The controls of a row are kept by the key of its term: when the term gets another name, they (and what the user chose in
+	// them) go with it. First take them all: two terms may have exchanged their names.
+	QMap<int, RowControls*> moved;
+	for (int row : rows)
+	{
+		_rowControlsValues.remove(oldKeys[row]);
+		if (_rowControlsMap.contains(oldKeys[row]))
+			moved[row] = _rowControlsMap.take(oldKeys[row]);
+	}
+
+	for (auto it = moved.cbegin(); it != moved.cend(); ++it)
+		_rowControlsMap[TermRowKey::ofTerm(_terms.at(size_t(it.key())))] = it.value();
+
+	for (auto it = moved.cbegin(); it != moved.cend(); ++it)
+		it.value()->resetValues(it.key(), _terms.at(size_t(it.key())), {});	// no values given: they keep their current ones
+}
+
 void ListModel::sourceVariableNamesChanged(QMap<QString, QString> map)
 {
 	QMap<QString, QString>	changedNamesMap;
 	QSet<int>				changedIndexes;
+
+	std::vector<TermRowKey>	oldKeys;
+	for (const Term& term : _terms)
+		oldKeys.push_back(TermRowKey::ofTerm(term));
 
 	QMapIterator<QString, QString> it(map);
 	while (it.hasNext())
@@ -848,6 +922,8 @@ void ListModel::sourceVariableNamesChanged(QMap<QString, QString> map)
 			changedIndexes += indexes;
 		}
 	}
+
+	_moveRowsToNewKeys(oldKeys, changedIndexes);
 
 	for (int i : changedIndexes)
 	{

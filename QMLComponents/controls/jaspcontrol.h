@@ -38,6 +38,7 @@ class JASPControl : public QQuickItem
 	Q_PROPERTY( bool								hasError				READ hasError				WRITE setHasError				NOTIFY hasErrorChanged				)
 	Q_PROPERTY( bool								hasWarning				READ hasWarning				WRITE setHasWarning				NOTIFY hasWarningChanged			)
 	Q_PROPERTY( bool								initialized				READ initialized											NOTIFY initializedChanged			)
+	Q_PROPERTY( bool								initializedWithValue	READ initializedWithValue									NOTIFY initializedChanged			)
 	Q_PROPERTY( bool								shouldStealHover		READ shouldStealHover		WRITE setShouldStealHover		NOTIFY shouldStealHoverChanged		)
 	Q_PROPERTY( QQuickItem						*	childControlsArea		READ childControlsArea		WRITE setChildControlsArea											)
 	Q_PROPERTY( JASPListControl					*	parentListView			READ parentListView											NOTIFY parentListViewChanged		)
@@ -53,6 +54,7 @@ class JASPControl : public QQuickItem
 	Q_PROPERTY( Qt::FocusReason						focusReason				READ getFocusReason																				)
 	Q_PROPERTY( QVariant							depends					READ explicitDepends		WRITE setExplicitDepends		NOTIFY explicitDependsChanged		)
 	Q_PROPERTY( QQuickItem						*	mouseAreaZone			READ mouseAreaZone			WRITE setMouseAreaZone			NOTIFY mouseAreaZoneChanged			)
+	Q_PROPERTY( bool								hasUserInteractiveValue	READ hasUserInteractiveValue WRITE setHasUserInteractiveValue NOTIFY hasUserInteractiveValueChanged ) ///< false: the form computes the value itself, so while options are bound such a change is kept, not set back to the loaded value
 
 protected:
 	typedef std::set<JASPControl*>			Set;
@@ -273,6 +275,7 @@ public slots:
 	GENERIC_SET_FUNCTION(IsDependency			, _isDependency			, isDependencyChanged			, bool			)
 	GENERIC_SET_FUNCTION(ShouldStealHover		, _shouldStealHover		, shouldStealHoverChanged		, bool			)
 	GENERIC_SET_FUNCTION(Background				, _background			, backgroundChanged				, QQuickItem*	)
+	GENERIC_SET_FUNCTION(HasUserInteractiveValue, _hasUserInteractiveValue, hasUserInteractiveValueChanged, bool		)
 	GENERIC_SET_FUNCTION(MouseAreaZone			, _mouseAreaZone		, mouseAreaZoneChanged			, QQuickItem*	)
 	GENERIC_SET_FUNCTION(DependencyMustContain	, _dependencyMustContain, dependencyMustContainChanged	, QStringList	)
 	GENERIC_SET_FUNCTION(ExplicitDepends		, _explicitDepends		, explicitDependsChanged		, QVariant		)
@@ -318,6 +321,7 @@ signals:
 	void	usedVariablesChanged();
 	void	explicitDependsChanged();
 	void	mouseAreaZoneChanged();
+	void	hasUserInteractiveValueChanged();
 	void	formIsKnown(AnalysisForm * form);
 
 	void					requestColumnCreation(std::string columnName, columnType columnType);

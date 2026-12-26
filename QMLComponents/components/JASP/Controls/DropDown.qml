@@ -61,6 +61,7 @@ import JASP.Controls
     \li \b values (array) - Simple array of values (creates value=label pairs). Default: [].
     \li \b source (var) - Source for populating from variables or other controls. Can be the id or the name (or an array of ids/names) of the controls.
     \li \b addEmptyValue (bool) - Add an empty option at the start. Default: false.
+    \li \b keepMissingValue (bool) - When the chosen value is no longer offered, keep it (nothing is shown) until it is offered again, instead of choosing another one. Default: false.
     \li \b placeholderText (string) - Text shown when empty value is selected. Default: "<no choice>".
     \endlist
 

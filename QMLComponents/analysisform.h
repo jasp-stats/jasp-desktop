@@ -108,6 +108,7 @@ public:
 	bool					runOnChange()	{ return _runOnChange; }
 	void					setRunOnChange(bool change);
 	void					blockValueChangeSignal(bool block, bool notifyOnceUnblocked = true);
+	bool					valueChangeSignalBlocked()		const	{ return _valueChangedSignalsBlocked > 0; }	///< e.g. while the form binds options
 	QString					title()							const	{ return _analysis ? tq(_analysis->title())						: "";		}
 	QString					titleDefault()					const	{ return _analysis ? tq(_analysis->titleDefault())				: "";		}
 	QString					name()							const	{ return _analysis ? tq(_analysis->name())						: "";		}

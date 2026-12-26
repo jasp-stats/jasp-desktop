@@ -21,6 +21,7 @@
 #include "analysisform.h"
 #include "controls/rowcontrols.h"
 #include "controls/jasplistcontrol.h"
+#include "controls/componentslistbase.h"
 #include <QTimer>
 
 
@@ -33,7 +34,21 @@ ListModelTermsAssigned::ListModelTermsAssigned(JASPListControl* listView)
 
 void ListModelTermsAssigned::initTerms(const Terms &terms, const Terms::RelatedValuesPerTerm& allValuesMap)
 {
-    ListModelAssignedInterface::initTerms(terms, allValuesMap);
+	if (_keepsAddedItems())
+	{
+		// The options have the rows of the source and the added ones. The source tells which ones are its rows; as long as it
+		// has none (it may still have to be filled), these are the rows whose key was not made by addItem.
+		Terms	sourceTerms	= getSourceTerms(),
+				fromSource,
+				added;
+
+		for (const Term& term : terms)
+			(static_cast<ComponentsListBase*>(listView())->isAddedItemKey(term.value()) ? added : fromSource).add(term);
+
+		ListModelAssignedInterface::initTerms(_sourceTermsThenAdded(sourceTerms.size() > 0 ? sourceTerms : fromSource, added), allValuesMap);
+	}
+	else
+		ListModelAssignedInterface::initTerms(terms, allValuesMap);
 
 	if (availableModel())
 		availableModel()->removeTermsInAssignedList();
@@ -74,6 +89,59 @@ void ListModelTermsAssigned::availableTermsResetHandler(Terms termsAdded, Terms 
 		_removeTerms(termsRemoved);
 		endResetModel();
 	}
+}
+
+bool ListModelTermsAssigned::_keepsAddedItems() const
+{
+	const ComponentsListBase* componentsList = qobject_cast<const ComponentsListBase*>(listView());
+	return componentsList && componentsList->keepsAddedItems();
+}
+
+Terms ListModelTermsAssigned::_sourceTermsThenAdded(const Terms &sourceTerms, const Terms &added)
+{
+	Terms result = sourceTerms;
+	for (const Term& term : added)
+		if (!sourceTerms.containsValue(term.value()))
+			result.add(term);
+
+	_sourceRows = int(sourceTerms.size());
+	return result;
+}
+
+bool ListModelTermsAssigned::isSourceRow(int row) const
+{
+	return _keepsAddedItems() ? row < _sourceRows : ListModelAssignedInterface::isSourceRow(row);
+}
+
+QVariant ListModelTermsAssigned::data(const QModelIndex &index, int role) const
+{
+	if (role == ListModel::TypeRole && _keepsAddedItems() && !isSourceRow(index.row()))
+		return "deletable";
+
+	return ListModelAssignedInterface::data(index, role);
+}
+
+void ListModelTermsAssigned::sourceTermsReset()
+{
+	if (!_keepsAddedItems())
+	{
+		ListModelAssignedInterface::sourceTermsReset();
+		return;
+	}
+
+	Terms added;
+	for (int row = _sourceRows; row < rowCount(); row++)
+		added.add(terms().at(size_t(row)));
+
+	// The rows that stay keep the current values of their controls: the values they were loaded with are used up.
+	if (listView()->form() && !listView()->form()->bindingOptions())
+		for (const TermRowKey& key : _rowControlsMap.keys())
+		{
+			_rowControlsValues.remove(key);
+			_rowControlsValues.remove(TermRowKey(key.name(), -1));	// loaded without its filter
+		}
+
+	_initTerms(_sourceTermsThenAdded(getSourceTerms(), added), Terms::RelatedValuesPerTerm(), false);
 }
 
 Terms ListModelTermsAssigned::canAddTerms(const Terms& terms) const
@@ -183,6 +251,11 @@ void ListModelTermsAssigned::removeTerm(int index)
 
 		_rowControlsMap.remove(TermRowKey::ofTerm(term));
 	}
+
+	// A row added later may get the same key: it may not start with the values this one was loaded with
+	_rowControlsValues.remove(TermRowKey::ofTerm(term));
+	_rowControlsValues.remove(TermRowKey(term.value(), -1));	// loaded without its filter
+
 	_removeTerm(term);
 
 	endRemoveRows();

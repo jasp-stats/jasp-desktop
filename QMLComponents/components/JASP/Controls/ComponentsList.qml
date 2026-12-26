@@ -45,8 +45,9 @@ import JASP
     \li \b title (string) - Title displayed above the list. Alias: label. Default: "".
 	\li \b source (var) - Source control for populating rows. Default: undefined. This can be an id or name (or an array of names/ids) of another controls.
     \li \b rSource (string) - R source for populating rows. Default: "".
-	\li \b rowComponent (Component) - One QML component (use Row or RowLayout if more items are needed), that will be repeated for each row. In each row, you can use the rowValue, rowLabel, rowType or rowIndex that gives you resp. the value, label, type (if it is a variable) and index linked to each row.
-	\li \b addItemManually (bool) - Allow user to add/remove rows via buttons. Default: false when source is set, true otherwise
+	\li \b rowComponent (Component) - One QML component (use Row or RowLayout if more items are needed), that will be repeated for each row. In each row, you can use the rowValue, rowLabel, rowType, rowIndex or rowFromSource that gives you resp. the value, label, type (if it is a variable) and index linked to each row.
+	\li \b addItemManually (bool) - Allow user to add/remove rows via buttons. Default: false when source is set, true otherwise. A list with a source leaves adding and removing to that source, unless addItemsAfterSource is set.
+	\li \b addItemsAfterSource (bool) - A list with a source also has rows the user adds, after those of the source. The rows of the source follow the source and cannot be removed; the added ones stay when the source changes. In a row, rowFromSource tells which one it is. The key (optionKey) of an added row is newItemValue with a number: choose a newItemValue that cannot be a term of the source. Default: false.
     \li \b minimumItems (int) - Minimum number of rows that must remain. Default: 0.
     \li \b maximumItems (int) - Maximum number of rows allowed (-1 for unlimited). Default: -1.
 	\li \b rows (int) - Number of grid rows. Default: equals row count. Read only.
@@ -118,11 +119,11 @@ ComponentsListBase
 {
 	id						: componentsList
 	background				: itemRectangle
-	implicitWidth 			: itemFlickable.contentWidth + 2 * jaspTheme.contentMargin
-	implicitHeight			: (itemTitle.visible ? itemTitle.height : 0) + itemFlickable.contentHeight + 2 * jaspTheme.contentMargin
+	implicitWidth 			: itemFlickable.contentWidth + 2 * contentMargin
+	implicitHeight			: (itemTitle.visible ? itemTitle.height : 0) + itemFlickable.contentHeight + 2 * contentMargin
 	shouldStealHover		: false
 	innerControl			: itemGrid
-	addItemManually			: !source && !rSource
+	addItemManually			: (!source && !rSource) || addItemsAfterSource
 	Layout.columnSpan		: (parent && parent.hasOwnProperty('columns')) ? parent.columns : 1
 	preferredWidth			: parent.width
 	preferredHeight			: implicitHeight
@@ -147,14 +148,17 @@ ComponentsListBase
 	property string	addIcon				: "round_addition.png"
 	property string addTooltip			: qsTr("Add a row")
 	property string removeTooltip		: qsTr("Remove a row")
-	property bool   addBorder           : true
-	property double availableWidth		: itemFlickable.width - jaspTheme.scrollbarBoxWidth
+	property bool	embedded			: false		// inside another panel that scrolls: no border, background, margins or room for a scroll bar of its own
+	property bool   addBorder           : !embedded
+	readonly property double contentMargin	: embedded ? 0 : jaspTheme.contentMargin
+	readonly property double scrollBarRoom	: embedded ? 0 : jaspTheme.scrollbarBoxWidth
+	property double availableWidth		: itemFlickable.width - scrollBarRoom
 	property double availableHeight		: itemFlickable.height - jaspTheme.scrollbarBoxWidth
 
 	function rowAt(rowIndex)
 	{
 		var item = itemRepeater.itemAt(rowIndex)
-		return item ? item.rowComponentItem : null
+		return item ? item.rowComponentItem : null	// no item yet: the list is being filled
 	}
 
 	Text
@@ -179,7 +183,7 @@ ComponentsListBase
 		}
 		height			: parent.height - itemTitle.y - itemTitle.height
 		width			: parent.width
-		color			: debug ? jaspTheme.debugBackgroundColor : jaspTheme.analysisBackgroundColor
+		color			: debug ? jaspTheme.debugBackgroundColor : embedded ? jaspTheme.controlBackgroundColor : jaspTheme.analysisBackgroundColor
 		border.width	: addBorder ? 1 : 0
 		border.color	: jaspTheme.borderColor
 		radius			: jaspTheme.borderRadius
@@ -222,12 +226,13 @@ ComponentsListBase
 			anchors
 			{
 				fill				: parent
-				margins				: jaspTheme.contentMargin
+				margins				: contentMargin
 			}
 			clip					: true
 			boundsBehavior			: Flickable.StopAtBounds
-			contentWidth			: itemGrid.width + jaspTheme.scrollbarBoxWidth
-			contentHeight			: (addIconItem.visible ? (addIconItem.y + addIconItem.height - 2 * jaspTheme.contentMargin) : itemGrid.y + itemGrid.height) + jaspTheme.scrollbarBoxWidth
+			contentWidth			: itemGrid.width + scrollBarRoom
+			contentHeight			: (addIconItem.visible ? (addIconItem.y + addIconItem.height - 2 * contentMargin) : itemGrid.y + itemGrid.height)
+										+ (embedded && contentWidth > width ? jaspTheme.scrollbarBoxWidth : scrollBarRoom)
 
 			Item
 			{
@@ -333,9 +338,23 @@ ComponentsListBase
 			id		: itemWrapperWithDelete
 			height	: removeIconID.height
 			width	: removeIconID.width
+			z		: 1
 
 			property var	rowComponentItem	: model.rowComponent
 			property bool	isDeletable			: addItemManually && (!model.type || model.type.includes("deletable"))
+
+			// Rows wider than the list scroll horizontally: the icon then stays in the visible part, over the end of its row.
+			readonly property real naturalX	: x + itemGrid.x
+			readonly property real visibleX	: Math.max(itemFlickable.contentX, Math.min(naturalX, itemFlickable.contentX + componentsList.availableWidth - width))
+			transform: Translate { x: itemWrapperWithDelete.visibleX - itemWrapperWithDelete.naturalX }
+
+			Rectangle // the icon is readable over the row it covers
+			{
+				anchors.fill		: removeIconID
+				anchors.margins		: -jaspTheme.contentMargin / 2
+				visible				: removeIconID.visible && itemWrapperWithDelete.visibleX !== itemWrapperWithDelete.naturalX
+				color				: itemRectangle.color
+			}
 
 			Image
 			{

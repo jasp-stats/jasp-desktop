@@ -29,6 +29,7 @@ class ComponentsListBase : public JASPListControl, public BoundControlBase
 	QML_ELEMENT
 
 	Q_PROPERTY( bool			addItemManually			READ addItemManually		WRITE setAddItemManually		NOTIFY addItemManuallyChanged		)
+	Q_PROPERTY( bool			addItemsAfterSource		READ addItemsAfterSource	WRITE setAddItemsAfterSource	NOTIFY addItemsAfterSourceChanged	)
 	Q_PROPERTY( int				minimumItems			READ minimumItems			WRITE setMinimumItems			NOTIFY minimumItemsChanged			)
 	Q_PROPERTY( int				maximumItems			READ maximumItems			WRITE setMaximumItems			NOTIFY maximumItemsChanged			)
 	Q_PROPERTY( QString			newItemValue			READ newItemValue			WRITE setNewItemValue			NOTIFY newItemValueChanged			)
@@ -51,6 +52,10 @@ public:
 	QString			newItemValue()						const			{ return _newItemValue;			}
 	QString			newItemLabel()						const			{ return _newItemLabel;			}
 	bool			addItemManually()					const			{ return _addItemManually;		}
+	bool			addItemsAfterSource()				const			{ return _addItemsAfterSource;	}
+	bool			keepsAddedItems()					const			{ return _addItemsAfterSource && hasSource(); }	///< The rows of the source, then those the user added
+	bool			isAddedItemKey(const QString& key)	const;			///< Whether addItem makes such a key (newItemValue, whatever its number)
+	Q_INVOKABLE bool	formBindsOptions()				const;			///< The form gives its controls the values of its options: the rows get theirs one by one
 	int				minimumItems()						const			{ return _minimumItems;			}
 	int				maximumItems()						const			{ return _maximumItems;			}
 	QList<QVariant>	defaultValues()						const			{ return _defaultValues;		}
@@ -70,6 +75,7 @@ signals:
 	void			newItemValueChanged();
 	void			newItemLabelChanged();
 	void			addItemManuallyChanged();
+	void			addItemsAfterSourceChanged();
 	void			minimumItemsChanged();
 	void			maximumItemsChanged();
 	void			defaultValuesChanged();
@@ -81,6 +87,7 @@ public slots:
 	GENERIC_SET_FUNCTION(NewItemValue,			_newItemValue,			newItemValueChanged,			QString			)
 	GENERIC_SET_FUNCTION(NewItemLabel,			_newItemLabel,			newItemLabelChanged,			QString			)
 	GENERIC_SET_FUNCTION(AddItemManually,		_addItemManually,		addItemManuallyChanged,			bool			)
+	GENERIC_SET_FUNCTION(AddItemsAfterSource,	_addItemsAfterSource,	addItemsAfterSourceChanged,		bool			)
 	GENERIC_SET_FUNCTION(MinimumItems,			_minimumItems,			minimumItemsChanged,			int				)
 	GENERIC_SET_FUNCTION(MaximumItems,			_maximumItems,			maximumItemsChanged,			int				)
 	GENERIC_SET_FUNCTION(DefaultValues,			_defaultValues,			defaultValuesChanged,			QList<QVariant>	)
@@ -119,6 +126,7 @@ private:
 	QString						_newItemValue			= "#",
 								_newItemLabel			= "#";
 	bool						_addItemManually		= false,
+								_addItemsAfterSource	= false,
 								_duplicateWhenAdding	= false;
 	int							_minimumItems			= 0,
 								_maximumItems			= -1,
