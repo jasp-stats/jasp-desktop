@@ -39,6 +39,9 @@
 #include <unistd.h>
 #elif defined(_WIN32)
 #include "utilities/wincontainermanager.h"
+#include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
 #endif
 
 class TestSandbox : public QObject
@@ -76,6 +79,7 @@ private slots:
 #endif
 
 #if defined(_WIN32) || defined(WIN32)
+	void testWindowsTraverseGrantDoesNotPropagate();
 	void testWindowsLiveFilesystemConfinement();
 	void testWindowsLiveNetworkExfiltrationBlocked();
 	void testWindowsLiveEnvSecretScrubbing();
@@ -1043,16 +1047,76 @@ int runWinSandboxedCmd(const SandboxPolicy & policy, const QString & cmdLine, QS
 	return proc.exitStatus() == QProcess::NormalExit ? proc.exitCode() : -997;
 }
 
+QString winDaclSddl(const QString & nativePath)
+{
+	PSECURITY_DESCRIPTOR sd = nullptr;
+	if (::GetNamedSecurityInfoW(reinterpret_cast<LPCWSTR>(nativePath.utf16()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+								nullptr, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS)
+		return {};
+
+	QString sddl;
+	LPWSTR str = nullptr;
+	if (::ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &str, nullptr))
+	{
+		sddl = QString::fromWCharArray(str);
+		::LocalFree(str);
+	}
+	::LocalFree(sd);
+	return sddl;
+}
+
+// Sets the DACL of this one directory only (SetFileSecurityW does not propagate to children)
+bool setWinDaclOnly(const QString & nativePath, const wchar_t * sddl)
+{
+	PSECURITY_DESCRIPTOR sd = nullptr;
+	if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, nullptr))
+		return false;
+	const bool ok = ::SetFileSecurityW(reinterpret_cast<LPCWSTR>(nativePath.utf16()), DACL_SECURITY_INFORMATION, sd) != FALSE;
+	::LocalFree(sd);
+	return ok;
+}
+
 } // namespace
+
+void TestSandbox::testWindowsTraverseGrantDoesNotPropagate()
+{
+	// The traverse grant on an ancestor must change that directory only. Rewriting its
+	// subtree froze the desktop for minutes when the ancestor was Downloads or the profile.
+	const QString parent  = QDir::toNativeSeparators(QCoreApplication::applicationDirPath()
+													 + QStringLiteral("/sandbox-fixture/traverse"));
+	const QString rwDir   = parent + QStringLiteral("\\rw_work");
+	const QString sibling = parent + QStringLiteral("\\sibling");
+	QVERIFY(QDir(parent).removeRecursively());
+	QVERIFY(QDir().mkpath(rwDir));
+	QVERIFY(QDir().mkpath(sibling));
+
+	// Protected and closed to the container, so the grant is needed. The inheritable Guests
+	// ACE is the marker: the sibling has not received it, and only does so on propagation.
+	QVERIFY(setWinDaclOnly(parent, L"D:PARAI(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;BG)"));
+	const QString parentBefore  = winDaclSddl(parent);
+	const QString siblingBefore = winDaclSddl(sibling);
+	QVERIFY(!parentBefore.isEmpty() && !siblingBefore.isEmpty());
+
+	SandboxPolicy policy;
+	policy.rwPaths    = { rwDir };
+	policy.runnerTmp  = rwDir;
+	policy.runnerHome = rwDir;
+	policy.cwd        = rwDir;
+	QCOMPARE(runWinSandboxedCmd(policy, QStringLiteral("echo ok> %1\\ok.txt").arg(rwDir)), 0);
+
+	QCOMPARE(winDaclSddl(sibling), siblingBefore);
+
+	const QString parentAfter = winDaclSddl(parent);
+	QVERIFY2(parentAfter != parentBefore, "the ancestor did not get its traverse grant");
+	QCOMPARE(parentAfter.section(QLatin1Char('('), 0, 0), parentBefore.section(QLatin1Char('('), 0, 0)); // still protected
+	QCOMPARE(parentAfter.count(QLatin1Char('(')), parentBefore.count(QLatin1Char('(')) + 1);
+}
 
 void TestSandbox::testWindowsLiveFilesystemConfinement()
 {
 	// NOTE on the fixture location: a STABLE directory under the build tree instead of a
-	// QTemporaryDir. The ancestor-traverse grants (WinContainerManager::ensureTraversableAncestors)
-	// must be re-applied on every fresh temp dir — including on the profile-directory chain a
-	// QTemporaryDir lives under, where SetNamedSecurityInfoW effectively walks large subtrees
-	// (~45 s per run). With a stable fixture the ancestor ACLs persist on disk, the
-	// daclAlreadyGrants pre-check finds them on every later run, and the suite stays fast.
+	// QTemporaryDir, so the ancestor-traverse grants (WinContainerManager::ensureTraversableAncestors)
+	// land on the build tree and not on the user's profile-directory chain.
 	// The fixture contents are wiped below; the names are unique per test.
 	const QString base = QDir::toNativeSeparators(QCoreApplication::applicationDirPath()
 												  + QStringLiteral("/sandbox-fixture/confinement"));
