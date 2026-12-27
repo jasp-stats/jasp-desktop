@@ -6,6 +6,12 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 "X-Language: zh_Hans\n"
 "X-Qt-Contexts: true\n"
+"PO-Revision-Date: 2026-12-27 19:16+0000\n"
+"Last-Translator: Shun Wang <shuonwang@gmail.com>\n"
+"Language-Team: Chinese (Simplified Han script) <https://hosted.weblate.org/"
+"projects/jasp/jaspdesktop/zh_Hans/>\n"
+"Language: zh_Hans\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 msgctxt "ComponentsList|"
 msgid "Add a row"
@@ -9136,91 +9142,91 @@ msgstr "输入行号或列名并按回车键，即可跳转至相应位置 (%1)"
 
 msgctxt "DataTableView|"
 msgid "Cmd+G"
-msgstr ""
+msgstr "Cmd+G"
 
 msgctxt "DataTableView|"
 msgid "Ctrl+G"
-msgstr ""
+msgstr "Ctrl+G"
 
 #, qt-format
 msgctxt "DataTableViewColumnHeader|"
 msgid "Column: %1"
-msgstr ""
+msgstr "列: %1"
 
 #, qt-format
 msgctxt "DataTableViewColumnHeader|"
 msgid "Column type menu for %1"
-msgstr ""
+msgstr "%1 的列类型菜单"
 
 #, qt-format
 msgctxt "DataTableViewColumnHeader|"
 msgid "Change column type: %1"
-msgstr ""
+msgstr "更改列类型：%1"
 
 #, qt-format
 msgctxt "DataTableViewColumnHeader|"
 msgid "Open menu to change type for column %1"
-msgstr ""
+msgstr "打开菜单以更改第 %1 列的类型"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Sorted ascending, click for the sort options"
-msgstr ""
+msgstr "按升序排列，点击查看排序选项"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Sorted descending, click for the sort options"
-msgstr ""
+msgstr "按降序排列，点击查看排序选项"
 
 msgctxt "DataTableViewColumnHeader|"
 msgid "Drag to resize the column, doubleclick to fit it to its contents"
-msgstr ""
+msgstr "拖动以调整列宽，双击使其适应内容"
 
 #, qt-format
 msgctxt "DataTableViewEdit|"
 msgid "Row %1, Col %2: %3 (editing)"
-msgstr ""
+msgstr "第 %1 行，第 %2 列：%3（编辑中）"
 
 #, qt-format
 msgctxt "DataTableViewEdit|"
 msgid "Editing data cell at row %1, column %2"
-msgstr ""
+msgstr "正在编辑第 %1 行、第 %2 列的数据单元格"
 
 msgctxt "DataTableViewEdit|"
 msgid "Edit cell value"
-msgstr ""
+msgstr "编辑单元格值"
 
 msgctxt "DataTableViewFind|"
 msgid "Replaced"
-msgstr ""
+msgstr "已替换"
 
 msgctxt "DataTableViewFind|"
 msgid "Current cell does not match"
-msgstr ""
+msgstr "当前单元格不匹配"
 
 msgctxt "DataTableViewFind|"
 msgid "Not found"
-msgstr ""
+msgstr "未找到"
 
 msgctxt "DataTableViewFind|"
 msgid "Too many to count"
-msgstr ""
+msgstr "数据过多暂停计数"
 
 #, qt-format
 msgctxt "DataTableViewFind|"
 msgid "%1 of %2"
-msgstr ""
+msgstr "%1 / %2"
 
 #, qt-format
 msgctxt "DataTableViewFind|"
 msgid "%1 matches"
-msgstr ""
+msgstr "%1 匹配项"
 
 msgctxt "DataTableViewFind|"
 msgid "Find"
-msgstr ""
+msgstr "查找"
 
 msgctxt "DataTableViewFind|"
 msgid "Find previous (Shift+F3)"
-msgstr ""
+msgstr "查找上一个 (Shift+F3)"
 
 msgctxt "DataTableViewFind|"
 msgid "Find next (F3)"
@@ -9236,61 +9242,61 @@ msgstr "单元格匹配"
 
 msgctxt "DataTableViewFind|"
 msgid "Replace with"
-msgstr ""
+msgstr "替换为"
 
 msgctxt "DataTableViewFind|"
 msgid "Replace"
-msgstr ""
+msgstr "替换"
 
 msgctxt "DataTableViewFind|"
 msgid "Replace in the current cell and find the next match"
-msgstr ""
+msgstr "在当前单元格中进行替换，并查找下一个匹配项"
 
 msgctxt "DataTableViewFind|"
 msgid "Replace All"
-msgstr ""
+msgstr "全部替换"
 
 msgctxt "DataTableViewFind|"
 msgid "Replace every match in the shown data as one undoable step"
-msgstr ""
+msgstr "将所显示数据中的每一处匹配项进行替换，此操作可作为一个步骤撤销"
 
 #, qt-format
 msgctxt "DataTableViewFind|"
 msgid "Replaced %1"
-msgstr ""
+msgstr "替换了 %1 项"
 
 msgctxt "DataTableViewFind|"
 msgid "Nothing replaced"
-msgstr ""
+msgstr "无替换项"
 
 msgctxt "DataTableViewFind|"
 msgid "Hide replace"
-msgstr ""
+msgstr "隐藏替换选项"
 
 msgctxt "DataTableViewFind|"
 msgid "Show replace (switches to the data editing mode)"
-msgstr ""
+msgstr "显示“替换”（切换至数据编辑模式）"
 
 msgctxt "DataTableViewFind|"
 msgid "Close (Escape)"
-msgstr ""
+msgstr "关闭"
 
 #, qt-format
 msgctxt "DataTableViewItem|"
 msgid "Row %1, Col %2: %3"
-msgstr ""
+msgstr "行 %1, 列 %2: %3"
 
 #, qt-format
 msgctxt "DataTableViewItem|"
 msgid "Data cell at row %1, column %2"
-msgstr ""
+msgstr "第 %1 行、第 %2 列的数据单元格"
 
 #, qt-format
 msgctxt "DataTableViewItem|"
 msgid "%1 - %2"
-msgstr ""
+msgstr "%1 - %2"
 
-#, fuzzy, qt-format
+#, qt-format
 msgctxt "DataTableViewRowHeader|"
 msgid "Row %1"
 msgstr "行 %1"
@@ -9298,38 +9304,38 @@ msgstr "行 %1"
 #, qt-format
 msgctxt "DataTableViewRowHeader|"
 msgid "Row header for row %1. Click to select, shift for multi-select."
-msgstr ""
+msgstr "第 %1 行的行标题。点击以选中；按住 Shift 键可进行多选。"
 
 msgctxt "FileMenu|"
 msgid "File menu"
-msgstr ""
+msgstr "文件菜单"
 
 #, qt-format
 msgctxt "ListItem|"
 msgid "Folder %1"
-msgstr ""
+msgstr "文件夹 %1"
 
 #, qt-format
 msgctxt "ListItem|"
 msgid "File %1"
-msgstr ""
+msgstr "文件 %1"
 
 #, qt-format
 msgctxt "ListItem|"
 msgid "Datafile %1"
-msgstr ""
+msgstr "数据文件 %1"
 
 msgctxt "MenuHeader|"
 msgid "Help"
-msgstr ""
+msgstr "帮助"
 
 msgctxt "PrefsLanguage|"
 msgid "Currency:"
-msgstr ""
+msgstr "货币:"
 
 msgctxt "PrefsLanguage|"
 msgid "ISO 4217 currency code, e.g. EUR, USD or JPY"
-msgstr ""
+msgstr "符合 ISO 4217 规范的货币代码，例如 EUR, USD, JPY"
 
 msgctxt "PrefsLanguage|"
 msgid ""
