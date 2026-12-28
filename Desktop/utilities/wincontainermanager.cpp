@@ -416,6 +416,31 @@ bool ensureAccess(PSID appContainerSid, const QString & rawPath, bool writable)
 	return false;
 }
 
+// Replaces the DACL of this one directory and leaves everything below it alone. The
+// protected / auto-inherited state of the old descriptor is carried over, because
+// SetFileSecurityW takes it from the new descriptor and would otherwise clear it (user
+// profile directories are protected).
+DWORD setDirDaclWithoutPropagation(const std::wstring & cleanPath, PSECURITY_DESCRIPTOR oldSd, PACL newDacl)
+{
+	SECURITY_DESCRIPTOR_CONTROL control = 0;
+	DWORD revision = 0;
+	if (!::GetSecurityDescriptorControl(oldSd, &control, &revision))
+		return ::GetLastError();
+
+	SECURITY_DESCRIPTOR_CONTROL keep = control & (SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED);
+	if (keep & SE_DACL_AUTO_INHERITED)
+		keep |= SE_DACL_AUTO_INHERIT_REQ; // without it the auto-inherited bit is dropped on write
+
+	SECURITY_DESCRIPTOR newSd{};
+	if (!::InitializeSecurityDescriptor(&newSd, SECURITY_DESCRIPTOR_REVISION)
+		|| !::SetSecurityDescriptorDacl(&newSd, TRUE, newDacl, FALSE)
+		|| !::SetSecurityDescriptorControl(&newSd, SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ, keep)
+		|| !::SetFileSecurityW(cleanPath.c_str(), DACL_SECURITY_INFORMATION, &newSd))
+		return ::GetLastError();
+
+	return ERROR_SUCCESS;
+}
+
 // Traverse-only grant for the ANCESTORS of a granted path: an AppContainer child has no
 // traverse right on arbitrary parent directories, so a granted path that is not reachable
 // through the process cwd is simply UNREACHABLE (the child fails silently with an empty
@@ -423,6 +448,10 @@ bool ensureAccess(PSID appContainerSid, const QString & rawPath, bool writable)
 // else, non-inheriting: pass-through only, it can never read, list or write anything.
 // Ancestors that already grant traverse (drive roots, system dirs, previously granted
 // ones) are left untouched via the daclAlreadyGrantsMask pre-check.
+//
+// The DACL is written with SetFileSecurityW on purpose. SetNamedSecurityInfoW re-propagates
+// inheritance through the whole subtree even when the added ACE is not inheritable, and an
+// ancestor can be Downloads or the user profile: that blocks the caller for minutes.
 bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
 {
 	if (rawPath.isEmpty())
@@ -442,7 +471,9 @@ bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
 			return true;
 	}
 
-	if (daclAlreadyGrantsMask(cleanPath, appContainerSid, /*isDir=*/true, FILE_TRAVERSE, /*includeWellKnownReaders=*/true))
+	// isDir=false: only the directory itself has to grant traverse. Our own grant does not
+	// inherit, so also asking for an inheritable ACE would never recognise it on a next launch.
+	if (daclAlreadyGrantsMask(cleanPath, appContainerSid, /*isDir=*/false, FILE_TRAVERSE, /*includeWellKnownReaders=*/true))
 	{
 		QMutexLocker lock(&g_traverseCacheMutex);
 		g_traverseGrantedAcls.insert(cleanPath);
@@ -472,6 +503,9 @@ bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
 
 	auto freeSd = std::unique_ptr<void, decltype(&::LocalFree)>(sd, &::LocalFree);
 
+	if (!oldDacl) // a NULL DACL already grants everyone everything; adding an ACE would restrict it
+		return true;
+
 	EXPLICIT_ACCESSW access{};
 	access.grfAccessMode        = GRANT_ACCESS;
 	access.grfAccessPermissions = FILE_TRAVERSE;
@@ -485,15 +519,7 @@ bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
 	status = ::SetEntriesInAclW(1, &access, oldDacl, &newDacl);
 	if (status == ERROR_SUCCESS && newDacl)
 	{
-		std::wstring mutablePath = cleanPath;
-		status = ::SetNamedSecurityInfoW(
-			mutablePath.data(),
-			SE_FILE_OBJECT,
-			DACL_SECURITY_INFORMATION,
-			nullptr,
-			nullptr,
-			newDacl,
-			nullptr);
+		status = setDirDaclWithoutPropagation(cleanPath, sd, newDacl);
 		::LocalFree(newDacl);
 	}
 
@@ -503,6 +529,9 @@ bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
 		g_traverseGrantedAcls.insert(cleanPath);
 		return true;
 	}
+
+	Log::log() << "WinContainerManager: granting traverse failed on '"
+			   << fq(QString::fromStdWString(cleanPath)) << "' (err=" << status << ")" << std::endl;
 	return false;
 }
 
