@@ -80,6 +80,7 @@ private slots:
 
 #if defined(_WIN32) || defined(WIN32)
 	void testWindowsTraverseGrantDoesNotPropagate();
+	void testWindowsBuiltinUsersAclStillGrantsContainer();
 	void testWindowsLiveFilesystemConfinement();
 	void testWindowsLiveNetworkExfiltrationBlocked();
 	void testWindowsLiveEnvSecretScrubbing();
@@ -1076,12 +1077,35 @@ bool setWinDaclOnly(const QString & nativePath, const wchar_t * sddl)
 	return ok;
 }
 
+bool processHasSeChangeNotifyPrivilege()
+{
+	HANDLE token = nullptr;
+	if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token) || !token)
+		return false;
+	LUID luid{};
+	BOOL result = FALSE;
+	if (::LookupPrivilegeValueW(nullptr, SE_CHANGE_NOTIFY_NAME, &luid))
+	{
+		PRIVILEGE_SET ps{};
+		ps.PrivilegeCount          = 1;
+		ps.Control                 = PRIVILEGE_SET_ALL_NECESSARY;
+		ps.Privilege[0].Luid       = luid;
+		ps.Privilege[0].Attributes = SE_PRIVILEGE_ENABLED;
+		::PrivilegeCheck(token, &ps, &result);
+	}
+	::CloseHandle(token);
+	return result != FALSE;
+}
+
 } // namespace
 
 void TestSandbox::testWindowsTraverseGrantDoesNotPropagate()
 {
-	// The traverse grant on an ancestor must change that directory only. Rewriting its
-	// subtree froze the desktop for minutes when the ancestor was Downloads or the profile.
+	// On standard Windows (SeChangeNotifyPrivilege enabled), ancestor directories like
+	// Downloads or %USERPROFILE% must be left completely untouched while the sandboxed
+	// child still accesses its granted subdirectory. On GPO-hardened machines without
+	// SeChangeNotifyPrivilege, any fallback traverse grant must change the ancestor only
+	// without propagating to siblings.
 	const QString parent  = QDir::toNativeSeparators(QCoreApplication::applicationDirPath()
 													 + QStringLiteral("/sandbox-fixture/traverse"));
 	const QString rwDir   = parent + QStringLiteral("\\rw_work");
@@ -1090,8 +1114,8 @@ void TestSandbox::testWindowsTraverseGrantDoesNotPropagate()
 	QVERIFY(QDir().mkpath(rwDir));
 	QVERIFY(QDir().mkpath(sibling));
 
-	// Protected and closed to the container, so the grant is needed. The inheritable Guests
-	// ACE is the marker: the sibling has not received it, and only does so on propagation.
+	// Protected and closed to the container. The inheritable Guests ACE is the marker:
+	// the sibling has not received it, and only does so if inheritance is re-propagated.
 	QVERIFY(setWinDaclOnly(parent, L"D:PARAI(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;BG)"));
 	const QString parentBefore  = winDaclSddl(parent);
 	const QString siblingBefore = winDaclSddl(sibling);
@@ -1107,9 +1131,63 @@ void TestSandbox::testWindowsTraverseGrantDoesNotPropagate()
 	QCOMPARE(winDaclSddl(sibling), siblingBefore);
 
 	const QString parentAfter = winDaclSddl(parent);
-	QVERIFY2(parentAfter != parentBefore, "the ancestor did not get its traverse grant");
-	QCOMPARE(parentAfter.section(QLatin1Char('('), 0, 0), parentBefore.section(QLatin1Char('('), 0, 0)); // still protected
-	QCOMPARE(parentAfter.count(QLatin1Char('(')), parentBefore.count(QLatin1Char('(')) + 1);
+	if (processHasSeChangeNotifyPrivilege())
+	{
+		QCOMPARE(parentAfter, parentBefore);
+	}
+	else
+	{
+		QVERIFY2(parentAfter != parentBefore, "the ancestor did not get its traverse grant");
+		QCOMPARE(parentAfter.section(QLatin1Char('('), 0, 0), parentBefore.section(QLatin1Char('('), 0, 0)); // still protected
+		QCOMPARE(parentAfter.count(QLatin1Char('(')), parentBefore.count(QLatin1Char('(')) + 1);
+	}
+}
+
+void TestSandbox::testWindowsBuiltinUsersAclStillGrantsContainer()
+{
+	// Regression test: BUILTIN\Users, Everyone, and Authenticated Users ACEs do NOT
+	// grant read access to an AppContainer process. Directories inheriting them (such as
+	// C:\JASP\ or build directories) without ALL APPLICATION PACKAGES (S-1-15-2-1) must
+	// still receive an AppContainer ACL grant instead of being skipped by the pre-check.
+	const QString base  = QDir::toNativeSeparators(QCoreApplication::applicationDirPath()
+												   + QStringLiteral("/sandbox-fixture/users_only"));
+	const QString roDir = base + QStringLiteral("\\ro_users_only");
+	const QString rwDir = base + QStringLiteral("\\rw_work");
+	QVERIFY(QDir(base).removeRecursively());
+	QVERIFY(QDir().mkpath(roDir));
+	QVERIFY(QDir().mkpath(rwDir));
+
+	{
+		QFile f(roDir + QStringLiteral("\\data.txt"));
+		QVERIFY(f.open(QIODevice::WriteOnly));
+		f.write("users-acl-content");
+	}
+
+	// Protected DACL with BUILTIN\Users (BU), Everyone (WD), and Authenticated Users (AU)
+	// RX — deliberately NO AppContainer SID and NO ALL APPLICATION PACKAGES (AC).
+	QProcess::execute(QStringLiteral("icacls"),
+					  { roDir, QStringLiteral("/inheritance:r"),
+					    QStringLiteral("/grant:r"),
+					    QStringLiteral("*S-1-5-18:(OI)(CI)F"),
+					    QStringLiteral("*S-1-5-32-544:(OI)(CI)F"),
+					    qEnvironmentVariable("USERNAME") + QStringLiteral(":(OI)(CI)F"),
+					    QStringLiteral("*S-1-5-32-545:(OI)(CI)RX"),
+					    QStringLiteral("*S-1-1-0:(OI)(CI)RX"),
+					    QStringLiteral("*S-1-5-11:(OI)(CI)RX") });
+
+	SandboxPolicy policy;
+	policy.roPaths    = { roDir };
+	policy.rwPaths    = { rwDir };
+	policy.runnerTmp  = rwDir;
+	policy.runnerHome = rwDir;
+	policy.cwd        = rwDir;
+
+	const QString roCopy = rwDir + QStringLiteral("\\ro_copy.txt");
+	const int rc = runWinSandboxedCmd(policy, QStringLiteral("type %1\\data.txt > %2").arg(roDir, roCopy));
+	QVERIFY2(rc == 0, qPrintable(QStringLiteral("AppContainer failed to read BUILTIN\\Users-only RO dir (rc=%1)").arg(rc)));
+	QFile roCheck(roCopy);
+	QVERIFY2(roCheck.open(QIODevice::ReadOnly), "child did not write ro_copy.txt");
+	QCOMPARE(QString::fromLocal8Bit(roCheck.readAll()).trimmed(), QStringLiteral("users-acl-content"));
 }
 
 void TestSandbox::testWindowsLiveFilesystemConfinement()
