@@ -269,7 +269,11 @@ bool daclGrantsSid(PACL dacl, PSID targetSid, bool isDir, ACCESS_MASK requiredMa
 	return selfOk && childOk;
 }
 
-bool daclAlreadyGrantsMask(const std::wstring & cleanPath, PSID appContainerSid, bool isDir, ACCESS_MASK requiredMask, bool includeWellKnownReaders)
+// NOTE: For AppContainer access checks, ACEs for Everyone (S-1-1-0), Authenticated Users
+// (S-1-5-11), or BUILTIN\Users (S-1-5-32-545) do NOT grant access on their own — Windows
+// requires an explicit ACE matching either the AppContainer SID itself or ALL APPLICATION
+// PACKAGES (S-1-15-2-1). Never count non-package well-known principals as already granted.
+bool daclAlreadyGrantsMask(const std::wstring & cleanPath, PSID appContainerSid, bool isDir, ACCESS_MASK requiredMask, bool includeAnyPackage)
 {
 	PACL oldDacl = nullptr;
 	PSECURITY_DESCRIPTOR sd = nullptr;
@@ -294,16 +298,13 @@ bool daclAlreadyGrantsMask(const std::wstring & cleanPath, PSID appContainerSid,
 	if (daclGrantsSid(oldDacl, appContainerSid, isDir, requiredMask))
 		return true;
 
-	if (includeWellKnownReaders)
+	if (includeAnyPackage)
 	{
-		BYTE sidBuf[SECURITY_MAX_SID_SIZE]{};
-		for (WELL_KNOWN_SID_TYPE wk : { WinBuiltinAnyPackageSid, WinWorldSid, WinAuthenticatedUserSid, WinBuiltinUsersSid })
-		{
-			DWORD sidSize = sizeof(sidBuf);
-			if (::CreateWellKnownSid(wk, nullptr, sidBuf, &sidSize)
-				&& daclGrantsSid(oldDacl, reinterpret_cast<PSID>(sidBuf), isDir, requiredMask))
-				return true;
-		}
+		BYTE anyPkgBuf[SECURITY_MAX_SID_SIZE]{};
+		DWORD anyPkgSize = sizeof(anyPkgBuf);
+		if (::CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, anyPkgBuf, &anyPkgSize)
+			&& daclGrantsSid(oldDacl, reinterpret_cast<PSID>(anyPkgBuf), isDir, requiredMask))
+			return true;
 	}
 
 	return false;
@@ -531,6 +532,9 @@ bool ensureAccess(PSID appContainerSid, const QString & rawPath, bool writable)
 
 	auto freeSd = std::unique_ptr<void, decltype(&::LocalFree)>(sd, &::LocalFree);
 
+	if (!oldDacl) // a NULL DACL already grants everyone everything; adding an ACE would restrict it
+		return true;
+
 	EXPLICIT_ACCESSW access{};
 	access.grfAccessMode        = GRANT_ACCESS;
 	access.grfAccessPermissions = writable ? kRwAccessMask : kRoAccessMask;
@@ -626,7 +630,7 @@ bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
 
 	// isDir=false: only the directory itself has to grant traverse. Our own grant does not
 	// inherit, so also asking for an inheritable ACE would never recognise it on a next launch.
-	if (daclAlreadyGrantsMask(cleanPath, appContainerSid, /*isDir=*/false, FILE_TRAVERSE, /*includeWellKnownReaders=*/true))
+	if (daclAlreadyGrantsMask(cleanPath, appContainerSid, /*isDir=*/false, FILE_TRAVERSE, /*includeAnyPackage=*/true))
 	{
 		QMutexLocker lock(&g_traverseCacheMutex);
 		g_traverseGrantedAcls.insert(cleanPath);
@@ -688,11 +692,44 @@ bool ensureTraverseAccess(PSID appContainerSid, const QString & rawPath)
 	return false;
 }
 
+// Windows retains SeChangeNotifyPrivilege ("Bypass traverse checking") on AppContainer
+// tokens whenever the launching process holds it (default for all standard Windows users).
+// When enabled, parent directories never need explicit FILE_TRAVERSE ACEs.
+bool currentProcessHasSeChangeNotifyPrivilege()
+{
+	static const bool hasPriv = []() -> bool
+	{
+		HANDLE token = nullptr;
+		if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token) || !token)
+			return false;
+		auto closeTok = std::unique_ptr<void, decltype(&::CloseHandle)>(token, &::CloseHandle);
+
+		LUID luid{};
+		if (!::LookupPrivilegeValueW(nullptr, SE_CHANGE_NOTIFY_NAME, &luid))
+			return false;
+
+		PRIVILEGE_SET ps{};
+		ps.PrivilegeCount          = 1;
+		ps.Control                 = PRIVILEGE_SET_ALL_NECESSARY;
+		ps.Privilege[0].Luid       = luid;
+		ps.Privilege[0].Attributes = SE_PRIVILEGE_ENABLED;
+
+		BOOL result = FALSE;
+		return ::PrivilegeCheck(token, &ps, &result) != FALSE && result != FALSE;
+	}();
+	return hasPriv;
+}
+
 // Walk the parent chain of a granted path and grant traverse on every ancestor (see
-// ensureTraverseAccess). Best effort: a refused grant surfaces as the old behaviour
-// (the child simply cannot reach the path).
+// ensureTraverseAccess). Skipped completely when SeChangeNotifyPrivilege is enabled
+// (default on Windows), so user folders like Downloads and %USERPROFILE% are never
+// modified; kept as a non-propagating SetFileSecurityW fallback only for strict
+// enterprise GPOs that strip SeChangeNotifyPrivilege.
 void ensureTraversableAncestors(PSID appContainerSid, const QString & rawPath)
 {
+	if (currentProcessHasSeChangeNotifyPrivilege())
+		return;
+
 	QString current = QDir::cleanPath(QFileInfo(rawPath).absoluteFilePath());
 	while (true)
 	{
