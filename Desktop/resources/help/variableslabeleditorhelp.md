@@ -19,7 +19,7 @@ This menu allows you to manage how your data is structured, labeled, and interpr
 When a data cell is empty — whether because a measurement instrument failed or a participant skipped a question — it is treated as a **missing value**.
 
 * By default, JASP recognizes empty cells as missing data if they contain:  
-  NaN (not available number), NA, nan, . (period), blank space
+  NaN (not a number), NA, nan, . (period), blank space
 * If your dataset uses a specific numeric code for missing data (such as \-99 or 999), you can add that code to the **Missing Values** list by activating **Use custom values**, entering them next to the +button and clicking the +button. JASP will then treat those entries as missing and exclude them from statistical calculations.
 
 ### **How JASP Imports Data**
@@ -29,8 +29,8 @@ When a dataset is imported, JASP automatically assigns a variable type based on 
 If a column contains only numbers (excluding recognized missing values):
 
 * **Nominal**: exactly 2 unique integer values  
-* **Ordinal:** 3-10 unique integer values  
-* **Scale:** 1 or more than 10 unique integer values, or at least 1 value containing a decimal.
+* **Ordinal:** 1 or 3-10 unique integer values
+* **Scale:** more than 10 unique integer values, or at least 1 value containing a decimal.
 
 If at least one of the values is not a number nor a missing value
 
@@ -62,9 +62,9 @@ You can precisely control and order your data levels:
 * **Eye button:** Closed - Drops levels you have filtered or newly created from your result tables and graphs. Open - Includes filtered and newly created levels:
 * **Automatically order labels by their value** *(1 to N arrow down button)*: Forces the labels to align strictly in ascending order based on their underlying numeric values.
 * **Reverse order of all numerical values** *(1 to N circular arrows button)*: Inverts the numeric values assigned to your labels. (e.g., turns a scale of 1 \= Low, 3 \= High into 3 \= Low, 1 \= High).
-* **Reverse order of all labels** *(Up/Down arrow button)*: Flips the text label order. *Note: If automatic ordering is enabled, it will be disabled automatically when this option is used.*
-* **Move labels up manually** *(Up arrow button)*: Moves the selected label one position higher in the list. *(Turns off automatic ordering).*
-* **Move labels down manually** *(Down arrow button)*: Moves the selected label one position lower in the list. *(Turns off automatic ordering).*
+* **Reverse order of all labels** *(Up/Down arrow button)*: Flips the text label order. *Note: Turn off automatic ordering first to enable this button.*
+* **Move labels up manually** *(Up arrow button)*: Moves the selected label one position higher in the list. *(Turn off automatic ordering first to enable this button).*
+* **Move labels down manually** *(Down arrow button)*: Moves the selected label one position lower in the list. *(Turn off automatic ordering first to enable this button).*
 * **Reset all filter checkmarks** *(Erasor button)*: Only visible if you have filtered data in this column. Removes all filters from this variable if you have set them with the checkmark toggle.
 
 💡 **Statistical Tip (Changing the Baseline):** The order of your levels matters deeply for advanced statistics like Regression or GLM. JASP uses the **very top level** in this list as the reference/baseline group for dummy coding. Dragging or moving a level to the top changes your model's statistical baseline\!

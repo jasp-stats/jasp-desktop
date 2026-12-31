@@ -173,7 +173,7 @@ PrefsGroupRect
 			objectName:			"currencySymbolField"
 			enabled:			languageModel.currencyOverride && !preferencesModel.settingIsForced("currencySymbol")
 			text:				languageModel.currencySymbol
-			toolTip:			qsTr("Currency symbol, e.g. €, $ or ¥. When it belongs to a currency the code follows it.")
+			toolTip:			qsTr("Currency symbol, e.g. €, $ or ¥. When it uniquely identifies a currency, the code follows it.")
 			L.Layout.preferredWidth:	Math.round(70 * preferencesModel.uiScale)
 			L.Layout.minimumWidth:		Math.round(50 * preferencesModel.uiScale)
 			nextEl:				overrideCurrency

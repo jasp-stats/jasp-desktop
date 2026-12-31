@@ -26,7 +26,7 @@ This will make sure JASP checks for new data at that time interval whenever the 
 
 Below examples for [Sqlite](#sqlite), [SQL server](#sql-server), [Snowflake Warehouse](#snowflake-warehouse) and [ClickHouse](#clickhouse).
 
-### Sqlite
+### Sqlite <a id="sqlite"></a>
 
 Here the simplest possible example for a database JASP can connect to and it is with a tiny selfcontained sql database called [sqlite](https://www.sqlite.org/index.html).
 
@@ -63,7 +63,7 @@ The output (a few lines) will be shown below in the preview panel and if you're 
 That will give you the data from the database:
 ![JASP showing the loaded data from the helloWorld table](filemenu/SqliteImported.png)
 
-### SQL Server
+### SQL Server <a id="sql-server"></a>
 
 Here an example will be shown on how to read data from SQL Server, where the assumption is made you already have that up and running.
 In this case the database is called `TestDB` and contains a table called `TestTafel` that is accessible to a database user called `JASP`.
@@ -80,7 +80,7 @@ As you can see only a small part of that is the name of the database and the res
 
 If you use a different driver from Sql Server Native Client you will have to replace `SQL Server Native Client 11.0` with the appropriate string.
 
-You then enter username and password and press `Connect to database".
+You then enter username and password and press "Connect to database".
 
 The "Query" textinput should then be enabled (or you see an error below in "Preview data") and you can enter a `SELECT` sql statement, or something else that returns data.
 
@@ -89,7 +89,7 @@ The "Query" textinput should then be enabled (or you see an error below in "Prev
 
 The output (a few lines) will be shown below in the preview panel and if you're satisfied simply choose "Load into JASP".
 
-### Snowflake Warehouse
+### Snowflake Warehouse <a id="snowflake-warehouse"></a>
 
 Both described ways of connecting below make use of ODBC and you might need to get the `SnowflakeDSIIDriver` from somewhere.
 #### Simple connect
@@ -121,7 +121,7 @@ Username: [sso login]
 Password:
 ```
 
-### ClickHouse
+### ClickHouse <a id="clickhouse"></a>
 
 JASP talks to [ClickHouse](https://clickhouse.com) directly over its HTTP interface, so unlike the other databases no driver needs to be installed.
 

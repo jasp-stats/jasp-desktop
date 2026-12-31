@@ -58,7 +58,7 @@
 		<li>Then we open the easy filter and enter 'Sex', followed by '=' and we enter the text 'F' on the empty righthand side.</li>
 		<li>To combine this with the other categorical we enter a new formula below by selecting 'Student', '=' and entering 'N'.</li>
 		<li>After choosing 'Apply pass-through filter' we see only one row active where these values are matched.</li>
-		<li>To show the opposite we remove the last formula and replace it with one that makes 'Student' be inequal to 'N'.</li>
+		<li>To reverse only the Student condition, we remove the last formula and replace it with one that makes 'Student' be unequal to 'N'. The Sex condition still applies, so this does not negate the entire filter.</li>
 		<li>After applying we now see that only the one row previously active is now the only inactive one, as expected.</li>
 		<li>Next we clear everything and the animation repeats.</li>
 	</ul>
