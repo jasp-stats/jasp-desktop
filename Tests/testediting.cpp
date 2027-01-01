@@ -1631,6 +1631,15 @@ void TestEditing::testUndoFiltersLabelsAgain()
 	undo->undo();
 	QCOMPARE(column->nameQ(), "facGender");
 	QVERIFY(!column->hasLabelFilter());
+
+	//Also when an analysis removed a column in front of it meanwhile, which is not in the undo list
+	QVERIFY(expanded->setData(expanded->index(1, col), "m", 0));
+	QVERIFY(excluded() || column->labelByRow(0)->setFilterAllows(false));
+	QVERIFY(expanded->setData(expanded->index(0, col), "f", 0));
+	QVERIFY(!column->hasLabelFilter());
+	_dataSet->removeColumn(0);
+	undo->undo();
+	QVERIFY(excluded());
 }
 
 void TestEditing::testUndoRestoresMissingValues()

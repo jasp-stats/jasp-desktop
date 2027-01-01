@@ -133,9 +133,9 @@ void SetDataCommand::undo()
 		return;
 	}
 
-	noteLabelsBeforeUndo();
+	noteLabelsBeforeUndo(col - _col);
 	dataSet()->setData(dataSet()->index(_row, col), QVariantList({_oldValue, _oldLabel}), int(dataPkgRoles::valueLabelPair));	
-	filterLabelsAgain();
+	filterLabelsAgain(col - _col);
 }
 
 void SetDataCommand::redo()
@@ -1028,20 +1028,20 @@ void UndoModelCommand::rememberFilteredLabels(int col)
 				_filteredLabels[col].insert({ label->originalValueAsString(), label->label(false) });
 }
 
-void UndoModelCommand::noteLabelsBeforeUndo()
+void UndoModelCommand::noteLabelsBeforeUndo(int shift)
 {
 	_labelsBeforeUndo.clear();
 
 	for(const auto & [col, filtered] : _filteredLabels)
-		if(const Column * c = column(col))
+		if(const Column * c = column(col + shift))
 			for(const Label * label : c->labels())
 				_labelsBeforeUndo[col].insert({ label->originalValueAsString(), label->label(false) });
 }
 
-void UndoModelCommand::filterLabelsAgain()
+void UndoModelCommand::filterLabelsAgain(int shift)
 {
 	for(const auto & [col, filtered] : _filteredLabels)
-		if(Column * c = column(col))
+		if(Column * c = column(col + shift))
 		{
 			const bool hadLabelFilter = c->hasLabelFilter();
 

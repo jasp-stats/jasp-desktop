@@ -28,8 +28,8 @@ public:
 
 protected:
 	void				rememberFilteredLabels(int col);	///< A label is removed with its last value, and undo adds it again without knowing that it was filtered out
-	void				noteLabelsBeforeUndo();				///< These are left alone by filterLabelsAgain
-	void				filterLabelsAgain();
+	void				noteLabelsBeforeUndo(int shift = 0);	///< (shift: how far the columns moved meanwhile) These are left alone by filterLabelsAgain
+	void				filterLabelsAgain(int shift = 0);
 
 	int					_dataSetID	= -1;
 
