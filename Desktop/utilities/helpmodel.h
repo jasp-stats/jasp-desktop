@@ -2,6 +2,7 @@
 #define HELPMODEL_H
 
 #include <QObject>
+#include <QPointer>
 #include "languagemodel.h"
 #include "analysis/analysis.h"
 
@@ -62,7 +63,7 @@ private:
 	bool		_visible	= false;
 	QString		_pagePath	= "",
 				_markdown	= "";
-	Analysis *	_analysis	= nullptr;
+	QPointer<Analysis>	_analysis;	///< Null once the analysis is removed, the help window can stay open
 };
 
 #endif // HELPMODEL_H
