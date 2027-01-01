@@ -1174,6 +1174,17 @@ void TestAll::testFailedOpenOnlyExitsWithoutOtherData()
 		QCOMPARE(pkg->isLoaded(), loaded);
 	}
 
+	//After closing the file that JASP was started with it is used like any other time
+	FileEvent closed(nullptr, FileEvent::FileClose);
+	closed.setComplete();
+	mw->fileEventRequestFinalize(&closed);
+
+	FileEvent broken(nullptr, FileEvent::FileOpen);
+	broken.setSilent(true);
+	broken.setComplete(false, "broken");
+	mw->fileEventRequestFinalize(&broken);
+	QCOMPARE(exitSpy->count(), 1);
+
 	delete exitSpy;
 	delete mw;
 	TempFiles::init(ProcessInfo::currentPID());

@@ -2629,6 +2629,7 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 	{
 		if (event->isSuccessful())
 		{
+			_openedUsingArgs = false; //From now on JASP stays open when a file cannot be opened
 
 			setDataAvailable(false);
 			setWelcomePageVisible(true);
