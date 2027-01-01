@@ -96,6 +96,24 @@ private slots:
 	//A sequence of edits with undo/redo interleaved: the view must match the data at every step.
 	void testUndoRedoSequenceStaysConsistent();
 
+	//A column inserted outside of the data ends up at its edge, undo has to remove it from there.
+	void testUndoOfColumnInsertedOutsideTheData();
+
+	//A new column goes behind the last one, also when the data view hides some of them
+	void testNewColumnBehindHiddenColumns();
+
+	//Naming a new column in the column window adds it where it was asked for and then shows it,
+	//also when columns in between have to be added.
+	void testColumnWindowFollowsNewColumn();
+
+	//The column window closes when its column is removed.
+	void testColumnWindowClosesWithItsColumn();
+	//Selecting columns does not change the code of a computed column, and does not add anything to undo.
+	void testSelectingColumnsKeepsComputedCode();
+
+	//A computed column is computed again with the filter that is chosen for it, and follows that filter when it is renamed or removed.
+	void testComputedColumnFollowsItsFilter();
+
 	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
 	//asks on every model reset - a mode switch with a filter window open aborted the app.
 	void testFilterProvideInfoAnswersSignalsBlocked();
@@ -182,6 +200,9 @@ private slots:
 	//are live in data mode must not hit cross-thread sendEvent asserts, turn off dataFileSynch,
 	//hang, or crash, and the view must end on the final workbook's values.
 	void testRapidMultiSyncInDataModeNoCrash();
+
+	//Removing a column takes it out of the code of filters and computed columns, and undo puts it back.
+	void testUndoOfRemovedColumnRestoresCode();
 
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.

@@ -638,7 +638,7 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 
 void ColumnModel::setChosenColumn(int columnIndex)
 {
-	QString name = emit columnNameForIndex(columnIndex);
+	QString name = columnIndex < 0 ? "" : emit columnNameForIndex(columnIndex); //A negative index would give the first column
 	
 	if(name != "")
 	{
@@ -646,7 +646,9 @@ void ColumnModel::setChosenColumn(int columnIndex)
 		return;
 	}
 	
-	_columnIndex = columnIndex;
+	//The data view can hide columns, and then the place behind the last one it shows has another index in the data
+	const int notHidden = emit columnsNotHidden();
+	_columnIndex = columnIndex < notHidden ? columnIndex : columnIndex - notHidden + DataSetPackage::pkg()->dataSet()->columnCount();
 	
 	_virtual = true;
 	emit isVirtualChanged();
@@ -684,7 +686,7 @@ void ColumnModel::openComputedColumn(const QString name)
 	setVisible(true);
 }
 
-void ColumnModel::checkCurrentColumn(int dataSetId, QStringList, QStringList missingColumns, QMap<QString, QString> changeNameColumns, bool, bool hasNewColumns)
+void ColumnModel::checkCurrentColumn(int dataSetId, QStringList changedColumns, QStringList missingColumns, QMap<QString, QString> changeNameColumns, bool, bool hasNewColumns)
 {
 	DataSet * current = DataSetPackage::pkg()->dataSet();
 	if(!current || dataSetId != current->id())
@@ -692,7 +694,7 @@ void ColumnModel::checkCurrentColumn(int dataSetId, QStringList, QStringList mis
 	
 	QString colName = columnNameQ();
 
-	if (missingColumns.contains(colName))
+	if (missingColumns.contains(colName) || (!_virtual && !_column)) //A removed column is already gone by now
 	{
 		setVisible(false);
 		setChosenColumn(-1);
@@ -701,11 +703,13 @@ void ColumnModel::checkCurrentColumn(int dataSetId, QStringList, QStringList mis
 	{
 		if (!_virtual && changeNameColumns.contains(colName))
 			setColumnNameQ(changeNameColumns[colName]);
-		if (hasNewColumns && _virtual && DataSetPackage::pkg()->dataSet()->columnCount() >= _columnIndex)
+		if (hasNewColumns && _virtual)
 		{
-			// The current column is not virtual anymore: reset it
-			_columnIndex = -1;
-			setChosenColumnByName(colName);
+			// Maybe the current column is not virtual anymore: then it is one of the new ones
+			Column * newColumn = current->column(_columnIndex);
+
+			if (newColumn && changedColumns.contains(tq(newColumn->name())))
+				setChosenColumnByName(tq(newColumn->name()));
 		}
 	}
 }

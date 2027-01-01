@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 #include "atomicreplace.h"
 #include "data/expanddataproxymodel.h"
+#include "data/columnmodel.h"
 #include "qquick/datasetview.h"
 #include "mainwindow.h"
 #include "utilities/settings.h"
@@ -934,6 +935,308 @@ void TestEditing::testUndoRedoSequenceStaysConsistent()
 	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
 }
 
+void TestEditing::testNewColumnBehindHiddenColumns()
+{
+	_loadDebugCsv();
+
+	ColumnModel			*	columnModel	= qobject_cast<ColumnModel*>(		qmlContext(_view)->contextProperty("columnModel") .value<QObject*>());
+	DataSetTableModel	*	shown		= qobject_cast<DataSetTableModel*>(	qmlContext(_view)->contextProperty("dataSetModel").value<QObject*>());
+	QVERIFY(columnModel && shown);
+
+	const int columns = _dataSet->columnCount();
+
+	shown->setColumnFilter("facGender");
+	auto showAll = qScopeGuard([&]{ shown->setColumnFilter(""); columnModel->setVisible(false); });
+	QCOMPARE(shown->columnCount(), 1);
+
+	columnModel->setChosenColumn(1); //The green +
+	columnModel->setColumnNameQ("facGender2");
+
+	QCOMPARE(_dataSet->columnCount(), columns + 1);
+	QCOMPARE(_dataSet->column(columns)->nameQ(), "facGender2");
+	QTRY_COMPARE(columnModel->columnNameQ(), "facGender2");
+	QCOMPARE(UndoStack::singleton()->undoText(), "Insert column 'facGender2'");
+
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->columnCount(), columns);
+	QVERIFY(!_dataSet->column("facGender2"));
+}
+
+void TestEditing::testUndoOfColumnInsertedOutsideTheData()
+{
+	_loadDebugCsv();
+
+	const int	columns	= _dataSet->columnCount();
+	const auto	names	= [&]() { stringvec out; for(Column * col : _dataSet->columns()) out.push_back(col->name()); return out; };
+	const auto	before	= names();
+
+	for(int index : { -1, columns + 5 })
+	{
+		UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, index, {{ "name", "outside" }}));
+		QCOMPARE(_dataSet->getColumnIndex("outside"), index < 0 ? 0 : columns);
+
+		UndoStack::singleton()->undo();
+		QVERIFY(names() == before);
+
+		UndoStack::singleton()->redo();
+		QCOMPARE(_dataSet->getColumnIndex("outside"), index < 0 ? 0 : columns);
+
+		UndoStack::singleton()->undo();
+		QVERIFY(names() == before);
+	}
+
+	//Synchronizing with the data file can use the added column for a column of the file, which is not taken away then
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	_dataSet->column(1)->setName("from file");
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->column(1)->nameQ(), "from file");
+	_dataSet->removeColumn(1);
+	QVERIFY(names() == before);
+
+	//Columns that come back through undo can get each other's id in the database
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	UndoStack::singleton()->pushCommand(new RemoveColumnsCommand(_dataSet, 1, 2));
+	UndoStack::singleton()->undo();
+	UndoStack::singleton()->undo();
+	QVERIFY(names() == before);
+
+	//Synchronizing with the data file can remove or move columns before the undo
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	_dataSet->removeColumn(1);
+	QVERIFY(names() == before);
+	UndoStack::singleton()->undo();
+	QVERIFY(names() == before);
+
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	_dataSet->removeColumn(0);
+	UndoStack::singleton()->undo();
+	QVERIFY(names() == stringvec(before.begin() + 1, before.end()));
+	_dataSet->insertColumnSpecial(0, {{ "name", tq(before[0]) }});
+
+	//Adding a column changes the data by hand, just like removing it
+	_dataSet->setDataFileSynch(true);
+	QVERIFY(!_dataSet->manualEdits());
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 2));
+	QVERIFY(_dataSet->manualEdits());
+
+	//The views hear about the removal once, so they keep track of the columns next to it
+	const QPersistentModelIndex	neighbour	= _dataSet->index(0, 3);
+	const QString				name		= _dataSet->column(3)->nameQ();
+	QSignalSpy					removed(_dataSet, &DataSet::columnsRemoved);
+	UndoStack::singleton()->undo();
+	QCOMPARE(removed.count(), 1);
+	QCOMPARE(_dataSet->column(neighbour.column())->nameQ(), name);
+}
+
+void TestEditing::testColumnWindowFollowsNewColumn()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	const int columns = _dataSet->columnCount();
+
+	//The green + right of the last column, twice in a row
+	for(const QString & name : { "first", "second" })
+	{
+		const int index = _dataSet->columnCount();
+		columnModel->setChosenColumn(index);
+		QVERIFY(columnModel->isVirtual());
+
+		const int undoSteps = UndoStack::singleton()->index();
+		columnModel->setColumnNameQ(name);
+		QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+		QCOMPARE(_dataSet->getColumnIndex(fq(name)), index);
+		QCOMPARE(columnModel->chosenColumn(), index);
+		QCOMPARE(columnModel->columnNameQ(), name);
+	}
+
+	//Further to the right: the columns in between are added too, and the chosen type is for the new one
+	columnModel->setChosenColumn(columns + 4);
+	columnModel->setColumnType(columnTypeToQString(columnType::ordinal));
+	columnModel->setColumnNameQ("third");
+	QCOMPARE(_dataSet->columnCount(), columns + 5);
+	QCOMPARE(_dataSet->getColumnIndex("third"), columns + 4);
+	QCOMPARE(_dataSet->column("third")->type(), columnType::ordinal);
+	QCOMPARE(columnModel->chosenColumn(), columns + 4);
+
+	for(int i=0; i<3; i++)
+		UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->columnCount(), columns);
+}
+
+void TestEditing::testColumnWindowClosesWithItsColumn()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	//Removing another column leaves it open
+	columnModel->setChosenColumn(3);
+	columnModel->setVisible(true);
+	const QString name = columnModel->columnNameQ();
+	_view->columnsDelete(1);
+	QVERIFY(columnModel->visible());
+	QCOMPARE(columnModel->columnNameQ(), name);
+
+	_view->columnsDelete(columnModel->chosenColumn());
+	QVERIFY(!columnModel->visible());
+	QVERIFY(columnModel->isVirtual()); //and it did not go on to some other column
+
+	//A column that is inserted elsewhere does not get chosen
+	const int undoSteps = UndoStack::singleton()->index();
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 2));
+	QVERIFY(columnModel->isVirtual());
+	QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+
+	//Also when the window is waiting for the name of a new one
+	columnModel->setChosenColumn(_dataSet->columnCount() + 1);
+	columnModel->setVisible(true);
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 2));
+	QVERIFY(columnModel->isVirtual());
+
+	//And so does undoing the addition of a column
+	columnModel->setChosenColumn(_dataSet->columnCount());
+	columnModel->setColumnNameQ("new");
+	QVERIFY(columnModel->visible());
+	QVERIFY(!columnModel->isVirtual());
+	UndoStack::singleton()->undo();
+	QVERIFY(!columnModel->visible());
+
+	UndoStack::singleton()->pushCommand(new CreateComputedColumnCommand(_dataSet, "computed", columnType::scale, computedColumnType::rCode));
+	columnModel->openComputedColumn("computed");
+	QVERIFY(columnModel->visible());
+	QCOMPARE(columnModel->columnNameQ(), "computed");
+	UndoStack::singleton()->undo();
+	QVERIFY(!columnModel->visible());
+}
+
+void TestEditing::testSelectingColumnsKeepsComputedCode()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	columnModel->createComputedColumn("computed", int(columnType::scale), false);
+	columnModel->setComputedColumnCode("contNormal * 2", "");
+	columnModel->setVisible(false);
+
+	const int computed	= _dataSet->getColumnIndex("computed"),
+			  undoSteps	= UndoStack::singleton()->index();
+
+	//The name of a new column, and then back to the computed one
+	columnModel->setChosenColumn(_dataSet->columnCount());
+	columnModel->setVisible(true);
+	columnModel->setColumnNameQ("new");
+	columnModel->setChosenColumn(computed);
+	columnModel->setChosenColumn(3);
+	columnModel->setChosenColumn(computed);
+
+	QCOMPARE(_dataSet->column(computed)->rCodeQ(), "contNormal * 2");
+	QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+}
+
+void TestEditing::testComputedColumnFollowsItsFilter()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	_dataSet->addFilter();
+	Filter			*	filter	= _dataSet->shownFilter();
+	const QString		first	= filter->nameQ();
+	QVERIFY(filter != _dataSet->defaultFilter());
+	filter->setInvalidated(false);
+	_dataSet->defaultFilter()->setInvalidated(false);
+
+	columnModel->createComputedColumn("computed", int(columnType::scale), false);
+	columnModel->setComputedColumnCode("contNormal * 2", "");
+	columnModel->setChosenColumn(_dataSet->getColumnIndex("computed"));
+	columnModel->setVisible(true);
+
+	Column * computed = _dataSet->column("computed");
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+
+	//Choose the filter in the menu, like the user does
+	QQuickItem		*	menu = nullptr;
+	QList<QQuickItem*>	todo = { _view->window()->contentItem() };
+	while(!menu && !todo.isEmpty())
+	{
+		QQuickItem * item = todo.takeLast();
+		todo += item->childItems();
+
+		if(item->isVisible() && item->property("toolTip").toString().startsWith("Select a filter to use"))
+			menu = item;
+	}
+	QVERIFY(menu != nullptr);
+
+	const QVariantList	choices	= menu->property("values").toList();
+	int					choice	= -1;
+	for(int i = 0; i < choices.size(); i++)
+		if(choices[i].toMap()["value"] == first)
+			choice = i;
+	QVERIFY(choice >= 0);
+
+	QSignalSpy sent(_dataSet->workspace(), &Workspace::runComputedColumn);
+	QVERIFY(QMetaObject::invokeMethod(menu, "activated", Q_ARG(int, choice)));
+	QCOMPARE(computed->computeFilterQ(), first);
+	QCOMPARE(computed->rCodeQ(), "contNormal * 2");
+	QCOMPARE(sent.count(), 1);
+
+	UndoStack::singleton()->undo();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+	QCOMPARE(sent.count(), 2);
+	UndoStack::singleton()->redo();
+	QCOMPARE(computed->computeFilterQ(), first);
+
+	//Another name for the same filter does not compute the column again, which would change random numbers
+	computed->validate();
+	sent.clear();
+	filter->setName("women");
+	QCOMPARE(computed->computeFilterQ(), "women");
+	QCOMPARE(sent.count(), 0);
+
+	//Undo and redo mean the same filter, also when another one has its old name by then
+	UndoStack::singleton()->undo();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+	QVERIFY(_dataSet->createFilter(fq(first), true) != nullptr);
+	UndoStack::singleton()->redo();
+	QCOMPARE(computed->computeFilterQ(), "women");
+
+	//Removing the column and undoing that keeps the filter, also when another one has its old name by then
+	UndoStack::singleton()->pushCommand(new RemoveColumnsCommand(_dataSet, _dataSet->getColumnIndex("computed"), 1));
+	QVERIFY(!_dataSet->column("computed"));
+	filter->setName("adults");
+	QVERIFY(_dataSet->createFilter("women", true) != nullptr);
+	QStringList sentWithFilter;
+	QMetaObject::Connection whenSent = connect(_dataSet->workspace(), &Workspace::runComputedColumn, this, [&]{ sentWithFilter << _dataSet->column("computed")->computeFilterQ(); });
+	UndoStack::singleton()->undo();
+	disconnect(whenSent);
+	sentWithFilter.removeDuplicates();
+	QCOMPARE(sentWithFilter, QStringList({ "adults" }));
+	computed = _dataSet->column("computed");
+	QVERIFY(computed);
+	QCOMPARE(computed->computeFilterQ(), "adults");
+
+	QCOMPARE(_dataSet->shownFilter(), filter);
+	_dataSet->deleteShownFilter();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+	QVERIFY(_dataSet->createFilter("men", true) != nullptr); //Can get the same id in the database
+	UndoStack::singleton()->undo();
+	UndoStack::singleton()->redo();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+}
+
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
 {
 	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and
@@ -1379,6 +1682,52 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 	QTRY_VERIFY(!findBar->isVisible());
 }
 
+
+void TestEditing::testUndoOfRemovedColumnRestoresCode()
+{
+	_loadDebugCsv();
+
+	Filter				* filter		= _dataSet->defaultFilter();
+	const std::string	  wasFilter		= filter->rFilter(),
+						  rFilter		= "generatedFilter & contNormal > 0",
+						  constructor	= R"({"formulas":[{"nodeType":"Operator","operator":">","leftArgument":{"nodeType":"Column","columnName":"contNormal","columnTypeUser":-1,"columnTypeDrop":-1},"rightArgument":{"nodeType":"Number","value":0}}]})";
+	filter->setRFilter(rFilter);
+	filter->setConstructorJson(constructor);
+
+	_dataSet->insertColumnSpecial(_dataSet->columnCount(), {{ "name", "twice" }, { "computed", int(computedColumnType::rCode) }});
+	_dataSet->column("twice")->setRCode("contNormal * 2");
+
+	auto unchanged = [&]
+	{
+		return	filter->rFilter() == rFilter && filter->constructorJson() == constructor && filter->columnUsed("contNormal")
+			&&	_dataSet->column("twice")->rCode() == "contNormal * 2" && _dataSet->column("twice")->dependsOn("contNormal");
+	};
+	QVERIFY(unchanged());
+
+	UndoStack::singleton()->pushCommand(new RemoveColumnsCommand(_dataSet, _dataSet->getColumnIndex("contNormal"), 1));
+	QVERIFY(!filter->columnUsed("contNormal"));
+	QVERIFY(filter->constructorJson().find("contNormal") == std::string::npos);
+
+	for(int i = 0; i < 2; i++)
+	{
+		filter->setInvalidated(false);
+		UndoStack::singleton()->undo();
+		QVERIFY(unchanged());
+		QVERIFY(filter->invalidated());
+
+		UndoStack::singleton()->redo();
+		QVERIFY(!unchanged());
+	}
+
+	//Code that was changed since the removal stays
+	filter->setRFilter("generatedFilter");
+	UndoStack::singleton()->undo();
+	QCOMPARE(filter->rFilter(), "generatedFilter");
+	QCOMPARE(_dataSet->column("twice")->rCode(), "contNormal * 2");
+
+	filter->setRFilter(wasFilter);
+	filter->setConstructorJson("");
+}
 
 void TestEditing::testFindReopensWithoutSelectingTheText()
 {

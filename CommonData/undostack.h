@@ -73,10 +73,13 @@ public:
 
 private:
 	QString friendlyColumnType(int tyoe);
+	void	_setComputeFilter(Filter * filter);
 
 	ColumnProperty			_prop		= ColumnProperty::Name;
 	QVariant				_newValue,
 							_oldValue;
+	QPointer<Filter>		_newFilter,		///< A filter can get another name or be removed between undo and redo
+							_oldFilter;
 };
 
 class SetWorkspacePropertyCommand: public UndoModelCommand
@@ -346,6 +349,8 @@ public:
 private:
 	int						_col		= -1;
 	QMap<QString, QVariant>	_props;
+	QPointer<Column>		_inserted;		///< Synchronizing with the data file can move, rename or remove the column before the undo
+	std::string				_insertedName;	///< Undo of removing it makes another Column with the same name
 };
 
 class InsertColumnsCommand : public UndoModelCommand
@@ -383,9 +388,19 @@ public:
 	void redo()					override;
 
 private:
+	std::vector<QPointer<Filter>>	_computeFilters;	///< A filter can get another name or be removed before undo
+	///The R code and constructor of a filter or computed column
+	struct Code { std::string r, constructor, constructorR; };
+	typedef std::map<std::string, Code> CodePerUser;
+
+	CodePerUser					_codeOfAll()	const;
+	void						_restoreCode();
+
 	int							_start = -1,
 								_count = 0;
 	std::vector<Json::Value>	_serializedColumns;
+	CodePerUser					_codeBefore,	///< Removing a column also removes it from the code that uses it
+								_codeAfter;
 };
 
 

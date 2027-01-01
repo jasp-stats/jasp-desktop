@@ -200,6 +200,7 @@ signals:
 	void 		hasSeveralNumericValuesChanged();
 	void 		computeFilterChanged();
 	QString 	columnNameForIndex(int index);
+	int			columnsNotHidden();
 
 	
 private:

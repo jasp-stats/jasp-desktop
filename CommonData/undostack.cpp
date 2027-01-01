@@ -150,17 +150,23 @@ InsertColumnCommand::InsertColumnCommand(DataSet * data, int column, const QMap<
 	: UndoModelCommand(data), _col{column}, _props{props}
 {
 	QString colName = props.contains("name") ? props["name"].toString() : columnName(_col);
-	setText(props.contains("computed") ? QObject::tr("Insert computed column '%1'").arg(_col) : QObject::tr("Insert column '%1'").arg(colName));
+	bool	computed = computedColumnType(props.value("computed", int(computedColumnType::notComputed)).toInt()) != computedColumnType::notComputed;
+	setText((computed ? QObject::tr("Insert computed column '%1'") : QObject::tr("Insert column '%1'")).arg(colName));
 }
 
 void InsertColumnCommand::undo()
 {
-	dataSet()->removeColumn(_col);
+	if(_inserted && _inserted->name() != _insertedName)
+		return; //Synchronizing used it for another column of the data file
+
+	if(int col = dataSet()->getColumnIndex(_insertedName); col >= 0)
+		dataSet()->removeColumns(col, 1);
 }
 
 void InsertColumnCommand::redo()
 {
-	dataSet()->insertColumnSpecial(_col, _props);
+	_insertedName	= fq(dataSet()->insertColumnSpecial(_col, _props));
+	_inserted		= dataSet()->column(_insertedName); //It does not always end up at _col
 }
 
 InsertColumnsCommand::InsertColumnsCommand(DataSet * data, int col, int count)
@@ -209,22 +215,85 @@ void RemoveColumnsCommand::undo()
 	dataSet()->insertColumns(_start, _count);
 	
 	for (int col = _start; col < _start + _count; col++)
-		column(col)->deserialize(_serializedColumns[col - _start]);
+	{
+		if(const Filter * filter = _computeFilters[col - _start]) //First, because setting the code computes the column again
+			column(col)->setComputeFilter(filter->name(), true);
 
+		column(col)->deserialize(_serializedColumns[col - _start]);
+	}
+
+	dataSet()->encoder().setCurrentNames(dataSet()->getColumnTypesMap()); //The code is searched for these names
+	_restoreCode();
+
+	for (int col = _start; col < _start + _count; col++)
+		dataSet()->emitColumnChanged(column(col)->nameQ());
 }
 
 void RemoveColumnsCommand::redo()
 {
 	_serializedColumns.clear();
+	_computeFilters.clear();
 	
 	assert(dataSetStillExists());
 
 	_count = std::min(dataSet()->columnCount() - _start, _count);
 	
 	for (int col = 0; col < _count; col++)
+	{
 		_serializedColumns.push_back(column(_start+col)->serialize());
+		_computeFilters.push_back(dataSet()->filter(column(_start+col)->computeFilter()));
+	}
 	
+	_codeBefore	= _codeOfAll();
 	dataSet()->removeColumns(_start, _count);
+	_codeAfter	= _codeOfAll();
+}
+
+RemoveColumnsCommand::CodePerUser RemoveColumnsCommand::_codeOfAll() const
+{
+	CodePerUser code;
+
+	for(DataSet * data : dataSet()->workspace()->dataSets())
+	{
+		for(const Filter * filter : data->filters())
+			code["filter " + std::to_string(filter->id())] = { filter->rFilter(), filter->constructorJson(), filter->constructorR() };
+
+		for(const Column * column : data->computedColumns())
+			code["column " + std::to_string(data->id()) + " " + column->name()] = { column->rCode(), column->constructorJsonStr(), "" };
+	}
+
+	return code;
+}
+
+void RemoveColumnsCommand::_restoreCode()
+{
+	const CodePerUser now = _codeOfAll();
+
+	//Only what the removal changed, and not when it was changed again since
+	auto restore = [&](const std::string & user, std::string Code::*part, auto set)
+	{
+		if(_codeBefore.count(user) && _codeAfter.count(user) && _codeBefore[user].*part != _codeAfter[user].*part && now.at(user).*part == _codeAfter[user].*part)
+			set(_codeBefore[user]);
+	};
+
+	for(DataSet * data : dataSet()->workspace()->dataSets())
+	{
+		for(Filter * filter : data->filters())
+		{
+			const std::string user = "filter " + std::to_string(filter->id());
+
+			restore(user, &Code::constructor,	[&](const Code & code) { filter->setConstructorJson(code.constructor); filter->setConstructorR(code.constructorR); });
+			restore(user, &Code::r,				[&](const Code & code) { filter->setRFilter(code.r); });
+		}
+
+		for(Column * column : data->computedColumns())
+		{
+			const std::string user = "column " + std::to_string(data->id()) + " " + column->name();
+
+			restore(user, &Code::constructor,	[&](const Code & code) { column->setConstructorJson(code.constructor); });
+			restore(user, &Code::r,				[&](const Code & code) { column->setRCode(code.r); });
+		}
+	}
 }
 
 RemoveRowsCommand::RemoveRowsCommand(DataSet * data, int start, int count)
@@ -419,7 +488,9 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		_oldValue = tq(column->computeFilter());
+		_oldValue		= tq(column->computeFilter());
+		_oldFilter		= column->data()->filter(fq(_oldValue.toString()));
+		_newFilter		= column->data()->filter(fq(_newValue.toString()));
 		setText(QObject::tr("Change column compute filter of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
 		break;
 		
@@ -440,6 +511,11 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 	}
 }
 
+void SetColumnPropertyCommand::_setComputeFilter(Filter * filter)
+{
+	column()->setComputeFilter(filter && filter != column()->data()->defaultFilter() ? filter->name() : ""); //A filter that is gone leaves the default one
+}
+
 void SetColumnPropertyCommand::undo()
 {
 	assert(dataSetStillExists());
@@ -458,7 +534,7 @@ void SetColumnPropertyCommand::undo()
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		column()->setComputeFilter(fq(_oldValue.toString()));
+		_setComputeFilter(_oldFilter);
 		break;
 		
 	case ColumnProperty::Description:
@@ -509,7 +585,7 @@ void SetColumnPropertyCommand::redo()
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		column()->setComputeFilter(fq(_newValue.toString()));
+		_setComputeFilter(_newFilter);
 		break;
 		
 	case ColumnProperty::Description:
@@ -812,7 +888,7 @@ CreateComputedColumnCommand::CreateComputedColumnCommand(DataSet * data, const Q
 
 void CreateComputedColumnCommand::undo()
 {
-	dataSet()->removeColumn(_name.toStdString());
+	dataSet()->removeColumns(dataSet()->getColumnIndex(fq(_name)), 1);
 }
 
 void CreateComputedColumnCommand::redo()
@@ -832,6 +908,9 @@ SetComputedColumnCodeCommand::SetComputedColumnCodeCommand(Column * col, const Q
 
 void SetComputedColumnCodeCommand::undo()
 {
+	if(!column())
+		return;
+
 	dataSet()->setShownColumn(column());
 	column()->setConstructorJson(fq(_oldJsonCode));
 	column()->setRCodeQ(_oldRCode);
@@ -839,6 +918,9 @@ void SetComputedColumnCodeCommand::undo()
 
 void SetComputedColumnCodeCommand::redo()
 {
+	if(!column())
+		return;
+
 	dataSet()->setShownColumn(column());
 	
 	column()->setConstructorJson(fq(_newJsonCode));
