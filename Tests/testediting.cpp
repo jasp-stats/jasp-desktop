@@ -1618,6 +1618,10 @@ void TestEditing::testUndoRestoresMissingValues()
 	undo->undo();
 	QCOMPARE(stored(), before);
 
+	QVERIFY(expanded->setData(expanded->index(3, colNumbers), "5", 0));
+	undo->undo();
+	QCOMPARE(numbers->dbls()[3], 0.12345678901234567);
+
 	expanded->removeRows(0, 5);
 	QVERIFY(stored() != before);
 	undo->undo();

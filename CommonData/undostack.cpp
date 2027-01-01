@@ -113,7 +113,7 @@ SetDataCommand::SetDataCommand(DataSet * data, int row, int col, const QVariant 
 	setText(QObject::tr("Set value to '%1' at row %2 column '%3'").arg(_newData.toString()).arg(rowName(_row)).arg(columnName(_col)));
 	
 	_oldValue = storedValue(_row, _col);
-	_oldLabel = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::label));	
+	_oldLabel = column(_col) && !column(_col)->hasLabels() ? _oldValue : dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::label)); //Without labels it is the value, which is shown with fewer digits
 }
 
 int SetDataCommand::_resolveCol() const
