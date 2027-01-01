@@ -1684,6 +1684,41 @@ void TestEditing::testUndoRunsTheFilterOfAReplacedColumn()
 	QVERIFY(filter->invalidated());
 }
 
+void TestEditing::testLabelFilterFollowsItsLabels()
+{
+	_loadDebugCsv();
+
+	Column				*	col			= _dataSet->column("facGender");
+	Filter				*	filter		= _dataSet->defaultFilter();
+	const std::string		noFilter	= filter->generatedFilter();
+	auto					followed	= [&]() { return filter->generatedFilter().find(col->generateLabelFilter()) != std::string::npos; };
+
+	QVERIFY(col->setData(col->index(1, 0), false, int(dataPkgRoles::filter)));
+	QVERIFY(followed());
+
+	QVERIFY(col->setLabelDisplay(1, "renamed"));
+	QVERIFY(!col->labelByIndexNonEmpty(1)->filterAllows());
+	QVERIFY(followed());
+
+	QVERIFY(col->setLabelDisplay(0, "other"));
+	QVERIFY(followed());
+
+	QVERIFY(col->setLabelValue(1, "value"));
+	QVERIFY(followed());
+
+	//Typing over all cells with the filtered label removes it, and with that the filter
+	const std::string	filteredOut	= col->labelByIndexNonEmpty(1)->label();
+	const QString		kept		= tq(col->labelByIndexNonEmpty(0)->originalValueAsString());
+	const int			colIndex	= _dataSet->getColumnIndex("facGender");
+
+	for(int row = 0; row < _dataSet->rowCount(); row++)
+		if(col->getLabel(row) == filteredOut)
+			QVERIFY(_dataSet->setData(_dataSet->index(row, colIndex), kept, int(dataPkgRoles::value)));
+
+	QVERIFY(!col->hasLabelFilter());
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+}
+
 void TestEditing::testLabelFilterFollowsNameAndValuesOfItsColumn()
 {
 	_loadDebugCsv();

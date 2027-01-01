@@ -1674,6 +1674,8 @@ void Column::labelsRemoveByIntsId(std::set<int> valuesToRemove, bool updateOrder
 
 	JASPTIMER_SCOPE(Column::labelsRemoveByIntsId);
 
+	const std::string labelFilterBefore = hasLabelFilter() ? generateLabelFilter() : "";
+
 	_labels.erase(
 		std::remove_if(
 			_labels.begin(),
@@ -1703,6 +1705,9 @@ void Column::labelsRemoveByIntsId(std::set<int> valuesToRemove, bool updateOrder
 
 	if(updateOrder)
 		_dbUpdateLabelOrder();
+
+	if(_batchedLabelDepth == 0 && labelFilterBefore != (hasLabelFilter() ? generateLabelFilter() : "")) //A batch tells it once, at the end
+		emit labelFilterChanged();
 }
 
 void Column::labelsShrinkOnlyToSize(size_t newSize)
@@ -4194,6 +4199,9 @@ bool Column::setLabelDisplay(int labelRow, const QString &newLabel)
 
 	if(aChange)
 	{
+		if(hasLabelFilter())
+			emit labelFilterChanged(); //The filter uses the text of the labels
+
 		emit columnChanged(this);
 		emit dataSetShouldRefresh();
 
@@ -4253,6 +4261,9 @@ bool Column::setLabelValue(int labelRow, const QString &newLabelValue)
 
 	if(aChange)
 	{
+		if(hasLabelFilter())
+			emit labelFilterChanged(); //The text of the label can go along with its value
+
 		emit columnChanged(this);
 		emit manualEditMade();
 	}

@@ -169,6 +169,9 @@ private slots:
 	void testUndoRunsTheFilterOfAReplacedColumn();
 	void testLabelFilterFollowsNameAndValuesOfItsColumn();
 
+	//The label filter follows the text, the value and the removal of a label that is filtered out.
+	void testLabelFilterFollowsItsLabels();
+
 	//Fill down/paste/clear funnel through pasteSpreadsheet, which must skip computed columns (the
 	//user cannot type into them either): their values stay exactly as the engine computed them.
 	void testFillDownSkipsComputedColumns();
