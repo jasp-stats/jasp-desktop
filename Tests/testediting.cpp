@@ -1218,7 +1218,12 @@ void TestEditing::testComputedColumnFollowsItsFilter()
 	QVERIFY(!_dataSet->column("computed"));
 	filter->setName("adults");
 	QVERIFY(_dataSet->createFilter("women", true) != nullptr);
+	QStringList sentWithFilter;
+	QMetaObject::Connection whenSent = connect(_dataSet->workspace(), &Workspace::runComputedColumn, this, [&]{ sentWithFilter << _dataSet->column("computed")->computeFilterQ(); });
 	UndoStack::singleton()->undo();
+	disconnect(whenSent);
+	sentWithFilter.removeDuplicates();
+	QCOMPARE(sentWithFilter, QStringList({ "adults" }));
 	computed = _dataSet->column("computed");
 	QVERIFY(computed);
 	QCOMPARE(computed->computeFilterQ(), "adults");
