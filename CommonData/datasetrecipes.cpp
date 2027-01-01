@@ -20,6 +20,7 @@
 #include "columntype.h"
 #include "qutils.h"
 #include <stdexcept>
+#include <set>
 
 namespace DataSetRecipes
 {
@@ -299,6 +300,15 @@ std::string wideToLongRCode(const Json::Value & params)
 		}
 		varyingGroupLists.push_back(cLiteralList(groupColumnNames));
 	}
+
+	//reshape overwrites a column when two of the result have the same name
+	std::vector<std::string> resultNames = idNames;
+	resultNames.push_back(keyColumnName);
+	resultNames.insert(resultNames.end(), valueNames.begin(), valueNames.end());
+
+	std::set<std::string> usedNames;
+	for(const std::string & name : resultNames)
+		require(usedNames.insert(name).second,									"The name \"" + name + "\" would be used for more than one column of the result, choose another name for the levels or rename the columns of the measure group.");
 
 	std::string code;
 	code += "dfr <- data.frame(";

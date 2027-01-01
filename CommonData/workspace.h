@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <set>
+#include <QPointer>
 #include <string>
 #include "dataset.h"
 #include "recipeparamsmodel.h"
@@ -285,8 +286,9 @@ public slots:
 			Q_INVOKABLE QVariantList				dataSetColumnInfoByFilter(int filterId);
 			///< Re-read the shown dataset's constructorJson into the recipe param models (the
 			///  panes call this on shownDataSetChanged and on type changes, where the old QML
-			///  syncRecipeState ran).
-			Q_INVOKABLE void						syncRecipeParams();
+			///  syncRecipeState ran). With keepUnapplied what was filled in but not applied yet is
+			///  kept with its dataset, and is there again when that dataset is shown.
+			Q_INVOKABLE void						syncRecipeParams(bool keepUnapplied = false);
 			///< The {"recipe": ..., "params": {...}} request composed from the recipe param
 			///  models for the given computedDataSetType - the exact json apply stores in
 			///  constructorJson and feeds generateRecipeRCode. Empty for non-recipe types.
@@ -494,6 +496,15 @@ private:
 	LongToWideParams			*	_longToWideParams		= nullptr;
 	WideToLongParams			*	_wideToLongParams		= nullptr;
 	MergeParams					*	_mergeParams			= nullptr;
+	QPointer<DataSet>				_recipeDataSet;			///< the dataset that the recipe params belong to
+	Json::Value						_recipeParamsSynced;	///< the recipe params as they were after the last sync or apply
+	Json::Value						_recipeParamsToJson() const;
+	void							_storeRecipeParams();	///< keeps what was filled in but not applied yet with _recipeDataSet
+	void							_showRecipeParams(bool keepUnapplied);
+	void							_recipeApplied();
+	void							_loadRecipeParams(const std::string & recipeJson);
+	DataSet						*	_dataSetOfBareNames(const DataSet * computed, const std::string & constructorJson) const;	///< The data set that the names without one in a constructor or recipe belong to
+	void							_patchComputedDataSets(const std::function<std::string(DataSet *, const std::string &)> & patch); ///< Something their recipes use got another name or is gone
 	///Shared builder for inputFilterDropDownList()/dataSetFilterDropDownList(); the filter of the dataset
 	///with excludeDataSetId (-1 for none) is left out.
 	QVariantList					_filterDropDownList(int excludeDataSetId) const;

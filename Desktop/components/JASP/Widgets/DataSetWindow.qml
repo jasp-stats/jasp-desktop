@@ -520,7 +520,7 @@ component ColumnSelectList: ColumnLayout
 	{
 		descriptionField.text	= shownDataSet ? shownDataSet.description : ""
 		codeEdit.text			= shownDataSet ? shownDataSet.rCode : ""
-		workspace.syncRecipeParams()
+		workspace.syncRecipeParams(true)
 		ensureMergeInputs()
 	}
 

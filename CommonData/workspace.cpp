@@ -727,7 +727,97 @@ QVariantMap Workspace::generateRecipeRCode(const QString & recipeJson) const
 	return out;
 }
 
-void Workspace::syncRecipeParams()
+Json::Value Workspace::_recipeParamsToJson() const
+{
+	Json::Value params(Json::objectValue);
+
+	params["longToWide"]	= _longToWideParams->toJson();
+	params["wideToLong"]	= _wideToLongParams->toJson();
+	params["merge"]			= _mergeParams->toJson();
+
+	return params;
+}
+
+void Workspace::_storeRecipeParams()
+{
+	if(!_recipeDataSet)
+		return;
+
+	const QString	request		= recipeRequestJson(int(_recipeDataSet->dataSetType()));
+	const bool		unapplied	= request != _recipeDataSet->constructorJsonQ() && _recipeParamsToJson() != _recipeParamsSynced;
+
+	_recipeDataSet->setUnappliedRecipe(unapplied ? fq(request) : "");
+}
+
+DataSet * Workspace::_dataSetOfBareNames(const DataSet * computed, const std::string & constructorJson) const
+{
+	//For a merge it is its first input. A recipe that was not applied yet can have another one than what is shown now.
+	Json::Value json;
+	if(Json::Reader().parse(constructorJson, json) && json.isObject() && json["recipe"] == "merge" && json["params"]["inputs"].isArray() && !json["params"]["inputs"].empty())
+		if(Filter * filter = filterByIdLive(json["params"]["inputs"][0].get("filterId", -1).asInt()))
+			return filter->data();
+
+	return computed->defaultInputDataSet();
+}
+
+void Workspace::_patchComputedDataSets(const std::function<std::string(DataSet *, const std::string &)> & patch)
+{
+	_storeRecipeParams();
+
+	bool reload = false;
+
+	for(const auto & idData : _dataSets)
+	{
+		DataSet				* ds			= idData.second;
+		const std::string	  constructor	= ds->isComputed() ? patch(ds, ds->constructorJson()) : ds->constructorJson(),
+							  unapplied		= ds->unappliedRecipe().empty() ? "" : patch(ds, ds->unappliedRecipe());
+
+		if(constructor == ds->constructorJson() && unapplied == ds->unappliedRecipe())
+			continue;
+
+		ds->setConstructorJson(constructor);
+		ds->setUnappliedRecipe(unapplied);
+
+		reload = reload || ds == _recipeDataSet;
+	}
+
+	if(reload && _recipeDataSet == shownDataSet())
+		_showRecipeParams(true);
+}
+
+void Workspace::syncRecipeParams(bool keepUnapplied)
+{
+	if(keepUnapplied)
+		_storeRecipeParams();
+
+	_showRecipeParams(keepUnapplied);
+}
+
+void Workspace::_showRecipeParams(bool keepUnapplied)
+{
+	if(_recipeDataSet)
+		disconnect(_recipeDataSet, &DataSet::constructorJsonChanged, this, &Workspace::_recipeApplied);
+
+	_recipeDataSet = shownDataSet();
+
+	if(_recipeDataSet)
+		connect(_recipeDataSet, &DataSet::constructorJsonChanged, this, &Workspace::_recipeApplied);
+
+	_loadRecipeParams(shownDataSet() ? shownDataSet()->constructorJson() : "");
+
+	_recipeParamsSynced = _recipeParamsToJson();
+
+	if(keepUnapplied && shownDataSet() && !shownDataSet()->unappliedRecipe().empty())
+		_loadRecipeParams(shownDataSet()->unappliedRecipe());
+}
+
+void Workspace::_recipeApplied()
+{
+	if(recipeRequestJson(int(_recipeDataSet->dataSetType())) == _recipeDataSet->constructorJsonQ())
+		_recipeParamsSynced = _recipeParamsToJson();
+}
+
+void Workspace::_loadRecipeParams(const std::string & recipeJson)
 {
 	//Re-read the shown dataset's constructorJson into the recipe param models: the editor state
 	//is the stored shape, so an apply round-trips exactly. A constructorJson of another type
@@ -744,7 +834,7 @@ void Workspace::syncRecipeParams()
 		return;
 
 	Json::Value root;
-	if(Json::Reader().parse(shownDataSet()->constructorJson(), root) && root.isObject())
+	if(Json::Reader().parse(recipeJson, root) && root.isObject())
 	{
 		const std::string recipe = root.get("recipe", "").asString();
 		const Json::Value & params = root.get("params", Json::nullValue);
@@ -2196,21 +2286,19 @@ void Workspace::patchConstructorJsonsForColumnChurn(DataSet * churned, const str
 	const stringset removedSet(removed.begin(), removed.end());
 	const std::string churnedTitle = fq(churned->title());
 
+	//computed datasets: their constructor's BARE nodes are the input dataset's columns.
+	_patchComputedDataSets([&](DataSet * ds, const std::string & json)
+	{
+		const bool bare = _dataSetOfBareNames(ds, json) == churned;
+		const std::string patched		= JsonUtilities::replaceColumnNamesInScriptJSONStr(json, renamed, churnedTitle, bare);
+		const std::string afterRemove	= removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, bare);
+		//recipe params ({recipe, params}) carry the same bare/stamped split as Column nodes:
+		return JsonUtilities::replaceColumnNamesInRecipeJSONStr(afterRemove, renamed, removedSet, churnedTitle, bare);
+	});
+
 	for(const auto & idData : _dataSets)
 	{
 		DataSet * ds = idData.second;
-
-		//computed datasets: their constructor's BARE nodes are the input dataset's columns.
-		if(ds->isComputed())
-		{
-			const bool bare = ds->defaultInputDataSet() == churned;
-			const std::string patched		= JsonUtilities::replaceColumnNamesInScriptJSONStr(ds->constructorJson(), renamed, churnedTitle, bare);
-			const std::string afterRemove	= removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, bare);
-			//recipe params ({recipe, params}) carry the same bare/stamped split as Column nodes:
-			const std::string afterRecipe	= JsonUtilities::replaceColumnNamesInRecipeJSONStr(afterRemove, renamed, removedSet, churnedTitle, bare);
-			if(afterRecipe != ds->constructorJson())
-				ds->setConstructorJson(afterRecipe);
-		}
 
 		//filters: a filter constructor's BARE nodes are its own dataset's columns.
 		for(Filter * filter : ds->filters())
@@ -2245,18 +2333,15 @@ void Workspace::patchConstructorJsonsForDataSetRetitle(DataSet * retitled, const
 
 	const std::string newTitle = fq(retitled->title());
 
+	_patchComputedDataSets([&](DataSet *, const std::string & json)
+	{
+		//recipe params carry stamped dataSetTitles too:
+		return JsonUtilities::replaceDataSetNameInRecipeJSONStr(JsonUtilities::replaceDataSetNameInScriptJSONStr(json, oldTitle, newTitle), oldTitle, newTitle);
+	});
+
 	for(const auto & idData : _dataSets)
 	{
 		DataSet * ds = idData.second;
-
-		if(ds->isComputed())
-		{
-			const std::string patched = JsonUtilities::replaceDataSetNameInScriptJSONStr(ds->constructorJson(), oldTitle, newTitle);
-			//recipe params carry stamped dataSetTitles too:
-			const std::string afterRecipe = JsonUtilities::replaceDataSetNameInRecipeJSONStr(patched, oldTitle, newTitle);
-			if(afterRecipe != ds->constructorJson())
-				ds->setConstructorJson(afterRecipe);
-		}
 
 		for(Filter * filter : ds->filters())
 			if(filter)
@@ -2287,18 +2372,15 @@ void Workspace::patchConstructorJsonsForFilterRename(Filter * renamedFilter, con
 
 	const std::string ownerTitle = fq(renamedFilter->data()->title());
 
+	_patchComputedDataSets([&](DataSet *, const std::string & json)
+	{
+		//recipe params carry stamped filterNames too:
+		return JsonUtilities::replaceFilterNameInRecipeJSONStr(JsonUtilities::replaceFilterNameInScriptJSONStr(json, ownerTitle, oldFilterName, renamedFilter->name()), ownerTitle, oldFilterName, renamedFilter->name());
+	});
+
 	for(const auto & idData : _dataSets)
 	{
 		DataSet * ds = idData.second;
-
-		if(ds->isComputed())
-		{
-			const std::string patched = JsonUtilities::replaceFilterNameInScriptJSONStr(ds->constructorJson(), ownerTitle, oldFilterName, renamedFilter->name());
-			//recipe params carry stamped filterNames too:
-			const std::string afterRecipe = JsonUtilities::replaceFilterNameInRecipeJSONStr(patched, ownerTitle, oldFilterName, renamedFilter->name());
-			if(afterRecipe != ds->constructorJson())
-				ds->setConstructorJson(afterRecipe);
-		}
 
 		for(Filter * filter : ds->filters())
 			if(filter)

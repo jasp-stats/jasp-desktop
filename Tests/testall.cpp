@@ -16473,6 +16473,144 @@ void TestAll::testDatasetRecipeRCode()
 	wideMismatch["measureGroups"][1]["measureColumns"] = Json::Value(Json::arrayValue);
 	wideMismatch["measureGroups"][1]["measureColumns"].append(columnRef("PC_only"));
 	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideMismatch), std::runtime_error);
+
+	//A name that is used twice would drop a column from the result: the levels with the name of an id column...
+	Json::Value wideNameTwice = wideParams;
+	wideNameTwice["keyColumnName"] = wideParams["idColumns"][0]["columnName"];
+	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideNameTwice), std::runtime_error);
+
+	//...or of a measure group
+	wideNameTwice["keyColumnName"] = wideParams["measureGroups"][0]["valueColumnName"];
+	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideNameTwice), std::runtime_error);
+}
+
+void TestAll::testMergeRecipeKeepsItsJoins()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Json::Value stored(Json::objectValue), input(Json::objectValue), join(Json::objectValue);
+	stored["inputs"].append(input);
+
+	for(const char * type : { "full", "left", "right", "inner" })
+	{
+		join["type"] = type;
+		stored["inputs"].append(input);
+		stored["joins"].append(join);
+	}
+
+	MergeParams params;
+	params.fromJson(stored);
+	QCOMPARE(params.input(1)->joinType(), "full");
+	QVERIFY(params.toJson()["joins"] == stored["joins"]);
+
+	//Without joins they have the default type
+	stored.removeMember("joins");
+	params.fromJson(stored);
+	QCOMPARE(params.input(1)->joinType(), "inner");
+}
+
+void TestAll::testUnappliedMergeFollowsItsOwnInput()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace	*	ws		= _pkg->workspace();
+	DataSet		*	applied	= _pkg->dataSet(),
+				*	chosen	= _pkg->createDataSet();
+	chosen->setColumnCount(1); //An empty data set would be used again instead of making another one
+	DataSet		*	merge	= _pkg->createDataSet();
+	QVERIFY(applied != chosen && chosen != merge && merge != applied);
+
+	merge->setDataSetType(computedDataSetType::merge);
+	merge->setDefaultInputFilterId(applied->defaultFilter()->id());
+
+	//The first input was changed since the merge was applied
+	Json::Value recipe(Json::objectValue), input(Json::objectValue), key(Json::objectValue);
+	key["columnName"]	= "id";
+	input["filterId"]	= chosen->defaultFilter()->id();
+	input["keyColumns"].append(key);
+	recipe["recipe"]	= "merge";
+	recipe["params"]["inputs"].append(input);
+	merge->setUnappliedRecipe(recipe.toStyledString());
+
+	auto keyName = [&]()
+	{
+		Json::Value now;
+		Json::Reader().parse(merge->unappliedRecipe(), now);
+		return now["params"]["inputs"][0]["keyColumns"][0]["columnName"].asString();
+	};
+
+	QCOMPARE(keyName(), std::string("id"));
+	ws->patchConstructorJsonsForColumnChurn(applied, {{ "id", "wrong" }}, {});
+	QCOMPARE(keyName(), std::string("id"));
+	ws->patchConstructorJsonsForColumnChurn(chosen, {{ "id", "person" }}, {});
+	QCOMPARE(keyName(), std::string("person"));
+}
+
+void TestAll::testUnappliedRecipeIsKept()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace			*	ws		= _pkg->workspace();
+	DataSet				*	source	= _pkg->dataSet();
+	source->setColumnCount(2); //An empty data set would be used again instead of making another one
+	DataSet				*	recipe	= _pkg->createDataSet();
+	WideToLongParams	*	params	= ws->wideToLongParams();
+	QVERIFY(source != recipe);
+
+	auto show = [&](DataSet * dataSet)
+	{
+		ws->setShownDataSet(dataSet);
+		ws->syncRecipeParams(true);
+	};
+
+	show(recipe);
+	recipe->setDataSetType(computedDataSetType::wideToLong);
+	params->idColumns()->toggle("id");
+	params->addGroup();
+	params->group(0)->measureColumns()->toggle("pre");
+	params->group(0)->measureColumns()->toggle("post");
+	const QString filledIn = ws->recipeRequestJson(int(computedDataSetType::wideToLong));
+
+	//Another data set does not show it, and it is there again after coming back
+	show(source);
+	QCOMPARE(params->groupCount(), 0);
+	show(recipe);
+	QCOMPARE(ws->recipeRequestJson(int(computedDataSetType::wideToLong)), filledIn);
+
+	//Once it is applied the stored recipe counts, also when that changes while another data set is shown
+	recipe->setConstructorJsonQ(filledIn);
+	show(source);
+	recipe->setConstructorJsonQ(QString(filledIn).replace("post", "last"));
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "pre", "last" }));
+
+	//Something that is changed back after applying is not applied either
+	params->group(0)->measureColumns()->toggle("more");
+	recipe->setConstructorJsonQ(ws->recipeRequestJson(int(computedDataSetType::wideToLong)));
+	params->group(0)->measureColumns()->toggle("more");
+	show(source);
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "pre", "last" }));
+	recipe->setConstructorJsonQ(ws->recipeRequestJson(int(computedDataSetType::wideToLong)));
+
+	//Renamed columns are followed: while the applied recipe is shown, while something is not applied, and while another data set is shown
+	recipe->setDefaultInputFilterId(source->defaultFilter()->id());
+	QCOMPARE(recipe->defaultInputDataSet(), source);
+
+	ws->patchConstructorJsonsForColumnChurn(source, {{ "pre", "first" }}, {});
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "first", "last" }));
+	show(source);
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "first", "last" }));
+
+	params->group(0)->measureColumns()->toggle("mid");
+	ws->patchConstructorJsonsForColumnChurn(source, {{ "mid", "middle" }}, {});
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "first", "last", "middle" }));
+
+	show(source);
+	ws->patchConstructorJsonsForColumnChurn(source, {{ "first", "start" }}, { "last" });
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "start", "middle" }));
 }
 
 void TestAll::testScriptConstructorRobustJson()

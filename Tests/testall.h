@@ -807,6 +807,10 @@ private slots:
 
 	// Malformed constructorJson (corrupt .jasp files) must never throw or crash: garbage is
 	// rejected, mistyped/corrupt formulas are skipped.
+	//What was filled in for a recipe but not applied is kept while another data set is shown.
+	void	testUnappliedRecipeIsKept();
+	void	testMergeRecipeKeepsItsJoins();
+	void	testUnappliedMergeFollowsItsOwnInput();
 	void	testScriptConstructorRobustJson();
 
 	// "Best spot" drop resolution: a drop without an explicit target fills the leftmost
