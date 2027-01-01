@@ -13784,6 +13784,50 @@ void TestAll::testManualEditsSurviveSaveAndReload()
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
+///A data file that is opened with a .jasp file open is added to it, so that stays the file to save
+void TestAll::testDataAddedToJaspFileAreSavedInIt()
+{
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	firstPath	= tempDir.filePath("first.csv"),
+					secondPath	= tempDir.filePath("second.csv"),
+					jaspPath	= tempDir.filePath("work.jasp");
+	QVERIFY(_writeTextFile(firstPath,	"a,b\n1,2\n3,4\n"));
+	QVERIFY(_writeTextFile(secondPath,	"c\n5\n6\n"));
+
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, /*batchRun=*/false);
+	mw->_resultsJsInterface->setResultsLoaded(true);
+
+	DataSetPackage * pkg = DataSetPackage::pkg();
+
+	mw->open(firstPath);
+	QTRY_COMPARE_WITH_TIMEOUT(pkg->currentFile(), firstPath, 30000);
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
+	QTRY_COMPARE_WITH_TIMEOUT(pkg->currentFile(), jaspPath, 30000);
+	QTRY_VERIFY_WITH_TIMEOUT(!pkg->isModified(), 30000);
+
+	const std::string	savedId		= pkg->id(),
+						savedMD5	= pkg->initialMD5(); //To see whether somebody else changed the file (on OSF)
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(','); //No preview, like for the first file
+	mw->open(secondPath);
+	QTRY_VERIFY_WITH_TIMEOUT(pkg->workspace()->dataSets().size() == 2 && pkg->isModified() && !mw->progressBarVisible(), 30000);
+	QTest::qWait(1000); //Let the queued finalizeFileEvent run
+	QCOMPARE(pkg->currentFile(), jaspPath);
+	QCOMPARE(pkg->id(), savedId);
+	QCOMPARE(pkg->initialMD5(), savedMD5);
+	QVERIFY(pkg->isModified());
+
+	mw->_fileMenu->save(); //Would ask for a file name otherwise
+	QTRY_VERIFY_WITH_TIMEOUT(!pkg->isModified(), 30000);
+	QCOMPARE(pkg->currentFile(), jaspPath);
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 void TestAll::testSavedSynchingReopensWithoutReimport()
 {
 	//The complement of testManualEditsSurviveSaveAndReload: a workspace saved with the synching ON
@@ -14033,6 +14077,53 @@ void TestAll::testUpgradeMsgsAreSetBeforeAnalysisIsStored()
 
 	//The MainWindow teardown took the session directory (and its database) with it; following tests
 	//still expect it to exist.
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+void TestAll::testFirstDataKeepUnsavedMarkOfAnalyses()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspUnsavedTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n");
+
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	DataSetPackage * pkg = DataSetPackage::pkg();
+
+	pkg->setHasAnalysesWithoutData();
+	pkg->setModified(true);
+	emit pkg->newDataLoaded(); //Nothing was there yet, so now there is only what was just opened
+	QVERIFY(!pkg->isModified());
+	pkg->setLoaded(false);
+
+	Json::Value analysisData;
+	analysisData["id"]								= 1;
+	analysisData["name"]							= "upgradeMsgTest";
+	analysisData["title"]							= "Unsaved test";
+	analysisData["status"]							= "complete";
+	analysisData["options"]["number"]				= 1;
+	analysisData["dynamicModule"]["moduleName"]		= fq(moduleName);
+	analysisData["dynamicModule"]["moduleVersion"]	= "0.2";
+	analysisData["dynamicModule"]["analysisEntry"]	= "upgradeMsgTest";
+
+	QVERIFY(Analyses::analyses()->createFromJaspFileEntry(analysisData, nullptr));
+	QVERIFY(!pkg->isLoaded());
+	pkg->setModified(true);
+	emit pkg->newDataLoaded();
+	QVERIFY(pkg->isLoaded());
+	QVERIFY(pkg->isModified());
+
+	pkg->setLoaded(false);
+	pkg->generateEmptyData(); //New data
+	QVERIFY(pkg->isModified());
+
+	Analyses::analyses()->clear();
+	delete exitSpy;
+	delete mw; //MainWindow::singleton() and other singletons must not survive into the next test
+
 	TempFiles::init(ProcessInfo::currentPID());
 }
 

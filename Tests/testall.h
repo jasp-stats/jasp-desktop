@@ -760,6 +760,7 @@ private slots:
 	// with the watcher re-armed but WITHOUT re-importing the (unchanged) data file - and it must
 	// catch up when the file did change while JASP was closed.
 	void	testSavedSynchingReopensWithoutReimport();
+	void	testDataAddedToJaspFileAreSavedInIt();
 
 	// The msg's of an Upgrades.qml (above the form and on a control) have to be on the analysis
 	// before it is added to the Analyses model, because that is where its form gets created.
@@ -768,6 +769,7 @@ private slots:
 	// A mistake in an Upgrades.qml (like two Upgrades from the same version) must give a warning, and not
 	// terminate JASP because the error was thrown while Qt was still creating the QML.
 	void	testBrokenUpgradesQmlGivesWarning();
+	void	testFirstDataKeepUnsavedMarkOfAnalyses();
 	void	testDataLibraryFromModules();
 
 	// R syntax carries the version it was written for: the Upgrades.qml of the module of the analysis alone

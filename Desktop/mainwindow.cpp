@@ -2101,7 +2101,7 @@ void MainWindow::registerRpcHandlers()
 				{
 					auto it = _rpcJobs.find(jobId);
 					//A demoted (timed-out) job whose event completes late must not touch
-					//state: relabeling the current file for a load the caller already gave
+					//state: announcing new data for a load the caller already gave
 					//up on would be wrong, and operator[] here would re-insert the pruned
 					//entry. The only non-running writer is the demote itself.
 					if (it == _rpcJobs.end() || it->second.status != "running")
@@ -2111,9 +2111,8 @@ void MainWindow::registerRpcHandlers()
 
 					if (event->isSuccessful())
 					{
-					   DataSetPackage* pkg = DataSetPackage::pkg();
-					   pkg->setCurrentFile(event->path());
-					   emit pkg->newDataLoaded();
+					   //The current file is set in fileEventRequestFinalize, which knows whether these data were added to a .jasp file
+					   emit DataSetPackage::pkg()->newDataLoaded();
 
 					   job.status = "complete";
 					}
@@ -2486,13 +2485,15 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 			if (_batchRunning)
 				_package->dataSet()->setDataFileSynch(false);
 
-			_package->setCurrentFile(event->path());
-			
+			if(event->type() != Utils::FileType::jasp && _fileMenu->getCurrentFileType() == Utils::FileType::jasp)
+				_package->setModified(true); //These data were added to the .jasp file that is open
+			else
+				_package->setCurrentFile(event->path());
 
 			if(_package->currentFile().startsWith(AppDirs::autoSaveDir()))
 				_package->setModified(true); //Its autosaved after all
 
-			if(event->osfPath() != "")
+			if(event->osfPath() != "" && _package->currentFile() == event->path())
 				_package->setFolder("OSF://" + event->osfPath()); //It is also set by setCurrentPath, but then we get some weirdlooking OSF path
 
 			if (event->type() == Utils::FileType::jasp && !_batchRunning)
@@ -2670,7 +2671,8 @@ void MainWindow::populateUIfromDataSet(bool loadAnalyses)
 	JASPTIMER_SCOPE(MainWindow::populateUIfromDataSet);
 	bool errorFound = false;
 	stringstream errorMsg;
-	
+	const bool hadWork = _package->isLoaded() || _analyses->count() > 0; //Then this adds a data set to what was already there
+
 	_resultsJsInterface->setScrollAtAll(false);
 
 	if (loadAnalyses)
@@ -2702,7 +2704,9 @@ void MainWindow::populateUIfromDataSet(bool loadAnalyses)
 	checkUsedModules();
 	
 	_resultsJsInterface->setScrollAtAll(true);
-	_package->setModified(false);
+
+	if(!hadWork) //Changes that were already there are still not saved
+		_package->setModified(false);
 }
 
 void MainWindow::checkUsedModules()
