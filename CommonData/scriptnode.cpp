@@ -713,7 +713,7 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 			return "Row";
 
 		const std::string filterSeg = _filterName.empty() ? DEFAULT_FILTER_NAME : _filterName;
-		return _dataSetName + "." + filterSeg + ".Row";
+		return ColumnEncoder::columnNameInRScript(_dataSetName + "." + filterSeg + ".Row");
 	}
 
 	if(_isFilterRef)
@@ -729,7 +729,7 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 		//resolution is by name, so a gone dataset/filter fails the run loudly (the loud
 		//failure doctrine: never emit something else than what was meant).
 		const std::string filterSeg = _filterName.empty() ? DEFAULT_FILTER_NAME : _filterName;
-		return _dataSetName + "." + filterSeg + ".logical";
+		return ColumnEncoder::columnNameInRScript(_dataSetName + "." + filterSeg + ".logical");
 	}
 
 	if(!_dataSetName.empty())
@@ -772,6 +772,8 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 
 		if(segmentType > 0)
 			baseStr += "." + columnTypeToString(static_cast<columnType>(segmentType));
+
+		baseStr = ColumnEncoder::columnNameInRScript(baseStr);
 	}
 	else
 	{

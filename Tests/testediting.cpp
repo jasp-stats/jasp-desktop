@@ -962,8 +962,8 @@ void TestEditing::testFilterReplyRefreshesAnalyses()
 	_loadDebugCsv();
 
 	Workspace	*	workspace	= DataSetPackage::pkg()->workspace();
-	Filter		*	filter		= _dataSet->defaultFilter();
-	boolvec			selected	(_dataSet->rowCount(), true);
+	Filter		*	filter		= nullptr;
+	boolvec			selected;
 
 	auto engineReplies = [&]()
 	{
@@ -972,17 +972,38 @@ void TestEditing::testFilterReplyRefreshesAnalyses()
 		emit workspace->filterByNameDone(_dataSet->id(), filter->nameQ(), "");
 	};
 
-	engineReplies();
+	_dataSet->addFilter();
+	QVERIFY(_dataSet->shownFilter() != _dataSet->defaultFilter());
 
-	QSignalSpy refreshed(filter, &Filter::refreshAllAnalyses);
+	for(Filter * newFilter : { _dataSet->defaultFilter(), _dataSet->shownFilter() })
+	{
+		filter		= newFilter;
+		selected	= boolvec(_dataSet->rowCount(), true);
 
-	selected[0] = false;
-	engineReplies();
-	QCOMPARE(filter->filteredRowCount(), _dataSet->rowCount() - 1);
-	QCOMPARE(refreshed.count(), 1);
+		QSignalSpy refreshed(filter, &Filter::refreshAllAnalyses);
 
-	engineReplies(); //Nothing changed
-	QCOMPARE(refreshed.count(), 1);
+		for(int row : { 0, 1 })
+		{
+			selected[row] = false;
+			engineReplies();
+			QCOMPARE(filter->filteredRowCount(), _dataSet->rowCount() - row - 1);
+			QCOMPARE(refreshed.count(), row + 1);
+
+			engineReplies(); //Nothing changed
+			QCOMPARE(refreshed.count(), row + 1);
+		}
+	}
+}
+
+void TestEditing::testLabelFilterOfColumnWithQuote()
+{
+	_loadDebugCsv();
+
+	Column * column = _dataSet->column("facGender");
+	column->setName("don't");
+	UndoStack::singleton()->pushCommand(new FilterLabelCommand(column, 0, false));
+
+	QVERIFY2(_dataSet->defaultFilter()->generatedFilter().find("`don't.nominal`") != std::string::npos, _dataSet->defaultFilter()->generatedFilter().c_str());
 }
 
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()

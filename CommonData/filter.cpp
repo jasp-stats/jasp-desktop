@@ -100,6 +100,10 @@ void Filter::dbCreate()
 	assert(_id == -1);
 	_id = db().filterInsert(_data->id(), _rFilter, _generatedFilter, _constructorJson, _constructorR, _name, _invalidated);
 	ensureColumnView();	//the rowid is final from here on, so the namespace view can be minted
+
+	_filtered = boolvec(std::max(0, _data->rowCount()), true); //Like in the database. There are no rows yet when the data set itself is being created
+	_resultsMaterialized = true;
+	calculateFilteredRowCount();
 }
 
 void Filter::setId(int id)
@@ -595,6 +599,7 @@ void Filter::reset()
 
 	incRevision();
 	_filtered = boolvec(_data->rowCount(), true);
+	_resultsMaterialized = true; //This is its result now, so the first reply that differs is a change
 	calculateFilteredRowCount();
 }
 

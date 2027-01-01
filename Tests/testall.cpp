@@ -12781,13 +12781,17 @@ void TestAll::testStickyResultsChangedNotPoisonedByFirstLoad()
 	QVERIFY(f);
 	f->setRFilter("contNormal > 0");
 
-	//Force the db revision up without touching the in-memory copy: the next checkForUpdates
-	//performs the FIRST materialization (the in-memory mask is empty until then).
+	//A new filter has all rows, in memory and in the database, so there is nothing to load yet.
 	DatabaseInterface * db = DatabaseInterface::singleton();
 	db->filterIncRevision(f->id());
-	QVERIFY(f->checkForUpdates());
+	QVERIFY(!f->checkForUpdates());
+	QVERIFY(!f->consumeResultsChanged());
 
-	QVERIFY2(!f->consumeResultsChanged(), "the first materialization must not set the sticky results-changed flag");
+	//The FIRST materialization is when a file is opened: then the filter has no mask until it loads its own.
+	DataSet loaded(ws, ds->id());
+	QVERIFY(loaded.filter("stickyA"));
+	QCOMPARE(loaded.filter("stickyA")->filteredRowCount(), ds->rowCount());
+	QVERIFY2(!loaded.filter("stickyA")->consumeResultsChanged(), "the first materialization must not set the sticky results-changed flag");
 
 	//A LATER load that really changes the values still sets it.
 	boolvec changedMask(ds->rowCount(), false);
@@ -15151,6 +15155,16 @@ void TestAll::testScriptConstructorFilterRefToR()
 	//(e2) The "Row" pseudo-column node emits the slice's chain:
 	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", beta->id(), betaKeep->id(), true) }));
 	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.Row\n"));
+
+	//(e3) A name with a quote would end the code there, so then the whole reference is between backticks:
+	beta->setTitle("Bob's data");
+	model.fromJson(formulas({ filterRefNode("Bob's data", "KeepMyId", beta->id(), betaKeep->id(), true) }));
+	QCOMPARE(model.toR(), std::string("`Bob's data.KeepMyId.Row`\n"));
+	model.fromJson(formulas({ filterRefNode("Bob's data", "KeepMyId", beta->id(), betaKeep->id()) }));
+	QCOMPARE(model.toR(), std::string("`Bob's data.KeepMyId.logical`\n"));
+	QCOMPARE(ws->referencedFilterIdsInCode(model.toR()), std::set<int>({ betaKeep->id() }));
+	beta->setTitle("Beta");
+
 	for(const WorkspaceChainReference & ref : ws->referenceChainCatalog())
 	{
 		if(ref.chain != "Beta.KeepMyId.logical" || ref.kind != WorkspaceChainReference::Kind::mask)
