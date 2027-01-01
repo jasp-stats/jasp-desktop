@@ -13170,12 +13170,19 @@ void TestAll::testSyncKeepsFilterResult()
 	filter->setFilterVector({ false, true, false, true });
 	filter->setInvalidated(false);
 
-	//The filter does not run again for a change in another column, so it has to keep its rows
+	Filter * named = ds->createFilter("named", true);
+	DatabaseInterface::singleton()->filterWrite(named->id(), { true, false, false, true });
+	named->dbLoadResultAndError();
+	named->setInvalidated(false);
+
+	//The filters do not run again for a change in another column, so they have to keep their rows
 	QVERIFY(_writeTextFile(csvPath, "sex,num\nm,1\nf,2\nm,3\nf,5\n"));
 	CSVImporter otherColumn;
 	otherColumn.syncDataSet(fq(csvPath), ds, [](int){});
 	QCOMPARE(tq(ds->column("num")->getValue(3)), QString("5"));
 	QVERIFY(filter->filtered() == boolvec({ false, true, false, true }));
+	QVERIFY(!named->dbLoadResultAndError()); //The engine reads them from the database
+	QVERIFY(named->filtered() == boolvec({ true, false, false, true }));
 
 	//It does when the number of rows changes
 	filter->setInvalidated(false);
