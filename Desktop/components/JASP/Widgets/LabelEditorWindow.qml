@@ -394,7 +394,7 @@ FocusScope
 																if(mouse.modifiers === Qt.NoModifier)
 																	valueInput.forceActiveFocus();
 																else
-																	levelsTableView.forceActiveFocus();
+																	levelsTableView.view.forceActiveFocus();
 
 																columnModel.setSelected(rowIndex, mouse.modifiers)
 																mouse.accepted = true; //dont let text input enable itself
@@ -487,7 +487,7 @@ FocusScope
 																if(mouse.modifiers === Qt.NoModifier)
 																	labelInput.forceActiveFocus();
 																else
-																	levelsTableView.forceActiveFocus();
+																	levelsTableView.view.forceActiveFocus();
 
 																mouse.accepted = true; //dont let text input enable itself
 																columnModel.setSelected(rowIndex, mouse.modifiers)
