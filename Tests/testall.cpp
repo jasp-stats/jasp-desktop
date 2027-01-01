@@ -13209,6 +13209,17 @@ void TestAll::testReloadOfIdleEngineIsNoReply()
 	QVERIFY(engine.receive(received));
 	QVERIFY(received.find("filterByName") != std::string::npos);
 	QCOMPARE(representation.state(), engineState::filterByName);
+
+	//R code is not run twice, the engine becomes available again
+	representation.setState(engineState::rCode);
+	for(int reload = 0; reload < 3; reload++)
+	{
+		QCOMPARE(representation.state(), engineState::rCode);
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+	}
+	QVERIFY(representation.idle());
+	QVERIFY(!engine.receive(received));
 }
 
 void TestAll::testFileSyncerFullAsyncFlow()

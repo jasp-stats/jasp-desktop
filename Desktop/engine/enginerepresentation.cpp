@@ -1139,13 +1139,17 @@ void EngineRepresentation::processEngineResumedReply(Json::Value & json)
 	//At most two can come before it, one that was not read yet and one of a reload that was busy. After more the reply itself got lost.
 	if(waitsForReply())
 	{
-		if(++_resumedSinceSent > 2)
-		{
-			_resumedSinceSent = 0;
-			resend();
-		}
+		if(++_resumedSinceSent <= 2)
+			return;
 
-		return;
+		_resumedSinceSent = 0;
+
+		//R code and modules are not asked for twice, as that could repeat something like an installation: those give up their reply and the engine goes on
+		if(_engineState != engineState::rCode && _engineState != engineState::moduleInstallRequest && _engineState != engineState::moduleUninstallRequest && _engineState != engineState::moduleLoadRequest)
+		{
+			resend();
+			return;
+		}
 	}
 
 	if(_engineState != engineState::resuming && _engineState != engineState::initializing && _engineState != engineState::loadingData && _engineState != engineState::idle)
