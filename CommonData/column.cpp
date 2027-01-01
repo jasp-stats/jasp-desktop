@@ -4189,6 +4189,8 @@ bool Column::setLabelDisplay(int labelRow, const QString &newLabel)
 	if(!label)
 		return false;
 
+	const bool hadLabelFilter = hasLabelFilter();
+
 	if(label->setLabel(Label::processLabel(fq(newLabel), label->originalValueAsString())))
 	{
 		aChange = true;
@@ -4199,7 +4201,7 @@ bool Column::setLabelDisplay(int labelRow, const QString &newLabel)
 
 	if(aChange)
 	{
-		if(hasLabelFilter())
+		if(hadLabelFilter || hasLabelFilter())
 			emit labelFilterChanged(); //The filter uses the text of the labels
 
 		emit columnChanged(this);
@@ -4224,6 +4226,8 @@ bool Column::setLabelValue(int labelRow, const QString &newLabelValue)
 
 	if(!label)
 		return false;
+
+	const bool hadLabelFilter = hasLabelFilter();
 
 	Json::Value originalValue = newLabelValue.toStdString();
 
@@ -4261,7 +4265,7 @@ bool Column::setLabelValue(int labelRow, const QString &newLabelValue)
 
 	if(aChange)
 	{
-		if(hasLabelFilter())
+		if(hadLabelFilter || hasLabelFilter())
 			emit labelFilterChanged(); //The text of the label can go along with its value
 
 		emit columnChanged(this);
