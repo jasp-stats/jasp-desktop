@@ -338,6 +338,9 @@ void FileMenu::finalizeFileEvent()
 	if(event->operation() != FileEvent::FileClose)
 		setVisible(false); //If we just did something we are now done with the filemenu right? Except if we just closed a file
 
+	//A data file is added to what is open, so a .jasp file that was open stays the one to save
+	const bool addedToJaspFile = event->operation() == FileEvent::FileOpen && event->type() != Utils::FileType::jasp && _currentFileType == Utils::FileType::jasp;
+
 	if (event->operation() == FileEvent::FileSave || event->operation() == FileEvent::FileOpen)
 	{
 		if (event->isSuccessful() && !event->isTmp())
@@ -367,10 +370,13 @@ void FileMenu::finalizeFileEvent()
 
 			QFileInfo info(event->path());
 
-			_computer->setFileName(info.dir() != QDir(AppDirs::autoSaveDir()) ? info.completeBaseName() : DataSetPackage::pkg()->autoSavedFileName());
+			if(!addedToJaspFile)
+			{
+				_computer->setFileName(info.dir() != QDir(AppDirs::autoSaveDir()) ? info.completeBaseName() : DataSetPackage::pkg()->autoSavedFileName());
 
-			_currentFilePath		= event->path();
-			_currentFileType		= event->type();
+				_currentFilePath		= event->path();
+				_currentFileType		= event->type();
+			}
 
 			_OSF->setProcessing(false);
 		}
@@ -395,7 +401,9 @@ void FileMenu::finalizeFileEvent()
 			enableButtonsForOpenedWorkspace(
 						(!event->isReadOnly() && event->type() == Utils::FileType::jasp)
 						&&
-						(event->operation() == FileEvent::FileOpen && !DataSetPackage::pkg()->filePathIsNonSaveable(event->path()) ));
+						(event->operation() == FileEvent::FileOpen && !DataSetPackage::pkg()->filePathIsNonSaveable(event->path()) )
+						||
+						(addedToJaspFile && !DataSetPackage::pkg()->currentJaspFileIsNonSaveable()));
 			break;
 
 		case FileEvent::FileClose:

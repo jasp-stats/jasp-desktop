@@ -760,6 +760,7 @@ private slots:
 	// with the watcher re-armed but WITHOUT re-importing the (unchanged) data file - and it must
 	// catch up when the file did change while JASP was closed.
 	void	testSavedSynchingReopensWithoutReimport();
+	void	testDataAddedToJaspFileAreSavedInIt();
 
 	// The msg's of an Upgrades.qml (above the form and on a control) have to be on the analysis
 	// before it is added to the Analyses model, because that is where its form gets created.

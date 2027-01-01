@@ -13784,6 +13784,45 @@ void TestAll::testManualEditsSurviveSaveAndReload()
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
+///A data file that is opened with a .jasp file open is added to it, so that stays the file to save
+void TestAll::testDataAddedToJaspFileAreSavedInIt()
+{
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	firstPath	= tempDir.filePath("first.csv"),
+					secondPath	= tempDir.filePath("second.csv"),
+					jaspPath	= tempDir.filePath("work.jasp");
+	QVERIFY(_writeTextFile(firstPath,	"a,b\n1,2\n3,4\n"));
+	QVERIFY(_writeTextFile(secondPath,	"c\n5\n6\n"));
+
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, /*batchRun=*/false);
+	mw->_resultsJsInterface->setResultsLoaded(true);
+
+	DataSetPackage * pkg = DataSetPackage::pkg();
+
+	mw->open(firstPath);
+	QTRY_COMPARE_WITH_TIMEOUT(pkg->currentFile(), firstPath, 30000);
+	QVERIFY(saveWorkspaceAs(mw, jaspPath));
+	QTRY_COMPARE_WITH_TIMEOUT(pkg->currentFile(), jaspPath, 30000);
+	QTRY_VERIFY_WITH_TIMEOUT(!pkg->isModified(), 30000);
+
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(','); //No preview, like for the first file
+	mw->open(secondPath);
+	QTRY_VERIFY_WITH_TIMEOUT(pkg->workspace()->dataSets().size() == 2 && pkg->isModified() && !mw->progressBarVisible(), 30000);
+	QTest::qWait(1000); //Let the queued finalizeFileEvent run
+	QCOMPARE(pkg->currentFile(), jaspPath);
+	QVERIFY(pkg->isModified());
+
+	mw->_fileMenu->save(); //Would ask for a file name otherwise
+	QTRY_VERIFY_WITH_TIMEOUT(!pkg->isModified(), 30000);
+	QCOMPARE(pkg->currentFile(), jaspPath);
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 void TestAll::testSavedSynchingReopensWithoutReimport()
 {
 	//The complement of testManualEditsSurviveSaveAndReload: a workspace saved with the synching ON

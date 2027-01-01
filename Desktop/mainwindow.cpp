@@ -2486,13 +2486,15 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 			if (_batchRunning)
 				_package->dataSet()->setDataFileSynch(false);
 
-			_package->setCurrentFile(event->path());
-			
+			if(event->type() != Utils::FileType::jasp && _fileMenu->getCurrentFileType() == Utils::FileType::jasp)
+				_package->setModified(true); //These data were added to the .jasp file that is open
+			else
+				_package->setCurrentFile(event->path());
 
 			if(_package->currentFile().startsWith(AppDirs::autoSaveDir()))
 				_package->setModified(true); //Its autosaved after all
 
-			if(event->osfPath() != "")
+			if(event->osfPath() != "" && _package->currentFile() == event->path())
 				_package->setFolder("OSF://" + event->osfPath()); //It is also set by setCurrentPath, but then we get some weirdlooking OSF path
 
 			if (event->type() == Utils::FileType::jasp && !_batchRunning)
