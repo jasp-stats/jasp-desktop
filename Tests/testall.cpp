@@ -17595,6 +17595,10 @@ void TestAll::testSchemeHandlerUtils()
 	const QString inside = SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/deeper/plot.png");
 	QCOMPARE(inside, QFileInfo(rootPath + "/sub/deeper/plot.png").canonicalFilePath());
 
+	//The results page asks for its plots like this (image.js):
+	QCOMPARE(SchemeHandlerUtils::containedPathUnderRoot(rootPath, SchemeHandlerUtils::relativePathOfUrl(QUrl("plot://sub/deeper/plot.png?rev=1"))), inside);
+	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, SchemeHandlerUtils::relativePathOfUrl(QUrl("plot:///../../etc/passwd"))).isEmpty());
+
 	//Traversal escapes are refused, however they are spelled
 	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "../../etc/passwd").isEmpty());
 	QVERIFY(SchemeHandlerUtils::containedPathUnderRoot(rootPath, "sub/../../../etc/passwd").isEmpty());

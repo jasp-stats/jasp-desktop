@@ -25,7 +25,7 @@ void PlotSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
 	//"x.png/../../etc/passwd" and any path merely containing ".png").
 	const QString resolved = SchemeHandlerUtils::containedPathUnderRoot(
 		QString::fromStdString(TempFiles::sessionDirName()),
-		fileUrl.toString(QUrl::RemoveScheme | QUrl::RemoveQuery));
+		SchemeHandlerUtils::relativePathOfUrl(fileUrl));
 
 	if(resolved.isEmpty())
 	{
