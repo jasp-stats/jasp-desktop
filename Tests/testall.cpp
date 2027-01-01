@@ -14036,6 +14036,57 @@ void TestAll::testUpgradeMsgsAreSetBeforeAnalysisIsStored()
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
+void TestAll::testStoredFilterIsSetBeforeAnalysisIsStored()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspStoredFilterTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n");
+
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	//The analysis belongs to a data set that is not the shown one:
+	DataSet	*	first	= DataSetPackage::pkg()->createDataSet();
+	first->setColumnCount(2); //An empty data set would be used again instead of making another one
+	DataSet	*	second	= DataSetPackage::pkg()->createDataSet();
+	QVERIFY(first != second);
+	DataSetPackage::pkg()->workspace()->setShownDataSet(first);
+
+	Json::Value analysisData;
+	analysisData["id"]								= 1;
+	analysisData["name"]							= "upgradeMsgTest";
+	analysisData["title"]							= "Stored filter test";
+	analysisData["status"]							= "complete";
+	analysisData["filterId"]						= second->defaultFilter()->id();
+	analysisData["options"]["number"]				= 1;
+	analysisData["dynamicModule"]["moduleName"]		= fq(moduleName);
+	analysisData["dynamicModule"]["moduleVersion"]	= "0.2";
+	analysisData["dynamicModule"]["analysisEntry"]	= "upgradeMsgTest";
+
+	//The form is created when the Analyses model announces the analysis, and looks up the variables in this data set:
+	DataSet * dataSetWhenStored = nullptr;
+	QMetaObject::Connection inserted = connect(Analyses::analyses(), &QAbstractItemModel::rowsInserted, this, [&](const QModelIndex &, int first, int)
+	{
+		dataSetWhenStored = (*Analyses::analyses())[first]->dataSet();
+	});
+
+	Analysis * analysis = Analyses::analyses()->createFromJaspFileEntry(analysisData, nullptr);
+	disconnect(inserted);
+
+	QVERIFY(analysis);
+	QCOMPARE(dataSetWhenStored,		second);
+	QCOMPARE(analysis->status(),	Analysis::Complete); //The stored results are still right
+
+	delete exitSpy;
+	delete mw; //MainWindow::singleton() and other singletons must not survive into the next test
+
+	//The MainWindow teardown took the session directory (and its database) with it; following tests
+	//still expect it to exist.
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 void TestAll::testDataLibraryFromModules()
 {
 	MainWindow * mw = nullptr;

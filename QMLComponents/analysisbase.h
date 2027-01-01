@@ -233,7 +233,7 @@ public:
 
 						QString				filterName()	const;
 						int					filterId()		const;
-						void				setFilterId(int filterId);
+						void				setFilterId(int filterId, bool alsoRefresh = true);
 
 						///The dataset and/or filter this analysis runs on, but only insofar as they actually tell it
 						///apart from the others: empty when there is but a single dataset holding a single filter.
