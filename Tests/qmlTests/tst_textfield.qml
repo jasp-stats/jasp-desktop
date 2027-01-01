@@ -5,6 +5,7 @@ import JASP.Controls
 TestCase
 {
 	name:		"TestTextfield"
+	when:		windowShown
 
 	property alias form: jaspForm
 
@@ -15,6 +16,13 @@ TestCase
 		TextField
 		{
 			id:						textField
+		}
+
+		TextField
+		{
+			id:						unboundField	//As in the windows of JASP itself
+			isBound:				false
+			moveFocusOnEdit:		false
 		}
 	}
 
@@ -28,5 +36,14 @@ TestCase
 	{
 		textField.value =				"Iets anders!";
 		compare(textField.boundJson(),  "Iets anders!");
+	}
+
+	function test_enterInUnboundField()
+	{
+		unboundField.value = "before"
+		unboundField.control.forceActiveFocus()
+		unboundField.control.text = "after"
+		keyClick(Qt.Key_Return)
+		compare(unboundField.value, "after")
 	}
 }
