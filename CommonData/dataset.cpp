@@ -259,6 +259,8 @@ void DataSet::removeFilter(Filter *f)
 
 	const int removedId = f->id();
 
+	replaceComputeFilter(f->name(), "");
+
 	//Before anything is torn down: the consumers of this filter (chained filters, computed
 	//columns, computed datasets) are gated on it, and only while it is still in the workspace
 	//can the reference scan see who they are. Workspace::onFilterRemoved dispatches whatever
@@ -305,6 +307,13 @@ void DataSet::removeFilter(Filter *f)
 	}
 
 	delete f;
+}
+
+void DataSet::replaceComputeFilter(const std::string & oldName, const std::string & newName)
+{
+	for(Column * column : computedColumns())
+		if(column->computeFilter() == oldName)
+			column->setComputeFilter(newName);
 }
 
 void DataSet::dbDelete()

@@ -1097,6 +1097,69 @@ void TestEditing::testSelectingColumnsKeepsComputedCode()
 	QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
 }
 
+void TestEditing::testComputedColumnFollowsItsFilter()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	_dataSet->addFilter();
+	Filter			*	filter	= _dataSet->shownFilter();
+	const QString		first	= filter->nameQ();
+	QVERIFY(filter != _dataSet->defaultFilter());
+	filter->setInvalidated(false);
+	_dataSet->defaultFilter()->setInvalidated(false);
+
+	columnModel->createComputedColumn("computed", int(columnType::scale), false);
+	columnModel->setComputedColumnCode("contNormal * 2", "");
+	columnModel->setChosenColumn(_dataSet->getColumnIndex("computed"));
+	columnModel->setVisible(true);
+
+	Column * computed = _dataSet->column("computed");
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+
+	//Choose the filter in the menu, like the user does
+	QQuickItem		*	menu = nullptr;
+	QList<QQuickItem*>	todo = { _view->window()->contentItem() };
+	while(!menu && !todo.isEmpty())
+	{
+		QQuickItem * item = todo.takeLast();
+		todo += item->childItems();
+
+		if(item->isVisible() && item->property("toolTip").toString().startsWith("Select a filter to use"))
+			menu = item;
+	}
+	QVERIFY(menu != nullptr);
+
+	const QVariantList	choices	= menu->property("values").toList();
+	int					choice	= -1;
+	for(int i = 0; i < choices.size(); i++)
+		if(choices[i].toMap()["value"] == first)
+			choice = i;
+	QVERIFY(choice >= 0);
+
+	QSignalSpy sent(_dataSet->workspace(), &Workspace::runComputedColumn);
+	QVERIFY(QMetaObject::invokeMethod(menu, "activated", Q_ARG(int, choice)));
+	QCOMPARE(computed->computeFilterQ(), first);
+	QCOMPARE(computed->rCodeQ(), "contNormal * 2");
+	QCOMPARE(sent.count(), 1);
+
+	UndoStack::singleton()->undo();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+	QCOMPARE(sent.count(), 2);
+	UndoStack::singleton()->redo();
+	QCOMPARE(computed->computeFilterQ(), first);
+
+	filter->setName("women");
+	QCOMPARE(computed->computeFilterQ(), "women");
+
+	_dataSet->deleteShownFilter();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+}
+
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
 {
 	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and

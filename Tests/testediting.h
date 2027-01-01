@@ -108,6 +108,9 @@ private slots:
 	//Selecting columns does not change the code of a computed column, and does not add anything to undo.
 	void testSelectingColumnsKeepsComputedCode();
 
+	//A computed column is computed again with the filter that is chosen for it, and follows that filter when it is renamed or removed.
+	void testComputedColumnFollowsItsFilter();
+
 	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
 	//asks on every model reset - a mode switch with a filter window open aborted the app.
 	void testFilterProvideInfoAnswersSignalsBlocked();

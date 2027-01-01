@@ -399,6 +399,7 @@ void Filter::setName(const std::string &name)
 		//invalidated - their reference is dead now, and the re-run surfaces that loudly.
 		if(_data && _data->workspace() && _name != DEFAULT_FILTER_NAME)
 		{
+			_data->replaceComputeFilter(oldName, _name);
 			_data->workspace()->patchConstructorJsonsForFilterRename(this, oldName);
 			_data->workspace()->propagateFilterRenameToConsumers(this, oldName);
 		}

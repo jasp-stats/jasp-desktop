@@ -510,6 +510,9 @@ void Column::setComputeFilter(const std::string &filter)
 
 	refresh();
 	data()->refresh(false);
+
+	if(isComputed())
+		checkForDependentColumnsToBeSent(true);
 }
 
 QString Column::computeFilterQ() const

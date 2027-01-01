@@ -236,6 +236,7 @@ public:
 			void			runComputedDataset(QString code, int defaultInputFilterId);
 
 			Columns				computedColumns() const;
+			void				replaceComputeFilter(const std::string & oldName, const std::string & newName); ///< Computed columns know their filter by its name
 
 			//Computed-dataset state (a whole DataSet generated from R code), mirroring the per-column state.
 			bool					isComputed()				const	{ return _dataSetType != computedDataSetType::notComputed;								}
