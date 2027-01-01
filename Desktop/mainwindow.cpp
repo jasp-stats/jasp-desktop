@@ -2495,6 +2495,8 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 			if(event->osfPath() != "")
 				_package->setFolder("OSF://" + event->osfPath()); //It is also set by setCurrentPath, but then we get some weirdlooking OSF path
 
+			const bool modified = _package->isModified();
+
 			if (event->type() == Utils::FileType::jasp && !_batchRunning)
 			{
 				if(!_package->dataSet()->dataFilePath().empty() && !_package->isReadOnlyFile() && strncmp("http", _package->dataSet()->dataFilePath().c_str(), 4) != 0)
@@ -2535,6 +2537,9 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 			}
 			else if(event->isDatabase())
 				_package->dataSet()->syncer().startDatabaseSyncing(event->database(), false);
+
+			if(!modified)
+				_package->setModified(false); //Keeping an eye on the data file changes nothing in the file that was opened
 
 			if (resultXmlCompare::compareResults::theOne()->testMode())
 			{				
@@ -2690,6 +2695,9 @@ void MainWindow::populateUIfromDataSet(bool loadAnalyses)
 	setDataAvailable(_package->dataSet() && (_package->dataSet()->rowCount() > 0 && _package->dataSet()->columnCount() > 0));
 
 	_analyses->setVisible(hasAnalyses && !resultXmlCompare::compareResults::theOne()->testMode());
+
+	if(loadAnalyses && hasAnalyses)
+		emit hideDataPanel(); //The data are shown before the analyses are loaded, and would stay in front of the results
 
 	if (_package->warningMessage() != "")	MessageForwarder::showWarning(_package->warningMessage());
 	else if (errorFound)

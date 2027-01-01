@@ -2503,6 +2503,9 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 
 	column->validate();
 
+	if(dataChanged)
+		emit somethingModified(); //Being up to date again is no change of the file, but these values are
+
 	//A rewrite that changed nothing must not be treated as a fresh computation: propagating it
 	//re-invalidates the very analysis (and its filters) that just finished, which re-runs the
 	//analysis, which rewrites the same values, ad infinitum. jaspBase reports the per-row truth

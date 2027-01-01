@@ -13143,6 +13143,49 @@ void TestAll::testSyncKeepMissingColumns()
 	delete PreferencesModel::prefs();
 }
 
+void TestAll::testFilterResultIsNoModification()
+{
+	//The filters of an older file run once after it was opened, and then there is nothing to save yet
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	* ds		= _pkg->dataSet();
+	Filter	* filter	= ds->defaultFilter();
+	filter->setInvalidated(true);
+	_pkg->setLoaded(true);
+	_pkg->setModified(false);
+
+	emit _pkg->workspace()->filterByNameDone(ds->id(), filter->nameQ(), "");
+	QVERIFY(!filter->invalidated());
+	QVERIFY(!_pkg->isModified());
+
+	//Nor is a computed column that turns out to be up to date
+	Column * column = ds->columns().front();
+	column->invalidate();
+	_pkg->setModified(false);
+	column->validate();
+	QVERIFY(!_pkg->isModified());
+
+	//Unless its values changed
+	for(bool dataChanged : { false, true })
+	{
+		column->invalidate();
+		_pkg->setModified(false);
+		_pkg->workspace()->computedColumnSucceeded(ds->id(), column->nameQ(), "", dataChanged);
+		QCOMPARE(_pkg->isModified(), dataChanged);
+	}
+
+	//But something else that changes at the same time is
+	filter->setInvalidated(true);
+	_pkg->setModified(false);
+	connect(filter, &Filter::invalidatedChanged, column, [&]{ column->setDescription("changed"); });
+	emit _pkg->workspace()->filterByNameDone(ds->id(), filter->nameQ(), "");
+	QVERIFY(_pkg->isModified());
+	_pkg->setModified(false);
+
+	filter->setRFilter("generatedFilter & TRUE");
+	QVERIFY(_pkg->isModified());
+}
+
 void TestAll::testFileSyncerFullAsyncFlow()
 {
 	//Test the complete FileEvent + AsyncLoader sync flow
@@ -13829,6 +13872,22 @@ void TestAll::testSavedSynchingReopensWithoutReimport()
 	QTRY_VERIFY_WITH_TIMEOUT((ds = DataSetPackage::pkg()->dataSet()) != nullptr && ds->columnCount() == 2, 30000);
 	QTRY_VERIFY_WITH_TIMEOUT(DataSetPackage::pkg()->synchingExternally(), 30000);
 
+	//An analysis, to see that the results are in front after reopening
+	Json::Value report(Json::objectValue), reports(Json::arrayValue);
+	report["id"]		= 0;
+	report["name"]		= "report";
+	report["title"]		= "report";
+	report["isReport"]	= true;
+	report["status"]	= "complete";
+	report["results"]	= Json::objectValue;
+	reports.append(report);
+
+	bool				errorFound = false;
+	std::stringstream	errorMsg;
+	mw->_analyses->loadAnalysesFromJaspFileJson(reports, Json::objectValue, errorFound, errorMsg, nullptr, JASPExporter::jaspArchiveVersion);
+	QVERIFY2(!errorFound, errorMsg.str().c_str());
+	QCOMPARE(mw->_analyses->count(), 1);
+
 	QVERIFY(saveWorkspaceAs(mw, jaspPath));
 	QTest::qWait(1000); //let the queued finalizeFileEvent run
 
@@ -13844,7 +13903,8 @@ void TestAll::testSavedSynchingReopensWithoutReimport()
 
 	//Every re-import of the data file reports through the loader's syncCompleted (FileSyncData
 	//events), so this spy sees any churn during the open:
-	QSignalSpy reimports(mw->_loader, &AsyncLoader::syncCompleted);
+	QSignalSpy	reimports(mw->_loader, &AsyncLoader::syncCompleted),
+				resultsInFront(mw, &MainWindow::hideDataPanel);
 
 	mw->_resultsJsInterface->setResultsLoaded(true);
 	mw->open(jaspPath);
@@ -13855,6 +13915,11 @@ void TestAll::testSavedSynchingReopensWithoutReimport()
 
 	//The csv did not change since the save, so nothing may have been re-imported during the open:
 	QCOMPARE(reimports.count(), 0);
+
+	//There is nothing to save yet, and the results are shown instead of the data:
+	QTRY_VERIFY(!DataSetPackage::pkg()->isModified());
+	QCOMPARE(mw->_analyses->count(), 1);
+	QCOMPARE(resultsInFront.count(), 1);
 
 	//Positive control: the watcher really is armed - changing the csv re-imports it.
 	QVERIFY(_writeTextFile(csvPath, "a,b\n9,8\n3,4\n"));
