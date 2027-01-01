@@ -96,6 +96,15 @@ private slots:
 	//A sequence of edits with undo/redo interleaved: the view must match the data at every step.
 	void testUndoRedoSequenceStaysConsistent();
 
+	//Undo of a drag and drop filter also undoes what it selects.
+	void testUndoOfDragAndDropFilter();
+
+	//The analyses run again after their filter selected other rows, also when the results were loaded before the reply is handled.
+	void testFilterReplyRefreshesAnalyses();
+
+	//A column name with a quote is put between backticks in the filter of its labels.
+	void testLabelFilterOfColumnWithQuote();
+
 	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
 	//asks on every model reset - a mode switch with a filter window open aborted the app.
 	void testFilterProvideInfoAnswersSignalsBlocked();

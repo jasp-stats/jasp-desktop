@@ -1205,6 +1205,11 @@ std::string ColumnEncoder::replaceColumnNamesInRScript(const std::string & rCode
 		);
 }
 
+std::string ColumnEncoder::columnNameInRScript(const std::string & name)
+{
+	return name.find_first_of("\"'#") == std::string::npos ? name : "`" + name + "`";
+}
+
 ColumnEncoder::colVec ColumnEncoder::columnNames()
 {
 	return columnEncoder() ? columnEncoder()->ownOriginalNames() : colVec();

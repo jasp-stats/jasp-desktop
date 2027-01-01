@@ -130,6 +130,8 @@ void EngineRepresentation::sendString(const Json::Value & json)
 	//A string goes out as is, like Engine::sendString does: sendString("") must clear the channel with an empty message,
 	//as toStyledString() would turn it into the json string "" that a freshly started engine reads as a request.
 	_sendCount++;
+	_resumedSinceSent = 0;
+	_askedAgain = false;
 	//NB: json may be a plain string (sendString("") clears the channel) or any other non-object;
 	//isMember() on a non-object throws Json::LogicError, and an exception from here escapes into
 	//EngineSync's timer slot (Application::notify -> fatalError -> wedge in headless mode).
@@ -646,6 +648,9 @@ void EngineRepresentation::processComputeColumnReply(Json::Value & json)
 
 	setState(engineState::idle);
 
+	if(_askedAgain && json["result"] == "FALSE")
+		json["result"] = "TRUE"; //No changes the second time, but the lost reply may have told about some
+
 	std::string columnName	= json.get("columnName", "").asString();
 	std::string warning		= json.get("error", "").asString();
 	std::string result		= json.get("result", "").asString();
@@ -1133,6 +1138,25 @@ void EngineRepresentation::processEngineResumedReply(Json::Value & json)
 	if(json.get("justReloadedData", false))
 		_loadingProgress = 0.0;
 
+	//An idle engine reloads the data now and then, and its messages about that stay unread as long as we are idle too.
+	//So this is from before the engine got to our request, and the reply is still to come.
+	//At most two can come before it, one that was not read yet and one of a reload that was busy. After more the reply itself got lost.
+	if(waitsForReply())
+	{
+		if(++_resumedSinceSent <= 2)
+			return;
+
+		_resumedSinceSent = 0;
+
+		//R code and modules are not asked for twice, as that could repeat something like an installation: those give up their reply and the engine goes on
+		if(_engineState != engineState::rCode && _engineState != engineState::moduleInstallRequest && _engineState != engineState::moduleUninstallRequest && _engineState != engineState::moduleLoadRequest)
+		{
+			_askedAgain = true;
+			resend();
+			return;
+		}
+	}
+
 	if(_engineState != engineState::resuming && _engineState != engineState::initializing && _engineState != engineState::loadingData && _engineState != engineState::idle)
 	{
 	//	throw unexpectedEngineReply("Received an unexpected engine #" + std::to_string(channelNumber()) + " resumed reply (current state is " + engineStateToString(_engineState) +")!");
@@ -1201,7 +1225,10 @@ void EngineRepresentation::processLoadingDataReply(Json::Value & json)
 		_loadingProgress = progress;
 		emit loadingProgressChanged();
 	}
-	setState(engineState::loadingData);
+
+	//See processEngineResumedReply. The reply of an analysis or to a pause is only accepted in its own state.
+	if(!waitsForReply() && _engineState != engineState::analysis && _engineState != engineState::pauseRequested)
+		setState(engineState::loadingData);
 }
 
 
@@ -1448,6 +1475,27 @@ bool EngineRepresentation::willProcessAnalysis(Analysis * analysis)
 }
 
 void canIRegisterModule(const std::string & name);
+
+bool EngineRepresentation::waitsForReply() const
+{
+	switch(_engineState)
+	{
+	case engineState::filter:
+	case engineState::filterByName:
+	case engineState::rCode:
+	case engineState::computeColumn:
+	case engineState::computeDataSet:
+	case engineState::moduleInstallRequest:
+	case engineState::moduleUninstallRequest:
+	case engineState::moduleLoadRequest:
+	case engineState::logCfg:
+	case engineState::settings:
+		return true;
+
+	default:
+		return false;
+	}
+}
 
 bool EngineRepresentation::idleSoon() const
 {

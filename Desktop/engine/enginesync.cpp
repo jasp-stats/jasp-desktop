@@ -291,14 +291,16 @@ EngineRepresentation * EngineSync::createNewEngine(bool addToEngines, int overri
 		if(addToEngines)
 			_engines.insert(engine);
 
+		//First the data and then the analyses, because those look whether all their filters are up to date
+		connect(engine,						&EngineRepresentation::filterByNameDone,				DataSetPackage::pkg(),	&DataSetPackage::filterByNameDone,					Qt::QueuedConnection	);
+
 		if(Analyses::analyses()) //Could be missing if testing
 		{
-			connect(engine,					&EngineRepresentation::rCodeReturned,					Analyses::analyses(),	&Analyses::rCodeReturned												);
 			connect(engine,					&EngineRepresentation::filterByNameDone,				Analyses::analyses(),	&Analyses::filterByNameDone,						Qt::QueuedConnection	);
+			connect(engine,					&EngineRepresentation::rCodeReturned,					Analyses::analyses(),	&Analyses::rCodeReturned												);
 			connect(Analyses::analyses(),	&Analyses::analysisRemoved,								engine,					&EngineRepresentation::analysisRemoved									);
 		}
 		
-		connect(engine,						&EngineRepresentation::filterByNameDone,				DataSetPackage::pkg(),	&DataSetPackage::filterByNameDone,					Qt::QueuedConnection	);
 		connect(engine,						&EngineRepresentation::engineTerminated,				this,					&EngineSync::engineTerminated												);
 		connect(engine,						&EngineRepresentation::filterDone,						this,					&EngineSync::filterDone														);
 		connect(engine,						&EngineRepresentation::moduleInstallationFailed,		this,					&EngineSync::moduleInstallationFailed										);

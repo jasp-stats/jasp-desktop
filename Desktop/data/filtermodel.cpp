@@ -29,13 +29,15 @@ bool FilterModel::isJustGeneratedFilter() const
 	return filter() && filter()->rFilter() == Filter::defaultRFilter() && filter()->constructorJson() == DEFAULT_FILTER_JSON;
 }
 
-void FilterModel::applyConstructorJson(QString newConstructorJson)
+void FilterModel::applyConstructorJson(QString newConstructorJson, QString newConstructorR)
 {
 	if(!filter())
 		return;
 
 	if (newConstructorJson != filter()->constructorJson())
-		UndoStack::singleton()->pushCommand(new SetJsonFilterCommand(filter(), newConstructorJson));
+		UndoStack::singleton()->pushCommand(new SetJsonFilterCommand(filter(), newConstructorJson, newConstructorR));
+	else
+		filter()->setConstructorRQ(newConstructorR);
 }
 
 void FilterModel::applyRFilter(QString newRFilter)

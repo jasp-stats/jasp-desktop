@@ -252,6 +252,9 @@ void Engine::beIdle(bool newlyIdle)
 	}
 	else
 	{
+		if(_lastRequest != engineState::idle && lastCheckTime != -1) //The messages of a reload would replace the reply to this request
+			lastCheckTime = Utils::currentSeconds();
+
 		if(idleStartTime != -1 && idleStartTime + 10 < Utils::currentSeconds())
 		{
 			Log::log() << "Attempting to clean up memory used by engine/R a bit." << std::endl;

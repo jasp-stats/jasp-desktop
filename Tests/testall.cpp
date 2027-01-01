@@ -113,6 +113,7 @@
 #include "modules/datalibrary/datalibrarydescription.h"
 #include "utilities/appdirs.h"
 #include "engine/enginerepresentation.h"
+#include "ipcchannel.h"
 #include "results/resultsjsinterface.h"
 #include "scriptconstructormodel.h"
 #include "scriptnode.h"
@@ -13143,6 +13144,258 @@ void TestAll::testSyncKeepMissingColumns()
 	delete PreferencesModel::prefs();
 }
 
+void TestAll::testOnlyChangedFilterRunsAnalysisAgain()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspFilterReplyTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n");
+
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	DataSet * ds = DataSetPackage::pkg()->createDataSet();
+	DataSetPackage::pkg()->workspace()->setShownDataSet(ds);
+	CSVImporter importer;
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), ds, [](int){});
+
+	Filter * filter = ds->defaultFilter();
+
+	Json::Value analysisData;
+	analysisData["id"]								= 1;
+	analysisData["name"]							= "upgradeMsgTest";
+	analysisData["title"]							= "Filter reply test";
+	analysisData["status"]							= "complete";
+	analysisData["filterId"]						= filter->id();
+	analysisData["options"]["number"]				= 1;
+	analysisData["dynamicModule"]["moduleName"]		= fq(moduleName);
+	analysisData["dynamicModule"]["moduleVersion"]	= "0.2";
+	analysisData["dynamicModule"]["analysisEntry"]	= "upgradeMsgTest";
+
+	Analysis * analysis = Analyses::analyses()->createFromJaspFileEntry(analysisData, nullptr);
+	QVERIFY(analysis);
+	QCOMPARE(analysis->filter(), filter);
+	analysis->setStatus(Analysis::Complete);
+
+	auto reply = [&]()
+	{
+		//As in EngineRepresentation and EngineSync
+		DataSetPackage::pkg()->workspace()->checkForUpdates();
+		emit DataSetPackage::pkg()->filterByNameDone(ds->id(), filter->nameQ(), "");
+		Analyses::analyses()->filterByNameDone(ds->id(), filter->nameQ(), "");
+		QCoreApplication::sendPostedEvents(Analyses::analyses(), QEvent::MetaCall); //Not all events, there is no QML engine here to make a form with
+	};
+
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Complete);
+
+	boolvec rows(ds->rowCount(), true);
+	rows[0] = false;
+	DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Empty);
+
+	//A new row runs the analysis again, whether the filter of the user keeps it or not
+	Filter * defaultFilter = filter;
+	ds->addFilter();
+	filter = ds->shownFilter();
+	QVERIFY(filter && filter != defaultFilter);
+	filter->setName("mine");
+	analysis->setFilterId(filter->id());
+	analysis->setStatus(Analysis::Complete);
+	DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
+	DatabaseInterface::singleton()->filterIncRevision(filter->id()); //The engine stores more than the rows, so the result is loaded before the reply
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Empty);
+
+	analysis->setStatus(Analysis::Complete);
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Complete);
+
+	for(bool keep : { true, false })
+	{
+		ds->setRowCount(ds->rowCount() + 1);
+		emit ds->datasetChanged(ds->id(), {}, {}, {}, true, false);
+		QCOMPARE(filter->filtered().size(), size_t(ds->rowCount()));
+		QVERIFY(filter->filtered().back()); //As in the database, because an analysis can use it before the filter ran
+		analysis->setStatus(Analysis::Complete);
+		rows.push_back(keep);
+		DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
+		reply();
+		QCOMPARE(analysis->status(), Analysis::Empty);
+	}
+
+	//Also when the filter never ran before, and keeps everything
+	Filter * ranBefore = filter;
+	ds->addFilter();
+	filter = ds->shownFilter();
+	QVERIFY(filter && filter != ranBefore);
+	analysis->setFilterId(filter->id());
+	analysis->setStatus(Analysis::Complete);
+	rows.push_back(true);
+	ds->setRowCount(ds->rowCount() + 1);
+	emit ds->datasetChanged(ds->id(), {}, {}, {}, true, false);
+	DatabaseInterface::singleton()->filterWrite(filter->id(), boolvec(ds->rowCount(), true));
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Empty);
+	filter = ranBefore;
+	analysis->setFilterId(filter->id());
+
+	//An analysis that also reads another filter waits until both are ready, in any order
+	class FilterReader : public JASPControl, public BoundControl
+	{
+	public:
+		FilterReader(AnalysisForm * form, int filterId) : _filterId(filterId) { _form = form; }
+
+		BoundControl		*	boundControl()									override	{ return this; }
+		const BoundControl	*	boundControl()							const	override	{ return this; }
+		Json::Value				createFilterIds()						const	override	{ return _filterId; }
+		Json::Value				createJson()							const	override	{ return Json::nullValue; }
+		bool					isJsonValid(const Json::Value &)		const	override	{ return true; }
+		void					bindTo(const Json::Value &)						override	{}
+		const Json::Value	&	boundValue()							const	override	{ return Json::Value::nullSingleton(); }
+		void					resetBoundValue()								override	{}
+		void					setBoundValue(const Json::Value &, bool)		override	{}
+		const Json::Value	&	defaultBoundValue()						const	override	{ return Json::Value::nullSingleton(); }
+		void					setDefaultBoundValue(const Json::Value &)		override	{}
+
+	private:
+		int _filterId;
+	};
+
+	{
+		AnalysisForm	form;
+		FilterReader	reader(&form, defaultFilter->id());
+		form._initialized = true;
+		form._dependsOrderedCtrls.push_back(&reader);
+		analysis->_analysisForm = &form;
+		auto noForm = qScopeGuard([&]{ analysis->_analysisForm = nullptr; form._dependsOrderedCtrls.clear(); });
+
+		DatabaseInterface::singleton()->filterWrite(defaultFilter->id(), rows);
+		ds->checkForUpdates();
+
+		for(bool ownFirst : { true, false })
+		{
+			Filter	* own		= ds->filter("mine"),
+					* first		= ownFirst ? own : defaultFilter,
+					* second	= ownFirst ? defaultFilter : own;
+
+			own				->setInvalidated(true);
+			defaultFilter	->setInvalidated(true);
+			analysis		->setStatus(Analysis::Complete);
+
+			for(Filter * ready : { first, second })
+			{
+				QCOMPARE(analysis->status(), Analysis::Complete);
+				filter = ready;
+				filter->setInvalidated(false);
+				Analyses::analyses()->filterByNameDone(ds->id(), filter->nameQ(), "");
+			}
+			QCOMPARE(analysis->status(), Analysis::Empty);
+		}
+	}
+
+	Analyses::analyses()->clear();
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+void TestAll::testReloadOfIdleEngineIsNoReply()
+{
+	//An idle engine reloads the data, and the messages about it are only read after the next request was sent
+	QVERIFY(_newPkgWithDataSet());
+
+	const std::string		name = "JASP-IPC-TEST-" + std::to_string(ProcessInfo::currentPID());
+	IPCChannel				desktop(name, 0),
+							engine(name, 0, true);
+	EngineRepresentation	representation(0, new QProcess());
+
+	connect(&representation, &EngineRepresentation::channelSignal, this, [&](size_t) { return &desktop; });
+
+	QSignalSpy done(&representation, &EngineRepresentation::filterByNameDone);
+
+	for(const char * reload : { R"({"typeRequest":"resuming","justReloadedData":true})", R"({"typeRequest":"loadingData","progress":0.5})" })
+	{
+		representation.setState(engineState::idle);
+		engine.send(std::string(reload));
+		representation.processReplies();
+		QVERIFY(representation.idle());
+
+		RFilterByNameStore request(1, 1, "filter", "");
+		representation.runScriptOnProcess(&request);
+		representation.processReplies();
+		QCOMPARE(representation.state(), engineState::filterByName);
+
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+		QCOMPARE(representation.state(), engineState::filterByName);
+
+		engine.send(std::string(R"({"typeRequest":"filterByName","name":"filter","dataSetId":1,"requestId":1})"));
+		representation.processReplies();
+		QVERIFY(representation.idle());
+	}
+
+	QCOMPARE(done.count(), 2);
+
+	//Nor do they end the wait for an analysis
+	representation.setState(engineState::analysis);
+	engine.send(std::string(R"({"typeRequest":"loadingData","progress":0.5})"));
+	representation.processReplies();
+	QCOMPARE(representation.state(), engineState::analysis);
+	representation.setState(engineState::idle);
+
+	//The reply can get lost as well, then the engine only tells about its reloads and has to be asked again
+	RFilterByNameStore request(1, 1, "filter", "");
+	representation.runScriptOnProcess(&request);
+
+	std::string received;
+	QVERIFY(engine.receive(received));
+
+	for(int reload = 0; reload < 3; reload++)
+	{
+		QVERIFY(!engine.receive(received));
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+	}
+
+	QVERIFY(engine.receive(received));
+	QVERIFY(received.find("filterByName") != std::string::npos);
+	QCOMPARE(representation.state(), engineState::filterByName);
+	representation.setState(engineState::idle);
+
+	//A column that is computed twice has the same values the second time, but the lost reply may have been that they changed
+	QSignalSpy computed(&representation, &EngineRepresentation::computeColumnSucceeded);
+	RComputeColumnStore column(1, "x", "1", columnType::scale);
+	representation.runScriptOnProcess(&column);
+	QVERIFY(engine.receive(received));
+
+	for(int reload = 0; reload < 3; reload++)
+	{
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+	}
+
+	QVERIFY(engine.receive(received));
+	engine.send(std::string(R"({"typeRequest":"computeColumn","columnName":"x","result":"FALSE"})"));
+	representation.processReplies();
+	QCOMPARE(computed.count(), 1);
+	QCOMPARE(computed.first().at(3).toBool(), true);
+
+	//R code is not run twice, the engine becomes available again
+	representation.setState(engineState::rCode);
+	for(int reload = 0; reload < 3; reload++)
+	{
+		QCOMPARE(representation.state(), engineState::rCode);
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+	}
+	QVERIFY(representation.idle());
+	QVERIFY(!engine.receive(received));
+}
+
 void TestAll::testFileSyncerFullAsyncFlow()
 {
 	//Test the complete FileEvent + AsyncLoader sync flow
@@ -15151,6 +15404,18 @@ void TestAll::testScriptConstructorFilterRefToR()
 	//(e2) The "Row" pseudo-column node emits the slice's chain:
 	model.fromJson(formulas({ filterRefNode("Beta", "KeepMyId", beta->id(), betaKeep->id(), true) }));
 	QCOMPARE(model.toR(), std::string("Beta.KeepMyId.Row\n"));
+
+	//(e3) A name with a quote would end the code there, so then the whole reference is between backticks:
+	beta->setTitle("Bob's data");
+	model.fromJson(formulas({ filterRefNode("Bob's data", "KeepMyId", beta->id(), betaKeep->id(), true) }));
+	QCOMPARE(model.toR(), std::string("`Bob's data.KeepMyId.Row`\n"));
+	model.fromJson(formulas({ filterRefNode("Bob's data", "KeepMyId", beta->id(), betaKeep->id()) }));
+	QCOMPARE(model.toR(), std::string("`Bob's data.KeepMyId.logical`\n"));
+	QCOMPARE(ws->referencedFilterIdsInCode(model.toR()), std::set<int>({ betaKeep->id() }));
+	model.fromJson(formulas({ colNode("contNormal", -1, -1, "Bob's data", "KeepMyId") }));
+	QCOMPARE(model.toR(), std::string("`Bob's data.KeepMyId.contNormal.scale`\n"));
+	beta->setTitle("Beta");
+
 	for(const WorkspaceChainReference & ref : ws->referenceChainCatalog())
 	{
 		if(ref.chain != "Beta.KeepMyId.logical" || ref.kind != WorkspaceChainReference::Kind::mask)

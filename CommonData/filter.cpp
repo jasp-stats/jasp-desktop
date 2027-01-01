@@ -1,5 +1,6 @@
 #include "log.h"
 #include <cassert>
+#include <algorithm>
 #include "filter.h"
 #include "timers.h"
 #include "qutils.h"
@@ -100,6 +101,8 @@ void Filter::dbCreate()
 	assert(_id == -1);
 	_id = db().filterInsert(_data->id(), _rFilter, _generatedFilter, _constructorJson, _constructorR, _name, _invalidated);
 	ensureColumnView();	//the rowid is final from here on, so the namespace view can be minted
+
+	_isNew = true;
 }
 
 void Filter::setId(int id)
@@ -322,7 +325,8 @@ bool Filter::dbLoadResultAndError()
 	//in-memory mask is empty and everything differs from it) is not a change: at file open
 	//every filter would otherwise poison the flag and its first reply would re-mark its
 	//whole consumer chain for a mask that is bit-identical to what was stored.
-	if(changed && _resultsMaterialized)
+	//But nothing was stored for a new filter, which selects all rows until it ran.
+	if(changed && (_resultsMaterialized || (_isNew && std::count(_filtered.begin(), _filtered.end(), false) > 0)))
 		_resultsChanged = true;
 	_resultsMaterialized = true;
 
@@ -595,6 +599,7 @@ void Filter::reset()
 
 	incRevision();
 	_filtered = boolvec(_data->rowCount(), true);
+	_resultsMaterialized = true; //This is its result now, so the first reply that differs is a change
 	calculateFilteredRowCount();
 }
 
@@ -847,7 +852,8 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 		//that is shorter than the dataset (drops rows) or longer (reads stale tail rows).
 		if(rowCountChanged)
 		{
-			_filtered.resize(_data->rowCount());
+			_filtered.resize(_data->rowCount(), true); //New rows are in the database like this too, and an analysis may use them before the filter ran
+			_resultsChanged = true; //The analyses have to know about the rows, also when the filter keeps them all
 			calculateFilteredRowCount();
 		}
 

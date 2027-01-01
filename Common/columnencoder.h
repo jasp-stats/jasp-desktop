@@ -133,6 +133,7 @@ public:
 	
 	static	colVec				columnNames();
 	static	colVec				columnNamesEncoded();
+	static	std::string			columnNameInRScript(const std::string & name); ///< The name as it can be written in R code: in backticks when a quote or # in it would be read as a string or comment
 
 	///Find decoded columnNames close to `name`: identical up to case, one being a prefix or substring
 	///of the other, or a small edit distance. Returns at most `maxSuggestions`, best match first.

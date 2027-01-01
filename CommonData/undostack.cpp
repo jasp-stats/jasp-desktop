@@ -739,16 +739,19 @@ void ReverseLabelCommand::redo()
 	column()->labelsReverse();
 }
 
-SetJsonFilterCommand::SetJsonFilterCommand(Filter * filter, const QString& newJsonValue)
-	: UndoModelCommand(), _filter{filter}, _newJsonValue{newJsonValue}
+SetJsonFilterCommand::SetJsonFilterCommand(Filter * filter, const QString& newJsonValue, const QString& newR)
+	: UndoModelCommand(), _filter{filter}, _newJsonValue{newJsonValue}, _newR{newR}
 {
 	setText(QObject::tr("Change drag and drop filter"));
 }
 
 void SetJsonFilterCommand::undo()
 {
-	if(_filter)
-		_filter->setConstructorJsonQ(_oldJsonValue);
+	if(!_filter)
+		return;
+
+	_filter->setConstructorJsonQ(_oldJsonValue);
+	_filter->setConstructorRQ(_oldR);
 }
 
 void SetJsonFilterCommand::redo()
@@ -756,8 +759,10 @@ void SetJsonFilterCommand::redo()
 	if(!_filter)
 		return;
 
-	_oldJsonValue = _filter->constructorJsonQ();
+	_oldJsonValue	= _filter->constructorJsonQ();
+	_oldR			= _filter->constructorRQ();
 	_filter->setConstructorJsonQ(_newJsonValue);
+	_filter->setConstructorRQ(_newR);
 }
 
 SetRFilterCommand::SetRFilterCommand(Filter * filter, const QString& newRFilter)

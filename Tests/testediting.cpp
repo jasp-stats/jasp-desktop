@@ -934,6 +934,78 @@ void TestEditing::testUndoRedoSequenceStaysConsistent()
 	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
 }
 
+void TestEditing::testUndoOfDragAndDropFilter()
+{
+	_loadDebugCsv();
+
+	Filter		*	filter	= _dataSet->defaultFilter();
+	UndoStack	*	undo	= UndoStack::singleton();
+	const auto		before	= filter->generatedFilter();
+
+	undo->pushCommand(new SetJsonFilterCommand(filter, "{\"formulas\":[1]}", "(contNormal > 1)"));
+	const auto		first	= filter->generatedFilter();
+	QVERIFY(tq(first).contains("contNormal > 1"));
+
+	undo->pushCommand(new SetJsonFilterCommand(filter, "{\"formulas\":[2]}", "(contNormal > 2)"));
+	QVERIFY(tq(filter->generatedFilter()).contains("contNormal > 2"));
+
+	undo->undo();
+	QCOMPARE(filter->generatedFilter(), first);
+	undo->undo();
+	QCOMPARE(filter->generatedFilter(), before);
+	undo->redo();
+	QCOMPARE(filter->generatedFilter(), first);
+}
+
+void TestEditing::testFilterReplyRefreshesAnalyses()
+{
+	_loadDebugCsv();
+
+	Workspace	*	workspace	= DataSetPackage::pkg()->workspace();
+	Filter		*	filter		= nullptr;
+	boolvec			selected;
+
+	auto engineReplies = [&]()
+	{
+		DatabaseInterface::singleton()->filterWrite(filter->id(), selected); //By the engine, EngineRepresentation::processFilterByNameReply does the rest
+		workspace->checkForUpdates();
+		emit workspace->filterByNameDone(_dataSet->id(), filter->nameQ(), "");
+	};
+
+	_dataSet->addFilter();
+	QVERIFY(_dataSet->shownFilter() != _dataSet->defaultFilter());
+
+	for(Filter * newFilter : { _dataSet->defaultFilter(), _dataSet->shownFilter() })
+	{
+		filter		= newFilter;
+		selected	= boolvec(_dataSet->rowCount(), true);
+
+		QSignalSpy refreshed(filter, &Filter::refreshAllAnalyses);
+
+		for(int row : { 0, 1 })
+		{
+			selected[row] = false;
+			engineReplies();
+			QCOMPARE(filter->filteredRowCount(), _dataSet->rowCount() - row - 1);
+			QCOMPARE(refreshed.count(), row + 1);
+
+			engineReplies(); //Nothing changed
+			QCOMPARE(refreshed.count(), row + 1);
+		}
+	}
+}
+
+void TestEditing::testLabelFilterOfColumnWithQuote()
+{
+	_loadDebugCsv();
+
+	Column * column = _dataSet->column("facGender");
+	column->setName("don't");
+	UndoStack::singleton()->pushCommand(new FilterLabelCommand(column, 0, false));
+
+	QVERIFY2(_dataSet->defaultFilter()->generatedFilter().find("`don't.nominal`") != std::string::npos, _dataSet->defaultFilter()->generatedFilter().c_str());
+}
+
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
 {
 	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and

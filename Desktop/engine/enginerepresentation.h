@@ -88,6 +88,7 @@ void sendLogCfg();
 	bool			loadingData()			const { return _engineState == engineState::loadingData;						}
 	bool			moduleLoading()			const { return _engineState == engineState::moduleLoadRequest;							}
 	bool			idleSoon()				const;
+	bool			waitsForReply()			const; ///< To something else than an analysis
 	bool			shouldSendSettings()	const { return idle() && _settingsChanged;												}
 	bool			runsAnalysis()			const { return _runsAnalysis;															}
 	bool			runsUtility()			const { return _runsUtility;															}
@@ -229,6 +230,7 @@ private:
 					_abortTime			= -1,		///<When did we tell the analysis to abort? So that we can kill it if it takes too long
 					_idleStartSecs		= -1,
 					_sendCount			= 0,		///<ENGSTATE instrumentation: how many messages this engine sent
+					_resumedSinceSent	= 0,		///<To notice that a reply got lost
 					_lastCompColDataSet = -1,
 					_lastCompDataSetId	= -1;
 	bool			_pauseRequested		= false,	///<should tell the engine to pause as soon as possible
@@ -236,6 +238,7 @@ private:
 					_slaveCrashed		= false,	///<My slave crashed
 					_settingsChanged	= true,		///<Some setting changed and we should send these new settings asap
 					_abortAndRestart	= false,	///<abort and restart an analysis
+					_askedAgain			= false,	///<The reply to the current request got lost
 					_runsAnalysis		= true,		///<is this engine meant for running analyses?
 					_runsUtility		= true,		///<is this engine meant for running filters, installing modules or running R Code (not the r prompt though)
 					_runsRCmd			= false,	///<is this engine meant for the R prompt?
