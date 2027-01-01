@@ -12,6 +12,9 @@ FocusScope
 	Accessible.role:			Accessible.Pane
 	Accessible.name:			qsTr("Filter Window")
 
+	//A warning of a filter that works is shown as an error message too, but leaves rows
+	readonly property bool filterFailed: filterModel.filter.filterErrorMsg.length > 0 && filterModel.filter.filteredRowCount === 0
+
 	function close()
 	{
 		filterModel.filterVisible = false
@@ -202,10 +205,10 @@ FocusScope
 				property bool showApplyNotApplied: easyFilterConstructor.somethingChanged
 
 				id:				applyEasyFilter
-				text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : qsTr("Filter applied")
+				text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : filterContainer.filterFailed ? qsTr("Filter failed, no rows are used") : qsTr("Filter applied")
 				enabled:		easyFilterConstructor.somethingChanged
 				onClicked:		easyFilterConstructor.checkAndApply()
-				toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : qsTr("Filter is already applied")
+				toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : filterContainer.filterFailed ? qsTr("Change the filter to apply it again") : qsTr("Filter is already applied")
 				anchors
 				{
 					left:	showInactiveFilteredButtonEasy.right
@@ -564,7 +567,7 @@ FocusScope
 
 					property bool showApplyNotApplied: filterEdit.changedSinceLastApply
 
-					text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : qsTr("Filter applied")
+					text:			showApplyNotApplied ? qsTr("Apply pass-through filter") : filterContainer.filterFailed ? qsTr("Filter failed, no rows are used") : qsTr("Filter applied")
 					enabled:		showApplyNotApplied
 					anchors.left:	insertColumnRefButton.right
 					anchors.right:	helpButton.left
@@ -573,7 +576,7 @@ FocusScope
 
 					onClicked:		{ forceActiveFocus(); filterWindow.applyAndSendFilter(filterEdit.text) }
 
-					toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : qsTr("Filter is already applied")
+					toolTip:		showApplyNotApplied ? qsTr("Click to apply filter") : filterContainer.filterFailed ? qsTr("Change the filter to apply it again") : qsTr("Filter is already applied")
 				}
 
 				JaspControls.HelpButton
