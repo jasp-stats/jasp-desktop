@@ -16522,6 +16522,15 @@ void TestAll::testUnappliedRecipeIsKept()
 	show(recipe);
 	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "pre", "last" }));
 
+	//Something that is changed back after applying is not applied either
+	params->group(0)->measureColumns()->toggle("more");
+	recipe->setConstructorJsonQ(ws->recipeRequestJson(int(computedDataSetType::wideToLong)));
+	params->group(0)->measureColumns()->toggle("more");
+	show(source);
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "pre", "last" }));
+	recipe->setConstructorJsonQ(ws->recipeRequestJson(int(computedDataSetType::wideToLong)));
+
 	//Renamed columns are followed: while the applied recipe is shown, while something is not applied, and while another data set is shown
 	recipe->setDefaultInputFilterId(source->defaultFilter()->id());
 	QCOMPARE(recipe->defaultInputDataSet(), source);

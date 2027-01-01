@@ -497,10 +497,11 @@ private:
 	WideToLongParams			*	_wideToLongParams		= nullptr;
 	MergeParams					*	_mergeParams			= nullptr;
 	QPointer<DataSet>				_recipeDataSet;			///< the dataset that the recipe params belong to
-	Json::Value						_recipeParamsSynced;	///< the recipe params as they were after the last sync
+	Json::Value						_recipeParamsSynced;	///< the recipe params as they were after the last sync or apply
 	Json::Value						_recipeParamsToJson() const;
 	void							_storeRecipeParams();	///< keeps what was filled in but not applied yet with _recipeDataSet
 	void							_showRecipeParams(bool keepUnapplied);
+	void							_recipeApplied();
 	void							_loadRecipeParams(const std::string & recipeJson);
 	void							_patchComputedDataSets(const std::function<std::string(DataSet *, const std::string &)> & patch); ///< Something their recipes use got another name or is gone
 	///Shared builder for inputFilterDropDownList()/dataSetFilterDropDownList(); the filter of the dataset

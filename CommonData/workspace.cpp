@@ -784,7 +784,13 @@ void Workspace::syncRecipeParams(bool keepUnapplied)
 
 void Workspace::_showRecipeParams(bool keepUnapplied)
 {
+	if(_recipeDataSet)
+		disconnect(_recipeDataSet, &DataSet::constructorJsonChanged, this, &Workspace::_recipeApplied);
+
 	_recipeDataSet = shownDataSet();
+
+	if(_recipeDataSet)
+		connect(_recipeDataSet, &DataSet::constructorJsonChanged, this, &Workspace::_recipeApplied);
 
 	_loadRecipeParams(shownDataSet() ? shownDataSet()->constructorJson() : "");
 
@@ -792,6 +798,12 @@ void Workspace::_showRecipeParams(bool keepUnapplied)
 
 	if(keepUnapplied && shownDataSet() && !shownDataSet()->unappliedRecipe().empty())
 		_loadRecipeParams(shownDataSet()->unappliedRecipe());
+}
+
+void Workspace::_recipeApplied()
+{
+	if(recipeRequestJson(int(_recipeDataSet->dataSetType())) == _recipeDataSet->constructorJsonQ())
+		_recipeParamsSynced = _recipeParamsToJson();
 }
 
 void Workspace::_loadRecipeParams(const std::string & recipeJson)
