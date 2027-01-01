@@ -72,6 +72,7 @@ public:
 	///  (and cleared) by setInvalidated(false), which hands it to the workspace's validation
 	///  walk: consumers must re-run when the mask they read actually changed, not just when
 	///  their deferred dispatch gate opens.
+	bool						resultsChanged()	const { return _resultsChanged;			}
 	bool						consumeResultsChanged()							{ const bool changed = _resultsChanged; _resultsChanged = false; return changed; }
 	const std::string		&	errorMsg()			const { return _errorMsg;				}
 	const std::vector<bool>	&	filtered()			const { return _filtered;				}

@@ -934,6 +934,34 @@ void TestEditing::testUndoRedoSequenceStaysConsistent()
 	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
 }
 
+void TestEditing::testFilterReplyRefreshesAnalyses()
+{
+	_loadDebugCsv();
+
+	Workspace	*	workspace	= DataSetPackage::pkg()->workspace();
+	Filter		*	filter		= _dataSet->defaultFilter();
+	boolvec			selected	(_dataSet->rowCount(), true);
+
+	auto engineReplies = [&]()
+	{
+		DatabaseInterface::singleton()->filterWrite(filter->id(), selected); //By the engine, EngineRepresentation::processFilterByNameReply does the rest
+		workspace->checkForUpdates();
+		emit workspace->filterByNameDone(_dataSet->id(), filter->nameQ(), "");
+	};
+
+	engineReplies();
+
+	QSignalSpy refreshed(filter, &Filter::refreshAllAnalyses);
+
+	selected[0] = false;
+	engineReplies();
+	QCOMPARE(filter->filteredRowCount(), _dataSet->rowCount() - 1);
+	QCOMPARE(refreshed.count(), 1);
+
+	engineReplies(); //Nothing changed
+	QCOMPARE(refreshed.count(), 1);
+}
+
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
 {
 	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and

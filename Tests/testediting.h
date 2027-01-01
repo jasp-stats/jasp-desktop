@@ -96,6 +96,9 @@ private slots:
 	//A sequence of edits with undo/redo interleaved: the view must match the data at every step.
 	void testUndoRedoSequenceStaysConsistent();
 
+	//The analyses run again after their filter selected other rows, also when the results were loaded before the reply is handled.
+	void testFilterReplyRefreshesAnalyses();
+
 	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
 	//asks on every model reset - a mode switch with a filter window open aborted the app.
 	void testFilterProvideInfoAnswersSignalsBlocked();

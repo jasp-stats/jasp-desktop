@@ -2380,7 +2380,8 @@ void DataSet::filterByNameDone(int dataSetID, const QString &name, const QString
 	//The reply that reaches us is guaranteed to be for the most recently dispatched request
 	//(EngineRepresentation drops superseded ones), so after loading the results the filter is
 	//fresh: its cached state now matches its inputs, regardless of whether the values changed.
-	bool changed = f->dbLoadResultAndError();
+	//The checkForUpdates that precedes this reply can have loaded the results already, resultsChanged remembers that.
+	bool changed = f->dbLoadResultAndError() || f->resultsChanged();
 
 	f->setInvalidated(false);
 
