@@ -16491,7 +16491,7 @@ void TestAll::testMergeRecipeKeepsItsJoins()
 	Json::Value stored(Json::objectValue), input(Json::objectValue), join(Json::objectValue);
 	stored["inputs"].append(input);
 
-	for(const char * type : { "outer", "left", "right", "inner" })
+	for(const char * type : { "full", "left", "right", "inner" })
 	{
 		join["type"] = type;
 		stored["inputs"].append(input);
@@ -16500,13 +16500,50 @@ void TestAll::testMergeRecipeKeepsItsJoins()
 
 	MergeParams params;
 	params.fromJson(stored);
-	QCOMPARE(params.input(1)->joinType(), "outer");
+	QCOMPARE(params.input(1)->joinType(), "full");
 	QVERIFY(params.toJson()["joins"] == stored["joins"]);
 
 	//Without joins they have the default type
 	stored.removeMember("joins");
 	params.fromJson(stored);
 	QCOMPARE(params.input(1)->joinType(), "inner");
+}
+
+void TestAll::testUnappliedMergeFollowsItsOwnInput()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace	*	ws		= _pkg->workspace();
+	DataSet		*	applied	= _pkg->dataSet(),
+				*	chosen	= _pkg->createDataSet();
+	chosen->setColumnCount(1); //An empty data set would be used again instead of making another one
+	DataSet		*	merge	= _pkg->createDataSet();
+	QVERIFY(applied != chosen && chosen != merge && merge != applied);
+
+	merge->setDataSetType(computedDataSetType::merge);
+	merge->setDefaultInputFilterId(applied->defaultFilter()->id());
+
+	//The first input was changed since the merge was applied
+	Json::Value recipe(Json::objectValue), input(Json::objectValue), key(Json::objectValue);
+	key["columnName"]	= "id";
+	input["filterId"]	= chosen->defaultFilter()->id();
+	input["keyColumns"].append(key);
+	recipe["recipe"]	= "merge";
+	recipe["params"]["inputs"].append(input);
+	merge->setUnappliedRecipe(recipe.toStyledString());
+
+	auto keyName = [&]()
+	{
+		Json::Value now;
+		Json::Reader().parse(merge->unappliedRecipe(), now);
+		return now["params"]["inputs"][0]["keyColumns"][0]["columnName"].asString();
+	};
+
+	QCOMPARE(keyName(), std::string("id"));
+	ws->patchConstructorJsonsForColumnChurn(applied, {{ "id", "wrong" }}, {});
+	QCOMPARE(keyName(), std::string("id"));
+	ws->patchConstructorJsonsForColumnChurn(chosen, {{ "id", "person" }}, {});
+	QCOMPARE(keyName(), std::string("person"));
 }
 
 void TestAll::testUnappliedRecipeIsKept()

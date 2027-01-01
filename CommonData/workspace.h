@@ -503,6 +503,7 @@ private:
 	void							_showRecipeParams(bool keepUnapplied);
 	void							_recipeApplied();
 	void							_loadRecipeParams(const std::string & recipeJson);
+	DataSet						*	_dataSetOfBareNames(const DataSet * computed, const std::string & constructorJson) const;	///< The data set that the names without one in a constructor or recipe belong to
 	void							_patchComputedDataSets(const std::function<std::string(DataSet *, const std::string &)> & patch); ///< Something their recipes use got another name or is gone
 	///Shared builder for inputFilterDropDownList()/dataSetFilterDropDownList(); the filter of the dataset
 	///with excludeDataSetId (-1 for none) is left out.

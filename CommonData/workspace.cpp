@@ -749,6 +749,17 @@ void Workspace::_storeRecipeParams()
 	_recipeDataSet->setUnappliedRecipe(unapplied ? fq(request) : "");
 }
 
+DataSet * Workspace::_dataSetOfBareNames(const DataSet * computed, const std::string & constructorJson) const
+{
+	//For a merge it is its first input. A recipe that was not applied yet can have another one than what is shown now.
+	Json::Value json;
+	if(Json::Reader().parse(constructorJson, json) && json.isObject() && json["recipe"] == "merge" && json["params"]["inputs"].isArray() && !json["params"]["inputs"].empty())
+		if(Filter * filter = filterByIdLive(json["params"]["inputs"][0].get("filterId", -1).asInt()))
+			return filter->data();
+
+	return computed->defaultInputDataSet();
+}
+
 void Workspace::_patchComputedDataSets(const std::function<std::string(DataSet *, const std::string &)> & patch)
 {
 	_storeRecipeParams();
@@ -2278,7 +2289,7 @@ void Workspace::patchConstructorJsonsForColumnChurn(DataSet * churned, const str
 	//computed datasets: their constructor's BARE nodes are the input dataset's columns.
 	_patchComputedDataSets([&](DataSet * ds, const std::string & json)
 	{
-		const bool bare = ds->defaultInputDataSet() == churned;
+		const bool bare = _dataSetOfBareNames(ds, json) == churned;
 		const std::string patched		= JsonUtilities::replaceColumnNamesInScriptJSONStr(json, renamed, churnedTitle, bare);
 		const std::string afterRemove	= removedSet.empty() ? patched : JsonUtilities::removeColumnsFromScriptJSONStr(patched, removedSet, churnedTitle, bare);
 		//recipe params ({recipe, params}) carry the same bare/stamped split as Column nodes:
