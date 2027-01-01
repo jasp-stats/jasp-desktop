@@ -314,10 +314,19 @@ EngineRepresentation * EngineSync::createNewEngine(bool addToEngines, int overri
 		connect(engine,						&EngineRepresentation::unregisterForModule,				this,					&EngineSync::unregisterEngineForModule										);
 		connect(engine,						&EngineRepresentation::moduleHasEngine,					this,					&EngineSync::moduleHasEngine												);
 		connect(engine,						&EngineRepresentation::checkDataSetForUpdates,			this,					&EngineSync::checkDataSetForUpdates											);
-		if(Workspace::singleton())
-			connect(engine,					&EngineRepresentation::computeColumnSucceeded,			Workspace::singleton(),	&Workspace::computedColumnSucceeded,						Qt::QueuedConnection		);
-		if(Workspace::singleton())
-			connect(engine,					&EngineRepresentation::computeDataSetSucceeded,			Workspace::singleton(),	&Workspace::computedDataSetSucceeded,						Qt::QueuedConnection		);
+
+		//The engine outlives the workspace, which is another one after closing or opening a file. So look for it at each reply, which is not delivered when its workspace is gone by then.
+		connect(engine,						&EngineRepresentation::computeColumnSucceeded,			this,					[](int dataSetId, QString columnName, QString warning, bool dataChanged)
+		{
+			if(Workspace * workspace = Workspace::singleton())
+				QMetaObject::invokeMethod(workspace, [=](){ workspace->computedColumnSucceeded(dataSetId, columnName, warning, dataChanged); }, Qt::QueuedConnection);
+		});
+		connect(engine,						&EngineRepresentation::computeDataSetSucceeded,			this,					[](int dataSetId, QString warning, bool dataChanged)
+		{
+			if(Workspace * workspace = Workspace::singleton())
+				QMetaObject::invokeMethod(workspace, [=](){ workspace->computedDataSetSucceeded(dataSetId, warning, dataChanged); }, Qt::QueuedConnection);
+		});
+
 		connect(engine,						&EngineRepresentation::channelSignal,					this,					&EngineSync::channel,								Qt::DirectConnection	);
 		connect(engine,						&EngineRepresentation::stopAndDestroyEngine,			this,					&EngineSync::stopAndDestroyEngine,					Qt::QueuedConnection	);
 		connect(engine,						&EngineRepresentation::stopModuleEngine,				this,					&EngineSync::stopModuleEngine												);
@@ -1665,6 +1674,12 @@ void EngineSync::cleanRestart()
 	{
 		delete _waitingCompCols.front();
 		_waitingCompCols.pop();
+	}
+
+	while(_waitingCompDataSets.size() > 0)
+	{
+		delete _waitingCompDataSets.front();
+		_waitingCompDataSets.pop();
 	}
 
 	for (RFilterStore * f : _waitingFilters)

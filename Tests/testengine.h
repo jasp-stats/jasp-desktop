@@ -23,6 +23,7 @@ private slots:
     void    testReloadNeverReportsEmptyColumnNames();
     void    initTestCase();
     void    testComputedColumns();
+    void    testComputedAfterOpeningAnotherFile();
 	void    testComputedColumnCascade();
 	void    testComputedDataSet();
     void    testComputedDataSetRecipes();
