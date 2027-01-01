@@ -10766,6 +10766,27 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///Undo of pasting two columns one place to the right of where they were copied renamed a column
+void TestAll::testUndoPastedColumnsKeepsNames()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = _pkg->dataSet();
+	const stringvec names = dataSet->getColumnNames();
+	QVERIFY(names.size() > 3);
+
+	for(int startCol : { 0, 2 })
+	{
+		const std::vector<Json::Value> copied = { dataSet->column(1)->serialize(), dataSet->column(2)->serialize() };
+
+		dataSet->undoStack()->pushCommand(new CopyColumnsCommand(dataSet, startCol, copied));
+		QVERIFY(dataSet->getColumnNames() != names);
+
+		dataSet->undoStack()->undo();
+		QCOMPARE(dataSet->getColumnNames(), names);
+	}
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel

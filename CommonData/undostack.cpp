@@ -869,8 +869,10 @@ void CopyColumnsCommand::undo()
 	
 	assert(dataSetStillExists());
 
-	for (int i = 0; i < _originalColumns.size() && _startCol+i < colMax; i++)
-		replaceColumn(_startCol+i, _originalColumns[i]);
+	//Backwards, because a name that the next column still has would get a number added
+	for (int i = int(_originalColumns.size()) - 1; i >= 0; i--)
+		if (_startCol+i < colMax)
+			replaceColumn(_startCol+i, _originalColumns[i]);
 }
 
 void CopyColumnsCommand::redo()
