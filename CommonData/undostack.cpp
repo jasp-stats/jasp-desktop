@@ -107,11 +107,14 @@ bool UndoStack::_isStructuralCommand(UndoModelCommand *command) const
 SetDataCommand::SetDataCommand(DataSet * data, int row, int col, const QVariant &value, int role)
 	: UndoModelCommand(data), _newData{value}, _row{row}, _col{col}, _role{role}
 {
-	_colName = columnName(_col); //anchor the target column by name: its raw index can go stale before undo/redo runs
+	_newColumn = !column(_col);
+	if(!_newColumn)
+		_colName = columnName(_col); //anchor the target column by name: its raw index can go stale before undo/redo runs
 	setText(QObject::tr("Set value to '%1' at row %2 column '%3'").arg(_newData.toString()).arg(rowName(_row)).arg(columnName(_col)));
 	
-	_oldValue = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::value));
-	_oldLabel = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::label));	
+	rememberFilteredLabels(_col);
+	_oldValue = storedValue(_row, _col);
+	_oldLabel = column(_col) && !column(_col)->hasLabels() ? _oldValue : dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::label)); //Without labels it is the value, which is shown with fewer digits
 }
 
 int SetDataCommand::_resolveCol() const
@@ -130,11 +133,16 @@ void SetDataCommand::undo()
 		return;
 	}
 
+	noteLabelsBeforeUndo(col - _col);
 	dataSet()->setData(dataSet()->index(_row, col), QVariantList({_oldValue, _oldLabel}), int(dataPkgRoles::valueLabelPair));	
+	filterLabelsAgain(col - _col);
 }
 
 void SetDataCommand::redo()
 {
+	if(_newColumn)
+		_colName = columnName(_col); //It was just added
+
 	int col = _resolveCol();
 	if(col < 0)
 	{
@@ -238,8 +246,10 @@ RemoveRowsCommand::RemoveRowsCommand(DataSet * data, int start, int count)
 
 void RemoveRowsCommand::undo()
 {
+	noteLabelsBeforeUndo();
 	dataSet()->insertRows(_start, _count);
 	dataSet()->pasteSpreadsheet(_start, 0, _values, _labels, _colTypes);
+	filterLabelsAgain();
 }
 
 void RemoveRowsCommand::redo()
@@ -250,6 +260,7 @@ void RemoveRowsCommand::redo()
 
 	for (int i = 0; i < dataSet()->columnCount(); i++)
 	{
+		rememberFilteredLabels(i);
 		_values		. push_back(std::vector<QString>());
 		_labels		. push_back(std::vector<QString>());
 		_colTypes	. push_back(dataSet()->data(dataSet()->index(0, i), int(dataPkgRoles::columnType)).toInt());
@@ -257,7 +268,7 @@ void RemoveRowsCommand::redo()
 		for (int j = _start; j < _start + _count; j++)
 			if (j < dataSet()->rowCount())
 			{
-				_values[i]	. push_back(dataSet()->data(dataSet()->index(j, i), int(dataPkgRoles::value)).toString());
+				_values[i]	. push_back(storedValue(j, i));
 				_labels[i]	. push_back(dataSet()->data(dataSet()->index(j, i), int(dataPkgRoles::label)).toString());
 			}
 	}
@@ -285,13 +296,15 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 
 	for (int c = 0; c < _newValues.size(); c++)
 	{
+		rememberFilteredLabels(_col + c);
 		_oldValues.push_back({});
 		_oldLabels.push_back({});
 		
 		_oldColNames.push_back(dataSet()->headerData(_col + c, Qt::Horizontal).toString());
+		_oldColTypes.push_back(int(column(_col + c) ? column(_col + c)->type() : columnType::unknown));
 		for (int r = 0; r < _newValues[c].size(); r++)
 		{
-			_oldValues[c].push_back(!isSelected(r,c) ? "" : dataSet()->data(dataSet()->index(_row + r, _col + c),	int(dataPkgRoles::value)).toString());
+			_oldValues[c].push_back(!isSelected(r,c) ? "" : storedValue(_row + r, _col + c));
 			_oldLabels[c].push_back(!isSelected(r,c) ? "" : dataSet()->data(dataSet()->index(_row + r, _col + c),	int(dataPkgRoles::label)).toString());
 		}
 	}
@@ -299,7 +312,8 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 
 void PasteSpreadsheetCommand::undo()
 {
-	dataSet()->pasteSpreadsheet(_row, _col, _oldValues, _oldLabels, {}, _oldColNames, _selected);
+	noteLabelsBeforeUndo();
+	dataSet()->pasteSpreadsheet(_row, _col, _oldValues, _oldLabels, _oldColTypes, _oldColNames, _selected);
 
 	//A paste that grew the table shrinks back on undo: the old values are restored into the original
 	//rectangle first (above), so nothing of the old content can be lost with the extra rows/columns.
@@ -308,6 +322,8 @@ void PasteSpreadsheetCommand::undo()
 
 	if(int(dataSet()->columnCount()) > _oldColCount)
 		dataSet()->removeColumns(_oldColCount, dataSet()->columnCount() - _oldColCount);
+
+	filterLabelsAgain();
 }
 
 void PasteSpreadsheetCommand::redo()
@@ -995,6 +1011,51 @@ Column *UndoModelCommand::column(int index) const
 	assert(dataSetStillExists());
 	
 	return dataSet()->column(index);
+}
+
+QString UndoModelCommand::storedValue(int row, int col) const
+{
+	const Column	* c		= column(col);
+
+	return !c ? "" : tq(c->getStoredValue(row));
+}
+
+void UndoModelCommand::rememberFilteredLabels(int col)
+{
+	if(const Column * c = column(col))
+		for(const Label * label : c->labels())
+			if(!label->filterAllows())
+				_filteredLabels[col].insert({ label->originalValueAsString(), label->label(false) });
+}
+
+void UndoModelCommand::noteLabelsBeforeUndo(int shift)
+{
+	_labelsBeforeUndo.clear();
+
+	for(const auto & [col, filtered] : _filteredLabels)
+		if(const Column * c = column(col + shift))
+			for(const Label * label : c->labels())
+				_labelsBeforeUndo[col].insert({ label->originalValueAsString(), label->label(false) });
+}
+
+void UndoModelCommand::filterLabelsAgain(int shift)
+{
+	for(const auto & [col, filtered] : _filteredLabels)
+		if(Column * c = column(col + shift))
+		{
+			const bool hadLabelFilter = c->hasLabelFilter();
+
+			for(Label * label : c->labels())
+			{
+				const std::pair<std::string, std::string> valueAndText(label->originalValueAsString(), label->label(false));
+
+				if(filtered.count(valueAndText) && !_labelsBeforeUndo[col].count(valueAndText))
+					label->setFilterAllows(false);
+			}
+
+			if(hadLabelFilter != c->hasLabelFilter())
+				emit c->dataSetShouldRefresh(); //The header shows whether there is a filter
+		}
 }
 
 

@@ -2017,6 +2017,29 @@ std::string Column::getValue(size_t row, bool fancyEmptyValue, bool ignoreEmptyV
 	return fancyEmptyValue ? EmptyValues::displayString() : "";
 }
 
+std::string Column::getStoredValue(size_t row) const
+{
+	const std::string value = getValue(row, false, true);
+
+	//What is shown has ten digits, which can be another number
+	if(!_hasLabels && row < rowCount() && _strs[row] == "" && !std::isnan(_dbls[row]) && (!columnTypeIsNumeric(_type) || _type == columnType::scale || _type == columnType::currency))
+	{
+		double shown;
+		return ColumnUtils::getDoubleValue(value, shown) && shown == _dbls[row] ? value : ColumnUtils::doubleToString(_dbls[row], false, std::numeric_limits<double>::max_digits10);
+	}
+
+	if(value != "" || row >= rowCount())
+		return value;
+
+	//A text that counts as missing in a numeric column
+	if(!_hasLabels)
+		return _strs[row];
+
+	const Label * label = labelByRow(row);
+
+	return label ? label->originalValueAsString(false, true) : "";
+}
+
 std::string Column::getLabel(size_t row, bool fancyEmptyValue, bool ignoreEmptyValue, bool sepas) const
 {
 	if(!_hasLabels)

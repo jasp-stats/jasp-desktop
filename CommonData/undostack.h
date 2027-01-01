@@ -24,9 +24,20 @@ public:
 	bool				dataSetStillExists()				const;
 	DataSet		*		dataSet()							const;
 	Column		*		column(int index)					const;
+	QString				storedValue(int row, int col)		const; ///< The value in the cell, also when it counts as missing
 
 protected:
+	void				rememberFilteredLabels(int col);	///< A label is removed with its last value, and undo adds it again without knowing that it was filtered out
+	void				noteLabelsBeforeUndo(int shift = 0);	///< (shift: how far the columns moved meanwhile) These are left alone by filterLabelsAgain
+	void				filterLabelsAgain(int shift = 0);
+
 	int					_dataSetID	= -1;
+
+private:
+	typedef std::map<int, std::set<std::pair<std::string, std::string>>> labelsPerColumn; ///< Value and text per column
+
+	labelsPerColumn		_filteredLabels,
+						_labelsBeforeUndo;
 };
 
 
@@ -209,6 +220,7 @@ private:
 	int						_row		= -1,
 							_col		= -1,
 							_role		= -1;
+	bool					_newColumn	= false; ///< the column is added by the same macro, and can get another name each time (the language can change)
 	QString					_colName; ///< the column is re-resolved by name in undo/redo: a raw index goes stale when columns are reordered/inserted/removed
 };
 
@@ -296,6 +308,7 @@ private:
 											_oldValues,
 											_oldLabels;
 	std::vector<boolvec>					_selected;
+	intvec									_oldColTypes;
 	QStringList								_newColNames,
 											_oldColNames;
 	int										_row = -1,

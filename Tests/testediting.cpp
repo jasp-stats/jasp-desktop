@@ -1564,6 +1564,209 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testUndoFiltersLabelsAgain()
+{
+	//A label goes away with its last value, and has to be filtered out again when undo brings it back
+	_loadDebugCsv();
+
+	const int				  col		= _dataSet->getColumnIndex("facGender"),
+							  rows		= _dataSet->rowCount();
+	Column					* column	= _dataSet->column(col);
+	ExpandDataProxyModel	* expanded	= expandedModelOf(_view);
+	UndoStack				* undo		= UndoStack::singleton();
+
+	QVERIFY(expanded->setData(expanded->index(0, col), "rare", 0));
+
+	Label * rare = column->labelByRow(0);
+	QVERIFY(rare);
+	rare->setFilterAllows(false);
+
+	const std::string filterBefore = _dataSet->defaultFilter()->generatedFilter();
+
+	auto excluded = [&] { const Label * label = column->labelByRow(0); return label && label->label() == "rare" && !label->filterAllows(); };
+	QVERIFY(excluded());
+
+	QVERIFY(expanded->setData(expanded->index(0, col), "f", 0));
+	QVERIFY(!column->hasLabelFilter());
+	bool shownInHeader = false; //What a view sees when it asks again
+	QMetaObject::Connection headerAgain = connect(column, &Column::dataSetShouldRefresh, this, [&] { shownInHeader = column->hasLabelFilter(); });
+	undo->undo();
+	disconnect(headerAgain);
+	QVERIFY(excluded());
+	QVERIFY(shownInHeader);
+	QCOMPARE(_dataSet->defaultFilter()->generatedFilter(), filterBefore);
+
+	//Pasting and removing rows leave the unused label there until the next edit
+	expanded->pasteSpreadsheet(0, col, { std::vector<QString>(rows, "f") }, {});
+	QVERIFY(expanded->setData(expanded->index(1, col), "m", 0));
+	QVERIFY(!column->hasLabelFilter());
+	undo->undo();
+	undo->undo();
+	QVERIFY(excluded());
+
+	expanded->removeRows(0, 1);
+	QVERIFY(expanded->setData(expanded->index(1, col), "other", 0));
+	QVERIFY(!column->hasLabelFilter());
+	undo->undo();
+	undo->undo();
+	QVERIFY(excluded());
+
+	undo->redo();
+	undo->undo();
+	QVERIFY(excluded());
+
+	//But a label that never went away and was allowed again stays like that
+	expanded->setData(expanded->index(1, col), "rare", 0);
+	expanded->setData(expanded->index(1, col), "f", 0);
+	column->resetFilter();
+	QVERIFY(!column->hasLabelFilter());
+	undo->undo();
+	QVERIFY(!column->hasLabelFilter());
+
+	//Also when the undone paste had changed the name of the column
+	QVERIFY(excluded() || column->labelByRow(0)->setFilterAllows(false));
+	expanded->pasteSpreadsheet(0, col, { { "m" } }, {}, { "renamed" });
+	QCOMPARE(column->nameQ(), "renamed");
+	column->resetFilter();
+	undo->undo();
+	QCOMPARE(column->nameQ(), "facGender");
+	QVERIFY(!column->hasLabelFilter());
+
+	//Also when an analysis removed a column in front of it meanwhile, which is not in the undo list
+	QVERIFY(expanded->setData(expanded->index(1, col), "m", 0));
+	QVERIFY(excluded() || column->labelByRow(0)->setFilterAllows(false));
+	QVERIFY(expanded->setData(expanded->index(0, col), "f", 0));
+	QVERIFY(!column->hasLabelFilter());
+	_dataSet->removeColumn(0);
+	undo->undo();
+	QVERIFY(excluded());
+}
+
+void TestEditing::testUndoRestoresMissingValues()
+{
+	_loadDebugCsv();
+
+	//"m" is missing in a column with labels, 3 in one without, and "none" is a text in a numeric column
+	Column	*	withLabels	= _dataSet->column("facGender"),
+			*	numbers		= _dataSet->column("contNormal");
+
+	QVERIFY(numbers->setStringValue(1, "none", "none"));
+	QVERIFY(numbers->setStringValue(2, "3", "3"));
+	QVERIFY(numbers->setValue(3, 0.12345678901234567, std::string(""))); //More digits than are shown
+
+	withLabels	->setHasCustomEmptyValues(true);
+	withLabels	->setCustomEmptyValues({"m"});
+	numbers		->setHasCustomEmptyValues(true);
+	numbers		->setCustomEmptyValues({"3", "none"});
+
+	auto stored = [&]()
+	{
+		stringvec out;
+		for(Column * column : { _dataSet->column("facGender"), _dataSet->column("contNormal") })
+			for(size_t row = 0; row < column->rowCount(); row++)
+				out.push_back(column->getStoredValue(row));
+		return out;
+	};
+
+	const stringvec before = stored();
+	QVERIFY(std::count(before.begin(), before.end(), "m")		> 0);
+	QVERIFY(std::count(before.begin(), before.end(), "3")		> 0);
+	QVERIFY(std::count(before.begin(), before.end(), "none")	> 0);
+	QCOMPARE(numbers->getValue(1), "");
+
+	ExpandDataProxyModel	* expanded	= expandedModelOf(_view);
+	UndoStack				* undo		= UndoStack::singleton();
+
+	const int	colLabels	= _dataSet->getColumnIndex("facGender"),
+				colNumbers	= _dataSet->getColumnIndex("contNormal"),
+				rowLabels	= std::find(before.begin(), before.end(), "m") - before.begin();
+
+	for(int col : { colLabels, colNumbers })
+	{
+		expanded->pasteSpreadsheet(0, col, { std::vector<QString>(_dataSet->rowCount(), "") }, {});
+		QVERIFY(stored() != before);
+		undo->undo();
+		QCOMPARE(stored(), before);
+	}
+
+	QVERIFY(expanded->setData(expanded->index(rowLabels, colLabels), "f", 0));
+	QVERIFY(expanded->setData(expanded->index(1, colNumbers), "5", 0));
+	QVERIFY(stored() != before);
+	undo->undo();
+	undo->undo();
+	QCOMPARE(stored(), before);
+
+	QVERIFY(expanded->setData(expanded->index(3, colNumbers), "5", 0));
+	undo->undo();
+	QCOMPARE(numbers->dbls()[3], 0.12345678901234567);
+
+	expanded->removeRows(0, 5);
+	QVERIFY(stored() != before);
+	undo->undo();
+	QCOMPARE(numbers->dbls()[3], 0.12345678901234567);
+
+	//Clearing a whole column
+	const int colNominal = _dataSet->getColumnIndex("facFive");
+	QVERIFY(colNominal >= 0);
+	const columnType	typeBefore		= _dataSet->column(colNominal)->type();
+	const stringvec		valuesBefore	= _dataSet->column(colNominal)->valuesAsStrings();
+	QVERIFY(typeBefore != columnType::scale);
+	undo->pushCommand(new PasteSpreadsheetCommand(_dataSet, 0, colNominal, { std::vector<QString>(_dataSet->rowCount(), "") }, {}, {}, {}));
+	QVERIFY(_dataSet->column(colNominal)->valuesAsStrings() != valuesBefore);
+	undo->undo();
+	QCOMPARE(int(_dataSet->column(colNominal)->type()), int(typeBefore));
+	QVERIFY(_dataSet->column(colNominal)->valuesAsStrings() == valuesBefore);
+
+	//All rows: then the columns are empty when their values come back
+	expanded->removeRows(0, _dataSet->rowCount());
+	undo->undo();
+	QCOMPARE(numbers->type(), columnType::scale);
+	QCOMPARE(stored(), before);
+
+	//Money is shown with two digits
+	numbers->setType(columnType::currency);
+	QVERIFY(numbers->setValue(3, 12.3456, std::string("")));
+	QVERIFY(expanded->setData(expanded->index(3, colNumbers), "5", 0));
+	undo->undo();
+	QCOMPARE(numbers->dbls()[3], 12.3456);
+}
+
+void TestEditing::testTypingOutsideTheDataStoresTheValueOnce()
+{
+	_loadDebugCsv();
+
+	const int	rows = _dataSet->rowCount(),
+				cols = _dataSet->columnCount();
+
+	auto type = [&](int row, int col, const QString & text)
+	{
+		_view->setCurrentCell(row, col, false);
+		_view->typeIntoCurrentCell(text);
+		_view->handleEditKey(Qt::Key_Tab, Qt::NoModifier);
+	};
+
+	type(0, cols, "22");
+	QCOMPARE(_dataSet->columnCount(), cols + 1);
+	QCOMPARE(_dataSet->column(cols)->getValue(0), "22");
+
+	type(rows, 0, "6");
+	QCOMPARE(_dataSet->rowCount(), rows + 1);
+	QCOMPARE(_dataSet->column(0)->getValue(rows), "6");
+
+	//And it is one step to undo
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->rowCount(), rows);
+	const QString name = _dataSet->column(cols)->nameQ();
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->columnCount(), cols);
+
+	//The new column can get another name the next time
+	_dataSet->column(0)->setName(fq(name));
+	UndoStack::singleton()->redo();
+	QVERIFY(_dataSet->column(cols)->nameQ() != name);
+	QCOMPARE(_dataSet->column(cols)->getValue(0), "22");
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();
