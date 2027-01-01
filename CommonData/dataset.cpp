@@ -313,7 +313,7 @@ void DataSet::replaceComputeFilter(const std::string & oldName, const std::strin
 {
 	for(Column * column : computedColumns())
 		if(column->computeFilter() == oldName)
-			column->setComputeFilter(newName);
+			column->setComputeFilter(newName, newName != "");
 }
 
 void DataSet::dbDelete()

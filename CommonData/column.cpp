@@ -494,7 +494,7 @@ void Column::setTimezoneQ(const QString &timezone)
 	setTimezone(fq(timezone));
 }
 
-void Column::setComputeFilter(const std::string &filter)
+void Column::setComputeFilter(const std::string &filter, bool renamed)
 {
 	JASPTIMER_SCOPE(Column::setComputeFilter);
 
@@ -502,7 +502,10 @@ void Column::setComputeFilter(const std::string &filter)
 		return;
 
 	_computeFilter = filter;
-	invalidate();
+
+	if(!renamed)
+		invalidate();
+
 	db().columnSetComputeFilter(_id, _computeFilter);
 	incRevision();
 	
@@ -511,7 +514,7 @@ void Column::setComputeFilter(const std::string &filter)
 	refresh();
 	data()->refresh(false);
 
-	if(isComputed())
+	if(isComputed() && invalidated())
 		checkForDependentColumnsToBeSent(true);
 }
 

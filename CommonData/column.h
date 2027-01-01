@@ -121,7 +121,7 @@ public:
 			void					setCodeType(		computedColumnType	codeType		);
 			void					setDescription(		const std::string & description		);
 			void					setDescriptionQ(	const QString	  & description		);
-			void					setComputeFilter(	const std::string & filter = ""		);
+			void					setComputeFilter(	const std::string & filter = "",	bool renamed = false	); ///< The same filter under another name gives the same values
 			void					setComputeFilterQ(	const QString		& filter			);
 			bool					setConstructorJson(	const Json::Value & constructorJson	);
 			bool					setConstructorJson(	const std::string & constructorJson	);

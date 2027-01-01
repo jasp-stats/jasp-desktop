@@ -1166,8 +1166,12 @@ void TestEditing::testComputedColumnFollowsItsFilter()
 	UndoStack::singleton()->redo();
 	QCOMPARE(computed->computeFilterQ(), first);
 
+	//Another name for the same filter does not compute the column again, which would change random numbers
+	computed->validate();
+	sent.clear();
 	filter->setName("women");
 	QCOMPARE(computed->computeFilterQ(), "women");
+	QCOMPARE(sent.count(), 0);
 
 	//Undo and redo mean the same filter, also when another one has its old name by then
 	UndoStack::singleton()->undo();
