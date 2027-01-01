@@ -429,6 +429,16 @@ void TestAll::testMainWindowShowsFilterWindow()
 	QCOMPARE(scriptConstructor->model()->formulaCount(), 0); // slate erased
 	QVERIFY(!applySpy.isEmpty());							 // emptied filter was applied
 
+	// A filter that fails uses no rows, and the window says so. A warning leaves the rows alone.
+	Filter * filter = DataSetPackage::pkg()->dataSet()->defaultFilter();
+	QVERIFY(!filterWindow->property("filterFailed").toBool());
+	filter->setErrorMsg("a warning");
+	QVERIFY(!filterWindow->property("filterFailed").toBool());
+	filter->setFilterVector(boolvec(filter->filtered().size(), false));
+	QVERIFY(filterWindow->property("filterFailed").toBool());
+	filter->setErrorMsg("");
+	QVERIFY(!filterWindow->property("filterFailed").toBool());
+
 	// Direction B (reverse), done last: opening the VariablesWindow must close the FilterWindow
 	// through its usual apply/discard route. The filter is clean here (just trashed to empty and
 	// applied) and applyRequested is disconnected, so no dialog pops and the Loader-destroy churn
