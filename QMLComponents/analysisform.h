@@ -216,6 +216,7 @@ Q_INVOKABLE JASPControl	*	getControl(const QString& name)											{ return _co
 	void					setAnalysis(AnalysisBase *	analysis);
 	void					addControlError(JASPControl* control, QString message, bool temporary = false, bool warning = false, bool closeable = true);
 	void					clearControlError(JASPControl* control);
+	void					clearHiddenRSyntaxError();
 	void					clearAllErrors();
 	void					cleanUpForm();
 	bool					hasError();
@@ -314,6 +315,7 @@ Q_INVOKABLE JASPControl	*	getControl(const QString& name)											{ return _co
 	JASPControl*			getActiveJASPControl()	{ return _activeJASPControl; }
 
 	static const QString	rSyntaxControlName;
+	static const QString	rSyntaxViewName;	///< The same control, for a script that the R view sent itself and not for instance the R Commander
 		
 	GENERIC_SET_FUNCTION(Info					, _info					, infoChanged					, QString		)
 	GENERIC_SET_FUNCTION(InfoBottom				, _infoBottom			, infoBottomChanged				, QString		)
