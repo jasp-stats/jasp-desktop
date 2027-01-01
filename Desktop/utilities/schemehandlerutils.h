@@ -21,6 +21,7 @@
 #include <QFileInfo>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 
 ///
 /// Shared containment checks for the WebEngine scheme handlers (jaspPersona/plot/img).
@@ -55,6 +56,18 @@ inline QString containedPathUnderRoot(const QString & root, const QString & rela
 		return cleaned;
 
 	return resolved == rootCanon || resolved.startsWith(rootCanon + '/') ? resolved : QString();
+}
+
+///The path a url asks for, relative to the root of its handler: without the slashes of "plot://resources/0/plot.png",
+///because containedPathUnderRoot refuses "//resources/0/plot.png" as an absolute path.
+inline QString relativePathOfUrl(const QUrl & url)
+{
+	QString path = url.toString(QUrl::RemoveScheme | QUrl::RemoveQuery);
+
+	while(path.startsWith('/'))
+		path.remove(0, 1);
+
+	return path;
 }
 
 ///True only when the resolved path really ends with one of the extensions (case-
