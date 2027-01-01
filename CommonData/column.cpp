@@ -4342,8 +4342,7 @@ std::string	Column::generateLabelFilter() const
 	for(size_t row=0; row<filterAllows.size(); row++)
 		if(filterAllows[row] == bePositive)
 			out << (cnt++ > 0 ? (bePositive ? " | " : " & ") : "")
-				<< name()
-				<< ".nominal"	//Also make sure we use .nominal because otherwise we might be comparing to the value instead...
+				<< ColumnEncoder::columnNameInRScript(name() + ".nominal")	//Also make sure we use .nominal because otherwise we might be comparing to the value instead...
 				<< (bePositive ? " == \"" : " != \"")
 				<< rEscape(labels[row]) << "\"";
 

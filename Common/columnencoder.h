@@ -129,6 +129,7 @@ public:
 	static	void				setCurrentColTypePerName(const colTypeMap & theMap)				{ columnEncoder()->setCurrentColumnTypePerName(theMap);	}
 
 	static	std::string			replaceColumnNamesInRScript(const std::string & rCode, const std::map<std::string, std::string> & changedNames);
+	static	std::string			columnNameInRScript(const std::string & name); ///< The name as it can be written in R code: in backticks when a quote or # in it would be read as a string or comment
 	static	std::string			removeColumnNamesFromRScript(const std::string & rCode, const std::vector<std::string> & colsToRemove);
 	
 	static	colVec				columnNames();

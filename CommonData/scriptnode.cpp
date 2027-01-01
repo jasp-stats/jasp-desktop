@@ -1,5 +1,6 @@
 #include "scriptnode.h"
 #include "columntype.h"
+#include "columnencoder.h"
 #include "qutils.h"
 #include "workspace.h"
 #include "filter.h"
@@ -777,7 +778,7 @@ std::string ScriptNodeColumn::toR(const ScriptColumnTypeProvider * typeProvider)
 		int actualType = typeProvider ? typeProvider->columnType(_columnName) : 1;
 		effective = effectiveColumnType(actualType);
 
-		baseStr = _columnName + "." + columnTypeToString(static_cast<columnType>(effective));
+		baseStr = ColumnEncoder::columnNameInRScript(_columnName + "." + columnTypeToString(static_cast<columnType>(effective)));
 	}
 	
 	// Its very hard to compare different levels with each other.

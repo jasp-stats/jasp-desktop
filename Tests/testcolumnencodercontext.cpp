@@ -769,6 +769,16 @@ void TestColumnEncoderContext::pathologicalNamesRawStringsAndBackticksAreHandled
 	QVERIFY2(quoteNameEncoded.find("z <- data$`JaspColumn_0_Encoded`") != std::string::npos, "The backticked reference to the quote-starting columnname was not rewritten.");
 	QVERIFY2(quoteNameFound.count("\"x") == 1, "The backticked reference to the quote-starting columnname was not collected.");
 
+	//So the code that JASP generates puts names with quotes or # in backticks
+	for(const std::string & name : {"a \"q\"", "don't", "item #1", "\"x\""})
+	{
+		ColumnEncoder::columnEncoder()->setCurrentNames(names({{name, columnType::scale}}));
+
+		const std::string generated = ColumnEncoder::columnEncoder()->encodeRScript("generatedFilter <- (" + ColumnEncoder::columnNameInRScript(name + ".scale") + " > 1)");
+		QVERIFY2(generated.find(name) == std::string::npos && generated.find("_Encoded` > 1)") != std::string::npos, generated.c_str());
+	}
+	QCOMPARE(ColumnEncoder::columnNameInRScript("plain name.scale"), std::string("plain name.scale"));
+
 	//A raw string is data for the rewriting: its content is never rewritten, it is only collected
 	//when it exactly names a column, and the code after a raw string whose content contains quotes
 	//must still be rewritten
