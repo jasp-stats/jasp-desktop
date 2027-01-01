@@ -10828,6 +10828,13 @@ void TestAll::testSelectionStats()
 	view.setCurrentCell(3, 0, true);
 	QTRY_VERIFY(view.selectionStats().contains("Sum: 9"));
 
+	//Numbers written with a decimal comma
+	{
+		const auto dutch = interfaceLocale(QLocale("nl_NL"));
+		model.changeFirst("1,5");
+		QTRY_COMPARE(view.selectionStats().section("Mean: ", 1), QLocale::system().toString(6.5 / 3, 'g', 9));
+	}
+
 	//Deselecting clears the statistics again
 	view.selectionClear();
 	QTRY_COMPARE(view.selectionStats(), QString(""));

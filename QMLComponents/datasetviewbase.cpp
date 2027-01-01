@@ -18,6 +18,7 @@
 #include "dataenums.h"
 #include "datasettablemodel.h"
 #include "sorteddata.h"
+#include "qutils.h"
 #include <QKeyEvent>
 #include <QTimer>
 #include <QQuickWindow>
@@ -2575,10 +2576,9 @@ void DataSetViewBase::computeSelectionStats()
 				{
 					nonEmpty++;
 
-					bool ok = false;
-					double dbl = value.toDouble(&ok);
+					double dbl;
 
-					if(ok)
+					if(QColumnUtils::getDoubleValue(value, dbl)) //The value is written like the interface does, for example with a decimal comma
 					{
 						numeric++;
 						sum += dbl;
