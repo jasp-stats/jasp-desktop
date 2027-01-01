@@ -527,7 +527,9 @@ void Filter::setInvalidated(bool invalidated)
 	bool	wasChange		=_invalidated != invalidated;
 			_invalidated	= invalidated;
 
+	_validating = !invalidated;
 	dbUpdate();
+	_validating = false;
 
 	if(wasChange)
 		emit invalidatedChanged();

@@ -626,7 +626,10 @@ void Column::setInvalidated(bool invalidated)
 	
 	_invalidated = invalidated;
 	db().columnSetInvalidated(_id, _invalidated);
+
+	_validating = !invalidated;
 	incRevision();
+	_validating = false;
 }
 
 void Column::setCodeType(computedColumnType codeType)

@@ -13158,6 +13158,21 @@ void TestAll::testFilterResultIsNoModification()
 	QVERIFY(!filter->invalidated());
 	QVERIFY(!_pkg->isModified());
 
+	//Nor is a computed column that turns out to be up to date
+	Column * column = ds->columns().front();
+	column->invalidate();
+	_pkg->setModified(false);
+	column->validate();
+	QVERIFY(!_pkg->isModified());
+
+	//But something else that changes at the same time is
+	filter->setInvalidated(true);
+	_pkg->setModified(false);
+	connect(filter, &Filter::invalidatedChanged, column, [&]{ column->setDescription("changed"); });
+	emit _pkg->workspace()->filterByNameDone(ds->id(), filter->nameQ(), "");
+	QVERIFY(_pkg->isModified());
+	_pkg->setModified(false);
+
 	filter->setRFilter("generatedFilter & TRUE");
 	QVERIFY(_pkg->isModified());
 }
