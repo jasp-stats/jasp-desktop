@@ -159,6 +159,12 @@ FocusScope
 					if(noModifier && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab))
 						return tabTo(row + (backwards ? -1 : 1), inValues);
 
+					if(event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+					{
+						view.forceActiveFocus(); //This commits the edit, and the rows are rebuilt
+						return true;
+					}
+
 					//Nothing was typed here, so undo and redo are about the edits that were saved already
 					var undo = event.matches(StandardKey.Undo) && !input.canUndo;
 					var redo = event.matches(StandardKey.Redo) && !input.canUndo && !input.canRedo;
