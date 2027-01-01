@@ -1408,6 +1408,16 @@ void TestEditing::testFilterFollowsEveryRename()
 
 	filter->setConstructorJson("");
 	filter->setConstructorR("");
+
+	//But that can also be the name of another column
+	_dataSet->column("contGamma")->setNameManually("gender.scale");
+	filter->setRFilter("gender == \"m\" & gender.scale > 1");
+	column->setNameManually("sex");
+	QCOMPARE(filter->rFilter(), "sex == \"m\" & gender.scale > 1");
+
+	_dataSet->removeColumn("sex");
+	QVERIFY2(filter->rFilter().ends_with(" & gender.scale > 1"), filter->rFilter().c_str());
+	filter->setRFilter(wasFilter);
 }
 
 void TestEditing::testUndoOfColumnNameAndLabels()

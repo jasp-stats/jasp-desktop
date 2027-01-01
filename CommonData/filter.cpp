@@ -818,15 +818,15 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 		//setRFilter looks which columns are used, so the new names must be known. This runs before DataSet::handleDataSetChanged.
 		data()->encoder().setCurrentNames(data()->getColumnTypesMap());
 
-		setRFilter(			ColumnEncoder::replaceColumnNamesInRScript(rFilter(),							stdChangeNameCols));
+		setRFilter(			ColumnEncoder::replaceColumnNamesInRScript(rFilter(),							stdChangeNameCols, data()->getColumnNames()));
 		setConstructorJson( JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(constructorJson(),		stdChangeNameCols));
-		setConstructorR(	ColumnEncoder::replaceColumnNamesInRScript(constructorR(),						stdChangeNameCols));
+		setConstructorR(	ColumnEncoder::replaceColumnNamesInRScript(constructorR(),						stdChangeNameCols, data()->getColumnNames()));
 	}
 
 	auto missingStd = fq(missingColumns);
 	if(iUseOneOfTheseColumns(missingStd))
 	{
-		setRFilter(ColumnEncoder::removeColumnNamesFromRScript(rFilter(), missingStd));
+		setRFilter(ColumnEncoder::removeColumnNamesFromRScript(rFilter(), missingStd, data()->getColumnNames()));
 
 		setConstructorJson( JsonUtilities::removeColumnsFromDragNDropFilterJSONStr( constructorJson(), missingStd));
 
