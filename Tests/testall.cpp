@@ -15163,6 +15163,8 @@ void TestAll::testScriptConstructorFilterRefToR()
 	model.fromJson(formulas({ filterRefNode("Bob's data", "KeepMyId", beta->id(), betaKeep->id()) }));
 	QCOMPARE(model.toR(), std::string("`Bob's data.KeepMyId.logical`\n"));
 	QCOMPARE(ws->referencedFilterIdsInCode(model.toR()), std::set<int>({ betaKeep->id() }));
+	model.fromJson(formulas({ colNode("contNormal", -1, -1, "Bob's data", "KeepMyId") }));
+	QCOMPARE(model.toR(), std::string("`Bob's data.KeepMyId.contNormal.scale`\n"));
 	beta->setTitle("Beta");
 
 	for(const WorkspaceChainReference & ref : ws->referenceChainCatalog())
