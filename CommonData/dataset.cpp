@@ -2471,7 +2471,10 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 		for(int r=0; r<rowMax; r++)
 			if(isSelected(r, c))
 				aChange = dataColumn->setStringValue(r+row, fq(values[c][r]), labels.size() <= c || labels[c].size() <= r ? "" : fq(labels[c][r])) || aChange;
-			
+
+		if(coltypes.size() > c) //The first value in an empty column chooses a type of its own
+			dataColumn->setType(desiredType);
+
 		aChange = aChange || colName != dataColumn->name() || desiredType != dataColumn->type();
 		
 		if(colName != dataColumn->name())

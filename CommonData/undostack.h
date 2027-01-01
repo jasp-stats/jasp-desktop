@@ -210,6 +210,7 @@ private:
 	int						_row		= -1,
 							_col		= -1,
 							_role		= -1;
+	bool					_newColumn	= false; ///< the column is added by the same macro, and can get another name each time (the language can change)
 	QString					_colName; ///< the column is re-resolved by name in undo/redo: a raw index goes stale when columns are reordered/inserted/removed
 };
 

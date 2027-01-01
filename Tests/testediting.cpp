@@ -1574,6 +1574,7 @@ void TestEditing::testUndoRestoresMissingValues()
 
 	QVERIFY(numbers->setStringValue(1, "none", "none"));
 	QVERIFY(numbers->setStringValue(2, "3", "3"));
+	QVERIFY(numbers->setValue(3, 0.12345678901234567, std::string(""))); //More digits than are shown
 
 	withLabels	->setHasCustomEmptyValues(true);
 	withLabels	->setCustomEmptyValues({"m"});
@@ -1620,6 +1621,12 @@ void TestEditing::testUndoRestoresMissingValues()
 	expanded->removeRows(0, 5);
 	QVERIFY(stored() != before);
 	undo->undo();
+	QCOMPARE(numbers->dbls()[3], 0.12345678901234567);
+
+	//All rows: then the columns are empty when their values come back
+	expanded->removeRows(0, _dataSet->rowCount());
+	undo->undo();
+	QCOMPARE(numbers->type(), columnType::scale);
 	QCOMPARE(stored(), before);
 }
 
@@ -1648,8 +1655,15 @@ void TestEditing::testTypingOutsideTheDataStoresTheValueOnce()
 	//And it is one step to undo
 	UndoStack::singleton()->undo();
 	QCOMPARE(_dataSet->rowCount(), rows);
+	const QString name = _dataSet->column(cols)->nameQ();
 	UndoStack::singleton()->undo();
 	QCOMPARE(_dataSet->columnCount(), cols);
+
+	//The new column can get another name the next time
+	_dataSet->column(0)->setName(fq(name));
+	UndoStack::singleton()->redo();
+	QVERIFY(_dataSet->column(cols)->nameQ() != name);
+	QCOMPARE(_dataSet->column(cols)->getValue(0), "22");
 }
 
 void TestEditing::testFillDownSkipsComputedColumns()
