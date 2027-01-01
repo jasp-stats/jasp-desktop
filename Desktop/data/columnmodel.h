@@ -97,6 +97,8 @@ public:
 	Q_INVOKABLE bool setChecked(int rowIndex, bool checked);
 	Q_INVOKABLE void setValue(int rowIndex, const QString & value);
 	Q_INVOKABLE void setLabel(int rowIndex, QString label);
+	Q_INVOKABLE QStringList labelRowKey(int rowIndex)				const; ///< Value and label: only together are they unique
+	Q_INVOKABLE int			labelRowWithKey(const QStringList & key)	const; ///< -1 if there is none
 	Q_INVOKABLE void deleteLabel(int rowIndex);
 	Q_INVOKABLE void addLabel(QString value, QString label); ///< Via UndoStack
 	Q_INVOKABLE void addEmptyValue(		const QString & value);
