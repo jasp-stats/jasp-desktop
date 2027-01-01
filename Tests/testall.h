@@ -272,6 +272,7 @@ private slots:
 	// filter is neither the shown dataset nor its shown filter - must still encode in the host's
 	// namespace and decode through the one global table.
 	void	testPrepareMultiDataSetRunEncodesPerStampView();
+	void	testRemovedFilterOfOtherDataSet();
 	void	testGeneratedEngineJsonSidecarDrivesRunAndIsStrippedForR();
 	void	testPerTermMixedProvenanceEncodesViaOwnViews();
 	void	testContainerSidecarWalkAndClassicEncoderStaysCurrentEncoder();
