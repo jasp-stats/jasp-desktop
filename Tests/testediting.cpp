@@ -1564,6 +1564,35 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testTypingOutsideTheDataStoresTheValueOnce()
+{
+	_loadDebugCsv();
+
+	const int	rows = _dataSet->rowCount(),
+				cols = _dataSet->columnCount();
+
+	auto type = [&](int row, int col, const QString & text)
+	{
+		_view->setCurrentCell(row, col, false);
+		_view->typeIntoCurrentCell(text);
+		_view->handleEditKey(Qt::Key_Tab, Qt::NoModifier);
+	};
+
+	type(0, cols, "22");
+	QCOMPARE(_dataSet->columnCount(), cols + 1);
+	QCOMPARE(_dataSet->column(cols)->getValue(0), "22");
+
+	type(rows, 0, "6");
+	QCOMPARE(_dataSet->rowCount(), rows + 1);
+	QCOMPARE(_dataSet->column(0)->getValue(rows), "6");
+
+	//And it is one step to undo
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->rowCount(), rows);
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->columnCount(), cols);
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();

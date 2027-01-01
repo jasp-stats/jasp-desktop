@@ -2728,7 +2728,7 @@ void DataSetViewBase::edit(int row, int col)
 
 void DataSetViewBase::commitEdit(int row, int col, QVariant editedValue)
 {
-	if(_cancellingEdit) //The editor is being reverted by Escape, its dying editingFinished must not write anything
+	if(_cancellingEdit || _committingEdit) //The editor is being reverted by Escape, its dying editingFinished must not write anything
 		return;
 
 	if(!editing())
@@ -2751,7 +2751,12 @@ void DataSetViewBase::commitEdit(int row, int col, QVariant editedValue)
 		Log::log() << "editing finished! old value: '" << oldValue.toString() << "'  and new value: '" << editedValue.toString() << "' (row=" << row << ", col=" << col << ")" << std::endl;
 
 		if(oldValue.toString() != editedValue.toString())
+		{
+			//A value outside of the data first inserts rows/columns, and that closes the editor: it must not commit the same value again
+			_committingEdit = true;
 			_model->setData(modelIndex, editedValue, 0);
+			_committingEdit = false;
+		}
 	}
 }
 

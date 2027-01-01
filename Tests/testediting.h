@@ -155,6 +155,9 @@ private slots:
 	//a redo would replay the old edit into the shifted table.
 	void testRedoAfterStructuralChangeIsDropped();
 
+	//Typing outside of the data adds the column or row once, with the value in it.
+	void testTypingOutsideTheDataStoresTheValueOnce();
+
 	//Fill down/paste/clear funnel through pasteSpreadsheet, which must skip computed columns (the
 	//user cannot type into them either): their values stay exactly as the engine computed them.
 	void testFillDownSkipsComputedColumns();

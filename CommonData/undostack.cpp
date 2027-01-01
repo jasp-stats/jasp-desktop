@@ -107,7 +107,8 @@ bool UndoStack::_isStructuralCommand(UndoModelCommand *command) const
 SetDataCommand::SetDataCommand(DataSet * data, int row, int col, const QVariant &value, int role)
 	: UndoModelCommand(data), _newData{value}, _row{row}, _col{col}, _role{role}
 {
-	_colName = columnName(_col); //anchor the target column by name: its raw index can go stale before undo/redo runs
+	if(column(_col))
+		_colName = columnName(_col); //anchor the target column by name: its raw index can go stale before undo/redo runs
 	setText(QObject::tr("Set value to '%1' at row %2 column '%3'").arg(_newData.toString()).arg(rowName(_row)).arg(columnName(_col)));
 	
 	_oldValue = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::value));
@@ -135,6 +136,9 @@ void SetDataCommand::undo()
 
 void SetDataCommand::redo()
 {
+	if(_colName.isEmpty())
+		_colName = columnName(_col); //The column did not exist yet, it was just added by the same macro
+
 	int col = _resolveCol();
 	if(col < 0)
 	{

@@ -461,6 +461,7 @@ protected:
 															_selectionAnchorRow		= -1,
 															_selectionAnchorCol		= -1;
 	bool													_cancellingEdit			= false;
+	bool													_committingEdit			= false;
 	QPoint													_selectionMinCache		= { -1, -1 },
 															_selectionMaxCache		= { -1, -1 };
 	QString													_selectionStats;
