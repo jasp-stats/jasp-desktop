@@ -1564,6 +1564,21 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testSecondDataSetKeepsUnsavedMark()
+{
+	_loadDebugCsv();
+
+	DataSetPackage * pkg = DataSetPackage::pkg();
+	pkg->setModified(false);
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	QVERIFY(expanded->setData(expanded->index(0, _dataSet->getColumnIndex("contNormal")), "99", 0));
+	QTRY_VERIFY(pkg->isModified());
+
+	_loadDebugCsv();
+	QVERIFY(pkg->isModified());
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();
