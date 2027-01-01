@@ -641,8 +641,8 @@ FocusScope
 							if(activeFocus)
 								return;
 
-							parent.forceActiveFocus(); //To take focus out of some TextInput
 							columnModel.setSelected(rowIndex, mouse.modifiers);
+							parent.forceActiveFocus(); //To take focus out of some TextInput
 							mouse.accepted = true;
 						}
 						

@@ -763,7 +763,12 @@ void ColumnModel::forgetRemovedLabels()
 {
 	//A new label can get the id of one that was removed, and is not selected then
 	if (column())
+	{
 		std::erase_if(_selected, [&](int id) { return !column()->labelByIntsId(id); });
+
+		if(!column()->labelByIntsId(_lastSelected))
+			_lastSelected = -1;
+	}
 }
 
 int ColumnModel::labelId(int rowIndex) const
