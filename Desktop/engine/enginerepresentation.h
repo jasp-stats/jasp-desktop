@@ -88,6 +88,7 @@ void sendLogCfg();
 	bool			loadingData()			const { return _engineState == engineState::loadingData;						}
 	bool			moduleLoading()			const { return _engineState == engineState::moduleLoadRequest;							}
 	bool			idleSoon()				const;
+	bool			waitsForReply()			const; ///< To something else than an analysis
 	bool			shouldSendSettings()	const { return idle() && _settingsChanged;												}
 	bool			runsAnalysis()			const { return _runsAnalysis;															}
 	bool			runsUtility()			const { return _runsUtility;															}

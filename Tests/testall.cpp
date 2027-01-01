@@ -113,6 +113,7 @@
 #include "modules/datalibrary/datalibrarydescription.h"
 #include "utilities/appdirs.h"
 #include "engine/enginerepresentation.h"
+#include "ipcchannel.h"
 #include "results/resultsjsinterface.h"
 #include "scriptconstructormodel.h"
 #include "scriptnode.h"
@@ -13145,6 +13146,44 @@ void TestAll::testSyncKeepMissingColumns()
 	//The singleton registers globally (PreferencesModelBase::_singleton) and is parented to this
 	//test, so it would survive this test and then make MainWindow's own PreferencesModel assert.
 	delete PreferencesModel::prefs();
+}
+
+void TestAll::testReloadOfIdleEngineIsNoReply()
+{
+	//An idle engine reloads the data, and the messages about it are only read after the next request was sent
+	QVERIFY(_newPkgWithDataSet());
+
+	const std::string		name = "JASP-IPC-TEST-" + std::to_string(ProcessInfo::currentPID());
+	IPCChannel				desktop(name, 0),
+							engine(name, 0, true);
+	EngineRepresentation	representation(0, new QProcess());
+
+	connect(&representation, &EngineRepresentation::channelSignal, this, [&](size_t) { return &desktop; });
+
+	QSignalSpy done(&representation, &EngineRepresentation::filterByNameDone);
+
+	for(const char * reload : { R"({"typeRequest":"resuming","justReloadedData":true})", R"({"typeRequest":"loadingData","progress":0.5})" })
+	{
+		representation.setState(engineState::idle);
+		engine.send(std::string(reload));
+		representation.processReplies();
+		QVERIFY(representation.idle());
+
+		RFilterByNameStore request(1, 1, "filter", "");
+		representation.runScriptOnProcess(&request);
+		representation.processReplies();
+		QCOMPARE(representation.state(), engineState::filterByName);
+
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+		QCOMPARE(representation.state(), engineState::filterByName);
+
+		engine.send(std::string(R"({"typeRequest":"filterByName","name":"filter","dataSetId":1,"requestId":1})"));
+		representation.processReplies();
+		QVERIFY(representation.idle());
+	}
+
+	QCOMPARE(done.count(), 2);
 }
 
 void TestAll::testFileSyncerFullAsyncFlow()

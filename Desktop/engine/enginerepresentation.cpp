@@ -1133,6 +1133,11 @@ void EngineRepresentation::processEngineResumedReply(Json::Value & json)
 	if(json.get("justReloadedData", false))
 		_loadingProgress = 0.0;
 
+	//An idle engine reloads the data now and then, and its messages about that stay unread as long as we are idle too.
+	//So this is from before the engine got to our request, and the reply is still to come.
+	if(waitsForReply())
+		return;
+
 	if(_engineState != engineState::resuming && _engineState != engineState::initializing && _engineState != engineState::loadingData && _engineState != engineState::idle)
 	{
 	//	throw unexpectedEngineReply("Received an unexpected engine #" + std::to_string(channelNumber()) + " resumed reply (current state is " + engineStateToString(_engineState) +")!");
@@ -1201,7 +1206,9 @@ void EngineRepresentation::processLoadingDataReply(Json::Value & json)
 		_loadingProgress = progress;
 		emit loadingProgressChanged();
 	}
-	setState(engineState::loadingData);
+
+	if(!waitsForReply()) //See processEngineResumedReply
+		setState(engineState::loadingData);
 }
 
 
@@ -1448,6 +1455,27 @@ bool EngineRepresentation::willProcessAnalysis(Analysis * analysis)
 }
 
 void canIRegisterModule(const std::string & name);
+
+bool EngineRepresentation::waitsForReply() const
+{
+	switch(_engineState)
+	{
+	case engineState::filter:
+	case engineState::filterByName:
+	case engineState::rCode:
+	case engineState::computeColumn:
+	case engineState::computeDataSet:
+	case engineState::moduleInstallRequest:
+	case engineState::moduleUninstallRequest:
+	case engineState::moduleLoadRequest:
+	case engineState::logCfg:
+	case engineState::settings:
+		return true;
+
+	default:
+		return false;
+	}
+}
 
 bool EngineRepresentation::idleSoon() const
 {
