@@ -16473,6 +16473,15 @@ void TestAll::testDatasetRecipeRCode()
 	wideMismatch["measureGroups"][1]["measureColumns"] = Json::Value(Json::arrayValue);
 	wideMismatch["measureGroups"][1]["measureColumns"].append(columnRef("PC_only"));
 	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideMismatch), std::runtime_error);
+
+	//A name that is used twice would drop a column from the result: the levels with the name of an id column...
+	Json::Value wideNameTwice = wideParams;
+	wideNameTwice["keyColumnName"] = wideParams["idColumns"][0]["columnName"];
+	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideNameTwice), std::runtime_error);
+
+	//...or of a measure group
+	wideNameTwice["keyColumnName"] = wideParams["measureGroups"][0]["valueColumnName"];
+	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideNameTwice), std::runtime_error);
 }
 
 void TestAll::testScriptConstructorRobustJson()
