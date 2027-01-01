@@ -24,6 +24,7 @@ public:
 	bool				dataSetStillExists()				const;
 	DataSet		*		dataSet()							const;
 	Column		*		column(int index)					const;
+	QString				storedValue(int row, int col)		const; ///< The value in the cell, also when it counts as missing
 
 protected:
 	int					_dataSetID	= -1;

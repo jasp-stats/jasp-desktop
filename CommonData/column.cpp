@@ -2017,6 +2017,22 @@ std::string Column::getValue(size_t row, bool fancyEmptyValue, bool ignoreEmptyV
 	return fancyEmptyValue ? EmptyValues::displayString() : "";
 }
 
+std::string Column::getStoredValue(size_t row) const
+{
+	const std::string value = getValue(row, false, true);
+
+	if(value != "" || row >= rowCount())
+		return value;
+
+	//A text that counts as missing in a numeric column
+	if(!_hasLabels)
+		return _strs[row];
+
+	const Label * label = labelByRow(row);
+
+	return label ? label->originalValueAsString(false, true) : "";
+}
+
 std::string Column::getLabel(size_t row, bool fancyEmptyValue, bool ignoreEmptyValue, bool sepas) const
 {
 	if(!_hasLabels)

@@ -111,7 +111,7 @@ SetDataCommand::SetDataCommand(DataSet * data, int row, int col, const QVariant 
 		_colName = columnName(_col); //anchor the target column by name: its raw index can go stale before undo/redo runs
 	setText(QObject::tr("Set value to '%1' at row %2 column '%3'").arg(_newData.toString()).arg(rowName(_row)).arg(columnName(_col)));
 	
-	_oldValue = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::value));
+	_oldValue = storedValue(_row, _col);
 	_oldLabel = dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::label));	
 }
 
@@ -261,7 +261,7 @@ void RemoveRowsCommand::redo()
 		for (int j = _start; j < _start + _count; j++)
 			if (j < dataSet()->rowCount())
 			{
-				_values[i]	. push_back(dataSet()->data(dataSet()->index(j, i), int(dataPkgRoles::value)).toString());
+				_values[i]	. push_back(storedValue(j, i));
 				_labels[i]	. push_back(dataSet()->data(dataSet()->index(j, i), int(dataPkgRoles::label)).toString());
 			}
 	}
@@ -295,7 +295,7 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 		_oldColNames.push_back(dataSet()->headerData(_col + c, Qt::Horizontal).toString());
 		for (int r = 0; r < _newValues[c].size(); r++)
 		{
-			_oldValues[c].push_back(!isSelected(r,c) ? "" : dataSet()->data(dataSet()->index(_row + r, _col + c),	int(dataPkgRoles::value)).toString());
+			_oldValues[c].push_back(!isSelected(r,c) ? "" : storedValue(_row + r, _col + c));
 			_oldLabels[c].push_back(!isSelected(r,c) ? "" : dataSet()->data(dataSet()->index(_row + r, _col + c),	int(dataPkgRoles::label)).toString());
 		}
 	}
@@ -999,6 +999,13 @@ Column *UndoModelCommand::column(int index) const
 	assert(dataSetStillExists());
 	
 	return dataSet()->column(index);
+}
+
+QString UndoModelCommand::storedValue(int row, int col) const
+{
+	const Column	* c		= column(col);
+
+	return !c ? "" : tq(c->getStoredValue(row));
 }
 
 

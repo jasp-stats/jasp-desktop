@@ -240,6 +240,7 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			///marker) answers empty without touching a single row. The find machinery's per-cell
 			///match lives here, where the data is.
 			intvec					matchingRows(			const QString & searchText, Qt::CaseSensitivity caseSensitivity, bool wholeWords)	const;
+			std::string				getStoredValue(			size_t row) const; ///< What is in the cell, also when it counts as missing
 			std::string				getLabel(				size_t row,	bool fancyEmptyValue = false, bool ignoreEmptyValue = false, bool sepas = true)	const;
 			std::string				getValueIndexNonEmpty(	size_t row,	bool fancyEmptyValue = false, bool ignoreEmptyValue = false, bool sepas = true, columnType asType = columnType::unknown)	const; ///< Returns the ("original") value. Basically whatever the user would like to see as value. Stored internally as json
 			std::string				getDisplayIndexNonEmpty(size_t row,	bool fancyEmptyValue = true, bool sepas = true)									const;

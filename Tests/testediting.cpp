@@ -1564,6 +1564,65 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testUndoRestoresMissingValues()
+{
+	_loadDebugCsv();
+
+	//"m" is missing in a column with labels, 3 in one without, and "none" is a text in a numeric column
+	Column	*	withLabels	= _dataSet->column("facGender"),
+			*	numbers		= _dataSet->column("contNormal");
+
+	QVERIFY(numbers->setStringValue(1, "none", "none"));
+	QVERIFY(numbers->setStringValue(2, "3", "3"));
+
+	withLabels	->setHasCustomEmptyValues(true);
+	withLabels	->setCustomEmptyValues({"m"});
+	numbers		->setHasCustomEmptyValues(true);
+	numbers		->setCustomEmptyValues({"3", "none"});
+
+	auto stored = [&]()
+	{
+		stringvec out;
+		for(Column * column : { _dataSet->column("facGender"), _dataSet->column("contNormal") })
+			for(size_t row = 0; row < column->rowCount(); row++)
+				out.push_back(column->getStoredValue(row));
+		return out;
+	};
+
+	const stringvec before = stored();
+	QVERIFY(std::count(before.begin(), before.end(), "m")		> 0);
+	QVERIFY(std::count(before.begin(), before.end(), "3")		> 0);
+	QVERIFY(std::count(before.begin(), before.end(), "none")	> 0);
+	QCOMPARE(numbers->getValue(1), "");
+
+	ExpandDataProxyModel	* expanded	= expandedModelOf(_view);
+	UndoStack				* undo		= UndoStack::singleton();
+
+	const int	colLabels	= _dataSet->getColumnIndex("facGender"),
+				colNumbers	= _dataSet->getColumnIndex("contNormal"),
+				rowLabels	= std::find(before.begin(), before.end(), "m") - before.begin();
+
+	for(int col : { colLabels, colNumbers })
+	{
+		expanded->pasteSpreadsheet(0, col, { std::vector<QString>(_dataSet->rowCount(), "") }, {});
+		QVERIFY(stored() != before);
+		undo->undo();
+		QCOMPARE(stored(), before);
+	}
+
+	QVERIFY(expanded->setData(expanded->index(rowLabels, colLabels), "f", 0));
+	QVERIFY(expanded->setData(expanded->index(1, colNumbers), "5", 0));
+	QVERIFY(stored() != before);
+	undo->undo();
+	undo->undo();
+	QCOMPARE(stored(), before);
+
+	expanded->removeRows(0, 5);
+	QVERIFY(stored() != before);
+	undo->undo();
+	QCOMPARE(stored(), before);
+}
+
 void TestEditing::testTypingOutsideTheDataStoresTheValueOnce()
 {
 	_loadDebugCsv();
