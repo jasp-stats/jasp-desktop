@@ -31,7 +31,8 @@ FocusScope
 	Accessible.name				: menuTitle
 	Accessible.ignored			: !showMe
 	x							: Math.min(sourcePos.x + realOffsetX, sceneWidth - (width  + 2) ) // Move the custom menu to the right if there is not enough space
-	y							: sourcePos.y + realOffsetY
+	y							: Math.max(Math.min(wantedY, sceneTop), Math.min(wantedY, sceneHeight - menuRectangle.implicitHeight)) // Move the custom menu up if there is not enough space
+	property real	wantedY		: sourcePos.y + realOffsetY
 	property var	props		: undefined
 	property bool	hasIcons	: true
 	property bool	hasSubMenus	: false
@@ -42,6 +43,7 @@ FocusScope
 	property point	sourcePos	: "0,0"
 	property real	sceneWidth	: mainWindowRoot.width
 	property real	sceneHeight	: mainWindowRoot.height
+	property real	sceneTop	: 0 // It does not move up further than this, because the ribbon is there for instance
 	property bool	showMe		: false
 	property var    sourceItem  : null
 	property bool	menuMinIsMin: false // If set to true, this prevents the CustomMenu from going out of the scene by having a negative offset
