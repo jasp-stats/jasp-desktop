@@ -394,6 +394,13 @@ bool DataBridge::setDataSet(const std::string & datasetName, const std::vector<s
 	for(const auto & col : columnData)
 		rowCount = std::max(rowCount, col.size());
 
+	//The labels that were filtered out by the user stay that way (when they are still there afterwards)
+	std::map<std::string, stringset> filteredOut;
+	for(const Column * col : ds->columns())
+		for(const Label * label : col->labels())
+			if(!label->filterAllows())
+				filteredOut[col->name()].insert(label->originalValueAsString());
+
 	//Replace the current contents of the (computed) output dataset wholesale.
 	while(ds->columnCount() > 0)
 		ds->removeColumn(0);
@@ -420,7 +427,17 @@ bool DataBridge::setDataSet(const std::string & datasetName, const std::vector<s
 			Log::log() << "setDataSet: converting string-stored column '" << columnNames[i] << "' to labels (" << columnData[i].size() << " rows)" << std::endl;
 			col->noLabelsToLabels();
 		}
+
+		const stringset & excluded = filteredOut[columnNames[i]];
+		auto isExcluded = [&](const Label * label) { return excluded.count(label->originalValueAsString()) > 0; };
+
+		if(!std::all_of(col->labels().begin(), col->labels().end(), isExcluded)) //Something has to remain, as in Column::setLabelAllowFilter
+			for(Label * label : col->labels())
+				if(isExcluded(label))
+					label->setFilterAllows(false);
 	}
+
+	emit ds->labelFilterChanged(); //A filtered column might be gone, or have no labels anymore
 
 	ds->incRevision();
 

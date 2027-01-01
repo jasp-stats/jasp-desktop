@@ -265,6 +265,7 @@ private slots:
 	// make (setMultiDataSetQueue({})) must leave nothing for the next request - a half-consumed
 	// aware queue can never leak into a later (non-aware) read.
 	void	testMultiDataSetQueueClearedAtRequestBoundary();
+	void	testComputedDataSetKeepsLabelFilter();
 
 	// Encode-boundary per stamp: prepareMultiDataSetRun encodes each option against
 	// the VIEW of the filter its .meta filterId stamp names, not the shown encoder; un-stamped

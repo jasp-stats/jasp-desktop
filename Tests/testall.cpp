@@ -6601,6 +6601,45 @@ void TestAll::testMultiDataSetQueueClearedAtRequestBoundary()
 	QVERIFY(bridge.takeMultiDataSetSlice() == nullptr);
 }
 
+void TestAll::testComputedDataSetKeepsLabelFilter()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * ds = _pkg->workspace()->createDataSet();
+	QVERIFY(ds);
+
+	const std::string					name	= fq(ds->name());
+	const std::vector<std::string>		columns	= { "group", "score" };
+	const std::vector<columnType>		types	= { columnType::nominal, columnType::scale };
+	DataBridge							bridge(ProcessInfo::currentPID());
+
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "a", "b", "c" }, { "1", "2", "3" } }));
+	QVERIFY(ds->column("group")->labelByDisplay("b")->setFilterAllows(false));
+
+	const std::string generated = ds->defaultFilter()->generatedFilter();
+	QVERIFY(generated != DEFAULT_FILTER_GEN);
+
+	//Calculated again with a new label: only "b" is still filtered out
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "d", "a", "b", "c" }, { "1", "2", "3", "4" } }));
+	for(const Label * label : ds->column("group")->labels())
+		QCOMPARE(label->filterAllows(), label->label() != "b");
+	QVERIFY(ds->defaultFilter()->generatedFilter() != DEFAULT_FILTER_GEN);
+
+	//The same when the column goes away
+	QVERIFY(bridge.setDataSet(name, { "score" }, { columnType::scale }, { { "1", "2" } }));
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
+
+	//Without "b", or with nothing but "b", there is no filter left
+	for(const std::string & only : { "a", "b" })
+	{
+		QVERIFY(bridge.setDataSet(name, columns, types, { { "a", "b" }, { "1", "2" } }));
+		ds->column("group")->labelByDisplay("b")->setFilterAllows(false);
+		QVERIFY(bridge.setDataSet(name, columns, types, { { only }, { "1" } }));
+		QVERIFY(!ds->column("group")->hasLabelFilter());
+		QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
+	}
+}
+
 void TestAll::testPrepareMultiDataSetRunEncodesPerStampView()
 {
 	// prepareMultiDataSetRun resolves each option's encoder from the FILTER
