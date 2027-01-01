@@ -96,6 +96,9 @@ private slots:
 	//A sequence of edits with undo/redo interleaved: the view must match the data at every step.
 	void testUndoRedoSequenceStaysConsistent();
 
+	//Undo of a drag and drop filter also undoes what it selects.
+	void testUndoOfDragAndDropFilter();
+
 	//The analyses run again after their filter selected other rows, also when the results were loaded before the reply is handled.
 	void testFilterReplyRefreshesAnalyses();
 

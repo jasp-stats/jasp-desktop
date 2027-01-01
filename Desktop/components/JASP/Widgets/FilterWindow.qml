@@ -104,8 +104,7 @@ FocusScope
 
 				onApplyRequested: function(json, rCode)
 				{
-					filterModel.applyConstructorJson(json)
-					filterModel.filter.constructorR = rCode
+					filterModel.applyConstructorJson(json, rCode)
 				}
 
 				onRCodeChanged: filterContainer.rCodeChanged(rScript)

@@ -63,7 +63,7 @@ signals:
 				
 				
 public slots:
-				void			applyConstructorJson(	QString constructorJson);
+				void			applyConstructorJson(	QString constructorJson, QString constructorR);
 				void			applyRFilter(			QString rFilter);
 				void			resetRFilter();
 	

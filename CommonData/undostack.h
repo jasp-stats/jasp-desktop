@@ -122,7 +122,7 @@ public:
 class SetJsonFilterCommand: public UndoModelCommand
 {
 public:
-	SetJsonFilterCommand(Filter * filter, const QString& newJsonValue);
+	SetJsonFilterCommand(Filter * filter, const QString& newJsonValue, const QString& newR);
 
 	void undo()					override;
 	void redo()					override;
@@ -130,7 +130,9 @@ public:
 private:
 	QPointer<Filter>			_filter;
 	QString					_oldJsonValue,
-							_newJsonValue;
+							_newJsonValue,
+							_oldR,
+							_newR;
 };
 
 class SetRFilterCommand: public UndoModelCommand

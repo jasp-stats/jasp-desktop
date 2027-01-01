@@ -934,6 +934,29 @@ void TestEditing::testUndoRedoSequenceStaysConsistent()
 	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
 }
 
+void TestEditing::testUndoOfDragAndDropFilter()
+{
+	_loadDebugCsv();
+
+	Filter		*	filter	= _dataSet->defaultFilter();
+	UndoStack	*	undo	= UndoStack::singleton();
+	const auto		before	= filter->generatedFilter();
+
+	undo->pushCommand(new SetJsonFilterCommand(filter, "{\"formulas\":[1]}", "(contNormal > 1)"));
+	const auto		first	= filter->generatedFilter();
+	QVERIFY(tq(first).contains("contNormal > 1"));
+
+	undo->pushCommand(new SetJsonFilterCommand(filter, "{\"formulas\":[2]}", "(contNormal > 2)"));
+	QVERIFY(tq(filter->generatedFilter()).contains("contNormal > 2"));
+
+	undo->undo();
+	QCOMPARE(filter->generatedFilter(), first);
+	undo->undo();
+	QCOMPARE(filter->generatedFilter(), before);
+	undo->redo();
+	QCOMPARE(filter->generatedFilter(), first);
+}
+
 void TestEditing::testFilterReplyRefreshesAnalyses()
 {
 	_loadDebugCsv();
