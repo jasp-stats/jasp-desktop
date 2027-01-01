@@ -79,7 +79,9 @@ Window
 		id:						searchBar
 		label:					qsTr("Search for:")
 		value:					""
-		onValueChanged:			search()
+		onDisplayValueChanged:	search()
+		moveFocusOnEdit:		false
+		Keys.onReturnPressed:	search()
 		Keys.onEscapePressed:	value = ""
 		fieldWidth:				parent.width - (controlLabel.width + control.anchors.leftMargin + jaspTheme.generalAnchorMargin * 2)
 
@@ -91,7 +93,7 @@ Window
 
 		function search()
 		{
-			helpView.findText(value)
+			helpView.findText(displayValue)
 		}
 
 		anchors
