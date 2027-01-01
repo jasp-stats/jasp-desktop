@@ -440,6 +440,7 @@ private:
 									_maxWidthValue				= -1,
 									_maxWidthUnlabelledShadow	= -1, ///< Like the two above: -1 until computed, >= 0 afterwards. Only read for columns without labels, where it holds the width of the raw text shown as the shadow of empty-display cells.
 									_displayWidth				= -1;
+			std::string				_labelFilterBeforeBatch;					///< What generateLabelFilter() gave when the batch of labels began, empty without a filter
 	static	bool					_autoSortByValuesByDefault;
 			
 			

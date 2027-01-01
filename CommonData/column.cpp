@@ -1463,7 +1463,8 @@ void Column::_resetLabelValueMap()
 
 void Column::beginBatchedLabelsDB()
 {
-	_batchedLabelDepth++;
+	if(_batchedLabelDepth++ == 0)
+		_labelFilterBeforeBatch = hasLabelFilter() ? generateLabelFilter() : "";
 }
 
 void Column::endBatchedLabelsDB(bool wasWritingBatch)
@@ -1481,6 +1482,9 @@ void Column::endBatchedLabelsDB(bool wasWritingBatch)
 		{
 			db().labelsWrite(this);
 			incRevision(); //Should trigger reload at engine end
+
+			if(_labelFilterBeforeBatch != (hasLabelFilter() ? generateLabelFilter() : ""))
+				emit labelFilterChanged();
 		}
 	}	
 }
@@ -1600,11 +1604,12 @@ int Column::labelsAdd(int value, const std::string & display, bool filterAllows,
 
 	Label * label = new Label(this, display, value, filterAllows, description, originalValue, order, id, markerValue);
 	_labels.push_back(label);
+	_labelMapIt(label);
 
-	if(hasLabelFilter())
+	if(_batchedLabelDepth == 0 && hasLabelFilter()) //A batch tells it once, when all labels are there
 		emit labelFilterChanged();
 	
-	return _labelMapIt(label);
+	return label->intsId();
 }
 
 void Column::labelsRemove(int labelIndex)
@@ -3590,8 +3595,8 @@ Json::Value Column::jsonForCompare() const
 
 void Column::deserializeLabelsForCopy(const Json::Value & labels)
 {
-	labelsClear();
 	beginBatchedLabelsDB();
+	labelsClear();
 
 	if (labels.isArray())
 		for (const Json::Value& labelJson : labels)
@@ -4319,8 +4324,15 @@ std::string	Column::generateLabelFilter() const
 {
 	JASPTIMER_SCOPE(Column::generateLabelFilter);
 
+	//Both straight from _labels: the index behind nonEmptyLevelsStrings() is not up to date while a batch of labels is being changed
 	boolvec				filterAllows	= getFilterAllows();
-	stringvec			labels			= nonEmptyLevelsStrings();
+	stringvec			labels;
+
+	labels.reserve(filterAllows.size());
+	for(const Label * label : _labels)
+		if(!label->isEmptyValue())
+			labels.push_back(label->label());
+
 	int					pos				= std::count_if(filterAllows.begin(), filterAllows.end(), [](bool f){ return f; }),
 						cnt				= 0;
 	bool				bePositive		= pos <= filterAllows.size() - pos;

@@ -1564,6 +1564,38 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testUndoWithLabelFilterRestoresGeneratedFilter()
+{
+	_loadDebugCsv();
+
+	Column * col = _dataSet->column("facGender");
+	QVERIFY(col && col->hasLabels());
+	QVERIFY(col->labelsNonEmptyCount() > 1);
+
+	Filter * filter = _dataSet->defaultFilter();
+	const std::string noFilter = filter->generatedFilter();
+
+	auto labelAllowed = [&](int row, bool allowed) { return col->setData(col->index(row, 0), allowed, int(dataPkgRoles::filter)); };
+
+	QVERIFY(labelAllowed(1, false));
+	const std::string oneLabelOut = filter->generatedFilter();
+	QVERIFY(oneLabelOut != noFilter);
+
+	//Undo with the same filter before and after
+	UndoStack::singleton()->pushCommand(new ColumnToggleAutoSortByValuesCommand(_dataSet, {col->name()}));
+	UndoStack::singleton()->undo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneLabelOut));
+
+	//Undo to labels that had no filter yet
+	QVERIFY(labelAllowed(1, true));
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+	UndoStack::singleton()->pushCommand(new ColumnToggleAutoSortByValuesCommand(_dataSet, {col->name()}));
+	QVERIFY(labelAllowed(1, false));
+	UndoStack::singleton()->undo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();

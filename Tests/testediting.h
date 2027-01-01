@@ -155,6 +155,10 @@ private slots:
 	//a redo would replay the old edit into the shifted table.
 	void testRedoAfterStructuralChangeIsDropped();
 
+	//Undo builds the labels of a column anew, one by one: with a label filtered out the generated filter
+	//may only be made again once all labels are there, and it has to be the one from before the edit.
+	void testUndoWithLabelFilterRestoresGeneratedFilter();
+
 	//Fill down/paste/clear funnel through pasteSpreadsheet, which must skip computed columns (the
 	//user cannot type into them either): their values stay exactly as the engine computed them.
 	void testFillDownSkipsComputedColumns();
