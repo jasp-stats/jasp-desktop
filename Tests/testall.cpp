@@ -13185,6 +13185,13 @@ void TestAll::testReloadOfIdleEngineIsNoReply()
 
 	QCOMPARE(done.count(), 2);
 
+	//Nor do they end the wait for an analysis
+	representation.setState(engineState::analysis);
+	engine.send(std::string(R"({"typeRequest":"loadingData","progress":0.5})"));
+	representation.processReplies();
+	QCOMPARE(representation.state(), engineState::analysis);
+	representation.setState(engineState::idle);
+
 	//The reply can get lost as well, then the engine only tells about its reloads and has to be asked again
 	RFilterByNameStore request(1, 1, "filter", "");
 	representation.runScriptOnProcess(&request);

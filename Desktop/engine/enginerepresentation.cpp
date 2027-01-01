@@ -1217,7 +1217,8 @@ void EngineRepresentation::processLoadingDataReply(Json::Value & json)
 		emit loadingProgressChanged();
 	}
 
-	if(!waitsForReply()) //See processEngineResumedReply
+	//See processEngineResumedReply. The reply of an analysis or to a pause is only accepted in its own state.
+	if(!waitsForReply() && _engineState != engineState::analysis && _engineState != engineState::pauseRequested)
 		setState(engineState::loadingData);
 }
 
