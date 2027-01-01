@@ -935,6 +935,32 @@ void TestEditing::testUndoRedoSequenceStaysConsistent()
 	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
 }
 
+void TestEditing::testNewColumnBehindHiddenColumns()
+{
+	_loadDebugCsv();
+
+	ColumnModel			*	columnModel	= qobject_cast<ColumnModel*>(		qmlContext(_view)->contextProperty("columnModel") .value<QObject*>());
+	DataSetTableModel	*	shown		= qobject_cast<DataSetTableModel*>(	qmlContext(_view)->contextProperty("dataSetModel").value<QObject*>());
+	QVERIFY(columnModel && shown);
+
+	const int columns = _dataSet->columnCount();
+
+	shown->setColumnFilter("facGender");
+	auto showAll = qScopeGuard([&]{ shown->setColumnFilter(""); columnModel->setVisible(false); });
+	QCOMPARE(shown->columnCount(), 1);
+
+	columnModel->setChosenColumn(1); //The green +
+	columnModel->setColumnNameQ("facGender2");
+
+	QCOMPARE(_dataSet->columnCount(), columns + 1);
+	QCOMPARE(_dataSet->column(columns)->nameQ(), "facGender2");
+	QTRY_COMPARE(columnModel->columnNameQ(), "facGender2");
+
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->columnCount(), columns);
+	QVERIFY(!_dataSet->column("facGender2"));
+}
+
 void TestEditing::testUndoOfColumnInsertedOutsideTheData()
 {
 	_loadDebugCsv();

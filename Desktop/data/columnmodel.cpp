@@ -646,7 +646,9 @@ void ColumnModel::setChosenColumn(int columnIndex)
 		return;
 	}
 	
-	_columnIndex = columnIndex;
+	//The data view can hide columns, and then the place behind the last one it shows has another index in the data
+	const int notHidden = emit columnsNotHidden();
+	_columnIndex = columnIndex < notHidden ? columnIndex : columnIndex - notHidden + DataSetPackage::pkg()->dataSet()->columnCount();
 	
 	_virtual = true;
 	emit isVirtualChanged();

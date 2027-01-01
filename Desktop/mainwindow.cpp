@@ -798,6 +798,7 @@ void MainWindow::makeConnections()
 	connect(QQuickWebEngineProfile::defaultProfile(),	&QQuickWebEngineProfile::downloadRequested,	this,	&MainWindow::webEngineDownloadRequested						);
 
 	connect(_columnModel,			&ColumnModel::columnNameForIndex,					_datasetTableModel,		&DataSetTableModel::columnName								);
+	connect(_columnModel,			&ColumnModel::columnsNotHidden,						_datasetTableModel,		[this]() { return _datasetTableModel->columnCount(); }		);
 
 	connect(_analyses,				&Analyses::countChanged,							this,					&MainWindow::analysesCountChangedHandler					);
 	connect(_analyses,				&Analyses::analysisResultsChanged,					this,					&MainWindow::analysisResultsChangedHandler					);

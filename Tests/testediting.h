@@ -99,6 +99,9 @@ private slots:
 	//A column inserted outside of the data ends up at its edge, undo has to remove it from there.
 	void testUndoOfColumnInsertedOutsideTheData();
 
+	//A new column goes behind the last one, also when the data view hides some of them
+	void testNewColumnBehindHiddenColumns();
+
 	//Naming a new column in the column window adds it where it was asked for and then shows it,
 	//also when columns in between have to be added.
 	void testColumnWindowFollowsNewColumn();
