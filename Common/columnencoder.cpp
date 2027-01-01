@@ -1177,21 +1177,40 @@ void ColumnEncoder::collectExtraEncodingsFromMetaJson(const Json::Value & json, 
 	}
 }
 
-std::string ColumnEncoder::removeColumnNamesFromRScript(const std::string & rCode, const std::vector<std::string> & colsToRemove)
+std::string ColumnEncoder::removeColumnNamesFromRScript(const std::string & rCode, const std::vector<std::string> & colsToRemove, const std::vector<std::string> & currentNames)
 {
-	std::map<std::string, std::string> replaceBy;
+	std::map<std::string, std::string>	replaceBy;
+	const std::set<std::string>			current(currentNames.begin(), currentNames.end());
 
 	for(const std::string & col : colsToRemove)
 		if(!col.empty()) //A nameless column is a transient state (columns are inserted before they are named), never a real removal: an empty needle would rewrite the entire script
-			replaceBy[col] = "stop('column " + col + " was removed from this RScript')";
+		{
+			const std::string stop = "stop('column " + col + " was removed from this RScript')";
 
-	return replaceColumnNamesInRScript(rCode, replaceBy);
+			replaceBy[col] = stop;
+			for(columnType type : _typedVariants)
+				if(!current.count(col + "." + columnTypeToString(type)))
+					replaceBy[col + "." + columnTypeToString(type)] = stop;
+		}
+
+	return replaceColumnNamesInRScript(rCode, replaceBy, currentNames);
 }
 
-std::string ColumnEncoder::replaceColumnNamesInRScript(const std::string & rCode, const std::map<std::string, std::string> & changedNames)
+std::string ColumnEncoder::replaceColumnNamesInRScript(const std::string & rCode, const std::map<std::string, std::string> & changedNames, const std::vector<std::string> & currentNames)
 {
 	//Ok the trick here is to reuse the encoding code, we will first encode the original names and then change the encodings to point back to the replaced names.
-	ColumnEncoder tempEncoder(changedNames);
+	std::map<std::string, std::string>	changed = changedNames;
+	std::set<std::string>				current(currentNames.begin(), currentNames.end());
+
+	for(const auto & oldNew : changedNames)
+		current.erase(oldNew.second); //The code was written before there was a column with this name
+
+	for(const auto & oldNew : changedNames) //The code can also use the name with a type, like "contNormal.scale". The drag and drop constructors do.
+		for(columnType type : _typedVariants)
+			if(!current.count(oldNew.first + "." + columnTypeToString(type)))
+				changed.insert({ oldNew.first + "." + columnTypeToString(type), oldNew.second + "." + columnTypeToString(type) });
+
+	ColumnEncoder tempEncoder(changed);
 
 	return
 		tempEncoder.replaceAll(

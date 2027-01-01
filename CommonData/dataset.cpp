@@ -2153,7 +2153,7 @@ void DataSet::handleDataSetChanged( int						dataSetID,
 		if(containsAChangedName)
 		{
 			auto stdChangeNameCols = fq(changeNameColumns);
-			col->setRCode(ColumnEncoder::replaceColumnNamesInRScript(col->rCode(), stdChangeNameCols));
+			col->setRCode(ColumnEncoder::replaceColumnNamesInRScript(col->rCode(), stdChangeNameCols, getColumnNames()));
 			col->setConstructorJson(JsonUtilities::replaceColumnNamesInDragNDropFilterJSON(col->constructorJson(), stdChangeNameCols));
 			col->invalidate();
 		}
@@ -2168,7 +2168,7 @@ void DataSet::handleDataSetChanged( int						dataSetID,
 				col->invalidate();
 			}
 		}
-		else if(col->codeType() == computedColumnType::rCode &&	col->setRCode(ColumnEncoder::removeColumnNamesFromRScript(col->rCode(), fq(missingColumns))))
+		else if(col->codeType() == computedColumnType::rCode &&	col->setRCode(ColumnEncoder::removeColumnNamesFromRScript(col->rCode(), fq(missingColumns), getColumnNames())))
 				col->invalidate();
 
 	}

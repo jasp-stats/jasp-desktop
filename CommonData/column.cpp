@@ -288,7 +288,7 @@ void Column::setNameManually(const QString & name)
 	if(setNameQ(name))
 	{
 		emit data()->manualEditMade();
-		emit data()->datasetChanged(data()->id(), {}, {}, QMap<QString, QString>({{oldName, name}}), false, false);
+		emit data()->datasetChanged(data()->id(), {}, {}, QMap<QString, QString>({{oldName, nameQ()}}), false, false); //Not name, because a number is added when that is already in use
 		data()->refresh();
 	}
 }
@@ -4425,8 +4425,13 @@ void Column::setHasLabels(bool haveLabels)
 		return;
 	
 	
-	if(!_hasLabels) noLabelsToLabels();
-	else			labelsToNoLabels();
+	if(!_hasLabels)
+		noLabelsToLabels();
+	else
+	{
+		labelsToNoLabels();
+		emit hasLabelsChanged();
+	}
 }
 
 void Column::labelsToNoLabels(bool signalOthers)

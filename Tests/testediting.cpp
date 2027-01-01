@@ -1380,6 +1380,120 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 }
 
 
+void TestEditing::testFilterFollowsEveryRename()
+{
+	_loadDebugCsv();
+
+	Filter				* filter	= _dataSet->defaultFilter();
+	Column				* column	= _dataSet->column("facGender");
+	const std::string	  wasFilter	= filter->rFilter();
+
+	filter->setRFilter("generatedFilter & facGender == \"m\"");
+
+	column->setNameManually("sex");
+	QCOMPARE(filter->rFilter(), "generatedFilter & sex == \"m\"");
+	QVERIFY(filter->columnUsed("sex"));
+
+	column->setNameManually("gender");
+	QCOMPARE(filter->rFilter(), "generatedFilter & gender == \"m\"");
+
+	//The drag and drop filter uses names with a type
+	filter->setRFilter(wasFilter);
+	filter->setConstructorJson(R"({"formulas":[{"nodeType":"Operator","operator":">","leftArgument":{"nodeType":"Column","columnName":"contNormal","columnTypeUser":-1,"columnTypeDrop":-1},"rightArgument":{"nodeType":"Number","value":0}}]})");
+	filter->setConstructorR("(contNormal.scale > 0)");
+
+	_dataSet->column("contNormal")->setNameManually("normal values");
+	QCOMPARE(filter->constructorR(), "(normal values.scale > 0)");
+	QVERIFY(filter->generatedFilter().find("(normal values.scale > 0)") != std::string::npos);
+
+	filter->setConstructorJson("");
+	filter->setConstructorR("");
+
+	//But that can also be the name of another column
+	_dataSet->column("contGamma")->setNameManually("gender.scale");
+	filter->setRFilter("gender == \"m\" & gender.scale > 1");
+	column->setNameManually("sex");
+	QCOMPARE(filter->rFilter(), "sex == \"m\" & gender.scale > 1");
+
+	column->setNameManually("gender");
+	_dataSet->removeColumns(_dataSet->getColumnIndex("gender"), 1);
+	QVERIFY2(filter->rFilter().starts_with("stop(") && filter->rFilter().ends_with(" & gender.scale > 1"), filter->rFilter().c_str());
+
+	//Or its own new name
+	filter->setRFilter("contBinom == 1 & contBinom.scale > 0");
+	_dataSet->column("contBinom")->setNameManually("contBinom.scale");
+	QCOMPARE(filter->rFilter(), "contBinom.scale == 1 & contBinom.scale.scale > 0");
+	filter->setRFilter(wasFilter);
+}
+
+void TestEditing::testUndoOfColumnNameAndLabels()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	const int	col		= _dataSet->getColumnIndex("facGender");
+	Column	*	column	= _dataSet->column(col);
+	QStringList names;
+	for(Column * c : _dataSet->columns())
+		names << c->nameQ();
+
+	Filter				* filter	= _dataSet->defaultFilter();
+	const std::string	  wasFilter	= filter->rFilter(),
+						  newFilter	= "generatedFilter & facGender == \"m\"";
+	filter->setRFilter(newFilter);
+
+	emit DataSetPackage::pkg()->chooseColumn(col);
+	columnModel->setColumnNameQ("contNormal"); //Is in use
+	QVERIFY(column->name() != "facGender" && column->name() != "contNormal");
+	QVERIFY(filter->rFilter().find(column->name()) != std::string::npos);
+
+	UndoStack::singleton()->undo();
+	QCOMPARE(filter->rFilter(), newFilter);
+	for(int c = 0; c < names.size(); c++)
+		QCOMPARE(_dataSet->column(c)->nameQ(), names[c]);
+
+	UndoStack::singleton()->redo();
+	UndoStack::singleton()->undo();
+	QCOMPARE(column->nameQ(), "facGender");
+
+	//Switch the labels off in the column window, and get them back with their order and filter
+	columnModel->setVisible(true);
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+	QTRY_COMPARE(columnModel->chosenColumn(), col);
+
+	QQuickItem * useLabels = nullptr;
+	QTRY_VERIFY((useLabels = _view->window()->findChild<QQuickItem*>("columnHasLabels")) != nullptr);
+	QTRY_VERIFY(useLabels->property("checked").toBool());
+
+	column->setAutoSortByValue(false);
+	column->labelsReverse();
+	column->labelByDisplay("f")->setFilterAllows(false);
+	const Json::Value	labels		= column->serializeLabels(true);
+	const std::string	generated	= filter->generatedFilter();
+
+	for(int i = 0; i < 2; i++)
+	{
+		if(i == 0)	QVERIFY(QMetaObject::invokeMethod(useLabels, "toggle"));
+		else		UndoStack::singleton()->redo();
+
+		QVERIFY(!column->hasLabels());
+		QVERIFY(!useLabels->property("checked").toBool());
+		QVERIFY(filter->generatedFilter() != generated);
+
+		UndoStack::singleton()->undo();
+		QVERIFY(column->hasLabels());
+		QVERIFY(useLabels->property("checked").toBool());
+		QCOMPARE(column->serializeLabels(true).toStyledString(), labels.toStyledString());
+		QCOMPARE(filter->generatedFilter(), generated);
+	}
+
+	column->labelByDisplay("f")->setFilterAllows(true);
+
+	filter->setRFilter(wasFilter);
+}
+
 void TestEditing::testFindReopensWithoutSelectingTheText()
 {
 	_loadDebugCsv();

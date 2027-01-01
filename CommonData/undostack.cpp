@@ -428,6 +428,11 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 		setText(QObject::tr("Change column drop levels of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
 		break;
 		
+	case ColumnProperty::HasLabels:
+		_oldValue = column->hasLabels();
+		setText((_newValue.toBool() ? QObject::tr("Use labels of '%1'") : QObject::tr("Do not use labels of '%1'")).arg(columnName()));
+		break;
+		
 	case ColumnProperty::CurrencyCode:
 		_oldValue = tq(column->currencyCode());
 		setText(QObject::tr("Change currency of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
@@ -449,7 +454,7 @@ void SetColumnPropertyCommand::undo()
 	case ColumnProperty::Name:
 		// In case that the command that deletes a column is undone, the id may change.
 		// As the column can be also recognize with its name, use it.
-		if(Column * col = dataSet()->column(fq(_newValue.toString())))
+		if(Column * col = dataSet()->column(_renamedTo))
 			col->setNameManually(_oldValue.toString());
 		break;
 		
@@ -474,7 +479,7 @@ void SetColumnPropertyCommand::undo()
 		break;
 		
 	case ColumnProperty::HasLabels:
-		column()->setHasLabels(_oldValue.toBool());
+		UndoModelCommandSingleColumn::undo(); //The whole column, because the order, filter marks and descriptions of the labels are gone without them
 		break;
 		
 	case ColumnProperty::CurrencyCode:
@@ -501,7 +506,10 @@ void SetColumnPropertyCommand::redo()
 		// In case that the command that deletes a column is undone, the id may change.
 		// As the column can be also recognize with its name, use it.
 		if(Column * col = dataSet()->column(fq(_oldValue.toString())))
+		{
 			col->setNameManually(_newValue.toString());
+			_renamedTo = col->name();
+		}
 		break;
 		
 	case ColumnProperty::Title:
