@@ -156,9 +156,8 @@ InsertColumnCommand::InsertColumnCommand(DataSet * data, int column, const QMap<
 
 void InsertColumnCommand::undo()
 {
-	for(Column * col : dataSet()->columns())
-		if(col->id() == _insertedId && col->name() != _insertedName)
-			return; //Synchronizing used it for another column of the data file
+	if(_inserted && _inserted->name() != _insertedName)
+		return; //Synchronizing used it for another column of the data file
 
 	if(int col = dataSet()->getColumnIndex(_insertedName); col >= 0)
 		dataSet()->removeColumns(col, 1);
@@ -167,7 +166,7 @@ void InsertColumnCommand::undo()
 void InsertColumnCommand::redo()
 {
 	_insertedName	= fq(dataSet()->insertColumnSpecial(_col, _props));
-	_insertedId		= dataSet()->column(_insertedName)->id(); //It does not always end up at _col
+	_inserted		= dataSet()->column(_insertedName); //It does not always end up at _col
 }
 
 InsertColumnsCommand::InsertColumnsCommand(DataSet * data, int col, int count)
@@ -427,8 +426,8 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 		
 	case ColumnProperty::ComputeFilter:
 		_oldValue		= tq(column->computeFilter());
-		_oldFilterId	= _computeFilterId(_oldValue);
-		_newFilterId	= _computeFilterId(_newValue);
+		_oldFilter		= column->data()->filter(fq(_oldValue.toString()));
+		_newFilter		= column->data()->filter(fq(_newValue.toString()));
 		setText(QObject::tr("Change column compute filter of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
 		break;
 		
@@ -449,15 +448,8 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 	}
 }
 
-int SetColumnPropertyCommand::_computeFilterId(const QVariant & name)
+void SetColumnPropertyCommand::_setComputeFilter(Filter * filter)
 {
-	return column()->data()->workspace()->filterIdByName(column()->data()->id(), name.toString());
-}
-
-void SetColumnPropertyCommand::_setComputeFilter(int filterId)
-{
-	Filter * filter = column()->data()->filter(filterId);
-
 	column()->setComputeFilter(filter && filter != column()->data()->defaultFilter() ? filter->name() : ""); //A filter that is gone leaves the default one
 }
 
@@ -479,7 +471,7 @@ void SetColumnPropertyCommand::undo()
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		_setComputeFilter(_oldFilterId);
+		_setComputeFilter(_oldFilter);
 		break;
 		
 	case ColumnProperty::Description:
@@ -530,7 +522,7 @@ void SetColumnPropertyCommand::redo()
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		_setComputeFilter(_newFilterId);
+		_setComputeFilter(_newFilter);
 		break;
 		
 	case ColumnProperty::Description:

@@ -993,6 +993,13 @@ void TestEditing::testUndoOfColumnInsertedOutsideTheData()
 	_dataSet->removeColumn(1);
 	QVERIFY(names() == before);
 
+	//Columns that come back through undo can get each other's id in the database
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	UndoStack::singleton()->pushCommand(new RemoveColumnsCommand(_dataSet, 1, 2));
+	UndoStack::singleton()->undo();
+	UndoStack::singleton()->undo();
+	QVERIFY(names() == before);
+
 	//Synchronizing with the data file can remove or move columns before the undo
 	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
 	_dataSet->removeColumn(1);
@@ -1209,6 +1216,7 @@ void TestEditing::testComputedColumnFollowsItsFilter()
 	QCOMPARE(_dataSet->shownFilter(), filter);
 	_dataSet->deleteShownFilter();
 	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+	QVERIFY(_dataSet->createFilter("men", true) != nullptr); //Can get the same id in the database
 	UndoStack::singleton()->undo();
 	UndoStack::singleton()->redo();
 	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");

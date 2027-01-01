@@ -73,14 +73,13 @@ public:
 
 private:
 	QString friendlyColumnType(int tyoe);
-	int		_computeFilterId(const QVariant & name);
-	void	_setComputeFilter(int filterId);
+	void	_setComputeFilter(Filter * filter);
 
 	ColumnProperty			_prop		= ColumnProperty::Name;
 	QVariant				_newValue,
 							_oldValue;
-	int						_newFilterId	= -1,	///< A filter can get another name between undo and redo
-							_oldFilterId	= -1;
+	QPointer<Filter>		_newFilter,		///< A filter can get another name or be removed between undo and redo
+							_oldFilter;
 };
 
 class SetWorkspacePropertyCommand: public UndoModelCommand
@@ -350,8 +349,8 @@ public:
 private:
 	int						_col		= -1;
 	QMap<QString, QVariant>	_props;
-	int						_insertedId	= -1;	///< Synchronizing with the data file can move or remove the column before the undo
-	std::string				_insertedName;			///< It gets another id when undo brings it back
+	QPointer<Column>		_inserted;		///< Synchronizing with the data file can move, rename or remove the column before the undo
+	std::string				_insertedName;	///< Undo of removing it makes another Column with the same name
 };
 
 class InsertColumnsCommand : public UndoModelCommand
