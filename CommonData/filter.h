@@ -63,6 +63,7 @@ public:
 	bool						isDataSetFilter()	const { return _name.empty();			} ///< If the Filter has a name it is created by an analysis or something. Otherwise it represents a (possible) combination of a drag'n'drop filter, labels-filter and/or R-filter as manually entered in the GUI
 	const std::string		&	rFilter()			const { return _rFilter;				}
 	const std::string		&	generatedFilter()	const;
+	bool						generatedFilterFitsLabels()	const;	///< false when the labels changed without labelFilterChanged
 	const std::string		&	constructorJson()	const { return _constructorJson;		}
 	const std::string		&	constructorR()		const { return _constructorR;			}
 	bool						invalidated()		const { return _invalidated;			}

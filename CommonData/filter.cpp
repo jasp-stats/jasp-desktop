@@ -435,6 +435,11 @@ void Filter::calculateFilteredRowCount()
 		emit filteredRowCountChanged();
 }
 
+bool Filter::generatedFilterFitsLabels() const
+{
+	return !_labelGen || _labelGen->generateFilter() == _generatedFilter;
+}
+
 void Filter::setGeneratedFilter(const std::string &generatedFilter)
 {
 	bool	wasChange			=_generatedFilter != generatedFilter;

@@ -6646,6 +6646,23 @@ void TestAll::testComputedDataSetKeepsLabelFilter()
 	QVERIFY(bridge.setDataSet(name, columns, types, { { "b", "unknown" }, { "1", "2" } }));
 	QVERIFY(!ds->column("group")->hasLabelFilter());
 	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
+
+	//JASP changed a filter and the data set while the engine was calculating, or before its next request: that change stays
+	Filter * named = ds->createFilter("named", true);
+	QVERIFY(named);
+
+	for(const bool calculating : { true, false })
+	{
+		named->setRFilter("group == 'b'");
+		DatabaseInterface::singleton()->filterUpdate(named->id(), "generatedFilter", named->generatedFilter(), "", "", "named");
+		DatabaseInterface::singleton()->filterIncRevision(named->id());
+		DatabaseInterface::singleton()->dataSetIncRevision(ds->id());
+
+		if(calculating)	QVERIFY(bridge.setDataSet(name, columns, types, { { "b", "c" }, { "1", "2" } }));
+		else			bridge.provideAndUpdateDataSet(ds->id());
+
+		QCOMPARE(named->rFilter(), std::string("generatedFilter"));
+	}
 }
 
 void TestAll::testLabelFilterFollowsComputedColumn()
@@ -6670,9 +6687,17 @@ void TestAll::testLabelFilterFollowsComputedColumn()
 
 	//With the same labels there is nothing to do, and nothing to save
 	column->validate();
-	QSignalSpy changed(ds, &DataSet::labelFilterChanged);
+	const int revision = ds->defaultFilter()->revision();
 	_pkg->workspace()->computedColumnSucceeded(ds->id(), "facGender", "", false);
-	QCOMPARE(changed.count(), 0);
+	QCOMPARE(ds->defaultFilter()->revision(), revision);
+
+	//The reply of something else can have loaded the new label already
+	DatabaseInterface::singleton()->labelAdd(column->id(), 12346, "y", true, "", "\"y\"");
+	DatabaseInterface::singleton()->columnIncRevision(column->id());
+	column->checkForUpdates();
+	ds->defaultFilter()->setGeneratedFilter("generatedFilter <- (facGender.nominal == \"m\")");
+	_pkg->workspace()->computedColumnSucceeded(ds->id(), "facGender", "", true);
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string("generatedFilter <- (facGender.nominal != \"f\")"));
 }
 
 void TestAll::testPrepareMultiDataSetRunEncodesPerStampView()
