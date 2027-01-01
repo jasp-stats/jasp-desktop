@@ -1096,6 +1096,10 @@ void TestAll::testCancelledImportKeepsExistingDataSet()
 	QMetaObject::Connection cancelling = connect(DesktopCommunicator::singleton(), &DesktopCommunicator::askCsvDelimiterSignal,
 		this, [](const QString &, char) { DesktopCommunicator::singleton()->delimiterChosen('\0'); }, Qt::DirectConnection);
 
+	_pkg->setLoaded(true);
+	QCoreApplication::processEvents();
+	_pkg->setModified(false);
+
 	AsyncLoader loader;
 	FileEvent event(nullptr, FileEvent::FileOpen, false);
 	QVERIFY(event.setPath(_testLibrary().absoluteFilePath("csv/Data Import Test CSV.csv")));
@@ -1115,6 +1119,21 @@ void TestAll::testCancelledImportKeepsExistingDataSet()
 	QCOMPARE(existing->columnCount(), existingColumns);
 	QCOMPARE(existing->rowCount(), existingRows);
 	QCOMPARE(existing->data(existing->index(0, 0)), firstCell);
+
+	//Nothing changed, so there is nothing to save either
+	QCoreApplication::processEvents();
+	QVERIFY(!_pkg->isModified());
+
+	//A file that is opened does change something
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+	FileEvent second(nullptr, FileEvent::FileOpen, false);
+	QVERIFY(second.setPath(_testLibrary().absoluteFilePath("csv/Data Import Test CSV.csv")));
+	QSignalSpy secondCompleted(&second, &FileEvent::completed);
+	loader.io(&second);
+	QTRY_COMPARE_WITH_TIMEOUT(secondCompleted.count(), 1, 5000);
+	QVERIFY(second.isSuccessful());
+	QCOMPARE(int(_pkg->workspace()->dataSets().size()), existingCount + 1);
+	QTRY_VERIFY(_pkg->isModified());
 }
 
 ///A NULL in a numeric column of a database is missing, not 0: PostgreSQL, MySQL and ODBC hand it over as a number that is not there
@@ -10796,6 +10815,47 @@ void TestAll::testNewDataSetLeavesAnalysesAlone()
 	refreshesAllAnalyses.clear();
 	QVERIFY(_pkg->createDataSet() == _pkg->dataSet());
 	QCOMPARE(refreshesAllAnalyses.count(), 1);
+}
+
+///As in JASP itself, where the loader has a thread: what happens to the open data during the preview still counts
+void TestAll::testCancelledImportOnItsOwnThread()
+{
+	QVERIFY(_newPkgWithDataSet());
+	_pkg->setLoaded(true);
+
+	DataSet		* existing = _pkg->dataSet();
+	AsyncLoader	* loader = new AsyncLoader(nullptr);
+	QThread		  thread;
+	loader->moveToThread(&thread);
+	connect(&thread, &QThread::finished, loader, &QObject::deleteLater);
+	thread.start();
+	auto stop = qScopeGuard([&](){ thread.quit(); thread.wait(); });
+
+	for(bool edit : { false, true })
+	{
+		QCoreApplication::processEvents();
+		_pkg->setModified(false);
+
+		DesktopCommunicator::singleton()->setKnownCsvDelimiter('\0');
+		QMetaObject::Connection cancelling = connect(DesktopCommunicator::singleton(), &DesktopCommunicator::askCsvDelimiterSignal, this, [&](const QString &, char)
+		{
+			if(edit)
+				existing->undoStack()->pushCommand(new SetColumnPropertyCommand(existing->column(0), "Edited during the preview", SetColumnPropertyCommand::ColumnProperty::Title));
+			DesktopCommunicator::singleton()->delimiterChosen('\0');
+		}, Qt::QueuedConnection);
+
+		FileEvent event(nullptr, FileEvent::FileOpen, false);
+		QVERIFY(event.setPath(_testLibrary().absoluteFilePath("csv/Data Import Test CSV.csv")));
+		QSignalSpy completed(&event, &FileEvent::completed);
+		QMetaObject::invokeMethod(loader, [&](){ loader->io(&event); }, Qt::QueuedConnection);
+		QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+		disconnect(cancelling);
+
+		QVERIFY(event.isCancelled());
+		QCoreApplication::processEvents();
+		QCOMPARE(int(_pkg->workspace()->dataSets().size()), 1);
+		QCOMPARE(_pkg->isModified(), edit);
+	}
 }
 
 void TestAll::testSelectionStats()
