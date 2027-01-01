@@ -316,7 +316,8 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 				dataSet->endBatchedToDB();
 		});
 
-		dataSet->setRowCount(importDataSet->rowCount());
+		if(rowCountChanged) //This puts all rows back in the filter, and only then it always runs again
+			dataSet->setRowCount(importDataSet->rowCount());
 
 		std::vector<std::pair<ImportColumn *, Column *>> columnsToInit;
 		ImportColumns newColumns;

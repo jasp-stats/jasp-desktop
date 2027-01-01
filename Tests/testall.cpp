@@ -13143,6 +13143,49 @@ void TestAll::testSyncKeepMissingColumns()
 	delete PreferencesModel::prefs();
 }
 
+void TestAll::testSyncKeepsFilterResult()
+{
+	_pkg = new DataSetPackage(this);
+
+	if(!PreferencesModel::prefs())
+		new PreferencesModel(this);
+
+	connect(DataSetPackage::pkg(), &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake, Qt::DirectConnection);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("filter.csv");
+	QVERIFY(_writeTextFile(csvPath, "sex,num\nm,1\nf,2\nm,3\nf,4\n"));
+
+	DataSet * ds = _pkg->createDataSet();
+	_pkg->workspace()->setShownDataSet(ds);
+
+	CSVImporter importer;
+	importer.loadDataSet(fq(csvPath), ds, [](int){});
+
+	//Filter out "m". The engine would answer with these rows
+	QVERIFY(ds->column("sex")->setData(ds->column("sex")->index(0, 0), false, int(dataPkgRoles::filter)));
+	Filter * filter = ds->defaultFilter();
+	filter->setFilterVector({ false, true, false, true });
+	filter->setInvalidated(false);
+
+	//The filter does not run again for a change in another column, so it has to keep its rows
+	QVERIFY(_writeTextFile(csvPath, "sex,num\nm,1\nf,2\nm,3\nf,5\n"));
+	CSVImporter otherColumn;
+	otherColumn.syncDataSet(fq(csvPath), ds, [](int){});
+	QCOMPARE(tq(ds->column("num")->getValue(3)), QString("5"));
+	QVERIFY(filter->filtered() == boolvec({ false, true, false, true }));
+
+	//It does when the number of rows changes
+	filter->setInvalidated(false);
+	QVERIFY(_writeTextFile(csvPath, "sex,num\nm,1\nf,2\nm,3\nf,5\nm,6\n"));
+	CSVImporter moreRows;
+	moreRows.syncDataSet(fq(csvPath), ds, [](int){});
+	QCOMPARE(filter->filtered().size(), size_t(5));
+	QVERIFY(filter->invalidated());
+}
+
 void TestAll::testFileSyncerFullAsyncFlow()
 {
 	//Test the complete FileEvent + AsyncLoader sync flow

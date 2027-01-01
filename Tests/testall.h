@@ -732,6 +732,7 @@ private slots:
 	void	testSyncKeepMissingColumns();
 
 	// AsyncLoader FileEvent sync flow test
+	void	testSyncKeepsFilterResult();
 	void	testFileSyncerFullAsyncFlow();
 
 	// SQLite database sync test
