@@ -420,9 +420,9 @@ QString RSyntax::generateWrapper(const QString& moduleName, const QString& analy
 	+ FunctionLineIndent + "options <- mget(setdiff(names(formals(sys.function())), \"...\"), envir = environment(), inherits = FALSE)\n"
 	+ FunctionLineIndent + "options <- c(options, list(...))\n"
 	+ FunctionLineIndent + "if (!all(nzchar(names(options))) || anyDuplicated(names(options)))\n"
-	+ FunctionLineIndent + FunctionLineIndent + "stop(\"The extra options given to " + analysisName + " must be named, each name once.\")\n"
+	+ FunctionLineIndent + FunctionLineIndent + "stop(gettextf(\"The extra options given to %s must be named, each name once.\", \"" + analysisName + "\"), domain = NA)\n"
 	+ FunctionLineIndent + "if (...length() > 0L && missing(version))\n"
-	+ FunctionLineIndent + FunctionLineIndent + "stop(\"" + analysisName + " has no option \", paste(names(list(...)), collapse = \", \"), \". Options of an older version need the `version` they were written for.\")\n"
+	+ FunctionLineIndent + FunctionLineIndent + "stop(gettextf(\"%1$s has no option %2$s. Options of an older version need the `version` they were written for.\", \"" + analysisName + "\", paste(names(list(...)), collapse = \", \")), domain = NA)\n"
 	+ FunctionLineIndent + (multiDataSetAware ? "options[[\"datasets\"]] <- NULL\n" : "options[[\"data\"]] <- NULL\n")
 	+ FunctionLineIndent + "options[[\"version\"]] <- NULL\n\n";
 
