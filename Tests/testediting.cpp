@@ -1380,6 +1380,34 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 }
 
 
+void TestEditing::testF3InTheFindField()
+{
+	_loadDebugCsv();
+
+	QQuickWindow	* window	= _view->window();
+	QQuickItem		* findBar	= findDataFindBar(window);
+	QVERIFY(findBar);
+
+	auto restore = qScopeGuard([&]() { if(window->activeFocusItem() != _view) window->activeFocusItem()->setProperty("text", ""); findBar->setVisible(false); });
+
+	QVERIFY(QMetaObject::invokeMethod(findBar, "openFind"));
+	window->requestActivate();
+	QTRY_VERIFY(QGuiApplication::focusWindow() == window);
+	QTRY_COMPARE(window->activeFocusItem()->property("placeholderText").toString(), "Find");
+
+	QTest::keyClick(window, Qt::Key_3);
+	QTRY_VERIFY(_view->findMatchRow() >= 0);
+
+	auto match = [&] { return QPoint(_view->findMatchCol(), _view->findMatchRow()); };
+	const QPoint first = match();
+
+	QTest::keyClick(window, Qt::Key_F3);
+	QTRY_VERIFY(match() != first);
+
+	QTest::keyClick(window, Qt::Key_F3, Qt::ShiftModifier);
+	QTRY_COMPARE(match(), first);
+}
+
 void TestEditing::testFindReopensWithoutSelectingTheText()
 {
 	_loadDebugCsv();

@@ -137,6 +137,9 @@ private slots:
 	// waits at its end.
 	void testFindReopensWithoutSelectingTheText();
 
+	//F3 and Shift+F3 search further while the focus is in the Find field.
+	void testF3InTheFindField();
+
 	// A find while a cell editor is open must commit & close it (navigation commits, like select()
 	// does). A find that leaves the editor open on a cell that is no longer the current one wedges
 	// the keyboard: keyPressEvent swallows every key while _editing is true, until a cell is
