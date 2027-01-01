@@ -50,7 +50,8 @@ Column::Column(DataSet * data, int id)
 	connect(this, &Column::labelFilterChanged,		data, &DataSet::labelFilterChanged			);
 	connect(this, &Column::showWarning,				data, &DataSet::showWarning					);
 	connect(this, &Column::labelChanged,			data, &DataSet::labelChanged				);
-	
+
+	connect(_emptyValues, &EmptyValues::emptyValuesChanged, this, &Column::emptyValuesChanged);
 }
 
 Column::~Column()
@@ -3702,9 +3703,10 @@ void Column::deserialize(const Json::Value &json)
 	setCurrencyCode(						json["currencyCode"]	.asString()	);
 	setTimezone(							json["timezone"]		.asString()	);
 
-	deserializeLabelsForCopy(json["labels"]);
+	_emptyValues->fromJson(json["customEmptyValues"]); //Before the labels, because it decides which of those are shown
+	db().columnSetEmptyVals(_id, _emptyValues->toJson().toStyledString());
 
-	_emptyValues->fromJson(json["customEmptyValues"]);
+	deserializeLabelsForCopy(json["labels"]);
 
 	emit beginResetModel();
 	size_t i=0;

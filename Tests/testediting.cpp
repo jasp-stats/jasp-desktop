@@ -1380,6 +1380,49 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 }
 
 
+void TestEditing::testMissingValuesOfAColumn()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	emit DataSetPackage::pkg()->chooseColumn(_dataSet->getColumnIndex("facGender"));
+	Column * column = _dataSet->column("facGender");
+
+	QSignalSpy	valuesChanged(columnModel, &ColumnModel::emptyValuesChanged),
+				useChanged(	  columnModel, &ColumnModel::useCustomEmptyValuesChanged);
+
+	columnModel->setUseCustomEmptyValues(true);
+	QVERIFY(useChanged.count() > 0);
+
+	valuesChanged.clear();
+	columnModel->addEmptyValue("f");
+	QVERIFY(valuesChanged.count() > 0);
+	QVERIFY(columnModel->emptyValues().contains("f"));
+
+	//Removing the column and undo
+	auto stored = [&]
+	{
+		column->dbLoad();
+		return column->hasCustomEmptyValues() && column->emptyValues()->emptyStrings().count("f") > 0;
+	};
+	QVERIFY(stored());
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	expanded->removeColumns(_dataSet->getColumnIndex("facGender"), 1);
+	QVERIFY(!_dataSet->column("facGender"));
+	expanded->undo();
+	column = _dataSet->column("facGender");
+	QVERIFY(column && column->hasCustomEmptyValues());
+	QVERIFY(stored());
+
+	//A new data set starts with the default missing values, the others keep theirs
+	_dataSet->setEmptyValuesFromStrings({"unknown"});
+	DataSetPackage::pkg()->createDataSet();
+	QCOMPARE(_dataSet->emptyValuesAsStrings(), stringset({"unknown"}));
+}
+
 void TestEditing::testFindReopensWithoutSelectingTheText()
 {
 	_loadDebugCsv();
