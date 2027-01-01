@@ -14036,6 +14036,53 @@ void TestAll::testUpgradeMsgsAreSetBeforeAnalysisIsStored()
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
+void TestAll::testFirstDataKeepUnsavedMarkOfAnalyses()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspUnsavedTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n");
+
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	DataSetPackage * pkg = DataSetPackage::pkg();
+
+	pkg->setHasAnalysesWithoutData();
+	pkg->setModified(true);
+	emit pkg->newDataLoaded(); //Nothing was there yet, so now there is only what was just opened
+	QVERIFY(!pkg->isModified());
+	pkg->setLoaded(false);
+
+	Json::Value analysisData;
+	analysisData["id"]								= 1;
+	analysisData["name"]							= "upgradeMsgTest";
+	analysisData["title"]							= "Unsaved test";
+	analysisData["status"]							= "complete";
+	analysisData["options"]["number"]				= 1;
+	analysisData["dynamicModule"]["moduleName"]		= fq(moduleName);
+	analysisData["dynamicModule"]["moduleVersion"]	= "0.2";
+	analysisData["dynamicModule"]["analysisEntry"]	= "upgradeMsgTest";
+
+	QVERIFY(Analyses::analyses()->createFromJaspFileEntry(analysisData, nullptr));
+	QVERIFY(!pkg->isLoaded());
+	pkg->setModified(true);
+	emit pkg->newDataLoaded();
+	QVERIFY(pkg->isLoaded());
+	QVERIFY(pkg->isModified());
+
+	pkg->setLoaded(false);
+	pkg->generateEmptyData(); //New data
+	QVERIFY(pkg->isModified());
+
+	Analyses::analyses()->clear();
+	delete exitSpy;
+	delete mw; //MainWindow::singleton() and other singletons must not survive into the next test
+
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 void TestAll::testDataLibraryFromModules()
 {
 	MainWindow * mw = nullptr;
