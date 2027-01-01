@@ -13201,15 +13201,82 @@ void TestAll::testOnlyChangedFilterRunsAnalysisAgain()
 	reply();
 	QCOMPARE(analysis->status(), Analysis::Empty);
 
-	//A new row counts until the filter says otherwise, as it does in the database: an analysis could have used it already
-	analysis->setStatus(Analysis::Complete);
-	ds->setRowCount(ds->rowCount() + 1);
-	emit ds->datasetChanged(ds->id(), {}, {}, {}, true, false);
-	analysis->setStatus(Analysis::Complete);
-	rows.push_back(false);
+	//A new row runs the analysis again, whether the filter of the user keeps it or not
+	Filter * defaultFilter = filter;
+	ds->addFilter();
+	filter = ds->shownFilter();
+	QVERIFY(filter && filter != defaultFilter);
+	filter->setName("mine");
+	analysis->setFilterId(filter->id());
 	DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
 	reply();
-	QCOMPARE(analysis->status(), Analysis::Empty);
+
+	for(bool keep : { true, false })
+	{
+		ds->setRowCount(ds->rowCount() + 1);
+		emit ds->datasetChanged(ds->id(), {}, {}, {}, true, false);
+		QCOMPARE(filter->filtered().size(), size_t(ds->rowCount()));
+		QVERIFY(filter->filtered().back()); //As in the database, because an analysis can use it before the filter ran
+		analysis->setStatus(Analysis::Complete);
+		rows.push_back(keep);
+		DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
+		reply();
+		QCOMPARE(analysis->status(), Analysis::Empty);
+	}
+
+	//An analysis that also reads another filter waits until both are ready, in any order
+	class FilterReader : public JASPControl, public BoundControl
+	{
+	public:
+		FilterReader(AnalysisForm * form, int filterId) : _filterId(filterId) { _form = form; }
+
+		BoundControl		*	boundControl()									override	{ return this; }
+		const BoundControl	*	boundControl()							const	override	{ return this; }
+		Json::Value				createFilterIds()						const	override	{ return _filterId; }
+		Json::Value				createJson()							const	override	{ return Json::nullValue; }
+		bool					isJsonValid(const Json::Value &)		const	override	{ return true; }
+		void					bindTo(const Json::Value &)						override	{}
+		const Json::Value	&	boundValue()							const	override	{ return Json::Value::nullSingleton(); }
+		void					resetBoundValue()								override	{}
+		void					setBoundValue(const Json::Value &, bool)		override	{}
+		const Json::Value	&	defaultBoundValue()						const	override	{ return Json::Value::nullSingleton(); }
+		void					setDefaultBoundValue(const Json::Value &)		override	{}
+
+	private:
+		int _filterId;
+	};
+
+	{
+		AnalysisForm	form;
+		FilterReader	reader(&form, defaultFilter->id());
+		form._initialized = true;
+		form._dependsOrderedCtrls.push_back(&reader);
+		analysis->_analysisForm = &form;
+		auto noForm = qScopeGuard([&]{ analysis->_analysisForm = nullptr; form._dependsOrderedCtrls.clear(); });
+
+		DatabaseInterface::singleton()->filterWrite(defaultFilter->id(), rows);
+		ds->checkForUpdates();
+
+		for(bool ownFirst : { true, false })
+		{
+			Filter	* own		= ds->filter("mine"),
+					* first		= ownFirst ? own : defaultFilter,
+					* second	= ownFirst ? defaultFilter : own;
+
+			own				->setInvalidated(true);
+			defaultFilter	->setInvalidated(true);
+			analysis		->setStatus(Analysis::Complete);
+
+			for(Filter * ready : { first, second })
+			{
+				QCOMPARE(analysis->status(), Analysis::Complete);
+				filter = ready;
+				filter->setInvalidated(false);
+				Analyses::analyses()->filterByNameDone(ds->id(), filter->nameQ(), "");
+			}
+			QCOMPARE(analysis->status(), Analysis::Empty);
+		}
+	}
 
 	Analyses::analyses()->clear();
 	delete exitSpy;

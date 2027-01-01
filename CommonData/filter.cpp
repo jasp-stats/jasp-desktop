@@ -853,6 +853,7 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 		if(rowCountChanged)
 		{
 			_filtered.resize(_data->rowCount(), true); //New rows are in the database like this too, and an analysis may use them before the filter ran
+			_resultsChanged = _resultsChanged || _resultsMaterialized; //The analyses have to know about the rows, also when the filter keeps them all
 			calculateFilteredRowCount();
 		}
 

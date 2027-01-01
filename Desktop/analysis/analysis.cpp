@@ -1256,6 +1256,9 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 	if(referencedIds.empty() || !(ownFilterReply || referencedIds.count(named->id())))
 		return;
 
+	if(f && f->invalidated())
+		return;
+
 	if(ws)
 		for(const int filterId : referencedIds)
 			if(Filter * referenced = ws->filterByIdLive(filterId))
