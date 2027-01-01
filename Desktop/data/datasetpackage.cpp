@@ -52,6 +52,7 @@ DataSetPackage::DataSetPackage(QObject * parent) : QObject(parent)
 	connect(this, &DataSetPackage::currentFileChanged,					this, &DataSetPackage::windowTitleChanged);
 	connect(this, &DataSetPackage::folderChanged,						this, &DataSetPackage::windowTitleChanged);
 	connect(this, &DataSetPackage::isModifiedAfterAutoSaveChanged,		this, &DataSetPackage::windowTitleChanged);
+	connect(this, &DataSetPackage::shownDataSetChanged,					this, &DataSetPackage::windowTitleChanged);
 	connect(this, &DataSetPackage::currentFileChanged,					this, &DataSetPackage::nameChanged);
 	connect(this, &DataSetPackage::dataModeChanged,						this, &DataSetPackage::onDataModeChanged);
 	//The manualEdits- and synchingExternally answers are about the shown dataset, so switching that
@@ -199,6 +200,7 @@ void DataSetPackage::connectWorkspace()
 	//see Workspace::setShownDataSet), so the ribbon and the QML properties keep reflecting reality.
 	Workspace		::connect(workspace(),	&Workspace::dataFileSynchChanged,				this,			&DataSetPackage::emitSynchingExternallyChanged		);
 	Workspace		::connect(workspace(),	&Workspace::dataFileChanged,					this,			&DataSetPackage::emitSynchingExternallyChanged		);
+	Workspace		::connect(workspace(),	&Workspace::dataFileChanged,					this,			&DataSetPackage::windowTitleChanged					);
 	Workspace		::connect(workspace(),	&Workspace::manualEditsChanged,				this,			&DataSetPackage::manualEditsChanged					);
 
 	DataSetPackage	::connect(this,			&DataSetPackage::filterByNameDone,				workspace(),	&Workspace::filterByNameDone						);
@@ -557,7 +559,16 @@ QString DataSetPackage::windowTitle() const
 {
 	QString name	= DataSetPackage::name(),
 			folder	= DataSetPackage::folder();
-	
+
+	//Without a .jasp file there can be several data files open, and the title is about the one that is shown
+	const QString dataFile = tq(dataSet() ? dataSet()->dataFilePath() : "");
+	if(!_currentFile.endsWith(".jasp", Qt::CaseInsensitive) && dataFile != _currentFile)
+	{
+		const QFileInfo info(dataFile);
+		name	= dataFile.isEmpty()	? "JASP" : info.completeBaseName(); //Like for other data that come from no file
+		folder	= info.isFile()			? QDir::toNativeSeparators(info.absolutePath()) : "";
+	}
+
 	if(DataLibraryFileSystem::isExample(folder))
 		folder = "";
 
