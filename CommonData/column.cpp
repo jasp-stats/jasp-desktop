@@ -2022,7 +2022,7 @@ std::string Column::getStoredValue(size_t row) const
 	const std::string value = getValue(row, false, true);
 
 	//What is shown has ten digits, which can be another number
-	if(!_hasLabels && row < rowCount() && _strs[row] == "" && !std::isnan(_dbls[row]) && (!columnTypeIsNumeric(_type) || _type == columnType::scale))
+	if(!_hasLabels && row < rowCount() && _strs[row] == "" && !std::isnan(_dbls[row]) && (!columnTypeIsNumeric(_type) || _type == columnType::scale || _type == columnType::currency))
 	{
 		double shown;
 		return ColumnUtils::getDoubleValue(value, shown) && shown == _dbls[row] ? value : ColumnUtils::doubleToString(_dbls[row], false, std::numeric_limits<double>::max_digits10);

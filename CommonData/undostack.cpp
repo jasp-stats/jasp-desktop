@@ -294,6 +294,7 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 		_oldLabels.push_back({});
 		
 		_oldColNames.push_back(dataSet()->headerData(_col + c, Qt::Horizontal).toString());
+		_oldColTypes.push_back(int(column(_col + c) ? column(_col + c)->type() : columnType::unknown));
 		for (int r = 0; r < _newValues[c].size(); r++)
 		{
 			_oldValues[c].push_back(!isSelected(r,c) ? "" : storedValue(_row + r, _col + c));
@@ -304,7 +305,7 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 
 void PasteSpreadsheetCommand::undo()
 {
-	dataSet()->pasteSpreadsheet(_row, _col, _oldValues, _oldLabels, {}, _oldColNames, _selected);
+	dataSet()->pasteSpreadsheet(_row, _col, _oldValues, _oldLabels, _oldColTypes, _oldColNames, _selected);
 
 	//A paste that grew the table shrinks back on undo: the old values are restored into the original
 	//rectangle first (above), so nothing of the old content can be lost with the extra rows/columns.

@@ -1627,11 +1627,30 @@ void TestEditing::testUndoRestoresMissingValues()
 	undo->undo();
 	QCOMPARE(numbers->dbls()[3], 0.12345678901234567);
 
+	//Clearing a whole column
+	const int colNominal = _dataSet->getColumnIndex("facFive");
+	QVERIFY(colNominal >= 0);
+	const columnType	typeBefore		= _dataSet->column(colNominal)->type();
+	const stringvec		valuesBefore	= _dataSet->column(colNominal)->valuesAsStrings();
+	QVERIFY(typeBefore != columnType::scale);
+	undo->pushCommand(new PasteSpreadsheetCommand(_dataSet, 0, colNominal, { std::vector<QString>(_dataSet->rowCount(), "") }, {}, {}, {}));
+	QVERIFY(_dataSet->column(colNominal)->valuesAsStrings() != valuesBefore);
+	undo->undo();
+	QCOMPARE(int(_dataSet->column(colNominal)->type()), int(typeBefore));
+	QVERIFY(_dataSet->column(colNominal)->valuesAsStrings() == valuesBefore);
+
 	//All rows: then the columns are empty when their values come back
 	expanded->removeRows(0, _dataSet->rowCount());
 	undo->undo();
 	QCOMPARE(numbers->type(), columnType::scale);
 	QCOMPARE(stored(), before);
+
+	//Money is shown with two digits
+	numbers->setType(columnType::currency);
+	QVERIFY(numbers->setValue(3, 12.3456, std::string("")));
+	QVERIFY(expanded->setData(expanded->index(3, colNumbers), "5", 0));
+	undo->undo();
+	QCOMPARE(numbers->dbls()[3], 12.3456);
 }
 
 void TestEditing::testTypingOutsideTheDataStoresTheValueOnce()

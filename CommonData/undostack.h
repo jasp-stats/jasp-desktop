@@ -298,6 +298,7 @@ private:
 											_oldValues,
 											_oldLabels;
 	std::vector<boolvec>					_selected;
+	intvec									_oldColTypes;
 	QStringList								_newColNames,
 											_oldColNames;
 	int										_row = -1,
