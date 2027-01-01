@@ -967,6 +967,19 @@ void TestEditing::testUndoOfColumnInsertedOutsideTheData()
 	QCOMPARE(_dataSet->columnCount(), columns);
 	_dataSet->column(1)->setName(before[1]);
 
+	//Synchronizing with the data file can remove or move columns before the undo
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	_dataSet->removeColumn(1);
+	QVERIFY(names() == before);
+	UndoStack::singleton()->undo();
+	QVERIFY(names() == before);
+
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	_dataSet->removeColumn(0);
+	UndoStack::singleton()->undo();
+	QVERIFY(names() == stringvec(before.begin() + 1, before.end()));
+	_dataSet->insertColumnSpecial(0, {{ "name", tq(before[0]) }});
+
 	//Adding a column changes the data by hand, just like removing it
 	_dataSet->setDataFileSynch(true);
 	QVERIFY(!_dataSet->manualEdits());
@@ -1156,7 +1169,18 @@ void TestEditing::testComputedColumnFollowsItsFilter()
 	filter->setName("women");
 	QCOMPARE(computed->computeFilterQ(), "women");
 
+	//Undo and redo mean the same filter, also when another one has its old name by then
+	UndoStack::singleton()->undo();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+	QVERIFY(_dataSet->createFilter(fq(first), true) != nullptr);
+	UndoStack::singleton()->redo();
+	QCOMPARE(computed->computeFilterQ(), "women");
+
+	QCOMPARE(_dataSet->shownFilter(), filter);
 	_dataSet->deleteShownFilter();
+	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
+	UndoStack::singleton()->undo();
+	UndoStack::singleton()->redo();
 	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");
 }
 

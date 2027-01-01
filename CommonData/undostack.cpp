@@ -155,12 +155,20 @@ InsertColumnCommand::InsertColumnCommand(DataSet * data, int column, const QMap<
 
 void InsertColumnCommand::undo()
 {
-	dataSet()->removeColumns(_insertedAt, 1);
+	int col = dataSet()->getColumnIndex(_insertedName);
+
+	for(int i=0; i<dataSet()->columnCount(); i++)
+		if(column(i)->id() == _insertedId)
+			col = i;
+
+	if(col >= 0)
+		dataSet()->removeColumns(col, 1);
 }
 
 void InsertColumnCommand::redo()
 {
-	_insertedAt = dataSet()->getColumnIndex(fq(dataSet()->insertColumnSpecial(_col, _props))); //It does not always end up at _col
+	_insertedName	= fq(dataSet()->insertColumnSpecial(_col, _props));
+	_insertedId		= dataSet()->column(_insertedName)->id(); //It does not always end up at _col
 }
 
 InsertColumnsCommand::InsertColumnsCommand(DataSet * data, int col, int count)
@@ -419,7 +427,9 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		_oldValue = tq(column->computeFilter());
+		_oldValue		= tq(column->computeFilter());
+		_oldFilterId	= _computeFilterId(_oldValue);
+		_newFilterId	= _computeFilterId(_newValue);
 		setText(QObject::tr("Change column compute filter of '%1' from '%2' to '%3'").arg(columnName(), _oldValue.toString(), _newValue.toString()));
 		break;
 		
@@ -440,6 +450,18 @@ SetColumnPropertyCommand::SetColumnPropertyCommand(Column * column, QVariant new
 	}
 }
 
+int SetColumnPropertyCommand::_computeFilterId(const QVariant & name)
+{
+	return column()->data()->workspace()->filterIdByName(column()->data()->id(), name.toString());
+}
+
+void SetColumnPropertyCommand::_setComputeFilter(int filterId)
+{
+	Filter * filter = column()->data()->filter(filterId);
+
+	column()->setComputeFilter(filter && filter != column()->data()->defaultFilter() ? filter->name() : ""); //A filter that is gone leaves the default one
+}
+
 void SetColumnPropertyCommand::undo()
 {
 	assert(dataSetStillExists());
@@ -458,7 +480,7 @@ void SetColumnPropertyCommand::undo()
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		column()->setComputeFilter(fq(_oldValue.toString()));
+		_setComputeFilter(_oldFilterId);
 		break;
 		
 	case ColumnProperty::Description:
@@ -509,7 +531,7 @@ void SetColumnPropertyCommand::redo()
 		break;
 		
 	case ColumnProperty::ComputeFilter:
-		column()->setComputeFilter(fq(_newValue.toString()));
+		_setComputeFilter(_newFilterId);
 		break;
 		
 	case ColumnProperty::Description:

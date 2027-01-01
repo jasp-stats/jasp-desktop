@@ -705,7 +705,7 @@ void ColumnModel::checkCurrentColumn(int dataSetId, QStringList changedColumns, 
 		{
 			// Maybe the current column is not virtual anymore: then it is one of the new ones
 			Column * newColumn = current->column(_columnIndex);
-			
+
 			if (newColumn && changedColumns.contains(tq(newColumn->name())))
 				setChosenColumnByName(tq(newColumn->name()));
 		}
