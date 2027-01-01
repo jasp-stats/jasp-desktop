@@ -99,6 +99,10 @@ private slots:
 	//A column inserted outside of the data ends up at its edge, undo has to remove it from there.
 	void testUndoOfColumnInsertedOutsideTheData();
 
+	//Naming a new column in the column window adds it where it was asked for and then shows it,
+	//also when columns in between have to be added.
+	void testColumnWindowFollowsNewColumn();
+
 	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
 	//asks on every model reset - a mode switch with a filter window open aborted the app.
 	void testFilterProvideInfoAnswersSignalsBlocked();

@@ -684,7 +684,7 @@ void ColumnModel::openComputedColumn(const QString name)
 	setVisible(true);
 }
 
-void ColumnModel::checkCurrentColumn(int dataSetId, QStringList, QStringList missingColumns, QMap<QString, QString> changeNameColumns, bool, bool hasNewColumns)
+void ColumnModel::checkCurrentColumn(int dataSetId, QStringList changedColumns, QStringList missingColumns, QMap<QString, QString> changeNameColumns, bool, bool hasNewColumns)
 {
 	DataSet * current = DataSetPackage::pkg()->dataSet();
 	if(!current || dataSetId != current->id())
@@ -701,11 +701,13 @@ void ColumnModel::checkCurrentColumn(int dataSetId, QStringList, QStringList mis
 	{
 		if (!_virtual && changeNameColumns.contains(colName))
 			setColumnNameQ(changeNameColumns[colName]);
-		if (hasNewColumns && _virtual && DataSetPackage::pkg()->dataSet()->columnCount() >= _columnIndex)
+		if (hasNewColumns && _virtual)
 		{
-			// The current column is not virtual anymore: reset it
-			_columnIndex = -1;
-			setChosenColumnByName(colName);
+			// Maybe the current column is not virtual anymore: then it is one of the new ones
+			Column * newColumn = current->column(_columnIndex);
+			
+			if (newColumn && changedColumns.contains(tq(newColumn->name())))
+				setChosenColumnByName(tq(newColumn->name()));
 		}
 	}
 }

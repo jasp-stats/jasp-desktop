@@ -982,6 +982,44 @@ void TestEditing::testUndoOfColumnInsertedOutsideTheData()
 	QCOMPARE(_dataSet->column(neighbour.column())->nameQ(), name);
 }
 
+void TestEditing::testColumnWindowFollowsNewColumn()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	const int columns = _dataSet->columnCount();
+
+	//The green + right of the last column, twice in a row
+	for(const QString & name : { "first", "second" })
+	{
+		const int index = _dataSet->columnCount();
+		columnModel->setChosenColumn(index);
+		QVERIFY(columnModel->isVirtual());
+
+		const int undoSteps = UndoStack::singleton()->index();
+		columnModel->setColumnNameQ(name);
+		QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+		QCOMPARE(_dataSet->getColumnIndex(fq(name)), index);
+		QCOMPARE(columnModel->chosenColumn(), index);
+		QCOMPARE(columnModel->columnNameQ(), name);
+	}
+
+	//Further to the right: the columns in between are added too, and the chosen type is for the new one
+	columnModel->setChosenColumn(columns + 4);
+	columnModel->setColumnType(columnTypeToQString(columnType::ordinal));
+	columnModel->setColumnNameQ("third");
+	QCOMPARE(_dataSet->columnCount(), columns + 5);
+	QCOMPARE(_dataSet->getColumnIndex("third"), columns + 4);
+	QCOMPARE(_dataSet->column("third")->type(), columnType::ordinal);
+	QCOMPARE(columnModel->chosenColumn(), columns + 4);
+
+	for(int i=0; i<3; i++)
+		UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->columnCount(), columns);
+}
+
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
 {
 	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and
