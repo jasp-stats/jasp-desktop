@@ -213,6 +213,7 @@ private:
 	bool						_invalidated		= false;
 	bool						_resultsChanged		= false;	///< sticky, see consumeResultsChanged()
 	bool						_resultsMaterialized	= false;///< the in-memory mask was loaded from the db at least once
+	bool						_isNew				= false;	///< made by the user now, and not loaded from a file
 	bool						_sortAscending		= true;
 	boolvec						_filtered;
 	stringset					_columnsInConstructorJson,

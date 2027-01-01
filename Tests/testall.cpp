@@ -12782,17 +12782,13 @@ void TestAll::testStickyResultsChangedNotPoisonedByFirstLoad()
 	QVERIFY(f);
 	f->setRFilter("contNormal > 0");
 
-	//A new filter has all rows, in memory and in the database, so there is nothing to load yet.
+	//Force the db revision up without touching the in-memory copy: the next checkForUpdates
+	//performs the FIRST materialization (the in-memory mask is empty until then).
 	DatabaseInterface * db = DatabaseInterface::singleton();
 	db->filterIncRevision(f->id());
-	QVERIFY(!f->checkForUpdates());
-	QVERIFY(!f->consumeResultsChanged());
+	QVERIFY(f->checkForUpdates());
 
-	//The FIRST materialization is when a file is opened: then the filter has no mask until it loads its own.
-	DataSet loaded(ws, ds->id());
-	QVERIFY(loaded.filter("stickyA"));
-	QCOMPARE(loaded.filter("stickyA")->filteredRowCount(), ds->rowCount());
-	QVERIFY2(!loaded.filter("stickyA")->consumeResultsChanged(), "the first materialization must not set the sticky results-changed flag");
+	QVERIFY2(!f->consumeResultsChanged(), "the first materialization must not set the sticky results-changed flag");
 
 	//A LATER load that really changes the values still sets it.
 	boolvec changedMask(ds->rowCount(), false);
@@ -13208,8 +13204,15 @@ void TestAll::testOnlyChangedFilterRunsAnalysisAgain()
 	QVERIFY(filter && filter != defaultFilter);
 	filter->setName("mine");
 	analysis->setFilterId(filter->id());
+	analysis->setStatus(Analysis::Complete);
 	DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
+	DatabaseInterface::singleton()->filterIncRevision(filter->id()); //The engine stores more than the rows, so the result is loaded before the reply
 	reply();
+	QCOMPARE(analysis->status(), Analysis::Empty);
+
+	analysis->setStatus(Analysis::Complete);
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Complete);
 
 	for(bool keep : { true, false })
 	{
@@ -13223,6 +13226,22 @@ void TestAll::testOnlyChangedFilterRunsAnalysisAgain()
 		reply();
 		QCOMPARE(analysis->status(), Analysis::Empty);
 	}
+
+	//Also when the filter never ran before, and keeps everything
+	Filter * ranBefore = filter;
+	ds->addFilter();
+	filter = ds->shownFilter();
+	QVERIFY(filter && filter != ranBefore);
+	analysis->setFilterId(filter->id());
+	analysis->setStatus(Analysis::Complete);
+	rows.push_back(true);
+	ds->setRowCount(ds->rowCount() + 1);
+	emit ds->datasetChanged(ds->id(), {}, {}, {}, true, false);
+	DatabaseInterface::singleton()->filterWrite(filter->id(), boolvec(ds->rowCount(), true));
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Empty);
+	filter = ranBefore;
+	analysis->setFilterId(filter->id());
 
 	//An analysis that also reads another filter waits until both are ready, in any order
 	class FilterReader : public JASPControl, public BoundControl
