@@ -427,17 +427,11 @@ std::vector<size_t> ColumnModel::getSortedSelection() const
 {
 	if (_virtual) return {};
 
-	std::map<QString, size_t> mapValueToRow;
-
-	for(size_t r=0; r<size_t(rowCount()); r++)
-		mapValueToRow[data(index(r, 0), int(dataPkgRoles::value)).toString()] = r;
-
 	std::vector<size_t> out;
 
-	for(const QString & v : _selected)
-		out.push_back(mapValueToRow[v]);
-
-	std::sort(out.begin(), out.end());
+	for(int row = 0; row < rowCount(); row++)
+		if(_selected.count(labelId(row)))
+			out.push_back(row);
 
 	return out;
 }
@@ -525,8 +519,7 @@ QVariant ColumnModel::data(	const QModelIndex & index, int role) const
 {
 	if(role == int(dataPkgRoles::selected))
 	{
-		bool s = _selected.count(data(index, int(dataPkgRoles::value)).toString()) > 0;
-		return s;
+		return _selected.count(labelId(index.row())) > 0;
 	}
 
 	return QIdentityProxyModel::data(index, role > 0 ? role : int(dataPkgRoles::label));
@@ -608,6 +601,12 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 	//otherwise the old column (still alive in the dataset) keeps firing into this model.
 	if(_column && _column != chosenColumn)
 		disconnect(_column, nullptr, this, nullptr);
+
+	if(_column != chosenColumn) //The ids of the selected labels mean something else there
+	{
+		_selected.clear();
+		_lastSelected = -1;
+	}
 	
 	_virtual = !chosenColumn;
 	emit isVirtualChanged();
@@ -751,25 +750,20 @@ void ColumnModel::shownDataSetChangedHandler(DataSet * newDataSet)
 
 void ColumnModel::removeAllSelected()
 {
-	QMap<QString, size_t> mapValueToRow;
-
-	for(size_t r=0; r<size_t(rowCount()); r++)
-		mapValueToRow[data(index(r, 0), int(dataPkgRoles::value)).toString()] = r;
-
-	QVector<QString> selectedValues;
-	for (const QString& s : _selected)
-		selectedValues.append(s);
+	const std::vector<size_t> selectedRows = getSortedSelection();
 
 	_selected.clear();
 	_lastSelected = -1;
-	for (const QString& selectedValue : selectedValues)
-	{
-		if (mapValueToRow.contains(selectedValue))
-		{
-			int selectedRow = int(mapValueToRow[selectedValue]);
-            emit dataChanged(ColumnModel::index(selectedRow, 0), ColumnModel::index(selectedRow, 0), {int(dataPkgRoles::selected)});
-		}
-	}
+
+	for (size_t row : selectedRows)
+		emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
+}
+
+int ColumnModel::labelId(int rowIndex) const
+{
+	Label * label = column() ? column()->labelByIndexNonEmpty(rowIndex) : nullptr;
+
+	return label ? label->intsId() : EmptyValues::missingValueInteger;
 }
 
 void ColumnModel::setRowWidth(double len)
@@ -820,25 +814,21 @@ void ColumnModel::setSelected(int row, int modifier)
 		int end = start == _lastSelected ? row : _lastSelected;
 		for (int i = start; i <= end; i++)
 		{
-			QString rowValue = data(index(i, 0), int(dataPkgRoles::value)).toString();
-			_selected.insert(rowValue);
+			_selected.insert(labelId(i));
             emit dataChanged(ColumnModel::index(i, 0), ColumnModel::index(i, 0), {int(dataPkgRoles::selected)});
 		}
 	}
 	else if (modifier & Qt::ControlModifier)
 	{
-		QString rowValue = data(index(row, 0), int(dataPkgRoles::value)).toString();
-		_selected.insert(rowValue);
+		_selected.insert(labelId(row));
         emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
 	}
 	else
 	{
-		QString rowValue = data(index(row, 0), int(dataPkgRoles::value)).toString();
-		bool disableCurrent = _selected.count(rowValue) > 0;
+		bool disableCurrent = _selected.count(labelId(row)) > 0;
 		removeAllSelected();
 		
-		if (!disableCurrent)	_selected.insert(rowValue);
-		else					_selected.erase(rowValue);
+		if (!disableCurrent)	_selected.insert(labelId(row));
         emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
 	}
 	

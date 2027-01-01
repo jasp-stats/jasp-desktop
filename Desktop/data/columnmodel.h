@@ -206,6 +206,7 @@ signals:
 	
 private:
 	std::vector<size_t>		getSortedSelection()					const;
+	int						labelId(int rowIndex)					const;
 	void					setValueMaxWidth();
 	void					clearVirtual();
 	// Fires the notify signals of the (GUI-side) properties that depend on the chosen column,
@@ -227,7 +228,7 @@ private:
 	double					_valueMaxWidth		= 10,
 							_labelMaxWidth		= 10,
 							_rowWidth			= 60;
-	std::set<QString>		_selected;
+	intset					_selected;						///< The labels by their id, because their value can be edited and need not be unique
 	int						_lastSelected		= -1;
 	QPointer<Column>		_column				= nullptr;
 	DataSet				*	_shownDataSet		= nullptr;
