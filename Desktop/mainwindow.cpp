@@ -2691,6 +2691,9 @@ void MainWindow::populateUIfromDataSet(bool loadAnalyses)
 
 	_analyses->setVisible(hasAnalyses && !resultXmlCompare::compareResults::theOne()->testMode());
 
+	if(loadAnalyses && hasAnalyses)
+		emit hideDataPanel(); //The data are shown before the analyses are loaded, and would stay in front of the results
+
 	if (_package->warningMessage() != "")	MessageForwarder::showWarning(_package->warningMessage());
 	else if (errorFound)
 	{
