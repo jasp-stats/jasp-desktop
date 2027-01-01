@@ -2635,7 +2635,8 @@ void DataSet::setShownColumn(Column *newShownColumn)
 	if (_shownColumn == newShownColumn)
 		return;
 	
-	_workspace->setShownDataSet(this);
+	if(newShownColumn) //A column that is deleted also comes here (~Column), and that should not show its data set
+		_workspace->setShownDataSet(this);
 	
 	_shownColumn = newShownColumn;
 	emit shownColumnChanged();
