@@ -733,6 +733,7 @@ private slots:
 
 	// AsyncLoader FileEvent sync flow test
 	void	testReloadOfIdleEngineIsNoReply();
+	void	testOnlyChangedFilterRunsAnalysisAgain();
 	void	testFileSyncerFullAsyncFlow();
 
 	// SQLite database sync test

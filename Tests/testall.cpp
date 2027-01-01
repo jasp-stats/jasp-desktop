@@ -13148,6 +13148,63 @@ void TestAll::testSyncKeepMissingColumns()
 	delete PreferencesModel::prefs();
 }
 
+void TestAll::testOnlyChangedFilterRunsAnalysisAgain()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspFilterReplyTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n");
+
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	DataSet * ds = DataSetPackage::pkg()->createDataSet();
+	DataSetPackage::pkg()->workspace()->setShownDataSet(ds);
+	CSVImporter importer;
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), ds, [](int){});
+
+	Filter * filter = ds->defaultFilter();
+
+	Json::Value analysisData;
+	analysisData["id"]								= 1;
+	analysisData["name"]							= "upgradeMsgTest";
+	analysisData["title"]							= "Filter reply test";
+	analysisData["status"]							= "complete";
+	analysisData["filterId"]						= filter->id();
+	analysisData["options"]["number"]				= 1;
+	analysisData["dynamicModule"]["moduleName"]		= fq(moduleName);
+	analysisData["dynamicModule"]["moduleVersion"]	= "0.2";
+	analysisData["dynamicModule"]["analysisEntry"]	= "upgradeMsgTest";
+
+	Analysis * analysis = Analyses::analyses()->createFromJaspFileEntry(analysisData, nullptr);
+	QVERIFY(analysis);
+	QCOMPARE(analysis->filter(), filter);
+	analysis->setStatus(Analysis::Complete);
+
+	auto reply = [&]()
+	{
+		Analyses::analyses()->filterByNameDone(ds->id(), filter->nameQ(), "");
+		emit DataSetPackage::pkg()->filterByNameDone(ds->id(), filter->nameQ(), "");
+		QCoreApplication::sendPostedEvents(Analyses::analyses(), QEvent::MetaCall); //Not all events, there is no QML engine here to make a form with
+	};
+
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Complete);
+
+	boolvec rows(ds->rowCount(), true);
+	rows[0] = false;
+	DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Empty);
+
+	Analyses::analyses()->clear();
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 void TestAll::testReloadOfIdleEngineIsNoReply()
 {
 	//An idle engine reloads the data, and the messages about it are only read after the next request was sent

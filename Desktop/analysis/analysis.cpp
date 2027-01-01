@@ -1235,14 +1235,10 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 		if(DataSet * ds = ws->dataSetById(dataSetId))
 			named = ds->filter(fq(name));
 
-	if(!ownFilterReply && !named)
+	//When the result of the own filter changed DataSet::filterByNameDone refreshes the analysis, and otherwise
+	//there is nothing to run again: the filters of an older file run once after opening it, its analyses should not.
+	if(!named)
 		return;
-
-	if(ownFilterReply)
-	{
-		run();
-		return;
-	}
 
 	//A referencing analysis only re-runs once every filter it reads has settled (the same
 	//guard checkForDependentAnalyses applies to columns): running on an intermediate reply
