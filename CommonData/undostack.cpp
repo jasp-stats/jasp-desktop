@@ -112,6 +112,7 @@ SetDataCommand::SetDataCommand(DataSet * data, int row, int col, const QVariant 
 		_colName = columnName(_col); //anchor the target column by name: its raw index can go stale before undo/redo runs
 	setText(QObject::tr("Set value to '%1' at row %2 column '%3'").arg(_newData.toString()).arg(rowName(_row)).arg(columnName(_col)));
 	
+	rememberFilteredLabels(_col);
 	_oldValue = storedValue(_row, _col);
 	_oldLabel = column(_col) && !column(_col)->hasLabels() ? _oldValue : dataSet()->data(dataSet()->index(_row, _col), int(dataPkgRoles::label)); //Without labels it is the value, which is shown with fewer digits
 }
@@ -133,6 +134,7 @@ void SetDataCommand::undo()
 	}
 
 	dataSet()->setData(dataSet()->index(_row, col), QVariantList({_oldValue, _oldLabel}), int(dataPkgRoles::valueLabelPair));	
+	filterLabelsAgain();
 }
 
 void SetDataCommand::redo()
@@ -245,6 +247,7 @@ void RemoveRowsCommand::undo()
 {
 	dataSet()->insertRows(_start, _count);
 	dataSet()->pasteSpreadsheet(_start, 0, _values, _labels, _colTypes);
+	filterLabelsAgain();
 }
 
 void RemoveRowsCommand::redo()
@@ -255,6 +258,7 @@ void RemoveRowsCommand::redo()
 
 	for (int i = 0; i < dataSet()->columnCount(); i++)
 	{
+		rememberFilteredLabels(i);
 		_values		. push_back(std::vector<QString>());
 		_labels		. push_back(std::vector<QString>());
 		_colTypes	. push_back(dataSet()->data(dataSet()->index(0, i), int(dataPkgRoles::columnType)).toInt());
@@ -290,6 +294,7 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 
 	for (int c = 0; c < _newValues.size(); c++)
 	{
+		rememberFilteredLabels(_col + c);
 		_oldValues.push_back({});
 		_oldLabels.push_back({});
 		
@@ -314,6 +319,8 @@ void PasteSpreadsheetCommand::undo()
 
 	if(int(dataSet()->columnCount()) > _oldColCount)
 		dataSet()->removeColumns(_oldColCount, dataSet()->columnCount() - _oldColCount);
+
+	filterLabelsAgain();
 }
 
 void PasteSpreadsheetCommand::redo()
@@ -1008,6 +1015,23 @@ QString UndoModelCommand::storedValue(int row, int col) const
 	const Column	* c		= column(col);
 
 	return !c ? "" : tq(c->getStoredValue(row));
+}
+
+void UndoModelCommand::rememberFilteredLabels(int col)
+{
+	if(const Column * c = column(col))
+		for(const Label * label : c->labels())
+			if(!label->filterAllows())
+				_filteredLabels[c->name()].insert({ label->originalValueAsString(), label->label(false) });
+}
+
+void UndoModelCommand::filterLabelsAgain()
+{
+	for(const auto & [name, filtered] : _filteredLabels)
+		if(Column * c = dataSet()->column(name))
+			for(Label * label : c->labels())
+				if(filtered.count({ label->originalValueAsString(), label->label(false) }))
+					label->setFilterAllows(false);
 }
 
 

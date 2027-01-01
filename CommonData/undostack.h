@@ -27,7 +27,13 @@ public:
 	QString				storedValue(int row, int col)		const; ///< The value in the cell, also when it counts as missing
 
 protected:
+	void				rememberFilteredLabels(int col);	///< A label is removed with its last value, and undo adds it again without knowing that it was filtered out
+	void				filterLabelsAgain();
+
 	int					_dataSetID	= -1;
+
+private:
+	std::map<std::string, std::set<std::pair<std::string, std::string>>>	_filteredLabels; ///< Value and text per column name
 };
 
 

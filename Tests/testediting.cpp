@@ -1564,6 +1564,54 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testUndoFiltersLabelsAgain()
+{
+	//A label goes away with its last value, and has to be filtered out again when undo brings it back
+	_loadDebugCsv();
+
+	const int				  col		= _dataSet->getColumnIndex("facGender"),
+							  rows		= _dataSet->rowCount();
+	Column					* column	= _dataSet->column(col);
+	ExpandDataProxyModel	* expanded	= expandedModelOf(_view);
+	UndoStack				* undo		= UndoStack::singleton();
+
+	QVERIFY(expanded->setData(expanded->index(0, col), "rare", 0));
+
+	Label * rare = column->labelByRow(0);
+	QVERIFY(rare);
+	rare->setFilterAllows(false);
+
+	const std::string filterBefore = _dataSet->defaultFilter()->generatedFilter();
+
+	auto excluded = [&] { const Label * label = column->labelByRow(0); return label && label->label() == "rare" && !label->filterAllows(); };
+	QVERIFY(excluded());
+
+	QVERIFY(expanded->setData(expanded->index(0, col), "f", 0));
+	QVERIFY(!column->hasLabelFilter());
+	undo->undo();
+	QVERIFY(excluded());
+	QCOMPARE(_dataSet->defaultFilter()->generatedFilter(), filterBefore);
+
+	//Pasting and removing rows leave the unused label there until the next edit
+	expanded->pasteSpreadsheet(0, col, { std::vector<QString>(rows, "f") }, {});
+	QVERIFY(expanded->setData(expanded->index(1, col), "m", 0));
+	QVERIFY(!column->hasLabelFilter());
+	undo->undo();
+	undo->undo();
+	QVERIFY(excluded());
+
+	expanded->removeRows(0, 1);
+	QVERIFY(expanded->setData(expanded->index(1, col), "other", 0));
+	QVERIFY(!column->hasLabelFilter());
+	undo->undo();
+	undo->undo();
+	QVERIFY(excluded());
+
+	undo->redo();
+	undo->undo();
+	QVERIFY(excluded());
+}
+
 void TestEditing::testUndoRestoresMissingValues()
 {
 	_loadDebugCsv();

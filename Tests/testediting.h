@@ -157,6 +157,7 @@ private slots:
 
 	//Undo brings back the values that count as missing too, after clearing the cells, editing one and removing rows.
 	void testUndoRestoresMissingValues();
+	void testUndoFiltersLabelsAgain();
 
 	//Typing outside of the data adds the column or row once, with the value in it.
 	void testTypingOutsideTheDataStoresTheValueOnce();
