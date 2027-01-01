@@ -1564,6 +1564,76 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+//All visible items of the window that meet the condition
+static QList<QQuickItem*> shownItems(QQuickWindow * window, std::function<bool(QQuickItem*)> condition)
+{
+	QList<QQuickItem*> found, todo = { window->contentItem() };
+
+	while(!todo.isEmpty())
+	{
+		QQuickItem * item = todo.takeLast();
+		todo += item->childItems();
+
+		if(item->isVisible() && condition(item))
+			found << item;
+	}
+
+	return found;
+}
+
+void TestEditing::testClickInMissingValuesTakesTheKeyboard()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	Column * column = _dataSet->column("facGender");
+	column->setHasCustomEmptyValues(true);
+	column->setCustomEmptyValues({"first", "second"});
+
+	columnModel->setChosenColumn(_dataSet->getColumnIndex("facGender"));
+	columnModel->setVisible(true);
+
+	QQuickWindow * window = _view->window();
+	auto value = [&](const QString & text) { return shownItems(window, [&](QQuickItem * item) { return item->inherits("QQuickText") && item->property("text") == text; }).value(0); };
+
+	auto showMissingValues = [&]() //The window can still change its tabs while it opens
+	{
+		for(QQuickItem * tabBar : shownItems(window, [](QQuickItem * item) { return item->inherits("QQuickTabBar"); }))
+			for(int i = 0; i < columnModel->tabs().size(); i++)
+				if(columnModel->tabs()[i].toMap()["name"] == "missingValues")
+					tabBar->setProperty("currentIndex", i);
+
+		return value("first") && value("second");
+	};
+
+	QTRY_VERIFY(showMissingValues());
+	QTest::qWait(300); //The column window slides open
+
+	QQuickItem		*	row		= value("second")->parentItem(),
+					*	list	= row;
+	while(list && !list->inherits("QQuickListView"))
+		list = list->parentItem();
+	QVERIFY(list != nullptr);
+
+	const QPoint	onValue		= row	->mapToScene(QPointF(20,					row->height() / 2))	.toPoint(),
+					onMinus		= row	->mapToScene(QPointF(row->width() - 5,		row->height() / 2))	.toPoint(),
+					onNothing	= list	->mapToScene(QPointF(20,					list->height() - 5)).toPoint();
+
+	for(const QPoint & place : { onValue, onNothing, onMinus })
+	{
+		_view->forceActiveFocus();
+		QVERIFY(_view->hasActiveFocus());
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, place);
+		QVERIFY(!_view->hasActiveFocus());
+	}
+
+	QCOMPARE(column->emptyValues()->emptyStrings(), stringset({"first"})); //The minus still removes its value
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();
