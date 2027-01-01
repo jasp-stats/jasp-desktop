@@ -150,7 +150,8 @@ InsertColumnCommand::InsertColumnCommand(DataSet * data, int column, const QMap<
 	: UndoModelCommand(data), _col{column}, _props{props}
 {
 	QString colName = props.contains("name") ? props["name"].toString() : columnName(_col);
-	setText(props.contains("computed") ? QObject::tr("Insert computed column '%1'").arg(_col) : QObject::tr("Insert column '%1'").arg(colName));
+	bool	computed = computedColumnType(props.value("computed", int(computedColumnType::notComputed)).toInt()) != computedColumnType::notComputed;
+	setText((computed ? QObject::tr("Insert computed column '%1'") : QObject::tr("Insert column '%1'")).arg(colName));
 }
 
 void InsertColumnCommand::undo()

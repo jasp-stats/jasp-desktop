@@ -955,6 +955,7 @@ void TestEditing::testNewColumnBehindHiddenColumns()
 	QCOMPARE(_dataSet->columnCount(), columns + 1);
 	QCOMPARE(_dataSet->column(columns)->nameQ(), "facGender2");
 	QTRY_COMPARE(columnModel->columnNameQ(), "facGender2");
+	QCOMPARE(UndoStack::singleton()->undoText(), "Insert column 'facGender2'");
 
 	UndoStack::singleton()->undo();
 	QCOMPARE(_dataSet->columnCount(), columns);
