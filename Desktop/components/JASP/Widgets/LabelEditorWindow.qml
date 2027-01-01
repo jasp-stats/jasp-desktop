@@ -391,12 +391,13 @@ FocusScope
 																	return
 																}
 
+																columnModel.setSelected(rowIndex, mouse.modifiers) //First, because taking the focus commits an edit, and the rows can be sorted differently then
+
 																if(mouse.modifiers === Qt.NoModifier)
 																	valueInput.forceActiveFocus();
 																else
 																	levelsTableView.view.forceActiveFocus();
 
-																columnModel.setSelected(rowIndex, mouse.modifiers)
 																mouse.accepted = true; //dont let text input enable itself
 															}
 								onPressed:					(mouse) => { if(valueInput.activeFocus) mouse.accepted = false; }
@@ -484,13 +485,14 @@ FocusScope
 								z:							3
 								onClicked:					(mouse)=>
 															{
+																columnModel.setSelected(rowIndex, mouse.modifiers) //First, because taking the focus commits an edit, and the rows can be sorted differently then
+
 																if(mouse.modifiers === Qt.NoModifier)
 																	labelInput.forceActiveFocus();
 																else
 																	levelsTableView.view.forceActiveFocus();
 
 																mouse.accepted = true; //dont let text input enable itself
-																columnModel.setSelected(rowIndex, mouse.modifiers)
 															}
 								
 								anchors.fill:				parent

@@ -159,9 +159,7 @@ void ColumnModel::setAutoSort(bool newAutoSort)
 	if (!column() || column()->autoSortByValue() == newAutoSort)
 		return;
 	
-	column()->setAutoSortByValue(newAutoSort);
-	
-	emit autoSortChanged();
+	column()->setAutoSortByValue(newAutoSort); //emits autoSortChanged
 }
 
 bool ColumnModel::useCustomEmptyValues() const
@@ -618,6 +616,7 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 	if(_column)
 	{
 		connect(_column,	&Column::modelReset,					this, &ColumnModel::rowsTotalChanged,			Qt::UniqueConnection);
+		connect(_column,	&Column::modelReset,					this, &ColumnModel::forgetRemovedLabels,		Qt::UniqueConnection);
 		connect(_column,	&Column::columnChanged,					this, &ColumnModel::setLabelMaxWidth,			Qt::UniqueConnection);
 		connect(_column,	&Column::autoSortByValueChanged,		this, &ColumnModel::autoSortChanged,			Qt::UniqueConnection);
 	}
@@ -760,6 +759,13 @@ void ColumnModel::removeAllSelected()
 		emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
 }
 
+void ColumnModel::forgetRemovedLabels()
+{
+	//A new label can get the id of one that was removed, and is not selected then
+	if (column())
+		std::erase_if(_selected, [&](int id) { return !column()->labelByIntsId(id); });
+}
+
 int ColumnModel::labelId(int rowIndex) const
 {
 	Label * label = column() ? column()->labelByIndexNonEmpty(rowIndex) : nullptr;
@@ -809,10 +815,17 @@ void ColumnModel::notifyColumnChanged()
 
 void ColumnModel::setSelected(int row, int modifier)
 {
+	int lastRow = -1;
+
 	if (modifier & Qt::ShiftModifier && _lastSelected >= 0)
+		for (int i = 0; i < rowCount() && lastRow == -1; i++)
+			if (labelId(i) == _lastSelected)
+				lastRow = i;
+
+	if (lastRow >= 0)
 	{
-		int start = _lastSelected >= row ? row : _lastSelected;
-		int end = start == _lastSelected ? row : _lastSelected;
+		int start = std::min(lastRow, row);
+		int end = std::max(lastRow, row);
 		for (int i = start; i <= end; i++)
 		{
 			_selected.insert(labelId(i));
@@ -833,7 +846,7 @@ void ColumnModel::setSelected(int row, int modifier)
         emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
 	}
 	
-	_lastSelected = row;
+	_lastSelected = labelId(row);
 
 }
 

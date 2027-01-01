@@ -2279,6 +2279,16 @@ void TestEditing::testReturnInLabelEditor()
 	QTRY_VERIFY(columnModel->data(columnModel->index(1, 0), int(dataPkgRoles::selected)).toBool());
 	QVERIFY(qobject_cast<DataSetView*>(_view->window()->activeFocusItem()) != nullptr);
 	QVERIFY(_view->window()->activeFocusItem() != _view);
+
+	//Also when the click ends an edit that sorts the rows differently
+	columnModel->unselectAll();
+	QTest::qWait(200);
+	edit("f", "valueInput", Qt::Key_Z);
+	other = labelEditorInput(_view->window(), "m");
+	QTest::mouseClick(_view->window(), Qt::LeftButton, Qt::ControlModifier, other->mapToScene(QPointF(5, other->height() / 2)).toPoint());
+	QTRY_COMPARE(rows().first(), "m=m");
+	QVERIFY( columnModel->data(columnModel->index(0, 0), int(dataPkgRoles::selected)).toBool());
+	QVERIFY(!columnModel->data(columnModel->index(1, 0), int(dataPkgRoles::selected)).toBool());
 }
 
 void TestEditing::testSelectedLabelsKeepTheirRow()
@@ -2336,6 +2346,19 @@ void TestEditing::testSelectedLabelsKeepTheirRow()
 	QCOMPARE(selected().size(), 1);
 	columnModel->moveSelectionDown();
 	QVERIFY2(rows().last().startsWith("third="), qPrintable(rows().join(", ")));
+
+	//A new label is not selected, also when it gets the id of a removed one
+	columnModel->unselectAll();
+	columnModel->addLabel("removed", "removed");
+	const int added = rows().indexOf("removed=removed");
+	QVERIFY(added >= 0);
+	columnModel->setSelected(added, Qt::NoModifier);
+	QCOMPARE(selected(), QStringList({"removed=removed"}));
+	columnModel->deleteLabel(added);
+	QCOMPARE(selected(), QStringList());
+	columnModel->addLabel("new", "new");
+	QVERIFY(rows().contains("new=new"));
+	QCOMPARE(selected(), QStringList());
 
 	//The selection is about this column only
 	emit DataSetPackage::pkg()->chooseColumn(_dataSet->getColumnIndex("facGender"));

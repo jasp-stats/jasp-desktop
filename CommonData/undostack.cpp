@@ -699,15 +699,10 @@ std::vector<qsizetype> MoveLabelCommand::_getIndexes()
 	//Match by id, because several labels can share a display text or an original value
 	for(int labelId : _labelIds)
 	{
-		for(int i=0; i<(int)column()->labelsNonEmptyCount(); i++)
-		{
-			Label * label = column()->labelByIndexNonEmpty(i);
-			if(label && label->intsId() == labelId)
-			{
-				indexes.push_back(i);
-				break;
-			}
-		}
+		const int index = column()->labelIndexNonEmpty(column()->labelByIntsId(labelId));
+
+		if(index >= 0)
+			indexes.push_back(index);
 	}
 
 	return indexes;

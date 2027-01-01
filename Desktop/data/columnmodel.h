@@ -207,6 +207,7 @@ signals:
 private:
 	std::vector<size_t>		getSortedSelection()					const;
 	int						labelId(int rowIndex)					const;
+	void					forgetRemovedLabels();
 	void					setValueMaxWidth();
 	void					clearVirtual();
 	// Fires the notify signals of the (GUI-side) properties that depend on the chosen column,
