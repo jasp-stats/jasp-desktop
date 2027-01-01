@@ -96,6 +96,9 @@ private slots:
 	//A sequence of edits with undo/redo interleaved: the view must match the data at every step.
 	void testUndoRedoSequenceStaysConsistent();
 
+	//A column inserted outside of the data ends up at its edge, undo has to remove it from there.
+	void testUndoOfColumnInsertedOutsideTheData();
+
 	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
 	//asks on every model reset - a mode switch with a filter window open aborted the app.
 	void testFilterProvideInfoAnswersSignalsBlocked();

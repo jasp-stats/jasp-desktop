@@ -155,12 +155,12 @@ InsertColumnCommand::InsertColumnCommand(DataSet * data, int column, const QMap<
 
 void InsertColumnCommand::undo()
 {
-	dataSet()->removeColumn(_col);
+	dataSet()->removeColumns(_insertedAt, 1);
 }
 
 void InsertColumnCommand::redo()
 {
-	dataSet()->insertColumnSpecial(_col, _props);
+	_insertedAt = dataSet()->getColumnIndex(fq(dataSet()->insertColumnSpecial(_col, _props))); //It does not always end up at _col
 }
 
 InsertColumnsCommand::InsertColumnsCommand(DataSet * data, int col, int count)
@@ -812,7 +812,7 @@ CreateComputedColumnCommand::CreateComputedColumnCommand(DataSet * data, const Q
 
 void CreateComputedColumnCommand::undo()
 {
-	dataSet()->removeColumn(_name.toStdString());
+	dataSet()->removeColumns(dataSet()->getColumnIndex(fq(_name)), 1);
 }
 
 void CreateComputedColumnCommand::redo()

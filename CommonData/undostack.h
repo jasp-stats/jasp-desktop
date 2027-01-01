@@ -346,6 +346,7 @@ public:
 private:
 	int						_col		= -1;
 	QMap<QString, QVariant>	_props;
+	int						_insertedAt	= -1;
 };
 
 class InsertColumnsCommand : public UndoModelCommand

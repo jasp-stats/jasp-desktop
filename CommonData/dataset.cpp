@@ -599,6 +599,8 @@ QString DataSet::insertColumnSpecial(int columnIndex, const QMap<QString, QVaria
 {
 	columnIndex = std::min(std::max(0, columnIndex), columnCount());
 
+	emit manualEditMade();
+
 	insertColumn(columnIndex);
 	
 	Column * col = column(columnIndex);
@@ -2084,8 +2086,6 @@ bool DataSet::removeColumns(int column, int count, const QModelIndex &)
 		return false;
 
 	emit manualEditMade();
-	
-	beginRemoveColumns(QModelIndex(), column, column + count - 1);
 
 	stringvec	changed;
 	strstrmap	changeNameColumns;
@@ -2094,10 +2094,8 @@ bool DataSet::removeColumns(int column, int count, const QModelIndex &)
 	for(int c = column + count; c>column; c--)
 	{
 		missingColumns.push_back(columns()[c - 1]->name());
-		DataSet::removeColumn(c - 1);
+		DataSet::removeColumn(c - 1); //Announces the removal to the views
 	}
-
-	endRemoveColumns();
 
 	emit datasetChanged(_dataSetId, tq(changed), tq(missingColumns), tq(changeNameColumns), false, false);
 

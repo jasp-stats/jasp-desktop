@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 #include "atomicreplace.h"
 #include "data/expanddataproxymodel.h"
+#include "data/columnmodel.h"
 #include "qquick/datasetview.h"
 #include "mainwindow.h"
 #include "utilities/settings.h"
@@ -932,6 +933,53 @@ void TestEditing::testUndoRedoSequenceStaysConsistent()
 	QCOMPARE(_view->shownText(0, colContNormal), QString("111"));
 	QCOMPARE(_view->shownText(1, colContNormal), QString("222"));
 	QCOMPARE(_view->shownText(0, colFacGender), QString("f"));
+}
+
+void TestEditing::testUndoOfColumnInsertedOutsideTheData()
+{
+	_loadDebugCsv();
+
+	const int	columns	= _dataSet->columnCount();
+	const auto	names	= [&]() { stringvec out; for(Column * col : _dataSet->columns()) out.push_back(col->name()); return out; };
+	const auto	before	= names();
+
+	for(int index : { -1, columns + 5 })
+	{
+		UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, index, {{ "name", "outside" }}));
+		QCOMPARE(_dataSet->getColumnIndex("outside"), index < 0 ? 0 : columns);
+
+		UndoStack::singleton()->undo();
+		QVERIFY(names() == before);
+
+		UndoStack::singleton()->redo();
+		QCOMPARE(_dataSet->getColumnIndex("outside"), index < 0 ? 0 : columns);
+
+		UndoStack::singleton()->undo();
+		QVERIFY(names() == before);
+	}
+
+	//Undo takes away the column that was added, whatever the columns are called by then
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
+	_dataSet->column(1)->setName("renamed");
+	_dataSet->column(2)->setName("added");
+	UndoStack::singleton()->undo();
+	QCOMPARE(_dataSet->column(1)->nameQ(), "added");
+	QCOMPARE(_dataSet->columnCount(), columns);
+	_dataSet->column(1)->setName(before[1]);
+
+	//Adding a column changes the data by hand, just like removing it
+	_dataSet->setDataFileSynch(true);
+	QVERIFY(!_dataSet->manualEdits());
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 2));
+	QVERIFY(_dataSet->manualEdits());
+
+	//The views hear about the removal once, so they keep track of the columns next to it
+	const QPersistentModelIndex	neighbour	= _dataSet->index(0, 3);
+	const QString				name		= _dataSet->column(3)->nameQ();
+	QSignalSpy					removed(_dataSet, &DataSet::columnsRemoved);
+	UndoStack::singleton()->undo();
+	QCOMPARE(removed.count(), 1);
+	QCOMPARE(_dataSet->column(neighbour.column())->nameQ(), name);
 }
 
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
