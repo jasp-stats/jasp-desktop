@@ -6601,6 +6601,105 @@ void TestAll::testMultiDataSetQueueClearedAtRequestBoundary()
 	QVERIFY(bridge.takeMultiDataSetSlice() == nullptr);
 }
 
+void TestAll::testComputedDataSetKeepsLabelFilter()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * ds = _pkg->workspace()->createDataSet();
+	QVERIFY(ds);
+
+	const std::string					name	= fq(ds->name());
+	const std::vector<std::string>		columns	= { "group", "score" };
+	const std::vector<columnType>		types	= { columnType::nominal, columnType::scale };
+	DataBridge							bridge(ProcessInfo::currentPID());
+
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "a", "b", "c" }, { "1", "2", "3" } }));
+	QVERIFY(ds->column("group")->labelByDisplay("b")->setFilterAllows(false));
+
+	const std::string generated = ds->defaultFilter()->generatedFilter();
+	QVERIFY(generated != DEFAULT_FILTER_GEN);
+
+	//Calculated again with a new label: only "b" is still filtered out
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "d", "a", "b", "c" }, { "1", "2", "3", "4" } }));
+	for(const Label * label : ds->column("group")->labels())
+		QCOMPARE(label->filterAllows(), label->label() != "b");
+	QVERIFY(ds->defaultFilter()->generatedFilter() != DEFAULT_FILTER_GEN);
+
+	//The same when the column goes away
+	QVERIFY(bridge.setDataSet(name, { "score" }, { columnType::scale }, { { "1", "2" } }));
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
+
+	//Without "b", or with nothing but "b", there is no filter left
+	for(const std::string & only : { "a", "b" })
+	{
+		QVERIFY(bridge.setDataSet(name, columns, types, { { "a", "b" }, { "1", "2" } }));
+		ds->column("group")->labelByDisplay("b")->setFilterAllows(false);
+		QVERIFY(bridge.setDataSet(name, columns, types, { { only }, { "1" } }));
+		QVERIFY(!ds->column("group")->hasLabelFilter());
+		QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
+	}
+
+	//A label that counts as missing does not help, because that is never in the filter
+	ds->setEmptyValuesFromStrings({ "unknown" });
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "a", "b", "unknown" }, { "1", "2", "3" } }));
+	ds->column("group")->labelByDisplay("b")->setFilterAllows(false);
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "b", "unknown" }, { "1", "2" } }));
+	QVERIFY(!ds->column("group")->hasLabelFilter());
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
+
+	//JASP changed a filter and the data set while the engine was calculating, or before its next request: that change stays
+	Filter * named = ds->createFilter("named", true);
+	QVERIFY(named);
+
+	for(const bool calculating : { true, false })
+	{
+		named->setRFilter("group == 'b'");
+		DatabaseInterface::singleton()->filterUpdate(named->id(), "generatedFilter", named->generatedFilter(), "", "", "named");
+		DatabaseInterface::singleton()->filterIncRevision(named->id());
+		DatabaseInterface::singleton()->dataSetIncRevision(ds->id());
+
+		if(calculating)	QVERIFY(bridge.setDataSet(name, columns, types, { { "b", "c" }, { "1", "2" } }));
+		else			bridge.provideAndUpdateDataSet(ds->id());
+
+		QCOMPARE(named->rFilter(), std::string("generatedFilter"));
+	}
+}
+
+void TestAll::testLabelFilterFollowsComputedColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	ds		= _pkg->workspace()->shownDataSet();
+	Column	*	column	= ds->column("facGender");
+	QVERIFY(column && column->labels().size() == 2);
+
+	QVERIFY(column->labelByDisplay("f")->setFilterAllows(false));
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string("generatedFilter <- (facGender.nominal == \"m\")"));
+
+	//The engine calculated the column again and it has a new label now
+	DatabaseInterface::singleton()->labelAdd(column->id(), 12345, "x", true, "", "\"x\"");
+	DatabaseInterface::singleton()->columnIncRevision(column->id());
+	_pkg->workspace()->computedColumnSucceeded(ds->id(), "facGender", "", true);
+
+	QCOMPARE(column->labels().size(), size_t(3));
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string("generatedFilter <- (facGender.nominal != \"f\")"));
+	QVERIFY(ds->defaultFilter()->invalidated());
+
+	//With the same labels there is nothing to do, and nothing to save
+	column->validate();
+	const int revision = ds->defaultFilter()->revision();
+	_pkg->workspace()->computedColumnSucceeded(ds->id(), "facGender", "", false);
+	QCOMPARE(ds->defaultFilter()->revision(), revision);
+
+	//The reply of something else can have loaded the new label already
+	DatabaseInterface::singleton()->labelAdd(column->id(), 12346, "y", true, "", "\"y\"");
+	DatabaseInterface::singleton()->columnIncRevision(column->id());
+	column->checkForUpdates();
+	ds->defaultFilter()->setGeneratedFilter("generatedFilter <- (facGender.nominal == \"m\")");
+	_pkg->workspace()->computedColumnSucceeded(ds->id(), "facGender", "", true);
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string("generatedFilter <- (facGender.nominal != \"f\")"));
+}
+
 void TestAll::testPrepareMultiDataSetRunEncodesPerStampView()
 {
 	// prepareMultiDataSetRun resolves each option's encoder from the FILTER
