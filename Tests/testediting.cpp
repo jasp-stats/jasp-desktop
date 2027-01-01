@@ -1380,6 +1380,47 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 }
 
 
+void TestEditing::testUndoOfColumnNameAndLabels()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	const int	col		= _dataSet->getColumnIndex("facGender");
+	Column	*	column	= _dataSet->column(col);
+	QStringList names;
+	for(Column * c : _dataSet->columns())
+		names << c->nameQ();
+
+	Filter				* filter	= _dataSet->defaultFilter();
+	const std::string	  wasFilter	= filter->rFilter(),
+						  newFilter	= "generatedFilter & facGender == \"m\"";
+	filter->setRFilter(newFilter);
+
+	emit DataSetPackage::pkg()->chooseColumn(col);
+	columnModel->setColumnNameQ("contNormal"); //Is in use
+	QVERIFY(column->name() != "facGender" && column->name() != "contNormal");
+	QVERIFY(filter->rFilter().find(column->name()) != std::string::npos);
+
+	UndoStack::singleton()->undo();
+	QCOMPARE(filter->rFilter(), newFilter);
+	for(int c = 0; c < names.size(); c++)
+		QCOMPARE(_dataSet->column(c)->nameQ(), names[c]);
+
+	UndoStack::singleton()->redo();
+	UndoStack::singleton()->undo();
+	QCOMPARE(column->nameQ(), "facGender");
+
+	QVERIFY(column->hasLabels());
+	columnModel->setHasLabels(false);
+	QVERIFY(!column->hasLabels());
+	UndoStack::singleton()->undo();
+	QVERIFY(column->hasLabels());
+
+	filter->setRFilter(wasFilter);
+}
+
 void TestEditing::testFindReopensWithoutSelectingTheText()
 {
 	_loadDebugCsv();

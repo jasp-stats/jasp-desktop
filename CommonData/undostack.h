@@ -74,6 +74,7 @@ public:
 private:
 	QString friendlyColumnType(int tyoe);
 
+	std::string				_renamedTo;	///< Differs from _newValue when that name was already in use
 	ColumnProperty			_prop		= ColumnProperty::Name;
 	QVariant				_newValue,
 							_oldValue;

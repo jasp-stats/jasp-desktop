@@ -137,6 +137,9 @@ private slots:
 	// waits at its end.
 	void testFindReopensWithoutSelectingTheText();
 
+	//Undo of a rename to a name that is in use, and of switching the labels off. What used the column keeps using it.
+	void testUndoOfColumnNameAndLabels();
+
 	// A find while a cell editor is open must commit & close it (navigation commits, like select()
 	// does). A find that leaves the editor open on a cell that is no longer the current one wedges
 	// the keyboard: keyPressEvent swallows every key while _editing is true, until a cell is
