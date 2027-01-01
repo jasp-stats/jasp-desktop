@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 #include "atomicreplace.h"
 #include "data/expanddataproxymodel.h"
+#include "data/columnmodel.h"
 #include "qquick/datasetview.h"
 #include "mainwindow.h"
 #include "utilities/settings.h"
@@ -1977,4 +1978,109 @@ void TestEditing::testRapidMultiSyncInDataModeNoCrash()
 	const QString expected00 = ds->data(ds->index(0, 0), Qt::DisplayRole).toString();
 	QVERIFY(!expected00.isEmpty());
 	QTRY_COMPARE_WITH_TIMEOUT(_view->shownText(0, 0), expected00, 5000);
+}
+
+void TestEditing::testTabInLabelEditorCommitsTheLabel()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	const int genderCol = _dataSet->getColumnIndex("facGender");
+	QVERIFY(genderCol > 0);
+
+	emit DataSetPackage::pkg()->chooseColumn(genderCol);
+	columnModel->setVisible(true);
+	auto closeLabelEditor = qScopeGuard([&]{ columnModel->setVisible(false); });
+	QTRY_COMPARE(columnModel->chosenColumn(), genderCol);
+
+	//Visible items of the UI that satisfy the condition
+	auto visibleItems = [&](auto condition)
+	{
+		QList<QQuickItem*> found, todo = { _view->window()->contentItem() };
+
+		while(!todo.isEmpty())
+		{
+			QQuickItem * item = todo.takeLast();
+			todo += item->childItems();
+
+			if(item->isVisible() && condition(item))
+				found << item;
+		}
+
+		return found;
+	};
+
+	auto labelInput = [&] { return visibleItems([](QQuickItem * item) { return item->inherits("QQuickTextInput") && item->property("text") == "f" && QQmlEngine::contextForObject(item)->nameForObject(item) == "labelInput"; }).value(0); };
+
+	//The window may (re)open on another tab, such as the column definition when there is little room
+	auto labelEditorShown = [&]
+	{
+		for(QQuickItem * tabBar : visibleItems([](QQuickItem * item) { return item->inherits("QQuickTabBar"); }))
+			for(int i = 0; i < columnModel->tabs().size(); i++)
+				if(columnModel->tabs()[i].toMap()["name"] == "label")
+					tabBar->setProperty("currentIndex", i);
+
+		return labelInput() != nullptr;
+	};
+
+	QTRY_VERIFY(labelEditorShown());
+	QTest::qWait(200); //the table rebuilds once more after the window opened
+
+	QPointer<QQuickItem> input = labelInput();
+	QVERIFY(input != nullptr);
+	input->forceActiveFocus();
+	input->setProperty("cursorPosition", 1);
+	QVERIFY(input->hasActiveFocus());
+
+	QTest::keyClick(_view->window(), Qt::Key_X);
+	QTest::keyClick(_view->window(), Qt::Key_Tab);
+
+	auto labels = [&]
+	{
+		QStringList found;
+		for(int row = 0; row < columnModel->rowCount(); row++)
+			found << columnModel->data(columnModel->index(row, 0), int(dataPkgRoles::label)).toString();
+		return found;
+	};
+
+	QTRY_VERIFY(labels().contains("fx"));
+	QCOMPARE(columnModel->chosenColumn(), genderCol);
+
+	//With the focus on the table itself the same holds for the other grid keys
+	DataSetView * labelTable = qobject_cast<DataSetView*>(visibleItems([&](QQuickItem * item) { return item != _view && qobject_cast<DataSetView*>(item); }).value(0));
+	QVERIFY(labelTable != nullptr);
+	labelTable->forceActiveFocus();
+	QVERIFY(labelTable->hasActiveFocus());
+
+	QTest::keyClick(_view->window(), Qt::Key_Down);
+	QCOMPARE(columnModel->chosenColumn(), genderCol);
+
+	//Undo belongs to the application there, only the data grid claims it
+	auto claims = [](DataSetView * view, int key)
+	{
+		QKeyEvent event(QEvent::ShortcutOverride, key, Qt::ControlModifier);
+		event.ignore();
+		QCoreApplication::sendEvent(view, &event);
+		return event.isAccepted();
+	};
+
+	QVERIFY( claims(_view,		Qt::Key_Z));
+	QVERIFY(!claims(labelTable,	Qt::Key_Z));
+
+	//Select all and copy do work there, also when a row has the focus (a click next to the inputs)
+	QQuickItem * row = visibleItems([&](QQuickItem * item) { return item->parentItem() == labelTable && item->isFocusScope(); }).value(0);
+	QVERIFY(row != nullptr);
+
+	for(QQuickItem * focused : { static_cast<QQuickItem*>(labelTable), row })
+	{
+		focused->forceActiveFocus();
+		QVERIFY(focused->hasActiveFocus());
+
+		QGuiApplication::clipboard()->setText("before");
+		QTest::keyClick(_view->window(), Qt::Key_A, Qt::ControlModifier);
+		QTest::keyClick(_view->window(), Qt::Key_C, Qt::ControlModifier);
+		QTRY_COMPARE(QGuiApplication::clipboard()->text(), labels().join("\n"));
+	}
 }

@@ -101,6 +101,7 @@ protected:
 	void		doUndo()				override	{ undo();		}
 	void		doRedo()				override	{ redo();		}
 	void		clearSelectedCells()	override	{ cellsClear();	}
+	bool		handlesKey(const QKeyEvent * event)	const	override;
 
 
 	ExpandDataProxyModel								*	_expandedModel			 = nullptr;

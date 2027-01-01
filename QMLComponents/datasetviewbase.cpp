@@ -2226,6 +2226,12 @@ int DataSetViewBase::lastDataColumn()
 
 void DataSetViewBase::keyPressEvent(QKeyEvent * event)
 {
+	if(!handlesKey(event))
+	{
+		event->ignore();
+		return;
+	}
+
 	if(_editing) //Focus is with the in-cell editor, which forwards through handleEditKey
 	{
 		//...unless it is a zombie: an editor whose item lost the active focus (a click on the find
@@ -2342,7 +2348,7 @@ bool DataSetViewBase::event(QEvent * e)
 	{
 		QKeyEvent * keyEvent = static_cast<QKeyEvent *>(e);
 
-		if(acceptsKey(keyEvent->key(), int(keyEvent->modifiers()), keyEvent->text()))
+		if(handlesKey(keyEvent) && acceptsKey(keyEvent->key(), int(keyEvent->modifiers()), keyEvent->text()))
 		{
 			keyEvent->accept();
 			return true;
