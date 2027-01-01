@@ -103,6 +103,9 @@ private slots:
 	//also when columns in between have to be added.
 	void testColumnWindowFollowsNewColumn();
 
+	//The column window closes when its column is removed.
+	void testColumnWindowClosesWithItsColumn();
+
 	//Regression: Filter::provideInfo used to throw for SignalsBlocked, which SourceItem::_resetModel
 	//asks on every model reset - a mode switch with a filter window open aborted the app.
 	void testFilterProvideInfoAnswersSignalsBlocked();

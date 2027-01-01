@@ -638,7 +638,7 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 
 void ColumnModel::setChosenColumn(int columnIndex)
 {
-	QString name = emit columnNameForIndex(columnIndex);
+	QString name = columnIndex < 0 ? "" : emit columnNameForIndex(columnIndex); //A negative index would give the first column
 	
 	if(name != "")
 	{
@@ -692,7 +692,7 @@ void ColumnModel::checkCurrentColumn(int dataSetId, QStringList changedColumns, 
 	
 	QString colName = columnNameQ();
 
-	if (missingColumns.contains(colName))
+	if (missingColumns.contains(colName) || (!_virtual && !_column)) //A removed column is already gone by now
 	{
 		setVisible(false);
 		setChosenColumn(-1);

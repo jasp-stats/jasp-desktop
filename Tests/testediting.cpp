@@ -1020,6 +1020,55 @@ void TestEditing::testColumnWindowFollowsNewColumn()
 	QCOMPARE(_dataSet->columnCount(), columns);
 }
 
+void TestEditing::testColumnWindowClosesWithItsColumn()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	//Removing another column leaves it open
+	columnModel->setChosenColumn(3);
+	columnModel->setVisible(true);
+	const QString name = columnModel->columnNameQ();
+	_view->columnsDelete(1);
+	QVERIFY(columnModel->visible());
+	QCOMPARE(columnModel->columnNameQ(), name);
+
+	_view->columnsDelete(columnModel->chosenColumn());
+	QVERIFY(!columnModel->visible());
+	QVERIFY(columnModel->isVirtual()); //and it did not go on to some other column
+
+	//A column that is inserted elsewhere does not get chosen
+	const int undoSteps = UndoStack::singleton()->index();
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 2));
+	QVERIFY(columnModel->isVirtual());
+	QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+
+	//Also when the window is waiting for the name of a new one
+	columnModel->setChosenColumn(_dataSet->columnCount() + 1);
+	columnModel->setVisible(true);
+	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 2));
+	QVERIFY(columnModel->isVirtual());
+
+	//And so does undoing the addition of a column
+	columnModel->setChosenColumn(_dataSet->columnCount());
+	columnModel->setColumnNameQ("new");
+	QVERIFY(columnModel->visible());
+	QVERIFY(!columnModel->isVirtual());
+	UndoStack::singleton()->undo();
+	QVERIFY(!columnModel->visible());
+
+	UndoStack::singleton()->pushCommand(new CreateComputedColumnCommand(_dataSet, "computed", columnType::scale, computedColumnType::rCode));
+	columnModel->openComputedColumn("computed");
+	QVERIFY(columnModel->visible());
+	QCOMPARE(columnModel->columnNameQ(), "computed");
+	UndoStack::singleton()->undo();
+	QVERIFY(!columnModel->visible());
+}
+
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
 {
 	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and
