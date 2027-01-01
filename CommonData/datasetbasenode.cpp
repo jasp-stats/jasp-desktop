@@ -84,6 +84,8 @@ void DataSetBaseNode::incRevision()
 	checkForChanges();
 }
 
+bool DataSetBaseNode::_loadingResult = false;
+
 int DataSetBaseNode::nestedRevision() const
 {
 	int rev = _revision;
@@ -105,7 +107,7 @@ void DataSetBaseNode::checkForChanges()
 	{
 		int nested = nestedRevision();
 		
-		if(nested != _previousNestedRevision)
+		if(nested != _previousNestedRevision && !_loadingResult)
 			emit somethingModified();
 		
 		_previousNestedRevision = nested;

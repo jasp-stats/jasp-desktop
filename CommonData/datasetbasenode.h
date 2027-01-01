@@ -52,6 +52,7 @@ protected:
 			dataSetBaseNodeType		_type		= dataSetBaseNodeType::unknown;
 			DataSetBaseNode		*	_nodeAbove	= nullptr;
 			NodeSet					_nodesBelow;
+	static	bool					_loadingResult;	///< While the results of a filter are loaded: those are no change by the user, so they do not count as something that was modified
 			int						_revision	= 1; ///< We use revision both inside the database to track whether a node should be reloaded. but also to set packageModified in DataSetPackage on changes
 			
 signals:

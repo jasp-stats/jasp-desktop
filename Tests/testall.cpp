@@ -13143,6 +13143,25 @@ void TestAll::testSyncKeepMissingColumns()
 	delete PreferencesModel::prefs();
 }
 
+void TestAll::testFilterResultIsNoModification()
+{
+	//The filters of an older file run once after it was opened, and then there is nothing to save yet
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	* ds		= _pkg->dataSet();
+	Filter	* filter	= ds->defaultFilter();
+	filter->setInvalidated(true);
+	_pkg->setLoaded(true);
+	_pkg->setModified(false);
+
+	emit _pkg->workspace()->filterByNameDone(ds->id(), filter->nameQ(), "");
+	QVERIFY(!filter->invalidated());
+	QVERIFY(!_pkg->isModified());
+
+	filter->setRFilter("generatedFilter & TRUE");
+	QVERIFY(_pkg->isModified());
+}
+
 void TestAll::testFileSyncerFullAsyncFlow()
 {
 	//Test the complete FileEvent + AsyncLoader sync flow

@@ -16,6 +16,7 @@
 //
 #include "log.h"
 #include <cassert>
+#include <QScopedValueRollback>
 #include <QMutexLocker>
 #include <QThread>
 #include "timers.h"
@@ -2376,6 +2377,8 @@ void DataSet::filterByNameDone(int dataSetID, const QString &name, const QString
 
 	if(!f)
 		return;
+
+	QScopedValueRollback<bool> loadingResult(_loadingResult, true);
 
 	//The reply that reaches us is guaranteed to be for the most recently dispatched request
 	//(EngineRepresentation drops superseded ones), so after loading the results the filter is
