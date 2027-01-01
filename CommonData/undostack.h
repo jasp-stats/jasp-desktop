@@ -28,12 +28,16 @@ public:
 
 protected:
 	void				rememberFilteredLabels(int col);	///< A label is removed with its last value, and undo adds it again without knowing that it was filtered out
+	void				noteLabelsBeforeUndo();				///< These are left alone by filterLabelsAgain
 	void				filterLabelsAgain();
 
 	int					_dataSetID	= -1;
 
 private:
-	std::map<std::string, std::set<std::pair<std::string, std::string>>>	_filteredLabels; ///< Value and text per column name
+	typedef std::map<std::string, std::set<std::pair<std::string, std::string>>> labelsPerColumn; ///< Value and text per column name
+
+	labelsPerColumn		_filteredLabels,
+						_labelsBeforeUndo;
 };
 
 

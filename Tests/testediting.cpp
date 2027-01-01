@@ -1610,6 +1610,14 @@ void TestEditing::testUndoFiltersLabelsAgain()
 	undo->redo();
 	undo->undo();
 	QVERIFY(excluded());
+
+	//But a label that never went away and was allowed again stays like that
+	expanded->setData(expanded->index(1, col), "rare", 0);
+	expanded->setData(expanded->index(1, col), "f", 0);
+	column->resetFilter();
+	QVERIFY(!column->hasLabelFilter());
+	undo->undo();
+	QVERIFY(!column->hasLabelFilter());
 }
 
 void TestEditing::testUndoRestoresMissingValues()

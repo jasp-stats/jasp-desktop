@@ -133,6 +133,7 @@ void SetDataCommand::undo()
 		return;
 	}
 
+	noteLabelsBeforeUndo();
 	dataSet()->setData(dataSet()->index(_row, col), QVariantList({_oldValue, _oldLabel}), int(dataPkgRoles::valueLabelPair));	
 	filterLabelsAgain();
 }
@@ -245,6 +246,7 @@ RemoveRowsCommand::RemoveRowsCommand(DataSet * data, int start, int count)
 
 void RemoveRowsCommand::undo()
 {
+	noteLabelsBeforeUndo();
 	dataSet()->insertRows(_start, _count);
 	dataSet()->pasteSpreadsheet(_start, 0, _values, _labels, _colTypes);
 	filterLabelsAgain();
@@ -310,6 +312,7 @@ PasteSpreadsheetCommand::PasteSpreadsheetCommand(DataSet * data, int row, int co
 
 void PasteSpreadsheetCommand::undo()
 {
+	noteLabelsBeforeUndo();
 	dataSet()->pasteSpreadsheet(_row, _col, _oldValues, _oldLabels, _oldColTypes, _oldColNames, _selected);
 
 	//A paste that grew the table shrinks back on undo: the old values are restored into the original
@@ -1025,13 +1028,27 @@ void UndoModelCommand::rememberFilteredLabels(int col)
 				_filteredLabels[c->name()].insert({ label->originalValueAsString(), label->label(false) });
 }
 
+void UndoModelCommand::noteLabelsBeforeUndo()
+{
+	_labelsBeforeUndo.clear();
+
+	for(const auto & [name, filtered] : _filteredLabels)
+		if(const Column * c = dataSet()->column(name))
+			for(const Label * label : c->labels())
+				_labelsBeforeUndo[name].insert({ label->originalValueAsString(), label->label(false) });
+}
+
 void UndoModelCommand::filterLabelsAgain()
 {
 	for(const auto & [name, filtered] : _filteredLabels)
 		if(Column * c = dataSet()->column(name))
 			for(Label * label : c->labels())
-				if(filtered.count({ label->originalValueAsString(), label->label(false) }))
+			{
+				const std::pair<std::string, std::string> valueAndText(label->originalValueAsString(), label->label(false));
+
+				if(filtered.count(valueAndText) && !_labelsBeforeUndo[name].count(valueAndText))
 					label->setFilterAllows(false);
+			}
 }
 
 
