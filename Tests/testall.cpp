@@ -18,6 +18,7 @@
 #include "data/importers/odsimporter.h"
 #include "data/importers/jaspimporter.h"
 #include "data/exporters/jaspexporter.h"
+#include "utilities/helpmodel.h"
 #include "analysis/analyses.h"	// Analyses::decodeLegacyResultTokens (static gate+sweep)
 #include "data/exporters/dataexporter.h"
 #include "data/importers/excelimporter.h"
@@ -14033,6 +14034,47 @@ void TestAll::testUpgradeMsgsAreSetBeforeAnalysisIsStored()
 
 	//The MainWindow teardown took the session directory (and its database) with it; following tests
 	//still expect it to exist.
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
+void TestAll::testHelpOfRemovedAnalysis()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspRemovedHelpTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n");
+
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	Json::Value analysisData;
+	analysisData["id"]								= 1;
+	analysisData["name"]							= "upgradeMsgTest";
+	analysisData["title"]							= "Help test";
+	analysisData["status"]							= "complete";
+	analysisData["options"]["number"]				= 1;
+	analysisData["dynamicModule"]["moduleName"]		= fq(moduleName);
+	analysisData["dynamicModule"]["moduleVersion"]	= "0.2";
+	analysisData["dynamicModule"]["analysisEntry"]	= "upgradeMsgTest";
+
+	QPointer<Analysis>	analysis	= Analyses::analyses()->createFromJaspFileEntry(analysisData, nullptr);
+	HelpModel		*	help		= mw->findChild<HelpModel*>();
+	QVERIFY(analysis && help);
+
+	help->setAnalysis(analysis);
+	help->setMarkdown("Help of the analysis");
+
+	Analyses::analyses()->removeAnalysis(analysis);
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	QVERIFY(!analysis);
+
+	QVERIFY(!help->analysis());
+	help->setMarkdown(""); //The help window does this when it closes
+
+	delete exitSpy;
+	delete mw; //MainWindow::singleton() and other singletons must not survive into the next test
+
 	TempFiles::init(ProcessInfo::currentPID());
 }
 
