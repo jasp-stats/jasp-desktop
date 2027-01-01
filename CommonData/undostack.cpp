@@ -870,7 +870,7 @@ void CopyColumnsCommand::undo()
 	assert(dataSetStillExists());
 
 	for (int i = 0; i < _originalColumns.size() && _startCol+i < colMax; i++)
-		column(_startCol+i)->deserialize(_originalColumns[i]);
+		replaceColumn(_startCol+i, _originalColumns[i]);
 }
 
 void CopyColumnsCommand::redo()
@@ -884,8 +884,19 @@ void CopyColumnsCommand::redo()
 		_originalColumns.push_back(column(_startCol + i)->serialize());
 
 	for (int i = 0; i < _copiedColumns.size() && _startCol+i < colMax; i++)
-		column(_startCol+i)->deserialize(_copiedColumns[i]);
-	
+		replaceColumn(_startCol+i, _copiedColumns[i]);
+}
+
+void CopyColumnsCommand::replaceColumn(int col, const Json::Value & json)
+{
+	const QString oldName = column(col)->nameQ();
+
+	column(col)->deserialize(json);
+
+	//What used the old column or uses the new one (filters, computed columns, analyses) has to run again
+	dataSet()->emitColumnChanged(oldName);
+	if(column(col)->nameQ() != oldName)
+		dataSet()->emitColumnChanged(column(col)->nameQ());
 }
 
 SetUseCustomEmptyValuesCommand::SetUseCustomEmptyValuesCommand(Column * col, bool useCustom)

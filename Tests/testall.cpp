@@ -13143,6 +13143,53 @@ void TestAll::testSyncKeepMissingColumns()
 	delete PreferencesModel::prefs();
 }
 
+void TestAll::testSyncUpdatesLabelFilter()
+{
+	_pkg = new DataSetPackage(this);
+
+	if(!PreferencesModel::prefs())
+		new PreferencesModel(this);
+	PreferencesModel::prefs()->setKeepMissingColsWhenSyncing(false);
+
+	connect(DataSetPackage::pkg(), &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake, Qt::DirectConnection);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("label.csv");
+	QVERIFY(_writeTextFile(csvPath, "sex,num\nm,1\nf,2\nm,3\nf,4\n"));
+
+	DataSet * ds = _pkg->createDataSet();
+	_pkg->workspace()->setShownDataSet(ds);
+
+	CSVImporter importer;
+	importer.loadDataSet(fq(csvPath), ds, [](int){});
+
+	Column * sex = ds->column("sex");
+	QVERIFY(sex && sex->hasLabels());
+	QVERIFY(sex->setData(sex->index(0, 0), false, int(dataPkgRoles::filter)));
+
+	Filter * filter = ds->defaultFilter();
+	QVERIFY(tq(filter->generatedFilter()).contains("sex"));
+
+	QVERIFY(_writeTextFile(csvPath, "gender,num\nm,1\nf,2\nm,3\nf,4\n"));
+
+	CSVImporter syncer;
+	syncer.syncDataSet(fq(csvPath), ds, [](int){});
+
+	Column * gender = ds->column("gender");
+	QVERIFY(gender && !ds->column("sex"));
+	QVERIFY(!tq(filter->generatedFilter()).contains("sex"));
+	QVERIFY(gender->hasLabelFilter());
+	QVERIFY(tq(filter->generatedFilter()).contains("gender"));
+
+	std::string rFilter, generatedFilter, constructorJson, constructorR, name, sortColumn;
+	int			revision;
+	bool		invalidated, sortDescending;
+	DatabaseInterface::singleton()->filterLoad(filter->id(), rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending);
+	QCOMPARE(tq(generatedFilter), tq(filter->generatedFilter()));
+}
+
 void TestAll::testFileSyncerFullAsyncFlow()
 {
 	//Test the complete FileEvent + AsyncLoader sync flow

@@ -390,6 +390,7 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 
 		batchEnded = true;
 		dataSet->endBatchedToDB([&](float f){ progress(75 + f * 25); });
+		emit dataSet->labelFilterChanged(); //Columns and labels may have been replaced or renamed, and during the batch the filter was not written to the database
 
 		for (Column * oldCol : oldColumns) //already checked for not being computed column at creation list
 		{

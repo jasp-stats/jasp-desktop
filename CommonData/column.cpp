@@ -315,6 +315,9 @@ bool Column::setName(const std::string &name)
 	if(!(data() && data()->modelAnnouncementsDeferred()))
 		emit nameChanged();
 
+	if(_batchedLabelDepth == 0 && hasLabelFilter())
+		emit labelFilterChanged(); //The filter uses the name
+
 	return true;
 }
 
@@ -1463,7 +1466,8 @@ void Column::_resetLabelValueMap()
 
 void Column::beginBatchedLabelsDB()
 {
-	_batchedLabelDepth++;
+	if(_batchedLabelDepth++ == 0)
+		_labelFilterBeforeBatch = hasLabelFilter() ? generateLabelFilter() : "";
 }
 
 void Column::endBatchedLabelsDB(bool wasWritingBatch)
@@ -1481,6 +1485,9 @@ void Column::endBatchedLabelsDB(bool wasWritingBatch)
 		{
 			db().labelsWrite(this);
 			incRevision(); //Should trigger reload at engine end
+
+			if(_labelFilterBeforeBatch != (hasLabelFilter() ? generateLabelFilter() : ""))
+				emit labelFilterChanged();
 		}
 	}	
 }
@@ -1600,11 +1607,12 @@ int Column::labelsAdd(int value, const std::string & display, bool filterAllows,
 
 	Label * label = new Label(this, display, value, filterAllows, description, originalValue, order, id, markerValue);
 	_labels.push_back(label);
+	_labelMapIt(label);
 
-	if(hasLabelFilter())
+	if(_batchedLabelDepth == 0 && hasLabelFilter()) //A batch tells it once, when all labels are there
 		emit labelFilterChanged();
 	
-	return _labelMapIt(label);
+	return label->intsId();
 }
 
 void Column::labelsRemove(int labelIndex)
@@ -1666,6 +1674,8 @@ void Column::labelsRemoveByIntsId(std::set<int> valuesToRemove, bool updateOrder
 
 	JASPTIMER_SCOPE(Column::labelsRemoveByIntsId);
 
+	const std::string labelFilterBefore = hasLabelFilter() ? generateLabelFilter() : "";
+
 	_labels.erase(
 		std::remove_if(
 			_labels.begin(),
@@ -1695,6 +1705,9 @@ void Column::labelsRemoveByIntsId(std::set<int> valuesToRemove, bool updateOrder
 
 	if(updateOrder)
 		_dbUpdateLabelOrder();
+
+	if(_batchedLabelDepth == 0 && labelFilterBefore != (hasLabelFilter() ? generateLabelFilter() : "")) //A batch tells it once, at the end
+		emit labelFilterChanged();
 }
 
 void Column::labelsShrinkOnlyToSize(size_t newSize)
@@ -3590,8 +3603,8 @@ Json::Value Column::jsonForCompare() const
 
 void Column::deserializeLabelsForCopy(const Json::Value & labels)
 {
-	labelsClear();
 	beginBatchedLabelsDB();
+	labelsClear();
 
 	if (labels.isArray())
 		for (const Json::Value& labelJson : labels)
@@ -3685,6 +3698,8 @@ void Column::deserialize(const Json::Value &json)
 	std::string name	= json["name"].asString(),
 				title	= json["title"].asString();
 
+	beginBatchedLabelsDB(); //To announce a change of the label filter, which depends on the name, the labels and the missing values
+
 	setName(name); //setName already de-duplicates against sibling columns, so no need to call getUniqueName upfront
 
 	// If title was equal to name, then they should still stay the same if the name is changed to be unique.
@@ -3705,6 +3720,8 @@ void Column::deserialize(const Json::Value &json)
 	deserializeLabelsForCopy(json["labels"]);
 
 	_emptyValues->fromJson(json["customEmptyValues"]);
+
+	endBatchedLabelsDB();
 
 	emit beginResetModel();
 	size_t i=0;
@@ -4172,6 +4189,8 @@ bool Column::setLabelDisplay(int labelRow, const QString &newLabel)
 	if(!label)
 		return false;
 
+	const bool hadLabelFilter = hasLabelFilter();
+
 	if(label->setLabel(Label::processLabel(fq(newLabel), label->originalValueAsString())))
 	{
 		aChange = true;
@@ -4182,6 +4201,9 @@ bool Column::setLabelDisplay(int labelRow, const QString &newLabel)
 
 	if(aChange)
 	{
+		if(hadLabelFilter || hasLabelFilter())
+			emit labelFilterChanged(); //The filter uses the text of the labels
+
 		emit columnChanged(this);
 		emit dataSetShouldRefresh();
 
@@ -4204,6 +4226,8 @@ bool Column::setLabelValue(int labelRow, const QString &newLabelValue)
 
 	if(!label)
 		return false;
+
+	const bool hadLabelFilter = hasLabelFilter();
 
 	Json::Value originalValue = newLabelValue.toStdString();
 
@@ -4241,6 +4265,9 @@ bool Column::setLabelValue(int labelRow, const QString &newLabelValue)
 
 	if(aChange)
 	{
+		if(hadLabelFilter || hasLabelFilter())
+			emit labelFilterChanged(); //The text of the label can go along with its value
+
 		emit columnChanged(this);
 		emit manualEditMade();
 	}
@@ -4319,8 +4346,15 @@ std::string	Column::generateLabelFilter() const
 {
 	JASPTIMER_SCOPE(Column::generateLabelFilter);
 
+	//Both straight from _labels: the index behind nonEmptyLevelsStrings() is not up to date while a batch of labels is being changed
 	boolvec				filterAllows	= getFilterAllows();
-	stringvec			labels			= nonEmptyLevelsStrings();
+	stringvec			labels;
+
+	labels.reserve(filterAllows.size());
+	for(const Label * label : _labels)
+		if(!label->isEmptyValue())
+			labels.push_back(label->label());
+
 	int					pos				= std::count_if(filterAllows.begin(), filterAllows.end(), [](bool f){ return f; }),
 						cnt				= 0;
 	bool				bePositive		= pos <= filterAllows.size() - pos;
@@ -4434,7 +4468,8 @@ void Column::labelsToNoLabels(bool signalOthers)
 	if (!_hasLabels)
 		return;
 
-	const auto size = _ints.size();
+	const auto size				= _ints.size();
+	const bool hadLabelFilter	= hasLabelFilter();
 	
 	if(signalOthers)
 		db().transactionWriteBegin();
@@ -4484,6 +4519,9 @@ void Column::labelsToNoLabels(bool signalOthers)
 		db().transactionWriteEnd();
 		
 		incRevision();
+
+		if(hadLabelFilter)
+			emit labelFilterChanged();
 	}
 }
 

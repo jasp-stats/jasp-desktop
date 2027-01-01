@@ -1564,6 +1564,225 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testUndoWithLabelFilterRestoresGeneratedFilter()
+{
+	_loadDebugCsv();
+
+	Column * col = _dataSet->column("facGender");
+	QVERIFY(col && col->hasLabels());
+	QVERIFY(col->labelsNonEmptyCount() > 1);
+
+	Filter * filter = _dataSet->defaultFilter();
+	const std::string noFilter = filter->generatedFilter();
+
+	auto labelAllowed = [&](int row, bool allowed) { return col->setData(col->index(row, 0), allowed, int(dataPkgRoles::filter)); };
+
+	QVERIFY(labelAllowed(1, false));
+	const std::string oneLabelOut = filter->generatedFilter();
+	QVERIFY(oneLabelOut != noFilter);
+
+	//Undo with the same filter before and after
+	UndoStack::singleton()->pushCommand(new ColumnToggleAutoSortByValuesCommand(_dataSet, {col->name()}));
+	UndoStack::singleton()->undo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneLabelOut));
+
+	//Undo to labels that had no filter yet
+	QVERIFY(labelAllowed(1, true));
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+	UndoStack::singleton()->pushCommand(new ColumnToggleAutoSortByValuesCommand(_dataSet, {col->name()}));
+	QVERIFY(labelAllowed(1, false));
+	UndoStack::singleton()->undo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+
+}
+
+void TestEditing::testRemovedColumnTakesItsLabelFilterAlong()
+{
+	_loadDebugCsv();
+
+	Column * col = _dataSet->column("facGender");
+	QVERIFY(col && col->labelsNonEmptyCount() > 1);
+
+	Filter * filter = _dataSet->defaultFilter();
+	const std::string noFilter = filter->generatedFilter();
+
+	QVERIFY(col->setData(col->index(1, 0), false, int(dataPkgRoles::filter)));
+	const std::string oneLabelOut = filter->generatedFilter();
+	QVERIFY(oneLabelOut != noFilter);
+
+	_view->columnsDelete(_dataSet->getColumnIndex("facGender"));
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+	UndoStack::singleton()->undo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneLabelOut));
+}
+
+void TestEditing::testReplacedColumnTakesItsLabelFilterAlong()
+{
+	_loadDebugCsv();
+
+	Column	* gender = _dataSet->column("facGender"),
+			* normal = _dataSet->column("contNormal");
+	QVERIFY(gender && gender->hasLabels() && normal && !normal->hasLabels());
+
+	Filter * filter = _dataSet->defaultFilter();
+
+	QVERIFY(gender->setData(gender->index(1, 0), false, int(dataPkgRoles::filter)));
+	const std::string oneColumn = filter->generatedFilter();
+
+	//Undo puts data without labels back in the place of the pasted column
+	UndoStack::singleton()->pushCommand(new CopyColumnsCommand(_dataSet, _dataSet->getColumnIndex("contNormal"), { gender->serialize() }));
+	QVERIFY(filter->generatedFilter() != oneColumn);
+	UndoStack::singleton()->undo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneColumn));
+
+	//Also when the replaced column has the same label filter, under another name
+	const int colOther = _dataSet->getColumnIndex("contNormal");
+	UndoStack::singleton()->pushCommand(new CopyColumnsCommand(_dataSet, colOther, { gender->serialize() }));
+
+	Column * other = _dataSet->column(colOther);
+	other->setName("other");
+	QVERIFY(other->setData(other->index(1, 0), true,	int(dataPkgRoles::filter)));
+	QVERIFY(other->setData(other->index(1, 0), false,	int(dataPkgRoles::filter)));
+	const std::string bothColumns = filter->generatedFilter();
+	QVERIFY(tq(bothColumns).contains("other"));
+
+	UndoStack::singleton()->pushCommand(new CopyColumnsCommand(_dataSet, colOther, { gender->serialize() }));
+	const std::string afterPaste = filter->generatedFilter();
+	QVERIFY(!tq(afterPaste).contains("other"));
+	QVERIFY(tq(afterPaste).contains(other->nameQ()));
+	UndoStack::singleton()->undo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(bothColumns));
+	UndoStack::singleton()->redo();
+	QCOMPARE(tq(filter->generatedFilter()), tq(afterPaste));
+
+	//And when undo brings back which values are missing
+	Column * gender2 = _dataSet->column("facGender");
+	gender2->setHasCustomEmptyValues(true);
+	gender2->setCustomEmptyValues({"m"});
+	const Json::Value withMissing = gender2->serialize();
+	gender2->setHasCustomEmptyValues(false);
+	gender2->deserialize(withMissing);
+	QCOMPARE(gender2->labelsNonEmptyCount(), 1);
+	QCOMPARE(tq(filter->generatedFilter()).contains(tq(gender2->generateLabelFilter())), gender2->hasLabelFilter());
+}
+
+void TestEditing::testUndoRunsTheFilterOfAReplacedColumn()
+{
+	_loadDebugCsv();
+
+	Filter * filter = _dataSet->defaultFilter();
+	filter->setRFilter("generatedFilter & contNormal > 0");
+
+	//The filter cannot run without its column, and is loaded again with the error of the engine
+	UndoStack::singleton()->pushCommand(new CopyColumnsCommand(_dataSet, _dataSet->getColumnIndex("contNormal"), { _dataSet->column("facGender")->serialize() }));
+	QVERIFY(!_dataSet->column("contNormal"));
+	filter->dbLoad();
+	filter->setInvalidated(false);
+
+	UndoStack::singleton()->undo();
+	QVERIFY(_dataSet->column("contNormal"));
+	QVERIFY(filter->invalidated());
+}
+
+void TestEditing::testLabelFilterFollowsItsLabels()
+{
+	_loadDebugCsv();
+
+	Column				*	col			= _dataSet->column("facGender");
+	Filter				*	filter		= _dataSet->defaultFilter();
+	const std::string		noFilter	= filter->generatedFilter();
+	auto					followed	= [&]() { return filter->generatedFilter().find(col->generateLabelFilter()) != std::string::npos; };
+
+	QVERIFY(col->setData(col->index(1, 0), false, int(dataPkgRoles::filter)));
+	QVERIFY(followed());
+
+	QVERIFY(col->setLabelDisplay(1, "renamed"));
+	QVERIFY(!col->labelByIndexNonEmpty(1)->filterAllows());
+	QVERIFY(followed());
+
+	QVERIFY(col->setLabelDisplay(0, "other"));
+	QVERIFY(followed());
+
+	QVERIFY(col->setLabelValue(1, "value"));
+	QVERIFY(followed());
+
+	//Typing over all cells with the filtered label removes it, and with that the filter
+	const std::string	filteredOut	= col->labelByIndexNonEmpty(1)->label();
+	const QString		kept		= tq(col->labelByIndexNonEmpty(0)->originalValueAsString());
+	const int			colIndex	= _dataSet->getColumnIndex("facGender");
+
+	for(int row = 0; row < _dataSet->rowCount(); row++)
+		if(col->getLabel(row) == filteredOut)
+			QVERIFY(_dataSet->setData(_dataSet->index(row, colIndex), kept, int(dataPkgRoles::value)));
+
+	QVERIFY(!col->hasLabelFilter());
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+
+	//The same when its text or value is changed into a missing value
+	for(const bool text : { true, false })
+	{
+		_loadDebugCsv();
+		_dataSet->setEmptyValuesFromStrings({ "unknown" });
+		col		= _dataSet->column("facGender");
+		filter	= _dataSet->defaultFilter();
+
+		QVERIFY(col->setData(col->index(1, 0), false, int(dataPkgRoles::filter)));
+		QVERIFY(filter->generatedFilter() != noFilter);
+		QVERIFY(text ? col->setLabelDisplay(1, "unknown") : col->setLabelValue(1, "unknown"));
+		QVERIFY(!col->hasLabelFilter());
+		QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+	}
+}
+
+void TestEditing::testLabelFilterFollowsNameAndValuesOfItsColumn()
+{
+	_loadDebugCsv();
+
+	Column * col = _dataSet->column("facGender");
+	QVERIFY(col && col->hasLabels());
+
+	Filter * filter = _dataSet->defaultFilter();
+	const std::string noFilter = filter->generatedFilter();
+
+	QVERIFY(col->setData(col->index(1, 0), false, int(dataPkgRoles::filter)));
+	const std::string oneLabelOut = filter->generatedFilter();
+
+	//Another name
+	col->setNameManually("renamed");
+	QVERIFY(tq(filter->generatedFilter()).contains("renamed"));
+	col->setNameManually("facGender");
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneLabelOut));
+
+	//Pasting the same labels with other values selects other rows with the same filter
+	const Json::Value	saved	= col->serialize();
+	int					row		= 1;
+	while(row < _dataSet->rowCount() && col->getDisplay(row) == col->getDisplay(0))
+		row++;
+	QVERIFY(_dataSet->setData(_dataSet->index(row, _dataSet->getColumnIndex("facGender")), tq(col->getDisplay(0)), Qt::EditRole));
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneLabelOut));
+	filter->setInvalidated(false);
+	UndoStack::singleton()->pushCommand(new CopyColumnsCommand(_dataSet, _dataSet->getColumnIndex("facGender"), { saved }));
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneLabelOut));
+	QVERIFY(filter->invalidated());
+	filter->setInvalidated(false);
+	UndoStack::singleton()->undo();
+	QVERIFY(filter->invalidated());
+
+	//The engine stores computed values: the filter is only written when it changes
+	stringvec values;
+	for(int r=0; r<_dataSet->rowCount(); r++)
+		values.push_back(col->getDisplay(r));
+
+	col->overwriteDataAndType(values, columnType::nominal, true);
+	QCOMPARE(tq(filter->generatedFilter()), tq(oneLabelOut));
+	const int revision = DatabaseInterface::singleton()->filterGetRevision(filter->id());
+	col->overwriteDataAndType(values, columnType::nominal, true);
+	QCOMPARE(DatabaseInterface::singleton()->filterGetRevision(filter->id()), revision);
+
+	col->overwriteDataAndType(stringvec(values.size(), "other"), columnType::nominal, true);
+	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();

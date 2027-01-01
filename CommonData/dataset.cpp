@@ -543,6 +543,8 @@ void DataSet::removeColumn(size_t index)
 	Column * removeMe = _columns[index];
 	_columns.erase(_columns.begin() + index);
 
+	const bool hadLabelFilter = removeMe->hasLabelFilter();
+
 	removeMe->dbDelete();
 	delete removeMe;
 	
@@ -550,6 +552,9 @@ void DataSet::removeColumn(size_t index)
 		endRemoveColumns();
 
 	incRevision();
+
+	if(hadLabelFilter)
+		emit labelFilterChanged();
 }
 
 void DataSet::removeColumn(const std::string & name)
@@ -1100,6 +1105,9 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 		
 	if(_revision < db().dataSetGetRevision(_dataSetId))
 	{
+		for(Filter * filter : _filters) //They come first, because datasetChanged stores them again
+			filter->checkForUpdates();
+
 		dbLoad(-1, progressCallback);
 
 		//A nameless column is a transient state (columns are inserted before they are named, by
