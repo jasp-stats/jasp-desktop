@@ -155,6 +155,9 @@ private slots:
 	//a redo would replay the old edit into the shifted table.
 	void testRedoAfterStructuralChangeIsDropped();
 
+	//A click in the list of missing values takes the keyboard from the data, where Delete clears the selected cells.
+	void testClickInMissingValuesTakesTheKeyboard();
+
 	//Fill down/paste/clear funnel through pasteSpreadsheet, which must skip computed columns (the
 	//user cannot type into them either): their values stay exactly as the engine computed them.
 	void testFillDownSkipsComputedColumns();

@@ -114,6 +114,18 @@ FocusScope
 					}
 				}
 			}
+
+			//Any click in here takes the focus, otherwise Delete clears the cells that are selected in the data
+			MouseArea
+			{
+				anchors.fill:	parent
+				z:				1
+				onPressed:		(mouse) =>
+				{
+					missingValuesWidget.forceActiveFocus();
+					mouse.accepted = false;
+				}
+			}
 		}
 
 		ColumnLayout
