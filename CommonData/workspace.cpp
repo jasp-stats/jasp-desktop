@@ -2502,6 +2502,7 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 		return;
 
 	column->validate();
+	emit dataSet->headerDataChanged(Qt::Horizontal, dataSet->columnIndex(column), dataSet->columnIndex(column)); //Or it goes on saying that it is being computed when the values stay the same
 
 	//A rewrite that changed nothing must not be treated as a fresh computation: propagating it
 	//re-invalidates the very analysis (and its filters) that just finished, which re-runs the

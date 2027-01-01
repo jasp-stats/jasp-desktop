@@ -10820,6 +10820,34 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///The header of a computed column went on saying that it was being computed when that led to the same values
+void TestAll::testHeaderOfRecomputedColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	dataSet	= _pkg->dataSet();
+	Column	*	column	= dataSet->createComputedColumn("computed", columnType::scale, computedColumnType::rCode);
+	QVERIFY(column);
+
+	const int	index		= dataSet->columnIndex(column),
+				invalidated	= int(dataPkgRoles::computedColumnIsInvalidated);
+
+	column->invalidate();
+	QVERIFY(dataSet->headerData(index, Qt::Horizontal, invalidated).toBool());
+
+	bool announced = false;
+	connect(dataSet, &DataSet::headerDataChanged, this, [&](Qt::Orientation, int first, int last)
+	{
+		if(first <= index && index <= last)
+			announced = !dataSet->headerData(index, Qt::Horizontal, invalidated).toBool();
+	});
+
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "computed", "", false);
+
+	QVERIFY(!dataSet->headerData(index, Qt::Horizontal, invalidated).toBool());
+	QVERIFY(announced);
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel
