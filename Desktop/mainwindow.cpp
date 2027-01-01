@@ -2670,7 +2670,8 @@ void MainWindow::populateUIfromDataSet(bool loadAnalyses)
 	JASPTIMER_SCOPE(MainWindow::populateUIfromDataSet);
 	bool errorFound = false;
 	stringstream errorMsg;
-	
+	const bool hadWork = _package->isLoaded() || _analyses->count() > 0; //Then this adds a data set to what was already there
+
 	_resultsJsInterface->setScrollAtAll(false);
 
 	if (loadAnalyses)
@@ -2702,7 +2703,9 @@ void MainWindow::populateUIfromDataSet(bool loadAnalyses)
 	checkUsedModules();
 	
 	_resultsJsInterface->setScrollAtAll(true);
-	_package->setModified(false);
+
+	if(!hadWork) //Changes that were already there are still not saved
+		_package->setModified(false);
 }
 
 void MainWindow::checkUsedModules()
