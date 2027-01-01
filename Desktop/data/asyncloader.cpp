@@ -348,15 +348,17 @@ void AsyncLoader::loadPackage(QString id)
 			DataSet * bookkeepingDataSet = syncTargetDataSet ? syncTargetDataSet : pkg->dataSet();
 			if (bookkeepingDataSet)
 			{
-				pkg->setInitialMD5(fq(calcMD5));
-
 				if (dataNode != nullptr)
-				{
-					pkg->setId(fq(dataNode->nodeId()));
 					_currentEvent->setPath(dataNode->path());
+
+				//These belong to the file to save to, and that stays the .jasp file when data are added to it or synchronized
+				const bool dataForJaspFile = _currentEvent->type() != Utils::FileType::jasp && Utils::getTypeFromFileName(fq(pkg->currentFile())) == Utils::FileType::jasp;
+
+				if (!dataForJaspFile)
+				{
+					pkg->setInitialMD5(fq(calcMD5));
+					pkg->setId(dataNode != nullptr ? fq(dataNode->nodeId()) : path);
 				}
-				else
-					pkg->setId(path);
 
 				if (_currentEvent->type() != Utils::FileType::jasp)
 				{

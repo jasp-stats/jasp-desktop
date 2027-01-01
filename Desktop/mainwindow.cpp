@@ -2101,7 +2101,7 @@ void MainWindow::registerRpcHandlers()
 				{
 					auto it = _rpcJobs.find(jobId);
 					//A demoted (timed-out) job whose event completes late must not touch
-					//state: relabeling the current file for a load the caller already gave
+					//state: announcing new data for a load the caller already gave
 					//up on would be wrong, and operator[] here would re-insert the pruned
 					//entry. The only non-running writer is the demote itself.
 					if (it == _rpcJobs.end() || it->second.status != "running")
@@ -2111,9 +2111,8 @@ void MainWindow::registerRpcHandlers()
 
 					if (event->isSuccessful())
 					{
-					   DataSetPackage* pkg = DataSetPackage::pkg();
-					   pkg->setCurrentFile(event->path());
-					   emit pkg->newDataLoaded();
+					   //The current file is set in fileEventRequestFinalize, which knows whether these data were added to a .jasp file
+					   emit DataSetPackage::pkg()->newDataLoaded();
 
 					   job.status = "complete";
 					}

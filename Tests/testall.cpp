@@ -13807,11 +13807,16 @@ void TestAll::testDataAddedToJaspFileAreSavedInIt()
 	QTRY_COMPARE_WITH_TIMEOUT(pkg->currentFile(), jaspPath, 30000);
 	QTRY_VERIFY_WITH_TIMEOUT(!pkg->isModified(), 30000);
 
+	const std::string	savedId		= pkg->id(),
+						savedMD5	= pkg->initialMD5(); //To see whether somebody else changed the file (on OSF)
+
 	DesktopCommunicator::singleton()->setKnownCsvDelimiter(','); //No preview, like for the first file
 	mw->open(secondPath);
 	QTRY_VERIFY_WITH_TIMEOUT(pkg->workspace()->dataSets().size() == 2 && pkg->isModified() && !mw->progressBarVisible(), 30000);
 	QTest::qWait(1000); //Let the queued finalizeFileEvent run
 	QCOMPARE(pkg->currentFile(), jaspPath);
+	QCOMPARE(pkg->id(), savedId);
+	QCOMPARE(pkg->initialMD5(), savedMD5);
 	QVERIFY(pkg->isModified());
 
 	mw->_fileMenu->save(); //Would ask for a file name otherwise
