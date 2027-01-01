@@ -731,6 +731,9 @@ private slots:
 	// accumulate over the syncs of one session (see the --keepMissingColsWhenSyncing help text).
 	void	testSyncKeepMissingColumns();
 
+	// A label filter on a column that gets another name in the data file, in the database as well: that is what the engine reads
+	void	testSyncUpdatesLabelFilter();
+
 	// AsyncLoader FileEvent sync flow test
 	void	testFileSyncerFullAsyncFlow();
 

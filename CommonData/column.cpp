@@ -315,6 +315,9 @@ bool Column::setName(const std::string &name)
 	if(!(data() && data()->modelAnnouncementsDeferred()))
 		emit nameChanged();
 
+	if(_batchedLabelDepth == 0 && hasLabelFilter())
+		emit labelFilterChanged(); //The filter uses the name
+
 	return true;
 }
 
@@ -3690,6 +3693,8 @@ void Column::deserialize(const Json::Value &json)
 	std::string name	= json["name"].asString(),
 				title	= json["title"].asString();
 
+	beginBatchedLabelsDB(); //To announce a change of the label filter, which depends on the name, the labels and the missing values
+
 	setName(name); //setName already de-duplicates against sibling columns, so no need to call getUniqueName upfront
 
 	// If title was equal to name, then they should still stay the same if the name is changed to be unique.
@@ -3710,6 +3715,8 @@ void Column::deserialize(const Json::Value &json)
 	deserializeLabelsForCopy(json["labels"]);
 
 	_emptyValues->fromJson(json["customEmptyValues"]);
+
+	endBatchedLabelsDB();
 
 	emit beginResetModel();
 	size_t i=0;
@@ -4446,7 +4453,8 @@ void Column::labelsToNoLabels(bool signalOthers)
 	if (!_hasLabels)
 		return;
 
-	const auto size = _ints.size();
+	const auto size				= _ints.size();
+	const bool hadLabelFilter	= hasLabelFilter();
 	
 	if(signalOthers)
 		db().transactionWriteBegin();
@@ -4496,6 +4504,9 @@ void Column::labelsToNoLabels(bool signalOthers)
 		db().transactionWriteEnd();
 		
 		incRevision();
+
+		if(hadLabelFilter)
+			emit labelFilterChanged();
 	}
 }
 

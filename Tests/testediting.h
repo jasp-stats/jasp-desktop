@@ -159,6 +159,16 @@ private slots:
 	//may only be made again once all labels are there, and it has to be the one from before the edit.
 	void testUndoWithLabelFilterRestoresGeneratedFilter();
 
+	//A column that is removed takes its label filter along, and undo brings both back.
+	void testRemovedColumnTakesItsLabelFilterAlong();
+
+	//The same when other data, without labels, takes the place of a column with a label filter.
+	void testReplacedColumnTakesItsLabelFilterAlong();
+
+	//A filter runs again when undo brings back a column it uses.
+	void testUndoRunsTheFilterOfAReplacedColumn();
+	void testLabelFilterFollowsNameAndValuesOfItsColumn();
+
 	//Fill down/paste/clear funnel through pasteSpreadsheet, which must skip computed columns (the
 	//user cannot type into them either): their values stay exactly as the engine computed them.
 	void testFillDownSkipsComputedColumns();
