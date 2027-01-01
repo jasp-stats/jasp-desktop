@@ -130,6 +130,7 @@ void EngineRepresentation::sendString(const Json::Value & json)
 	//A string goes out as is, like Engine::sendString does: sendString("") must clear the channel with an empty message,
 	//as toStyledString() would turn it into the json string "" that a freshly started engine reads as a request.
 	_sendCount++;
+	_resumedSinceSent = 0;
 	//NB: json may be a plain string (sendString("") clears the channel) or any other non-object;
 	//isMember() on a non-object throws Json::LogicError, and an exception from here escapes into
 	//EngineSync's timer slot (Application::notify -> fatalError -> wedge in headless mode).
@@ -1135,8 +1136,17 @@ void EngineRepresentation::processEngineResumedReply(Json::Value & json)
 
 	//An idle engine reloads the data now and then, and its messages about that stay unread as long as we are idle too.
 	//So this is from before the engine got to our request, and the reply is still to come.
+	//At most two can come before it, one that was not read yet and one of a reload that was busy. After more the reply itself got lost.
 	if(waitsForReply())
+	{
+		if(++_resumedSinceSent > 2)
+		{
+			_resumedSinceSent = 0;
+			resend();
+		}
+
 		return;
+	}
 
 	if(_engineState != engineState::resuming && _engineState != engineState::initializing && _engineState != engineState::loadingData && _engineState != engineState::idle)
 	{

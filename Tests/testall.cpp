@@ -13184,6 +13184,24 @@ void TestAll::testReloadOfIdleEngineIsNoReply()
 	}
 
 	QCOMPARE(done.count(), 2);
+
+	//The reply can get lost as well, then the engine only tells about its reloads and has to be asked again
+	RFilterByNameStore request(1, 1, "filter", "");
+	representation.runScriptOnProcess(&request);
+
+	std::string received;
+	QVERIFY(engine.receive(received));
+
+	for(int reload = 0; reload < 3; reload++)
+	{
+		QVERIFY(!engine.receive(received));
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+	}
+
+	QVERIFY(engine.receive(received));
+	QVERIFY(received.find("filterByName") != std::string::npos);
+	QCOMPARE(representation.state(), engineState::filterByName);
 }
 
 void TestAll::testFileSyncerFullAsyncFlow()
