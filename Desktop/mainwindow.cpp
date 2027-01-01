@@ -2548,11 +2548,11 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 		{
 			//A cancelled Open dialog must NOT reset the workspace: the user merely dismissed the dialog and expects their current
 			//data/analyses to survive. A cancel from inside the loader itself (the csv preview, the encryption question) leaves the
-			//workspace intact as well, so the same holds there. Only an unloaded workspace still on its empty placeholder dataset
+			//workspace intact as well, and so does a data file that could not be added to what is open already. Only an unloaded workspace still on its empty placeholder dataset
 			//is reset, so it returns to the welcome page just as before.
-			//A failed open still has to reset the workspace since the loader already tore the workspace down.
+			//Another failed open still has to reset the workspace since the loader already tore the workspace down.
 			//Analyses that run without data survive though, and as long as there are some the welcome page stays hidden.
-			if (!event->isCancelled() || !_package->hasDataSet() || !_package->isLoaded())
+			if (!_package->hasDataSet() || !_package->isLoaded())
 			{
 				_package->reset();
 				if (!_analysesAvailable)

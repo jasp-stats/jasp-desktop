@@ -81,6 +81,7 @@ protected:
 	void progressHandler(int progress);
 
 private:
+	bool	keepsWorkspaceOnFailure() const; ///< A data file is added to what is open already, and DataSetLoader::loadPackage removes it again when it fails
 	QString fileChecksum(const QString &fileName, QCryptographicHash::Algorithm hashAlgorithm);
 
 	DataSetLoader			_loader;

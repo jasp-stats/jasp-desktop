@@ -48,6 +48,7 @@ private slots:
 	void	testCancelledImportLeavesTheModelUsable();
 	// Cancelling a second csv import (dismissing its preview) must keep the dataset that was already open.
 	void	testCancelledImportKeepsExistingDataSet();
+	void	testFailedImportKeepsExistingDataSet();
 	void	testDatabaseImportNulls();
 
 	// A database driver saved by a newer JASP (in a .jasp file) leaves the driver unchosen instead of throwing.

@@ -1117,6 +1117,38 @@ void TestAll::testCancelledImportKeepsExistingDataSet()
 	QCOMPARE(existing->data(existing->index(0, 0)), firstCell);
 }
 
+void TestAll::testFailedImportKeepsExistingDataSet()
+{
+	QVERIFY(_newPkgWithDataSet());
+	_pkg->setLoaded(true);
+
+	DataSet * existing = _pkg->dataSet();
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//An empty csv and a spreadsheet that is none fail in different ways
+	for(const QString & name : { "empty.csv", "broken.ods" })
+	{
+		const QString path = tempDir.filePath(name);
+		QVERIFY(_writeTextFile(path, name.endsWith("csv") ? "" : "no spreadsheet"));
+
+		AsyncLoader loader;
+		FileEvent event(nullptr, FileEvent::FileOpen, false);
+		QVERIFY(event.setPath(path));
+
+		QSignalSpy completed(&event, &FileEvent::completed);
+		loader.io(&event);
+		QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+		QVERIFY(!event.isSuccessful() && !event.isCancelled());
+
+		QVERIFY(_pkg->workspace());
+		QCOMPARE(int(_pkg->workspace()->dataSets().size()), 1);
+		QCOMPARE(_pkg->workspace()->shownDataSet(), existing);
+		QVERIFY(existing->rowCount() > 0);
+	}
+}
+
 ///A NULL in a numeric column of a database is missing, not 0: PostgreSQL, MySQL and ODBC hand it over as a number that is not there
 void TestAll::testDatabaseImportNulls()
 {
