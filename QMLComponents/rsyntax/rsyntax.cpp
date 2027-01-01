@@ -468,7 +468,7 @@ QString RSyntax::generateWrapper(const QString& moduleName, const QString& analy
 		+ FunctionLineIndent + FunctionLineIndent + "}\n"
 		+ FunctionLineIndent + "if (is.null(data)) {\n"
 		+ FunctionLineIndent + FunctionLineIndent + "if (length(selectionOptions))\n"
-		+ FunctionLineIndent + FunctionLineIndent + FunctionLineIndent + "stop(\"`datasets` must be a named list keyed by dataset title (e.g. list(Iris = iris)): the dataset selection option(s) \", paste(selectionOptions, collapse = \", \"), \" select a title matching none of: \", paste(names(datasets), collapse = \", \"))\n"
+		+ FunctionLineIndent + FunctionLineIndent + FunctionLineIndent + "stop(gettextf(\"`datasets` must be a named list keyed by dataset title (e.g. list(Iris = iris)): the dataset selection option(s) %1$s select a title matching none of: %2$s\", paste(selectionOptions, collapse = \", \"), paste(names(datasets), collapse = \", \")), domain = NA)\n"
 		+ FunctionLineIndent + FunctionLineIndent + "data <- datasets[[1L]] # this form has no dataset selection surface: the first entry is the documented primary (jaspSyntax::loadDataSets)\n"
 		+ FunctionLineIndent + "}\n"
 		+ FunctionLineIndent + "}\n\n";
