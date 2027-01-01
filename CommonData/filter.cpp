@@ -852,7 +852,7 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 		//that is shorter than the dataset (drops rows) or longer (reads stale tail rows).
 		if(rowCountChanged)
 		{
-			_filtered.resize(_data->rowCount());
+			_filtered.resize(_data->rowCount(), true); //New rows are in the database like this too, and an analysis may use them before the filter ran
 			calculateFilteredRowCount();
 		}
 

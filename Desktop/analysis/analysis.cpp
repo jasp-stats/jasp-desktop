@@ -1231,12 +1231,10 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 	//content the references deliver just changed. Only the named filter's own reply triggers
 	//this; a different filter's reply of the same dataset does not.
 	Filter * named = nullptr;
-	if(!ownFilterReply && ws)
+	if(ws)
 		if(DataSet * ds = ws->dataSetById(dataSetId))
 			named = ds->filter(fq(name));
 
-	//When the result of the own filter changed DataSet::filterByNameDone refreshes the analysis, and otherwise
-	//there is nothing to run again: the filters of an older file run once after opening it, its analyses should not.
 	if(!named)
 		return;
 
@@ -1249,7 +1247,13 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 	if(_analysisForm && _analysisForm->initialized())
 		_analysisForm->collectFilterIds(referencedIds);
 
-	if(!referencedIds.count(named->id()))
+	//When the result of the own filter changed DataSet::filterByNameDone refreshed the analysis already, and otherwise there
+	//is nothing to run again: the filters of an older file run once after opening it, its analyses should not. Unless it also
+	//reads others, because their replies can have come before this one.
+	if(f)
+		referencedIds.erase(f->id());
+
+	if(referencedIds.empty() || !(ownFilterReply || referencedIds.count(named->id())))
 		return;
 
 	if(ws)
@@ -1258,7 +1262,7 @@ void Analysis::filterByNameDone(int dataSetId, const QString &name, const QStrin
 				if(referenced->invalidated())
 					return;
 
-	run();
+	refresh(); //Not just run(), because the stored state of the results does not know that the rows changed
 }
 
 bool Analysis::shouldRun()

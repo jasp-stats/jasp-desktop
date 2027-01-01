@@ -13185,8 +13185,10 @@ void TestAll::testOnlyChangedFilterRunsAnalysisAgain()
 
 	auto reply = [&]()
 	{
-		Analyses::analyses()->filterByNameDone(ds->id(), filter->nameQ(), "");
+		//As in EngineRepresentation and EngineSync
+		DataSetPackage::pkg()->workspace()->checkForUpdates();
 		emit DataSetPackage::pkg()->filterByNameDone(ds->id(), filter->nameQ(), "");
+		Analyses::analyses()->filterByNameDone(ds->id(), filter->nameQ(), "");
 		QCoreApplication::sendPostedEvents(Analyses::analyses(), QEvent::MetaCall); //Not all events, there is no QML engine here to make a form with
 	};
 
@@ -13195,6 +13197,16 @@ void TestAll::testOnlyChangedFilterRunsAnalysisAgain()
 
 	boolvec rows(ds->rowCount(), true);
 	rows[0] = false;
+	DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
+	reply();
+	QCOMPARE(analysis->status(), Analysis::Empty);
+
+	//A new row counts until the filter says otherwise, as it does in the database: an analysis could have used it already
+	analysis->setStatus(Analysis::Complete);
+	ds->setRowCount(ds->rowCount() + 1);
+	emit ds->datasetChanged(ds->id(), {}, {}, {}, true, false);
+	analysis->setStatus(Analysis::Complete);
+	rows.push_back(false);
 	DatabaseInterface::singleton()->filterWrite(filter->id(), rows);
 	reply();
 	QCOMPARE(analysis->status(), Analysis::Empty);
@@ -13266,6 +13278,25 @@ void TestAll::testReloadOfIdleEngineIsNoReply()
 	QVERIFY(engine.receive(received));
 	QVERIFY(received.find("filterByName") != std::string::npos);
 	QCOMPARE(representation.state(), engineState::filterByName);
+	representation.setState(engineState::idle);
+
+	//A column that is computed twice has the same values the second time, but the lost reply may have been that they changed
+	QSignalSpy computed(&representation, &EngineRepresentation::computeColumnSucceeded);
+	RComputeColumnStore column(1, "x", "1", columnType::scale);
+	representation.runScriptOnProcess(&column);
+	QVERIFY(engine.receive(received));
+
+	for(int reload = 0; reload < 3; reload++)
+	{
+		engine.send(std::string(R"({"typeRequest":"resuming","justReloadedData":true})"));
+		representation.processReplies();
+	}
+
+	QVERIFY(engine.receive(received));
+	engine.send(std::string(R"({"typeRequest":"computeColumn","columnName":"x","result":"FALSE"})"));
+	representation.processReplies();
+	QCOMPARE(computed.count(), 1);
+	QCOMPARE(computed.first().at(3).toBool(), true);
 
 	//R code is not run twice, the engine becomes available again
 	representation.setState(engineState::rCode);
