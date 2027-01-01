@@ -452,7 +452,7 @@ void EngineSync::shutdownBoredEngines()
  */
 void EngineSync::process()
 {
-	if(_stopProcessing && !_dataMode)
+	if(_stopProcessing)
 		return;
 		
     if(_rCmder)
