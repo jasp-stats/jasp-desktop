@@ -633,6 +633,10 @@ void MergeParams::fromJson(const Json::Value & params)
 			input->setFilterId(inputJson.get("filterId", -1).asInt());
 			input->keyColumns()->fromJson(inputJson.get("keyColumns", Json::nullValue));
 			input->columns()->fromJson(inputJson.get("columns", Json::nullValue));
+
+			if(_inputs.size() > 0) //The first input has no join
+				input->setJoinType(tq(params["joins"][Json::ArrayIndex(_inputs.size() - 1)].get("type", "inner").asString()));
+
 			connectInput(input);
 			_inputs.push_back(input);
 		}

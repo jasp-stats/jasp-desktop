@@ -16484,6 +16484,31 @@ void TestAll::testDatasetRecipeRCode()
 	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideNameTwice), std::runtime_error);
 }
 
+void TestAll::testMergeRecipeKeepsItsJoins()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Json::Value stored(Json::objectValue), input(Json::objectValue), join(Json::objectValue);
+	stored["inputs"].append(input);
+
+	for(const char * type : { "outer", "left", "right", "inner" })
+	{
+		join["type"] = type;
+		stored["inputs"].append(input);
+		stored["joins"].append(join);
+	}
+
+	MergeParams params;
+	params.fromJson(stored);
+	QCOMPARE(params.input(1)->joinType(), "outer");
+	QVERIFY(params.toJson()["joins"] == stored["joins"]);
+
+	//Without joins they have the default type
+	stored.removeMember("joins");
+	params.fromJson(stored);
+	QCOMPARE(params.input(1)->joinType(), "inner");
+}
+
 void TestAll::testUnappliedRecipeIsKept()
 {
 	QVERIFY(_newPkgWithDataSet());
