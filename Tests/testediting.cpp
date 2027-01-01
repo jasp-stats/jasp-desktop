@@ -1417,6 +1417,26 @@ void TestEditing::testMissingValuesOfAColumn()
 	QVERIFY(column && column->hasCustomEmptyValues());
 	QVERIFY(stored());
 
+	//A label that was filtered out is not filtered out while it counts as missing, because it is not in the list then
+	Filter * filter = _dataSet->defaultFilter();
+	column->setHasCustomEmptyValues(false);
+	for(Label * label : column->labels())
+		if(label->label() == "f")
+			label->setFilterAllows(false);
+	emit column->labelFilterChanged();
+	const std::string generated = filter->generatedFilter();
+	QVERIFY(generated.find("facGender") != std::string::npos);
+	column->setHasCustomEmptyValues(true);
+	QVERIFY(filter->generatedFilter().find("facGender") == std::string::npos);
+	QVERIFY(!column->hasLabelFilter());
+	column->setHasCustomEmptyValues(false);
+	QCOMPARE(filter->generatedFilter(), generated);
+	_dataSet->setEmptyValuesFromStrings({"f"});
+	QVERIFY(filter->generatedFilter().find("facGender") == std::string::npos);
+	_dataSet->setEmptyValuesFromStrings({});
+	QCOMPARE(filter->generatedFilter(), generated);
+	column->resetFilter();
+
 	//A new data set starts with the default missing values, the others keep theirs
 	_dataSet->setEmptyValuesFromStrings({"unknown"});
 	DataSetPackage::pkg()->createDataSet();

@@ -585,6 +585,8 @@ void Column::setHasCustomEmptyValues(bool hasCustom)
 	
 	refresh();
 	data()->refresh(false);
+
+	emit labelFilterChanged(); //See allLabelsPassFilter
 }
 
 bool Column::setCustomEmptyValues(const stringset& customEmptyValues)
@@ -603,6 +605,8 @@ bool Column::setCustomEmptyValues(const stringset& customEmptyValues)
 	
 	refresh();
 	data()->refresh(false);
+
+	emit labelFilterChanged();
 	
 	return true;
 }
@@ -3144,7 +3148,7 @@ const DatabaseInterface  & Column::db() const
 bool Column::allLabelsPassFilter() const
 {
 	for(const Label * label : _labels)
-		if(!label->filterAllows())
+		if(!label->filterAllows() && !label->isEmptyValue()) //A label that counts as missing is not in the Label editor, so there it could not be allowed again
 			return false;
 	return true;
 }
