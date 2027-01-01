@@ -1564,6 +1564,48 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+//All visible items of the window that meet the condition
+static QList<QQuickItem*> shownItems(QQuickWindow * window, std::function<bool(QQuickItem*)> condition)
+{
+	QList<QQuickItem*> found, todo = { window->contentItem() };
+
+	while(!todo.isEmpty())
+	{
+		QQuickItem * item = todo.takeLast();
+		todo += item->childItems();
+
+		if(item->isVisible() && condition(item))
+			found << item;
+	}
+
+	return found;
+}
+
+void TestEditing::testResizeDialogResizesTheData()
+{
+	_loadDebugCsv();
+
+	const int	rows = _dataSet->rowCount(),
+				cols = _dataSet->columnCount();
+
+	emit _mainWindow->findChild<RibbonModel*>()->resizeData();
+
+	QList<QQuickItem*> fields, buttons;
+	QTRY_COMPARE((fields	= shownItems(_view->window(), [](QQuickItem * item) { return item->property("selectValueOnFocus").toBool() && item->property("displayValue").isValid() && item->property("fieldWidth").isValid(); })).size(), 2);
+	QTRY_COMPARE((buttons	= shownItems(_view->window(), [](QQuickItem * item) { return item->property("toolTip") == "Resize data to set values"; })).size(), 1);
+
+	std::sort(fields.begin(), fields.end(), [](QQuickItem * left, QQuickItem * right) { return left->x() < right->x(); });
+	QCOMPARE(fields[0]->property("displayValue").toInt(), cols);
+	QCOMPARE(fields[1]->property("displayValue").toInt(), rows);
+
+	fields[0]->setProperty("displayValue", cols + 1);
+	fields[1]->setProperty("displayValue", rows + 2);
+	QVERIFY(QMetaObject::invokeMethod(buttons[0], "clicked"));
+
+	QCOMPARE(_dataSet->columnCount(),	cols + 1);
+	QCOMPARE(_dataSet->rowCount(),		rows + 2);
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();

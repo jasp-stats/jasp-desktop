@@ -135,7 +135,7 @@ Popup
 					//remove them), so the pre-fill must be the raw counts: pre-filling the shown
 					//counts made "Resize" with the defaults shrink the table to the filtered view
 					//and delete every hidden column.
-					defaultValue:			dataSetPackage.dataSet ? dataSetPackage.dataSet.columnCount() : dataSetModel.columnCount()
+					defaultValue:			dataSetPackage.dataSet ? dataSetPackage.dataSet.columnCount : dataSetModel.columnCount()
 					fieldWidth:				width
 					selectValueOnFocus:		true
 					anchors
@@ -157,7 +157,7 @@ Popup
 				{
 					id:						rows
 					//Raw row count, see the columns field: the resize targets the raw dataset.
-					defaultValue:			dataSetPackage.dataSet ? dataSetPackage.dataSet.rowCount() : dataSetModel.rowCount()
+					defaultValue:			dataSetPackage.dataSet ? dataSetPackage.dataSet.rowCount : dataSetModel.rowCount()
 					fieldWidth:				width
 					selectValueOnFocus:		true
 					anchors
@@ -184,8 +184,8 @@ Popup
 				{
 					//A shrink removes from the RAW dataset, so rows/columns hidden by filters go
 					//with it: confirm before removing anything.
-					const rawRows	= dataSetPackage.dataSet ? dataSetPackage.dataSet.rowCount()	: 0,
-						rawCols		= dataSetPackage.dataSet ? dataSetPackage.dataSet.columnCount()	: 0,
+					const rawRows	= dataSetPackage.dataSet ? dataSetPackage.dataSet.rowCount	: 0,
+						rawCols		= dataSetPackage.dataSet ? dataSetPackage.dataSet.columnCount	: 0,
 						removeRows	= Math.max(0, rawRows - rows.displayValue),
 						removeCols	= Math.max(0, rawCols - cols.displayValue);
 
