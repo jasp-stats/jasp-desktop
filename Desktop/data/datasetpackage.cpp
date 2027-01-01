@@ -100,6 +100,10 @@ DataSet * DataSetPackage::createDataSet()
 	
 	//A brand new DataSet should start out with the configured default workspace empty values
 	//(this also covers unittests, where there is no PreferencesModel).
+	QSignalBlocker blocker(dataSet->emptyValues()); //All analyses would run again, but nothing uses these data yet
+	if(dataSet == workspace()->shownDataSet()) //The interface shows them
+		blocker.unblock();
+
 	dataSet->setEmptyValuesFromStrings(defaultEmptyValues());
 		
 	return dataSet;
