@@ -16484,6 +16484,45 @@ void TestAll::testDatasetRecipeRCode()
 	QVERIFY_EXCEPTION_THROWN(DataSetRecipes::wideToLongRCode(wideNameTwice), std::runtime_error);
 }
 
+void TestAll::testUnappliedRecipeIsKept()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace			*	ws		= _pkg->workspace();
+	DataSet				*	source	= _pkg->dataSet();
+	source->setColumnCount(2); //An empty data set would be used again instead of making another one
+	DataSet				*	recipe	= _pkg->createDataSet();
+	WideToLongParams	*	params	= ws->wideToLongParams();
+	QVERIFY(source != recipe);
+
+	auto show = [&](DataSet * dataSet)
+	{
+		ws->setShownDataSet(dataSet);
+		ws->syncRecipeParams(true);
+	};
+
+	show(recipe);
+	recipe->setDataSetType(computedDataSetType::wideToLong);
+	params->idColumns()->toggle("id");
+	params->addGroup();
+	params->group(0)->measureColumns()->toggle("pre");
+	params->group(0)->measureColumns()->toggle("post");
+	const QString filledIn = ws->recipeRequestJson(int(computedDataSetType::wideToLong));
+
+	//Another data set does not show it, and it is there again after coming back
+	show(source);
+	QCOMPARE(params->groupCount(), 0);
+	show(recipe);
+	QCOMPARE(ws->recipeRequestJson(int(computedDataSetType::wideToLong)), filledIn);
+
+	//Once it is applied the stored recipe counts, also when that changes while another data set is shown
+	recipe->setConstructorJsonQ(filledIn);
+	show(source);
+	recipe->setConstructorJsonQ(QString(filledIn).replace("post", "last"));
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "pre", "last" }));
+}
+
 void TestAll::testScriptConstructorRobustJson()
 {
 	QVERIFY(_newPkgWithDataSet());

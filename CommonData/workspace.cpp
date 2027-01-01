@@ -727,8 +727,37 @@ QVariantMap Workspace::generateRecipeRCode(const QString & recipeJson) const
 	return out;
 }
 
-void Workspace::syncRecipeParams()
+Json::Value Workspace::_recipeParamsToJson() const
 {
+	Json::Value params(Json::objectValue);
+
+	params["longToWide"]	= _longToWideParams->toJson();
+	params["wideToLong"]	= _wideToLongParams->toJson();
+	params["merge"]			= _mergeParams->toJson();
+
+	return params;
+}
+
+void Workspace::_recipeParamsFromJson(const Json::Value & params)
+{
+	_longToWideParams	->fromJson(params["longToWide"]);
+	_wideToLongParams	->fromJson(params["wideToLong"]);
+	_mergeParams		->fromJson(params["merge"]);
+}
+
+void Workspace::syncRecipeParams(bool keepUnapplied)
+{
+	if(keepUnapplied && _recipeDataSet)
+	{
+		const Json::Value	params	= _recipeParamsToJson();
+		const QString		request	= recipeRequestJson(int(_recipeDataSet->dataSetType()));
+		const bool			applied	= request != "" && request == _recipeDataSet->constructorJsonQ();
+
+		_recipeDataSet->setUnappliedRecipe(applied || params == _recipeParamsSynced ? Json::nullValue : params);
+	}
+
+	_recipeDataSet = shownDataSet();
+
 	//Re-read the shown dataset's constructorJson into the recipe param models: the editor state
 	//is the stored shape, so an apply round-trips exactly. A constructorJson of another type
 	//(the easy constructor's node json, or garbage) resets all three to their defaults.
@@ -757,6 +786,11 @@ void Workspace::syncRecipeParams()
 	//a merge pane never starts empty (prefilled inputs, see MergeParams::ensureDefaultInputs)
 	if(shownDataSet()->dataSetType() == computedDataSetType::merge)
 		merge->ensureDefaultInputs();
+
+	_recipeParamsSynced = _recipeParamsToJson();
+
+	if(keepUnapplied && !shownDataSet()->unappliedRecipe().isNull())
+		_recipeParamsFromJson(shownDataSet()->unappliedRecipe());
 }
 
 QString Workspace::recipeRequestJson(int dataSetType) const
