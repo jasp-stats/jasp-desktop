@@ -323,7 +323,7 @@ Rectangle
 			//lives here and not in DataTableView.
 			findShortcutsEnabled:
 			{
-				for(var it = dataTableView.Window.activeFocusItem; it; it = it.parentItem)
+				for(var it = dataTableView.Window.activeFocusItem; it; it = it.parent)
 					if(it === rootDataset)
 						return true;
 				return false;
