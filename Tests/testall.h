@@ -764,6 +764,7 @@ private slots:
 	// The msg's of an Upgrades.qml (above the form and on a control) have to be on the analysis
 	// before it is added to the Analyses model, because that is where its form gets created.
 	void	testUpgradeMsgsAreSetBeforeAnalysisIsStored();
+	void	testStoredFilterIsSetBeforeAnalysisIsStored();
 
 	// A mistake in an Upgrades.qml (like two Upgrades from the same version) must give a warning, and not
 	// terminate JASP because the error was thrown while Qt was still creating the QML.

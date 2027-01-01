@@ -118,17 +118,6 @@ Analysis* Analyses::createFromJaspFileEntry(Json::Value analysisData, RibbonMode
 
 	Analysis				*	analysis		= create(analysisData, analysisEntry, id, status, false, title, analysisData["dynamicModule"]["moduleVersion"].asString(), optionsJson, wasUpgraded ? &msgs : nullptr);
 
-	//Restore the analysis' filter binding. asJSON stores filterId, but this load path never
-	//read it back: initAnalysis bound the analysis to the shown/default filter, so an
-	//analysis that was bound to a non-default filter (via analysis_setFilter or the
-	//multi-dataset UI) silently ran on the default filter after a save/load round-trip -
-	//presenting different results as loaded work. A stored filterId that no longer exists
-	//in the workspace falls back to that default binding, never to no filter at all.
-	if(Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr)
-		if(analysisData.isMember("filterId") && analysisData["filterId"].isInt())
-			if(Filter * storedFilter = ws->filterById(analysisData["filterId"].asInt()); storedFilter && storedFilter != analysis->filter())
-				analysis->setFilterId(storedFilter->id());
-
 	if(msgs.count(Modules::analysisLog))
 	{
 		QStringList msgAna = tq(msgs[Modules::analysisLog]);
@@ -165,6 +154,19 @@ Analysis* Analyses::create(const Json::Value & analysisData, Modules::AnalysisEn
 	//The upgrade messages must be set before storeAnalysis, because the form may be created (and read them in AnalysisForm::bindTo) from there on
 	if(upgradeMsgs)
 		analysis->setUpgradeMsgs(*upgradeMsgs);
+
+	//Restore the analysis' filter binding. asJSON stores filterId, but this load path never
+	//read it back: initAnalysis bound the analysis to the shown/default filter, so an
+	//analysis that was bound to a non-default filter (via analysis_setFilter or the
+	//multi-dataset UI) silently ran on the default filter after a save/load round-trip -
+	//presenting different results as loaded work. A stored filterId that no longer exists
+	//in the workspace falls back to that default binding, never to no filter at all.
+	//This too must come before storeAnalysis: the form looks up its variables in the data set of that filter.
+	//And without a refresh, the results in the file were made with that same filter.
+	if(Workspace * ws = DataSetPackage::pkg() ? DataSetPackage::pkg()->workspace() : nullptr)
+		if(analysisData.isMember("filterId") && analysisData["filterId"].isInt())
+			if(Filter * storedFilter = ws->filterById(analysisData["filterId"].asInt()); storedFilter && storedFilter != analysis->filter())
+				analysis->setFilterId(storedFilter->id(), false);
 
 	analysis->checkDefaultTitleFromJASPFile(analysisData);
 

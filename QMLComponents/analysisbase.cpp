@@ -571,7 +571,7 @@ void AnalysisBase::setMultiDataSetAware(bool multiDataSetAware)
 	emit multiDataSetAwareChanged();
 }
 
-void AnalysisBase::setFilterId(int filterId)
+void AnalysisBase::setFilterId(int filterId, bool alsoRefresh)
 {
 	if(!Workspace::singleton())
 		return;
@@ -589,7 +589,8 @@ void AnalysisBase::setFilterId(int filterId)
 	emit filterChanged(_filter);
 	emit dataSpecChanged();
 
-	refresh();
+	if(alsoRefresh)
+		refresh();
 }
 
 // ---- VariableInfoProvider over the selection-host registry -----------------
