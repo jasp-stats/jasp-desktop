@@ -2083,6 +2083,12 @@ void TestEditing::testTabInLabelEditorCommitsTheLabel()
 	QTRY_COMPARE(labels(), QStringList({"y"}));
 	QTRY_COMPARE(focusedText(), "y");
 
+	//A single label is its own next one, also when it was edited
+	QTest::keyClick(_view->window(), Qt::Key_Z);
+	QTest::keyClick(_view->window(), Qt::Key_Tab);
+	QTRY_COMPARE(labels(), QStringList({"z"}));
+	QTRY_COMPARE(focusedText(), "z");
+
 	//With the focus on the table itself the same holds for the other grid keys
 	DataSetView * labelTable = qobject_cast<DataSetView*>(visibleItems([&](QQuickItem * item) { return item != _view && qobject_cast<DataSetView*>(item); }).value(0));
 	QVERIFY(labelTable != nullptr);
@@ -2143,10 +2149,11 @@ void TestEditing::testTabInLabelEditorCommitsTheLabel()
 		QTRY_COMPARE(focusedText(), fifty[row]);
 	}
 
-	//After the last one there is nowhere to go in the list
+	//After the last one comes the first again, and the other way around
 	QTest::keyClick(_view->window(), Qt::Key_Tab);
-	auto inLabelTable = [&] { QQuickItem * item = _view->window()->activeFocusItem(); return item && (item == labelTable || labelTable->isAncestorOf(item)); };
-	QTRY_VERIFY(!inLabelTable());
+	QTRY_COMPARE(focusedText(), fifty.first());
+	QTest::keyClick(_view->window(), Qt::Key_Backtab, Qt::ShiftModifier);
+	QTRY_COMPARE(focusedText(), fifty.last());
 	QCOMPARE(labels(), fifty);
 	QCOMPARE(columnModel->chosenColumn(), fiftyCol);
 
@@ -2165,7 +2172,7 @@ void TestEditing::testTabInLabelEditorCommitsTheLabel()
 	QTRY_COMPARE(focusedText(), "experimental");
 	QCOMPARE(_view->window()->activeFocusItem(), labelInput("experimental", "valueInput"));
 
-	//Shift+tab there goes back, and leaves the table from the first row
+	//Shift+tab there goes back, and from the first row to the last
 	auto focusedValueRow = [&]
 	{
 		QQuickItem	* item		= _view->window()->activeFocusItem();
@@ -2178,7 +2185,7 @@ void TestEditing::testTabInLabelEditorCommitsTheLabel()
 	QTRY_COMPARE(focusedValueRow(), 0);
 	QVERIFY(columnModel->data(columnModel->index(0, 0), int(dataPkgRoles::selected)).toBool());
 	QTest::keyClick(_view->window(), Qt::Key_Backtab, Qt::ShiftModifier);
-	QTRY_VERIFY(!inLabelTable());
+	QTRY_COMPARE(focusedValueRow(), 1);
 
 	//Two rows with the same value: tab does not get stuck on the first one
 	columnModel->addLabel("experimental", "other");

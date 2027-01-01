@@ -127,15 +127,18 @@ FocusScope
 
 				function tabTo(row, inValues)
 				{
-					if(row < 0 || row >= columnModel.rowCount())
-						return false;
+					var count = columnModel.rowCount();
+					row = (row + count) % count; //From the last row to the first and back
 
 					//Committing the edit rebuilds the rows, and they may be sorted differently or be one less afterwards
 					var key = columnModel.labelRowKey(row);
 					view.forceActiveFocus();
 					row = columnModel.labelRowWithKey(key);
 
-					if(row < 0)
+					if(row < 0) //The only row is its own neighbour, and it was edited
+						row = 0;
+
+					if(columnModel.rowCount() === 0)
 						return true;
 
 					columnModel.unselectAll();
