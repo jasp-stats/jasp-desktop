@@ -13165,6 +13165,15 @@ void TestAll::testFilterResultIsNoModification()
 	column->validate();
 	QVERIFY(!_pkg->isModified());
 
+	//Unless its values changed
+	for(bool dataChanged : { false, true })
+	{
+		column->invalidate();
+		_pkg->setModified(false);
+		_pkg->workspace()->computedColumnSucceeded(ds->id(), column->nameQ(), "", dataChanged);
+		QCOMPARE(_pkg->isModified(), dataChanged);
+	}
+
 	//But something else that changes at the same time is
 	filter->setInvalidated(true);
 	_pkg->setModified(false);
