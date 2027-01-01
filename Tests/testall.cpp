@@ -1149,6 +1149,36 @@ void TestAll::testFailedImportKeepsExistingDataSet()
 	}
 }
 
+///JASP that was started with a file exits when that cannot be opened, but not when a second one cannot be
+void TestAll::testFailedOpenOnlyExitsWithoutOtherData()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, false);
+	mw->_openedUsingArgs = true;
+
+	DataSetPackage * pkg = DataSetPackage::pkg();
+	CSVImporter importer;
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), pkg->createDataSet(), [](int){});
+
+	for(bool loaded : { true, false })
+	{
+		pkg->setLoaded(loaded);
+
+		FileEvent event(nullptr, FileEvent::FileOpen);
+		event.setSilent(true);
+		event.setComplete(false, "broken");
+		mw->fileEventRequestFinalize(&event);
+
+		QCOMPARE(exitSpy->count(), loaded ? 0 : 1);
+		QCOMPARE(pkg->isLoaded(), loaded);
+	}
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 ///A NULL in a numeric column of a database is missing, not 0: PostgreSQL, MySQL and ODBC hand it over as a number that is not there
 void TestAll::testDatabaseImportNulls()
 {

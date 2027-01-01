@@ -2569,7 +2569,7 @@ void MainWindow::fileEventRequestFinalize(FileEvent *event)
 					_batchResult.addError(tr("Unable to open template: %1").arg(event->message()));
 					finishBatchRun();
 				}
-				else if (_openedUsingArgs) emit exitSignal(3);
+				else if (_openedUsingArgs && !_package->isLoaded()) emit exitSignal(3); //Not when there is other work open
 			}
 		}
 	}
