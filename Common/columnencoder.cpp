@@ -1200,7 +1200,10 @@ std::string ColumnEncoder::replaceColumnNamesInRScript(const std::string & rCode
 {
 	//Ok the trick here is to reuse the encoding code, we will first encode the original names and then change the encodings to point back to the replaced names.
 	std::map<std::string, std::string>	changed = changedNames;
-	const std::set<std::string>			current(currentNames.begin(), currentNames.end());
+	std::set<std::string>				current(currentNames.begin(), currentNames.end());
+
+	for(const auto & oldNew : changedNames)
+		current.erase(oldNew.second); //The code was written before there was a column with this name
 
 	for(const auto & oldNew : changedNames) //The code can also use the name with a type, like "contNormal.scale". The drag and drop constructors do.
 		for(columnType type : _typedVariants)

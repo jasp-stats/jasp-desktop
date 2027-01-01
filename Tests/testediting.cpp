@@ -1415,8 +1415,14 @@ void TestEditing::testFilterFollowsEveryRename()
 	column->setNameManually("sex");
 	QCOMPARE(filter->rFilter(), "sex == \"m\" & gender.scale > 1");
 
-	_dataSet->removeColumn("sex");
-	QVERIFY2(filter->rFilter().ends_with(" & gender.scale > 1"), filter->rFilter().c_str());
+	column->setNameManually("gender");
+	_dataSet->removeColumns(_dataSet->getColumnIndex("gender"), 1);
+	QVERIFY2(filter->rFilter().starts_with("stop(") && filter->rFilter().ends_with(" & gender.scale > 1"), filter->rFilter().c_str());
+
+	//Or its own new name
+	filter->setRFilter("contBinom == 1 & contBinom.scale > 0");
+	_dataSet->column("contBinom")->setNameManually("contBinom.scale");
+	QCOMPARE(filter->rFilter(), "contBinom.scale == 1 & contBinom.scale.scale > 0");
 	filter->setRFilter(wasFilter);
 }
 
