@@ -313,10 +313,10 @@ FocusScope
 				values:				filterModel.computeFilterDropDownList
 				startValue:			""
 				currentValue:		columnModel.column ? columnModel.column.computeFilter : -1
-				onValueChanged:		{
+				onActivated:		function(index) // Not onValueChanged, that also comes when another column is selected
+				{
 					computedColumnContainer.applyComputedColumn()
-					columnModel.setComputeFilterQ(currentValue)
-					
+					columnModel.setComputeFilterQ(filterModel.computeFilterDropDownList[index].value)
 				}
 				anchors.right:		helpButton.left
 				anchors.bottom:		parent.bottom

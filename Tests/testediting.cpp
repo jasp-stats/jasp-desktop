@@ -1069,6 +1069,34 @@ void TestEditing::testColumnWindowClosesWithItsColumn()
 	QVERIFY(!columnModel->visible());
 }
 
+void TestEditing::testSelectingColumnsKeepsComputedCode()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	columnModel->createComputedColumn("computed", int(columnType::scale), false);
+	columnModel->setComputedColumnCode("contNormal * 2", "");
+	columnModel->setVisible(false);
+
+	const int computed	= _dataSet->getColumnIndex("computed"),
+			  undoSteps	= UndoStack::singleton()->index();
+
+	//The name of a new column, and then back to the computed one
+	columnModel->setChosenColumn(_dataSet->columnCount());
+	columnModel->setVisible(true);
+	columnModel->setColumnNameQ("new");
+	columnModel->setChosenColumn(computed);
+	columnModel->setChosenColumn(3);
+	columnModel->setChosenColumn(computed);
+
+	QCOMPARE(_dataSet->column(computed)->rCodeQ(), "contNormal * 2");
+	QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+}
+
 void TestEditing::testFilterProvideInfoAnswersSignalsBlocked()
 {
 	//Regression: Filter::provideInfo used to throw for varInfoType::SignalsBlocked, and

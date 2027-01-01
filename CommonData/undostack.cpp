@@ -832,6 +832,9 @@ SetComputedColumnCodeCommand::SetComputedColumnCodeCommand(Column * col, const Q
 
 void SetComputedColumnCodeCommand::undo()
 {
+	if(!column())
+		return;
+
 	dataSet()->setShownColumn(column());
 	column()->setConstructorJson(fq(_oldJsonCode));
 	column()->setRCodeQ(_oldRCode);
@@ -839,6 +842,9 @@ void SetComputedColumnCodeCommand::undo()
 
 void SetComputedColumnCodeCommand::redo()
 {
+	if(!column())
+		return;
+
 	dataSet()->setShownColumn(column());
 	
 	column()->setConstructorJson(fq(_newJsonCode));
