@@ -815,6 +815,9 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 
 		invalidateMe = true;
 
+		//setRFilter looks which columns are used, so the new names must be known. This runs before DataSet::handleDataSetChanged.
+		data()->encoder().setCurrentNames(data()->getColumnTypesMap());
+
 		setRFilter(			ColumnEncoder::replaceColumnNamesInRScript(rFilter(),							stdChangeNameCols));
 		setConstructorJson( JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(constructorJson(),		stdChangeNameCols));
 	}

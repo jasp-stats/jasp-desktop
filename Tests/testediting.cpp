@@ -1380,6 +1380,26 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 }
 
 
+void TestEditing::testFilterFollowsEveryRename()
+{
+	_loadDebugCsv();
+
+	Filter				* filter	= _dataSet->defaultFilter();
+	Column				* column	= _dataSet->column("facGender");
+	const std::string	  wasFilter	= filter->rFilter();
+
+	filter->setRFilter("generatedFilter & facGender == \"m\"");
+
+	column->setNameManually("sex");
+	QCOMPARE(filter->rFilter(), "generatedFilter & sex == \"m\"");
+	QVERIFY(filter->columnUsed("sex"));
+
+	column->setNameManually("gender");
+	QCOMPARE(filter->rFilter(), "generatedFilter & gender == \"m\"");
+
+	filter->setRFilter(wasFilter);
+}
+
 void TestEditing::testUndoOfColumnNameAndLabels()
 {
 	_loadDebugCsv();
