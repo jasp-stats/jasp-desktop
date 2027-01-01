@@ -396,6 +396,7 @@ signals:
 			void					errorChanged();
 			void					computeFilterChanged();
 			void					autoSortByValueChanged();
+			void					emptyValuesChanged();
 			
 			
 

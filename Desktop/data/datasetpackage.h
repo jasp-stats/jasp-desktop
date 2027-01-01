@@ -135,6 +135,7 @@ public:
 				bool				workspaceShowRSyntax()										const;
 				void				setDataSetEmptyValues(const stringset& emptyValues, bool resetModel = true);
 				void				setDefaultWorkspaceEmptyValues();
+				stringset			defaultEmptyValues()								const; ///< From the preferences
 				void				setWorkspaceShowRSyntax(bool show);
 				void				dbDelete();
 				void				resetVariableTypes();
