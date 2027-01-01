@@ -1432,11 +1432,38 @@ void TestEditing::testUndoOfColumnNameAndLabels()
 	UndoStack::singleton()->undo();
 	QCOMPARE(column->nameQ(), "facGender");
 
-	QVERIFY(column->hasLabels());
-	columnModel->setHasLabels(false);
-	QVERIFY(!column->hasLabels());
-	UndoStack::singleton()->undo();
-	QVERIFY(column->hasLabels());
+	//Switch the labels off in the column window, and get them back with their order and filter
+	columnModel->setVisible(true);
+	auto closeColumnWindow = qScopeGuard([&]{ columnModel->setVisible(false); });
+	QTRY_COMPARE(columnModel->chosenColumn(), col);
+
+	QQuickItem * useLabels = nullptr;
+	QTRY_VERIFY((useLabels = _view->window()->findChild<QQuickItem*>("columnHasLabels")) != nullptr);
+	QTRY_VERIFY(useLabels->property("checked").toBool());
+
+	column->setAutoSortByValue(false);
+	column->labelsReverse();
+	column->labelByDisplay("f")->setFilterAllows(false);
+	const Json::Value	labels		= column->serializeLabels(true);
+	const std::string	generated	= filter->generatedFilter();
+
+	for(int i = 0; i < 2; i++)
+	{
+		if(i == 0)	QVERIFY(QMetaObject::invokeMethod(useLabels, "toggle"));
+		else		UndoStack::singleton()->redo();
+
+		QVERIFY(!column->hasLabels());
+		QVERIFY(!useLabels->property("checked").toBool());
+		QVERIFY(filter->generatedFilter() != generated);
+
+		UndoStack::singleton()->undo();
+		QVERIFY(column->hasLabels());
+		QVERIFY(useLabels->property("checked").toBool());
+		QCOMPARE(column->serializeLabels(true).toStyledString(), labels.toStyledString());
+		QCOMPARE(filter->generatedFilter(), generated);
+	}
+
+	column->labelByDisplay("f")->setFilterAllows(true);
 
 	filter->setRFilter(wasFilter);
 }

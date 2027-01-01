@@ -479,7 +479,7 @@ void SetColumnPropertyCommand::undo()
 		break;
 		
 	case ColumnProperty::HasLabels:
-		column()->setHasLabels(_oldValue.toBool());
+		UndoModelCommandSingleColumn::undo(); //The whole column, because the order, filter marks and descriptions of the labels are gone without them
 		break;
 		
 	case ColumnProperty::CurrencyCode:

@@ -4425,8 +4425,13 @@ void Column::setHasLabels(bool haveLabels)
 		return;
 	
 	
-	if(!_hasLabels) noLabelsToLabels();
-	else			labelsToNoLabels();
+	if(!_hasLabels)
+		noLabelsToLabels();
+	else
+	{
+		labelsToNoLabels();
+		emit hasLabelsChanged();
+	}
 }
 
 void Column::labelsToNoLabels(bool signalOthers)

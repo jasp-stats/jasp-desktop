@@ -322,9 +322,10 @@ FocusScope
 					CheckBox
 					{
 						id:					columnHasLabels
+						objectName:			"columnHasLabels"
 						label:				qsTr("Use labels")
 						checked:			columnModel.column &&  columnModel.column.hasLabels
-						onCheckedChanged:	if(columnModel.column) columnModel.column.hasLabels = checked
+						onCheckedChanged:	if(columnModel.column && columnModel.column.hasLabels !== checked) columnModel.setHasLabelsQ(checked) //Through the undo stack
 					}
 				
 					LabelEditorWindow
