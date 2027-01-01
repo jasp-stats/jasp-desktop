@@ -1025,30 +1025,37 @@ void UndoModelCommand::rememberFilteredLabels(int col)
 	if(const Column * c = column(col))
 		for(const Label * label : c->labels())
 			if(!label->filterAllows())
-				_filteredLabels[c->name()].insert({ label->originalValueAsString(), label->label(false) });
+				_filteredLabels[col].insert({ label->originalValueAsString(), label->label(false) });
 }
 
 void UndoModelCommand::noteLabelsBeforeUndo()
 {
 	_labelsBeforeUndo.clear();
 
-	for(const auto & [name, filtered] : _filteredLabels)
-		if(const Column * c = dataSet()->column(name))
+	for(const auto & [col, filtered] : _filteredLabels)
+		if(const Column * c = column(col))
 			for(const Label * label : c->labels())
-				_labelsBeforeUndo[name].insert({ label->originalValueAsString(), label->label(false) });
+				_labelsBeforeUndo[col].insert({ label->originalValueAsString(), label->label(false) });
 }
 
 void UndoModelCommand::filterLabelsAgain()
 {
-	for(const auto & [name, filtered] : _filteredLabels)
-		if(Column * c = dataSet()->column(name))
+	for(const auto & [col, filtered] : _filteredLabels)
+		if(Column * c = column(col))
+		{
+			const bool hadLabelFilter = c->hasLabelFilter();
+
 			for(Label * label : c->labels())
 			{
 				const std::pair<std::string, std::string> valueAndText(label->originalValueAsString(), label->label(false));
 
-				if(filtered.count(valueAndText) && !_labelsBeforeUndo[name].count(valueAndText))
+				if(filtered.count(valueAndText) && !_labelsBeforeUndo[col].count(valueAndText))
 					label->setFilterAllows(false);
 			}
+
+			if(hadLabelFilter != c->hasLabelFilter())
+				emit c->dataSetShouldRefresh(); //The header shows whether there is a filter
+		}
 }
 
 

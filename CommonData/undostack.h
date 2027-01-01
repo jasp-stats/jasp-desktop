@@ -34,7 +34,7 @@ protected:
 	int					_dataSetID	= -1;
 
 private:
-	typedef std::map<std::string, std::set<std::pair<std::string, std::string>>> labelsPerColumn; ///< Value and text per column name
+	typedef std::map<int, std::set<std::pair<std::string, std::string>>> labelsPerColumn; ///< Value and text per column
 
 	labelsPerColumn		_filteredLabels,
 						_labelsBeforeUndo;

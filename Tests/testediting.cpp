@@ -1588,8 +1588,12 @@ void TestEditing::testUndoFiltersLabelsAgain()
 
 	QVERIFY(expanded->setData(expanded->index(0, col), "f", 0));
 	QVERIFY(!column->hasLabelFilter());
+	bool shownInHeader = false; //What a view sees when it asks again
+	QMetaObject::Connection headerAgain = connect(column, &Column::dataSetShouldRefresh, this, [&] { shownInHeader = column->hasLabelFilter(); });
 	undo->undo();
+	disconnect(headerAgain);
 	QVERIFY(excluded());
+	QVERIFY(shownInHeader);
 	QCOMPARE(_dataSet->defaultFilter()->generatedFilter(), filterBefore);
 
 	//Pasting and removing rows leave the unused label there until the next edit
@@ -1617,6 +1621,15 @@ void TestEditing::testUndoFiltersLabelsAgain()
 	column->resetFilter();
 	QVERIFY(!column->hasLabelFilter());
 	undo->undo();
+	QVERIFY(!column->hasLabelFilter());
+
+	//Also when the undone paste had changed the name of the column
+	QVERIFY(excluded() || column->labelByRow(0)->setFilterAllows(false));
+	expanded->pasteSpreadsheet(0, col, { { "m" } }, {}, { "renamed" });
+	QCOMPARE(column->nameQ(), "renamed");
+	column->resetFilter();
+	undo->undo();
+	QCOMPARE(column->nameQ(), "facGender");
 	QVERIFY(!column->hasLabelFilter());
 }
 
