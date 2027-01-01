@@ -215,20 +215,30 @@ void RemoveColumnsCommand::undo()
 	dataSet()->insertColumns(_start, _count);
 	
 	for (int col = _start; col < _start + _count; col++)
+	{
 		column(col)->deserialize(_serializedColumns[col - _start]);
 
+		if(const Filter * filter = _computeFilters[col - _start])
+			column(col)->setComputeFilter(filter->name(), true);
+		else
+			column(col)->invalidate(); //Its filter is gone, so it uses the default one now
+	}
 }
 
 void RemoveColumnsCommand::redo()
 {
 	_serializedColumns.clear();
+	_computeFilters.clear();
 	
 	assert(dataSetStillExists());
 
 	_count = std::min(dataSet()->columnCount() - _start, _count);
 	
 	for (int col = 0; col < _count; col++)
+	{
 		_serializedColumns.push_back(column(_start+col)->serialize());
+		_computeFilters.push_back(dataSet()->filter(column(_start+col)->computeFilter()));
+	}
 	
 	dataSet()->removeColumns(_start, _count);
 }

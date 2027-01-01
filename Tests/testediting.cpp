@@ -1213,6 +1213,18 @@ void TestEditing::testComputedColumnFollowsItsFilter()
 	UndoStack::singleton()->redo();
 	QCOMPARE(computed->computeFilterQ(), "women");
 
+	//Removing the column and undoing that keeps the filter, also when another one has its old name by then
+	computed->validate();
+	UndoStack::singleton()->pushCommand(new RemoveColumnsCommand(_dataSet, _dataSet->getColumnIndex("computed"), 1));
+	QVERIFY(!_dataSet->column("computed"));
+	filter->setName("adults");
+	QVERIFY(_dataSet->createFilter("women", true) != nullptr);
+	UndoStack::singleton()->undo();
+	computed = _dataSet->column("computed");
+	QVERIFY(computed);
+	QCOMPARE(computed->computeFilterQ(), "adults");
+	QVERIFY(!computed->invalidated());
+
 	QCOMPARE(_dataSet->shownFilter(), filter);
 	_dataSet->deleteShownFilter();
 	QCOMPARE(computed->computeFilterQ(), "DEFAULT_FILTER");

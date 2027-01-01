@@ -388,6 +388,8 @@ public:
 	void redo()					override;
 
 private:
+	std::vector<QPointer<Filter>>	_computeFilters;	///< A filter can get another name or be removed before undo
+
 	int							_start = -1,
 								_count = 0;
 	std::vector<Json::Value>	_serializedColumns;
