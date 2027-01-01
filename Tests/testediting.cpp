@@ -1397,7 +1397,17 @@ void TestEditing::testFilterFollowsEveryRename()
 	column->setNameManually("gender");
 	QCOMPARE(filter->rFilter(), "generatedFilter & gender == \"m\"");
 
+	//The drag and drop filter uses names with a type
 	filter->setRFilter(wasFilter);
+	filter->setConstructorJson(R"({"formulas":[{"nodeType":"Operator","operator":">","leftArgument":{"nodeType":"Column","columnName":"contNormal","columnTypeUser":-1,"columnTypeDrop":-1},"rightArgument":{"nodeType":"Number","value":0}}]})");
+	filter->setConstructorR("(contNormal.scale > 0)");
+
+	_dataSet->column("contNormal")->setNameManually("normal values");
+	QCOMPARE(filter->constructorR(), "(normal values.scale > 0)");
+	QVERIFY(filter->generatedFilter().find("(normal values.scale > 0)") != std::string::npos);
+
+	filter->setConstructorJson("");
+	filter->setConstructorR("");
 }
 
 void TestEditing::testUndoOfColumnNameAndLabels()

@@ -820,6 +820,7 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 
 		setRFilter(			ColumnEncoder::replaceColumnNamesInRScript(rFilter(),							stdChangeNameCols));
 		setConstructorJson( JsonUtilities::replaceColumnNamesInDragNDropFilterJSONStr(constructorJson(),		stdChangeNameCols));
+		setConstructorR(	ColumnEncoder::replaceColumnNamesInRScript(constructorR(),						stdChangeNameCols));
 	}
 
 	auto missingStd = fq(missingColumns);

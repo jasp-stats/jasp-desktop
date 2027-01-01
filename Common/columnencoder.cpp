@@ -1183,7 +1183,13 @@ std::string ColumnEncoder::removeColumnNamesFromRScript(const std::string & rCod
 
 	for(const std::string & col : colsToRemove)
 		if(!col.empty()) //A nameless column is a transient state (columns are inserted before they are named), never a real removal: an empty needle would rewrite the entire script
-			replaceBy[col] = "stop('column " + col + " was removed from this RScript')";
+		{
+			const std::string stop = "stop('column " + col + " was removed from this RScript')";
+
+			replaceBy[col] = stop;
+			for(columnType type : _typedVariants)
+				replaceBy[col + "." + columnTypeToString(type)] = stop;
+		}
 
 	return replaceColumnNamesInRScript(rCode, replaceBy);
 }
@@ -1191,7 +1197,13 @@ std::string ColumnEncoder::removeColumnNamesFromRScript(const std::string & rCod
 std::string ColumnEncoder::replaceColumnNamesInRScript(const std::string & rCode, const std::map<std::string, std::string> & changedNames)
 {
 	//Ok the trick here is to reuse the encoding code, we will first encode the original names and then change the encodings to point back to the replaced names.
-	ColumnEncoder tempEncoder(changedNames);
+	std::map<std::string, std::string> changed = changedNames;
+
+	for(const auto & oldNew : changedNames) //The code can also use the name with a type, like "contNormal.scale". The drag and drop constructors do.
+		for(columnType type : _typedVariants)
+			changed.insert({ oldNew.first + "." + columnTypeToString(type), oldNew.second + "." + columnTypeToString(type) });
+
+	ColumnEncoder tempEncoder(changed);
 
 	return
 		tempEncoder.replaceAll(
