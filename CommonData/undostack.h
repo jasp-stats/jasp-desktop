@@ -389,10 +389,18 @@ public:
 
 private:
 	std::vector<QPointer<Filter>>	_computeFilters;	///< A filter can get another name or be removed before undo
+	///The R code and constructor of a filter or computed column
+	struct Code { std::string r, constructor, constructorR; };
+	typedef std::map<std::string, Code> CodePerUser;
+
+	CodePerUser					_codeOfAll()	const;
+	void						_restoreCode();
 
 	int							_start = -1,
 								_count = 0;
 	std::vector<Json::Value>	_serializedColumns;
+	CodePerUser					_codeBefore,	///< Removing a column also removes it from the code that uses it
+								_codeAfter;
 };
 
 

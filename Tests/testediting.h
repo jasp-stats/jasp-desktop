@@ -201,6 +201,9 @@ private slots:
 	//hang, or crash, and the view must end on the final workbook's values.
 	void testRapidMultiSyncInDataModeNoCrash();
 
+	//Removing a column takes it out of the code of filters and computed columns, and undo puts it back.
+	void testUndoOfRemovedColumnRestoresCode();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

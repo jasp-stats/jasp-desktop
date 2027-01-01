@@ -1680,6 +1680,52 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 }
 
 
+void TestEditing::testUndoOfRemovedColumnRestoresCode()
+{
+	_loadDebugCsv();
+
+	Filter				* filter		= _dataSet->defaultFilter();
+	const std::string	  wasFilter		= filter->rFilter(),
+						  rFilter		= "generatedFilter & contNormal > 0",
+						  constructor	= R"({"formulas":[{"nodeType":"Operator","operator":">","leftArgument":{"nodeType":"Column","columnName":"contNormal","columnTypeUser":-1,"columnTypeDrop":-1},"rightArgument":{"nodeType":"Number","value":0}}]})";
+	filter->setRFilter(rFilter);
+	filter->setConstructorJson(constructor);
+
+	_dataSet->insertColumnSpecial(_dataSet->columnCount(), {{ "name", "twice" }, { "computed", int(computedColumnType::rCode) }});
+	_dataSet->column("twice")->setRCode("contNormal * 2");
+
+	auto unchanged = [&]
+	{
+		return	filter->rFilter() == rFilter && filter->constructorJson() == constructor && filter->columnUsed("contNormal")
+			&&	_dataSet->column("twice")->rCode() == "contNormal * 2" && _dataSet->column("twice")->dependsOn("contNormal");
+	};
+	QVERIFY(unchanged());
+
+	UndoStack::singleton()->pushCommand(new RemoveColumnsCommand(_dataSet, _dataSet->getColumnIndex("contNormal"), 1));
+	QVERIFY(!filter->columnUsed("contNormal"));
+	QVERIFY(filter->constructorJson().find("contNormal") == std::string::npos);
+
+	for(int i = 0; i < 2; i++)
+	{
+		filter->setInvalidated(false);
+		UndoStack::singleton()->undo();
+		QVERIFY(unchanged());
+		QVERIFY(filter->invalidated());
+
+		UndoStack::singleton()->redo();
+		QVERIFY(!unchanged());
+	}
+
+	//Code that was changed since the removal stays
+	filter->setRFilter("generatedFilter");
+	UndoStack::singleton()->undo();
+	QCOMPARE(filter->rFilter(), "generatedFilter");
+	QCOMPARE(_dataSet->column("twice")->rCode(), "contNormal * 2");
+
+	filter->setRFilter(wasFilter);
+	filter->setConstructorJson("");
+}
+
 void TestEditing::testFindReopensWithoutSelectingTheText()
 {
 	_loadDebugCsv();
