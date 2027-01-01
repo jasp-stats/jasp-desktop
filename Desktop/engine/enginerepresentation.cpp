@@ -650,11 +650,11 @@ void EngineRepresentation::processComputeColumnReply(Json::Value & json)
 	std::string warning		= json.get("error", "").asString();
 	std::string result		= json.get("result", "").asString();
 
-	//The engine reports success as the stringified R logical "TRUE"; anything else (explicit "fail",
-	//or "FALSE" from a failed .setColumnData* without an R error) is a failure, so surface a non-empty
-	//warning so the coordinator leaves the column invalidated instead of silently validating it.
+	//The engine reports whether the values changed as a stringified R logical: "TRUE", or "FALSE" when the
+	//column was computed again with the same values. Anything else (like an explicit "fail") is a failure, so
+	//surface a non-empty warning so the coordinator leaves the column invalidated instead of silently validating it.
 	bool dataChanged = result == "TRUE";
-	if(!dataChanged && warning.empty())
+	if(!dataChanged && result != "FALSE" && warning.empty())
 		warning = "The computed column could not be produced by the engine.";
 
 	emit computeColumnSucceeded(_lastCompColDataSet, tq(columnName), tq(warning), dataChanged);

@@ -2509,7 +2509,10 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 	//(jaspColumn::dataEntry "dataChanged", or the computeColumn reply), so an unchanged rewrite
 	//only picks the values up above and settles here.
 
-	column->checkForDependentColumnsToBeSent(!dataChanged);
+	column->checkForDependentColumnsToBeSent(); //Never this column itself: it was just computed, and would be computed forever when its values do not change
+
+	if(!dataChanged) //What is below does not wait for this column, it only follows its values
+		return;
 
 	//Any filter that uses this computed column needs to be recomputed as well, otherwise it will
 	//silently keep the (now outdated) result for the whole dataset it belongs to.
