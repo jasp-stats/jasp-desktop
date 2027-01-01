@@ -159,9 +159,7 @@ void ColumnModel::setAutoSort(bool newAutoSort)
 	if (!column() || column()->autoSortByValue() == newAutoSort)
 		return;
 	
-	column()->setAutoSortByValue(newAutoSort);
-	
-	emit autoSortChanged();
+	column()->setAutoSortByValue(newAutoSort); //emits autoSortChanged
 }
 
 bool ColumnModel::useCustomEmptyValues() const
@@ -427,17 +425,11 @@ std::vector<size_t> ColumnModel::getSortedSelection() const
 {
 	if (_virtual) return {};
 
-	std::map<QString, size_t> mapValueToRow;
-
-	for(size_t r=0; r<size_t(rowCount()); r++)
-		mapValueToRow[data(index(r, 0), int(dataPkgRoles::value)).toString()] = r;
-
 	std::vector<size_t> out;
 
-	for(const QString & v : _selected)
-		out.push_back(mapValueToRow[v]);
-
-	std::sort(out.begin(), out.end());
+	for(int row = 0; row < rowCount(); row++)
+		if(_selected.count(labelId(row)))
+			out.push_back(row);
 
 	return out;
 }
@@ -525,8 +517,7 @@ QVariant ColumnModel::data(	const QModelIndex & index, int role) const
 {
 	if(role == int(dataPkgRoles::selected))
 	{
-		bool s = _selected.count(data(index, int(dataPkgRoles::value)).toString()) > 0;
-		return s;
+		return _selected.count(labelId(index.row())) > 0;
 	}
 
 	return QIdentityProxyModel::data(index, role > 0 ? role : int(dataPkgRoles::label));
@@ -608,6 +599,12 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 	//otherwise the old column (still alive in the dataset) keeps firing into this model.
 	if(_column && _column != chosenColumn)
 		disconnect(_column, nullptr, this, nullptr);
+
+	if(_column != chosenColumn) //The ids of the selected labels mean something else there
+	{
+		_selected.clear();
+		_lastSelected = -1;
+	}
 	
 	_virtual = !chosenColumn;
 	emit isVirtualChanged();
@@ -619,7 +616,9 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 	if(_column)
 	{
 		connect(_column,	&Column::modelReset,					this, &ColumnModel::rowsTotalChanged,			Qt::UniqueConnection);
+		connect(_column,	&Column::modelReset,					this, &ColumnModel::forgetRemovedLabels,		Qt::UniqueConnection);
 		connect(_column,	&Column::columnChanged,					this, &ColumnModel::setLabelMaxWidth,			Qt::UniqueConnection);
+		connect(_column,	&Column::autoSortByValueChanged,		this, &ColumnModel::autoSortChanged,			Qt::UniqueConnection);
 	}
 
 	
@@ -751,25 +750,41 @@ void ColumnModel::shownDataSetChangedHandler(DataSet * newDataSet)
 
 void ColumnModel::removeAllSelected()
 {
-	QMap<QString, size_t> mapValueToRow;
-
-	for(size_t r=0; r<size_t(rowCount()); r++)
-		mapValueToRow[data(index(r, 0), int(dataPkgRoles::value)).toString()] = r;
-
-	QVector<QString> selectedValues;
-	for (const QString& s : _selected)
-		selectedValues.append(s);
+	const std::vector<size_t> selectedRows = getSortedSelection();
 
 	_selected.clear();
 	_lastSelected = -1;
-	for (const QString& selectedValue : selectedValues)
+
+	for (size_t row : selectedRows)
+		emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
+}
+
+void ColumnModel::forgetRemovedLabels()
+{
+	//A new label can get the id of one that was removed, and is not selected then
+	if (column())
 	{
-		if (mapValueToRow.contains(selectedValue))
-		{
-			int selectedRow = int(mapValueToRow[selectedValue]);
-            emit dataChanged(ColumnModel::index(selectedRow, 0), ColumnModel::index(selectedRow, 0), {int(dataPkgRoles::selected)});
-		}
+		std::erase_if(_selected, [&](int id) { return !column()->labelByIntsId(id); });
+
+		if(!column()->labelByIntsId(_lastSelected))
+			_lastSelected = -1;
 	}
+}
+
+int ColumnModel::labelId(int rowIndex) const
+{
+	Label * label = column() ? column()->labelByIndexNonEmpty(rowIndex) : nullptr;
+
+	return label ? label->intsId() : EmptyValues::missingValueInteger;
+}
+
+int ColumnModel::labelRowWithId(int id) const
+{
+	for(int row = 0; row < rowCount(); row++)
+		if(labelId(row) == id)
+			return row;
+
+	return -1;
 }
 
 void ColumnModel::setRowWidth(double len)
@@ -814,35 +829,38 @@ void ColumnModel::notifyColumnChanged()
 
 void ColumnModel::setSelected(int row, int modifier)
 {
+	int lastRow = -1;
+
 	if (modifier & Qt::ShiftModifier && _lastSelected >= 0)
+		for (int i = 0; i < rowCount() && lastRow == -1; i++)
+			if (labelId(i) == _lastSelected)
+				lastRow = i;
+
+	if (lastRow >= 0)
 	{
-		int start = _lastSelected >= row ? row : _lastSelected;
-		int end = start == _lastSelected ? row : _lastSelected;
+		int start = std::min(lastRow, row);
+		int end = std::max(lastRow, row);
 		for (int i = start; i <= end; i++)
 		{
-			QString rowValue = data(index(i, 0), int(dataPkgRoles::value)).toString();
-			_selected.insert(rowValue);
+			_selected.insert(labelId(i));
             emit dataChanged(ColumnModel::index(i, 0), ColumnModel::index(i, 0), {int(dataPkgRoles::selected)});
 		}
 	}
 	else if (modifier & Qt::ControlModifier)
 	{
-		QString rowValue = data(index(row, 0), int(dataPkgRoles::value)).toString();
-		_selected.insert(rowValue);
+		_selected.insert(labelId(row));
         emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
 	}
 	else
 	{
-		QString rowValue = data(index(row, 0), int(dataPkgRoles::value)).toString();
-		bool disableCurrent = _selected.count(rowValue) > 0;
+		bool disableCurrent = _selected.count(labelId(row)) > 0;
 		removeAllSelected();
 		
-		if (!disableCurrent)	_selected.insert(rowValue);
-		else					_selected.erase(rowValue);
+		if (!disableCurrent)	_selected.insert(labelId(row));
         emit dataChanged(ColumnModel::index(row, 0), ColumnModel::index(row, 0), {int(dataPkgRoles::selected)});
 	}
 	
-	_lastSelected = row;
+	_lastSelected = labelId(row);
 
 }
 
@@ -857,6 +875,9 @@ bool ColumnModel::setChecked(int rowIndex, bool checked)
 {
 	JASPTIMER_SCOPE(ColumnModel::setChecked);
 	
+	if(rowIndex < 0)
+		return false;
+
 	if(_beingRefreshed || checked == data(index(rowIndex,0), int(dataPkgRoles::filter)).toBool())
 		return true; //Its already that value
 	
@@ -897,9 +918,25 @@ void ColumnModel::setLabel(int rowIndex, QString label)
 	_editing = false;
 }
 
+QStringList ColumnModel::labelRowKey(int rowIndex) const
+{
+	return {	data(index(rowIndex, 0), int(dataPkgRoles::value)).toString(),
+				data(index(rowIndex, 0), int(dataPkgRoles::label)).toString() };
+}
+
+int ColumnModel::labelRowWithKey(const QStringList & key) const
+{
+	for(int row = 0; row < rowCount(); row++)
+		if(labelRowKey(row) == key)
+			return row;
+
+	return -1;
+}
+
 void ColumnModel::deleteLabel(int rowIndex)
 {
-	undoStack()->pushCommand(new DeleteLabelCommand(column(), rowIndex));
+	if(rowIndex >= 0)
+		undoStack()->pushCommand(new DeleteLabelCommand(column(), rowIndex));
 }
 
 void ColumnModel::addLabel(QString value, QString label)

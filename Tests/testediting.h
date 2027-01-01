@@ -183,6 +183,19 @@ private slots:
 	//hang, or crash, and the view must end on the final workbook's values.
 	void testRapidMultiSyncInDataModeNoCrash();
 
+	//Regression: Tab in a label of the Label editor was handled as grid navigation by the table
+	//around it (a DataSetView too), which chose another column mid-edit and crashed.
+	void testTabInLabelEditorCommitsTheLabel();
+
+	//Return there (and another window size) rebuilds the rows during an edit, which crashed.
+	void testReturnInLabelEditor();
+
+	//Removing a label or its filter mark first commits an edit, which must not end up in another label.
+	void testRemoveLabelDuringAnEdit();
+
+	//The selected labels stay the same ones when they are moved or edited, also when two rows have the same value.
+	void testSelectedLabelsKeepTheirRow();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

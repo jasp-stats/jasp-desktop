@@ -515,6 +515,25 @@ void DataSetViewBase::storeOutOfViewItems(bool all)
 {
 	JASPTIMER_SCOPE(DataSetViewBase::storeOutOfViewItems);
 
+	auto outOfView = [&](int col, int row) { return all || col < _currentViewportColMin || col > _currentViewportColMax || row < _currentViewportRowMin || row > _currentViewportRowMax; };
+
+	//Hiding a cell that has the focus commits what was typed in it, which can rebuild all cells. So let that happen before we go through them.
+	auto focusOutOfView = [&]
+	{
+		QQuickItem * focused = window() ? window()->activeFocusItem() : nullptr;
+
+		if(focused && isAncestorOf(focused))
+			for(auto & subVec : _cellTextItems)
+				for(auto & intTextItem : subVec.second)
+					if(intTextItem.second && outOfView(subVec.first, intTextItem.first) && intTextItem.second->item->isAncestorOf(focused))
+						return true;
+
+		return false;
+	};
+
+	if(focusOutOfView())
+		forceActiveFocus();
+
     {
 		ItemCxsByColRow cleanList;
 
@@ -527,7 +546,7 @@ void DataSetViewBase::storeOutOfViewItems(bool all)
                     int col = subVec.first,
                         row = intTextItem.first;
 
-                    if(all || col < _currentViewportColMin || col > _currentViewportColMax || row < _currentViewportRowMin || row > _currentViewportRowMax)
+                    if(outOfView(col, row))
                     {
                         intTextItem.second->item->setVisible(false);
 						intTextItem.second->item->setParentItem(nullptr);
@@ -2226,6 +2245,12 @@ int DataSetViewBase::lastDataColumn()
 
 void DataSetViewBase::keyPressEvent(QKeyEvent * event)
 {
+	if(!handlesKey(event))
+	{
+		event->ignore();
+		return;
+	}
+
 	if(_editing) //Focus is with the in-cell editor, which forwards through handleEditKey
 	{
 		//...unless it is a zombie: an editor whose item lost the active focus (a click on the find
@@ -2342,7 +2367,7 @@ bool DataSetViewBase::event(QEvent * e)
 	{
 		QKeyEvent * keyEvent = static_cast<QKeyEvent *>(e);
 
-		if(acceptsKey(keyEvent->key(), int(keyEvent->modifiers()), keyEvent->text()))
+		if(handlesKey(keyEvent) && acceptsKey(keyEvent->key(), int(keyEvent->modifiers()), keyEvent->text()))
 		{
 			keyEvent->accept();
 			return true;

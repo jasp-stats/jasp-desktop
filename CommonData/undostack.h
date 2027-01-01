@@ -277,7 +277,7 @@ private:
     std::vector<qsizetype>  _getIndexes();
 
     QStringList				_labels;
-	QStringList				_originalValues; //unique-ish handles to re-locate labels after reordering
+	intvec					_labelIds; //To find the labels again after reordering
     bool					_up			= false;
 };
 

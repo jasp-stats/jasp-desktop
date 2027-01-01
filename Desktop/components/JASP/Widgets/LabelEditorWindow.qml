@@ -121,6 +121,76 @@ FocusScope
 				property bool	labelEditable:		!isBasicComputed || columnModel.currentColumnType == "scale"
 				property bool	filterEditable:		true // columnModel.computedType == "notComputed"
 
+				//Tab and Shift+Tab in a label or value: the row that takes the focus
+				property int	tabRow:				-1
+				property bool	tabInValues:		false
+
+				//Taking the focus commits an edit, and the rows may be sorted differently or be one less afterwards
+				function rowAfterCommit(row)
+				{
+					var id = columnModel.labelId(row);
+					view.forceActiveFocus();
+					return columnModel.labelRowWithId(id);
+				}
+
+				//These are not done by the rows themselves, because those are rebuilt by a commit
+				function setLabelChecked(row, checked)	{ columnModel.setChecked(	rowAfterCommit(row), checked);	}
+				function deleteLabel(row)				{ columnModel.deleteLabel(	rowAfterCommit(row));			}
+
+				function tabTo(row, inValues)
+				{
+					var count = columnModel.rowCount();
+					row = (row + count) % count; //From the last row to the first and back
+
+					//Committing the edit rebuilds the rows, and they may be sorted differently or be one less afterwards
+					var key = columnModel.labelRowKey(row);
+					view.forceActiveFocus();
+					row = columnModel.labelRowWithKey(key);
+
+					if(row < 0) //The only row is its own neighbour, and it was edited
+						row = 0;
+
+					if(columnModel.rowCount() === 0)
+						return true;
+
+					columnModel.unselectAll();
+					columnModel.setSelected(row, Qt.NoModifier);
+					ensureRectVisible(contentX0 + rowNumberWidth, (row + 1) * headerHeight, 0, headerHeight);
+					tabInValues	= inValues;
+					tabRow		= row;
+					tabRow		= -1;
+
+					return true;
+				}
+
+				function inputKeyPressed(event, input, row, inValues)
+				{
+					var noModifier	= (event.modifiers & ~Qt.ShiftModifier) === 0;
+					var backwards	= event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier);
+
+					if(noModifier && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab))
+						return tabTo(row + (backwards ? -1 : 1), inValues);
+
+					if(event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+					{
+						view.forceActiveFocus(); //This commits the edit, and the rows are rebuilt
+						return true;
+					}
+
+					//Nothing was typed here, so undo and redo are about the edits that were saved already
+					var undo = event.matches(StandardKey.Undo) && !input.canUndo;
+					var redo = event.matches(StandardKey.Redo) && !input.canUndo && !input.canRedo;
+
+					if(!undo && !redo)
+						return false;
+
+					view.forceActiveFocus(); //The rows are rebuilt
+					if(undo)	columnModel.undo();
+					else		columnModel.redo();
+
+					return true;
+				}
+
 				columnHeaderDelegate:	Item
 				{
 						z:				-2
@@ -240,6 +310,15 @@ FocusScope
 					implicitWidth:			columnModel.rowWidth
 					
 					onActiveFocusChanged:	if(activeFocus)	levelsTableView.selectedRow = rowIndex
+
+					readonly property bool tabbedTo: levelsTableView.tabRow === rowIndex && visible
+
+					onTabbedToChanged:		if(tabbedTo)
+					{
+						var input = levelsTableView.tabInValues ? valueInput : labelInput;
+						input.forceActiveFocus();
+						input.selectAll();
+					}
 					
 
 					Row
@@ -276,7 +355,7 @@ FocusScope
 	
 								onClicked:				
 								{
-									columnModel.setChecked(rowIndex, !itemFiltered); // Case when all labels are unchecked.
+									levelsTableView.setLabelChecked(rowIndex, !itemFiltered); // Case when all labels are unchecked.
 								}
 	
 								Image
@@ -324,12 +403,13 @@ FocusScope
 																	return
 																}
 
+																columnModel.setSelected(rowIndex, mouse.modifiers) //First, because taking the focus commits an edit, and the rows can be sorted differently then
+
 																if(mouse.modifiers === Qt.NoModifier)
 																	valueInput.forceActiveFocus();
 																else
-																	levelsTableView.forceActiveFocus();
+																	levelsTableView.view.forceActiveFocus();
 
-																columnModel.setSelected(rowIndex, mouse.modifiers)
 																mouse.accepted = true; //dont let text input enable itself
 															}
 								onPressed:					(mouse) => { if(valueInput.activeFocus) mouse.accepted = false; }
@@ -341,6 +421,9 @@ FocusScope
 							TextInput
 							{
 								id:					valueInput
+
+								Keys.onPressed:		(event) => event.accepted = levelsTableView.inputKeyPressed(event, valueInput, rowIndex, true)
+
 								color:				enabled ? jaspTheme.textEnabled : jaspTheme.textDisabled
 
 								text:				itemValue
@@ -414,13 +497,14 @@ FocusScope
 								z:							3
 								onClicked:					(mouse)=>
 															{
+																columnModel.setSelected(rowIndex, mouse.modifiers) //First, because taking the focus commits an edit, and the rows can be sorted differently then
+
 																if(mouse.modifiers === Qt.NoModifier)
 																	labelInput.forceActiveFocus();
 																else
-																	levelsTableView.forceActiveFocus();
+																	levelsTableView.view.forceActiveFocus();
 
 																mouse.accepted = true; //dont let text input enable itself
-																columnModel.setSelected(rowIndex, mouse.modifiers)
 															}
 								
 								anchors.fill:				parent
@@ -430,6 +514,9 @@ FocusScope
 							TextInput
 							{
 								id:					labelInput
+
+								Keys.onPressed:		(event) => event.accepted = levelsTableView.inputKeyPressed(event, labelInput, rowIndex, false)
+
 								color:				enabled ? jaspTheme.textEnabled : jaspTheme.textDisabled
 
 								text:				itemText
@@ -501,7 +588,7 @@ FocusScope
 
 							onClicked:				
 							{
-								columnModel.deleteLabel(rowIndex);
+								levelsTableView.deleteLabel(rowIndex);
 							}
 							
 							Text
@@ -554,8 +641,8 @@ FocusScope
 							if(activeFocus)
 								return;
 
-							parent.forceActiveFocus(); //To take focus out of some TextInput
 							columnModel.setSelected(rowIndex, mouse.modifiers);
+							parent.forceActiveFocus(); //To take focus out of some TextInput
 							mouse.accepted = true;
 						}
 						

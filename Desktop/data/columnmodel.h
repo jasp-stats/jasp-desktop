@@ -97,6 +97,10 @@ public:
 	Q_INVOKABLE bool setChecked(int rowIndex, bool checked);
 	Q_INVOKABLE void setValue(int rowIndex, const QString & value);
 	Q_INVOKABLE void setLabel(int rowIndex, QString label);
+	Q_INVOKABLE QStringList labelRowKey(int rowIndex)				const; ///< Value and label: only together are they unique
+	Q_INVOKABLE int			labelRowWithKey(const QStringList & key)	const; ///< -1 if there is none
+	Q_INVOKABLE int			labelId(int rowIndex)					const;
+	Q_INVOKABLE int			labelRowWithId(int id)					const; ///< -1 if there is none
 	Q_INVOKABLE void deleteLabel(int rowIndex);
 	Q_INVOKABLE void addLabel(QString value, QString label); ///< Via UndoStack
 	Q_INVOKABLE void addEmptyValue(		const QString & value);
@@ -204,6 +208,7 @@ signals:
 	
 private:
 	std::vector<size_t>		getSortedSelection()					const;
+	void					forgetRemovedLabels();
 	void					setValueMaxWidth();
 	void					clearVirtual();
 	// Fires the notify signals of the (GUI-side) properties that depend on the chosen column,
@@ -225,7 +230,7 @@ private:
 	double					_valueMaxWidth		= 10,
 							_labelMaxWidth		= 10,
 							_rowWidth			= 60;
-	std::set<QString>		_selected;
+	intset					_selected;						///< The labels by their id, because their value can be edited and need not be unique
 	int						_lastSelected		= -1;
 	QPointer<Column>		_column				= nullptr;
 	DataSet				*	_shownDataSet		= nullptr;

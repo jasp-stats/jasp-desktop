@@ -662,7 +662,7 @@ MoveLabelCommand::MoveLabelCommand(Column * col, const std::vector<size_t> &inde
 {
 
 	_labels.clear();
-	_originalValues.clear();
+	_labelIds.clear();
 
 	QStringList allLabels = tq(column()->nonEmptyLevelsStrings());
 	for (int i : indexes)
@@ -671,7 +671,7 @@ MoveLabelCommand::MoveLabelCommand(Column * col, const std::vector<size_t> &inde
 		{
 			_labels.push_back(allLabels[i]);
 			if(Label * l = column()->labelByIndexNonEmpty(i))
-				_originalValues.push_back(tq(l->originalValueAsString()));
+				_labelIds.push_back(l->intsId());
 		}
 	}
 
@@ -696,19 +696,13 @@ MoveLabelCommand::MoveLabelCommand(Column * col, const std::vector<size_t> &inde
 std::vector<qsizetype> MoveLabelCommand::_getIndexes()
 {
 	std::vector<qsizetype> indexes;
-	//Match by original value instead of display string so that labels sharing a display
-	//text (multiple values mapped to one label) still resolve to the correct row.
-	for(const QString & originalValue : _originalValues)
+	//Match by id, because several labels can share a display text or an original value
+	for(int labelId : _labelIds)
 	{
-		for(int i=0; i<(int)column()->labelsNonEmptyCount(); i++)
-		{
-			Label * label = column()->labelByIndexNonEmpty(i);
-			if(label && tq(label->originalValueAsString()) == originalValue)
-			{
-				indexes.push_back(i);
-				break;
-			}
-		}
+		const int index = column()->labelIndexNonEmpty(column()->labelByIntsId(labelId));
+
+		if(index >= 0)
+			indexes.push_back(index);
 	}
 
 	return indexes;
