@@ -243,6 +243,7 @@ private slots:
 	// decode with the one global table too - extras tokens included (known gap,
 	// closed and pinned).
 	void	testComputedColumnSiteDecodesExtrasTokens();
+	void	testUnchangedComputedColumnIsValidated();
 
 	// Multi-dataset selection: the workspace must offer every filter of every dataset (value =
 	// globally unique filterId, label = "DataSet - Filter") for VariablesForm::dataSetSelection.

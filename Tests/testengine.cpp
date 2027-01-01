@@ -218,6 +218,17 @@ void TestEngine::testComputedColumns()
 	QVERIFY2(jsonContCor1["data"]   == jsonV1["data"],   "Data is not the same");
 	QVERIFY2(jsonContCor1["labels"] == jsonV1["labels"], "Labels are not the same");
 
+	//Computing it again gives the same values, which is not an error
+	_engines->computeColumn(_data->id(), "contcor1", tq(col2->rCode()), columnType::scale);
+
+	spy.wait();
+
+	QCOMPARE(spy.count(), 1);
+
+	response = spy.takeFirst();
+
+	QCOMPARE(response[2].toString(), QString());
+	QVERIFY(!response[3].toBool());
 }
 
 void TestEngine::testComputedColumnCascade()
