@@ -999,7 +999,7 @@ void DatabaseInterface::dataSetBatchedValuesUpdate(DataSet * data, Columns colum
 
 	std::stringstream statement;
 	
-	statement << "INSERT OR REPLACE INTO " << dataSetName(data->id()) << " (";
+	statement << "INSERT INTO " << dataSetName(data->id()) << " (";
 
 	//Add columnnames for data we want to insert
 	for(Column * col : columns)
@@ -1013,7 +1013,13 @@ void DatabaseInterface::dataSetBatchedValuesUpdate(DataSet * data, Columns colum
 
 	for(size_t i=0; i<columns.size(); i++)
 		statement << "?, ";
-	statement << "?, ?);"; //filter and rowNumber
+	statement << "?, ?) "; //filter and rowNumber
+
+	//Rows that exist already keep what is not written here, such as the results of the other filters
+	statement << "ON CONFLICT(rowNumber) DO UPDATE SET ";
+	for(Column * col : columns)
+		statement << "Column_" << col->id() << " = excluded.Column_" << col->id() << ", ";
+	statement << filterTableName(data->defaultFilter()->id()) << " = excluded." << filterTableName(data->defaultFilter()->id()) << ";";
 
 	//We put a size_t outside the bindParamStore lambda to set it without having to change the signature
 	size_t rowOutside=0;
