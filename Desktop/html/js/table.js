@@ -806,14 +806,14 @@ if (optFootnotes) {
 					var footnote = optFootnotes[i]
 
 					if (_.isString(footnote)) {
-					  chunks.push('<td colspan="' + columnCount + '" role="gridcell">' + symbol(i) + '&nbsp;' + escapeHTML(footnote) + '</td>')
+					  chunks.push('<td colspan="' + columnCount + '" role="gridcell">' + symbol(i) + '&nbsp;' + footnoteHTML(footnote) + '</td>')
 					}
 
 					if (_.has(footnote, "symbol")) {
 					  if (_.isNumber(footnote.symbol))
-						chunks.push('<td colspan="' + columnCount + '" role="gridcell">' + symbol(footnote.symbol) + '&nbsp;' + escapeHTML(footnote.text) + '</td>')
+						chunks.push('<td colspan="' + columnCount + '" role="gridcell">' + symbol(footnote.symbol) + '&nbsp;' + footnoteHTML(footnote.text) + '</td>')
 					  else
-						chunks.push('<td colspan="' + columnCount + '" role="gridcell">' + footnote.symbol + '&nbsp;' + escapeHTML(footnote.text) + '</td>')
+						chunks.push('<td colspan="' + columnCount + '" role="gridcell">' + footnote.symbol + '&nbsp;' + footnoteHTML(footnote.text) + '</td>')
 					}
 
 					chunks.push('</tr>')
@@ -935,9 +935,9 @@ chunks.push('</table>');
 				}
 			}
 
-			text += '</' + tag + '>\n'
+			text += '</' + tag + '>' + (/^(em|i|b|strong|sub|sup)$/i.test(tag) ? '' : '\n') // A line break would be a space within the text
 		}
-		else {
+		else if (tag !== "br") { // That has no end, and is another line break with one
 
 			text += '</' + tag + '>\n'
 		}
@@ -989,6 +989,13 @@ function escapeHTML(str) {
 		.replace(/</g, '&lt;')
 		.replace(/>/g, '&gt;')
 		.replace(/\n/g, ' ');
+}
+
+// The notes that analyses write contain some markup and entities, everything else is shown as text
+function footnoteHTML(str) {
+	return escapeHTML(str)
+		.replace(/&lt;(\/?(?:em|i|strong|b|u|sub|sup|ul|ol|li|br) ?\/?)&gt;/gi, '<$1>')
+		.replace(/&amp;(#?\w+;)/g, '&$1');
 }
 
 // Plain text of a rendered cell, for the aria-labels set in render():
