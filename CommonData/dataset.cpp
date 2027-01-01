@@ -1105,6 +1105,9 @@ bool DataSet::checkForUpdates(std::function<void(float)> progressCallback)
 		
 	if(_revision < db().dataSetGetRevision(_dataSetId))
 	{
+		for(Filter * filter : _filters) //They come first, because datasetChanged stores them again
+			filter->checkForUpdates();
+
 		dbLoad(-1, progressCallback);
 
 		//A nameless column is a transient state (columns are inserted before they are named, by

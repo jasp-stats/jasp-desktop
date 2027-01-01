@@ -1717,6 +1717,21 @@ void TestEditing::testLabelFilterFollowsItsLabels()
 
 	QVERIFY(!col->hasLabelFilter());
 	QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+
+	//The same when its text or value is changed into a missing value
+	for(const bool text : { true, false })
+	{
+		_loadDebugCsv();
+		_dataSet->setEmptyValuesFromStrings({ "unknown" });
+		col		= _dataSet->column("facGender");
+		filter	= _dataSet->defaultFilter();
+
+		QVERIFY(col->setData(col->index(1, 0), false, int(dataPkgRoles::filter)));
+		QVERIFY(filter->generatedFilter() != noFilter);
+		QVERIFY(text ? col->setLabelDisplay(1, "unknown") : col->setLabelValue(1, "unknown"));
+		QVERIFY(!col->hasLabelFilter());
+		QCOMPARE(tq(filter->generatedFilter()), tq(noFilter));
+	}
 }
 
 void TestEditing::testLabelFilterFollowsNameAndValuesOfItsColumn()
