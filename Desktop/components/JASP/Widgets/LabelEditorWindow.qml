@@ -125,6 +125,18 @@ FocusScope
 				property int	tabRow:				-1
 				property bool	tabInValues:		false
 
+				//Taking the focus commits an edit, and the rows may be sorted differently or be one less afterwards
+				function rowAfterCommit(row)
+				{
+					var id = columnModel.labelId(row);
+					view.forceActiveFocus();
+					return columnModel.labelRowWithId(id);
+				}
+
+				//These are not done by the rows themselves, because those are rebuilt by a commit
+				function setLabelChecked(row, checked)	{ columnModel.setChecked(	rowAfterCommit(row), checked);	}
+				function deleteLabel(row)				{ columnModel.deleteLabel(	rowAfterCommit(row));			}
+
 				function tabTo(row, inValues)
 				{
 					var count = columnModel.rowCount();
@@ -343,7 +355,7 @@ FocusScope
 	
 								onClicked:				
 								{
-									columnModel.setChecked(rowIndex, !itemFiltered); // Case when all labels are unchecked.
+									levelsTableView.setLabelChecked(rowIndex, !itemFiltered); // Case when all labels are unchecked.
 								}
 	
 								Image
@@ -576,7 +588,7 @@ FocusScope
 
 							onClicked:				
 							{
-								columnModel.deleteLabel(rowIndex);
+								levelsTableView.deleteLabel(rowIndex);
 							}
 							
 							Text

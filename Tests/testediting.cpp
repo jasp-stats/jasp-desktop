@@ -2272,7 +2272,7 @@ void TestEditing::testReturnInLabelEditor()
 	_view->window()->setWidth(width);
 	QTest::qWait(200);
 
-	//Ctrl+click on another label selects it and gives the focus to the table, so that copy works
+	//Ctrl+click on another label selects it and gives the focus to the table, so that Ctrl+A and Ctrl+C work there
 	labelEditorInput(_view->window(), "x")->forceActiveFocus();
 	QQuickItem * other = labelEditorInput(_view->window(), "m");
 	QTest::mouseClick(_view->window(), Qt::LeftButton, Qt::ControlModifier, other->mapToScene(QPointF(5, other->height() / 2)).toPoint());
@@ -2289,6 +2289,84 @@ void TestEditing::testReturnInLabelEditor()
 	QTRY_COMPARE(rows().first(), "m=m");
 	QVERIFY( columnModel->data(columnModel->index(0, 0), int(dataPkgRoles::selected)).toBool());
 	QVERIFY(!columnModel->data(columnModel->index(1, 0), int(dataPkgRoles::selected)).toBool());
+}
+
+void TestEditing::testRemoveLabelDuringAnEdit()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	emit DataSetPackage::pkg()->chooseColumn(_dataSet->getColumnIndex("facGender"));
+	columnModel->setVisible(true);
+	auto closeLabelEditor = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	QTRY_VERIFY((showLabelEditorTab(_view->window(), columnModel), labelEditorInput(_view->window(), "f") != nullptr));
+	QTest::qWait(200); //the table rebuilds once more after the window opened
+
+	auto rows = [&]
+	{
+		QStringList found;
+		for(int row = 0; row < columnModel->rowCount(); row++)
+			found << columnModel->labelRowKey(row).join("=") + (columnModel->data(columnModel->index(row, 0), int(dataPkgRoles::filter)).toBool() ? "" : " off");
+		return found;
+	};
+
+	QQuickWindow	* window	= _view->window();
+	const int		undoSteps	= UndoStack::singleton()->index();
+
+	auto edit = [&](const QString & text, const QString & name, Qt::Key key)
+	{
+		QQuickItem * input = labelEditorInput(window, text, name);
+		input->forceActiveFocus();
+
+		if(key != Qt::Key_unknown)
+		{
+			QMetaObject::invokeMethod(input, "selectAll");
+			QTest::keyClick(window, key);
+		}
+	};
+
+	//In the row of a label: the filter mark is left of its value, and the button to remove it right of its text
+	auto clickFilterMark	= [&](const QString & value) { QQuickItem * input = labelEditorInput(window, value, "valueInput"); QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, input->mapToScene(QPointF(-15,					input->height() / 2)).toPoint()); };
+	auto clickRemove		= [&](const QString & label) { QQuickItem * input = labelEditorInput(window, label, "labelInput"); QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, input->mapToScene(QPointF(input->width() + 15,	input->height() / 2)).toPoint()); };
+	auto undoAll			= [&]
+	{
+		while(UndoStack::singleton()->index() > undoSteps)
+			UndoStack::singleton()->undo();
+		QTest::qWait(200);
+	};
+
+	QCOMPARE(rows(), QStringList({"f=f", "m=m"}));
+
+	//Only the focus, without a change
+	edit("f", "labelInput", Qt::Key_unknown);
+	clickRemove("f");
+	QTRY_COMPARE(rows(), QStringList({"m=m"}));
+	undoAll();
+	QCOMPARE(rows(), QStringList({"f=f", "m=m"}));
+
+	//A change in the other label
+	edit("m", "labelInput", Qt::Key_X);
+	clickRemove("f");
+	QTRY_COMPARE(rows(), QStringList({"m=x"}));
+	undoAll();
+	QCOMPARE(rows(), QStringList({"f=f", "m=m"}));
+
+	//A change that sorts the row differently
+	edit("f", "valueInput", Qt::Key_Z);
+	clickRemove("f");
+	QTRY_COMPARE(rows(), QStringList({"m=m"}));
+	undoAll();
+	QCOMPARE(rows(), QStringList({"f=f", "m=m"}));
+
+	edit("f", "valueInput", Qt::Key_Z);
+	clickFilterMark("m");
+	QTRY_COMPARE(rows().first(), "m=m off");
+	QVERIFY(rows().last().startsWith("z="));
+	undoAll();
+	QCOMPARE(rows(), QStringList({"f=f", "m=m"}));
 }
 
 void TestEditing::testSelectedLabelsKeepTheirRow()

@@ -99,6 +99,8 @@ public:
 	Q_INVOKABLE void setLabel(int rowIndex, QString label);
 	Q_INVOKABLE QStringList labelRowKey(int rowIndex)				const; ///< Value and label: only together are they unique
 	Q_INVOKABLE int			labelRowWithKey(const QStringList & key)	const; ///< -1 if there is none
+	Q_INVOKABLE int			labelId(int rowIndex)					const;
+	Q_INVOKABLE int			labelRowWithId(int id)					const; ///< -1 if there is none
 	Q_INVOKABLE void deleteLabel(int rowIndex);
 	Q_INVOKABLE void addLabel(QString value, QString label); ///< Via UndoStack
 	Q_INVOKABLE void addEmptyValue(		const QString & value);
@@ -206,7 +208,6 @@ signals:
 	
 private:
 	std::vector<size_t>		getSortedSelection()					const;
-	int						labelId(int rowIndex)					const;
 	void					forgetRemovedLabels();
 	void					setValueMaxWidth();
 	void					clearVirtual();

@@ -190,6 +190,9 @@ private slots:
 	//Return there (and another window size) rebuilds the rows during an edit, which crashed.
 	void testReturnInLabelEditor();
 
+	//Removing a label or its filter mark first commits an edit, which must not end up in another label.
+	void testRemoveLabelDuringAnEdit();
+
 	//The selected labels stay the same ones when they are moved or edited, also when two rows have the same value.
 	void testSelectedLabelsKeepTheirRow();
 

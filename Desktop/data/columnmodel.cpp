@@ -773,6 +773,15 @@ int ColumnModel::labelId(int rowIndex) const
 	return label ? label->intsId() : EmptyValues::missingValueInteger;
 }
 
+int ColumnModel::labelRowWithId(int id) const
+{
+	for(int row = 0; row < rowCount(); row++)
+		if(labelId(row) == id)
+			return row;
+
+	return -1;
+}
+
 void ColumnModel::setRowWidth(double len)
 {
 	if(std::abs(_rowWidth - len) < 0.001)
@@ -861,6 +870,9 @@ bool ColumnModel::setChecked(int rowIndex, bool checked)
 {
 	JASPTIMER_SCOPE(ColumnModel::setChecked);
 	
+	if(rowIndex < 0)
+		return false;
+
 	if(_beingRefreshed || checked == data(index(rowIndex,0), int(dataPkgRoles::filter)).toBool())
 		return true; //Its already that value
 	
@@ -918,7 +930,8 @@ int ColumnModel::labelRowWithKey(const QStringList & key) const
 
 void ColumnModel::deleteLabel(int rowIndex)
 {
-	undoStack()->pushCommand(new DeleteLabelCommand(column(), rowIndex));
+	if(rowIndex >= 0)
+		undoStack()->pushCommand(new DeleteLabelCommand(column(), rowIndex));
 }
 
 void ColumnModel::addLabel(QString value, QString label)
