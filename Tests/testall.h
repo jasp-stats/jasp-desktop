@@ -266,6 +266,7 @@ private slots:
 	// aware queue can never leak into a later (non-aware) read.
 	void	testMultiDataSetQueueClearedAtRequestBoundary();
 	void	testComputedDataSetKeepsLabelFilter();
+	void	testLabelFilterFollowsComputedColumn();
 
 	// Encode-boundary per stamp: prepareMultiDataSetRun encodes each option against
 	// the VIEW of the filter its .meta filterId stamp names, not the shown encoder; un-stamped

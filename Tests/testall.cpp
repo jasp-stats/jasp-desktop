@@ -6640,6 +6640,27 @@ void TestAll::testComputedDataSetKeepsLabelFilter()
 	}
 }
 
+void TestAll::testLabelFilterFollowsComputedColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	ds		= _pkg->workspace()->shownDataSet();
+	Column	*	column	= ds->column("facGender");
+	QVERIFY(column && column->labels().size() == 2);
+
+	QVERIFY(column->labelByDisplay("f")->setFilterAllows(false));
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string("generatedFilter <- (facGender.nominal == \"m\")"));
+
+	//The engine calculated the column again and it has a new label now
+	DatabaseInterface::singleton()->labelAdd(column->id(), 12345, "x", true, "", "\"x\"");
+	DatabaseInterface::singleton()->columnIncRevision(column->id());
+	_pkg->workspace()->computedColumnSucceeded(ds->id(), "facGender", "", true);
+
+	QCOMPARE(column->labels().size(), size_t(3));
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string("generatedFilter <- (facGender.nominal != \"f\")"));
+	QVERIFY(ds->defaultFilter()->invalidated());
+}
+
 void TestAll::testPrepareMultiDataSetRunEncodesPerStampView()
 {
 	// prepareMultiDataSetRun resolves each option's encoder from the FILTER

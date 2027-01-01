@@ -2492,8 +2492,14 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 	if(!column)
 		return;
 
+	const bool hadLabelFilter = column->hasLabelFilter();
+
 	//The engine wrote the freshly computed values to the shared database, so pick those up.
 	column->checkForUpdates();
+
+	if(hadLabelFilter || column->hasLabelFilter())
+		emit column->labelFilterChanged(); //The labels can be others now, otherwise the filters go on with (and store) the R code for the old ones
+
 	column->setError(warning.isEmpty() ? std::string() : fq(warning));
 
 	//A failed computation leaves the column invalidated so it stays marked as needing a (re)run;
