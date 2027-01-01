@@ -985,14 +985,13 @@ void TestEditing::testUndoOfColumnInsertedOutsideTheData()
 		QVERIFY(names() == before);
 	}
 
-	//Undo takes away the column that was added, whatever the columns are called by then
+	//Synchronizing with the data file can use the added column for a column of the file, which is not taken away then
 	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));
-	_dataSet->column(1)->setName("renamed");
-	_dataSet->column(2)->setName("added");
+	_dataSet->column(1)->setName("from file");
 	UndoStack::singleton()->undo();
-	QCOMPARE(_dataSet->column(1)->nameQ(), "added");
-	QCOMPARE(_dataSet->columnCount(), columns);
-	_dataSet->column(1)->setName(before[1]);
+	QCOMPARE(_dataSet->column(1)->nameQ(), "from file");
+	_dataSet->removeColumn(1);
+	QVERIFY(names() == before);
 
 	//Synchronizing with the data file can remove or move columns before the undo
 	UndoStack::singleton()->pushCommand(new InsertColumnCommand(_dataSet, 1, {{ "name", "added" }}));

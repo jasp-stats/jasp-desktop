@@ -156,13 +156,11 @@ InsertColumnCommand::InsertColumnCommand(DataSet * data, int column, const QMap<
 
 void InsertColumnCommand::undo()
 {
-	int col = dataSet()->getColumnIndex(_insertedName);
+	for(Column * col : dataSet()->columns())
+		if(col->id() == _insertedId && col->name() != _insertedName)
+			return; //Synchronizing used it for another column of the data file
 
-	for(int i=0; i<dataSet()->columnCount(); i++)
-		if(column(i)->id() == _insertedId)
-			col = i;
-
-	if(col >= 0)
+	if(int col = dataSet()->getColumnIndex(_insertedName); col >= 0)
 		dataSet()->removeColumns(col, 1);
 }
 
