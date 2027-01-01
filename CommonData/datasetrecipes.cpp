@@ -308,7 +308,7 @@ std::string wideToLongRCode(const Json::Value & params)
 
 	std::set<std::string> usedNames;
 	for(const std::string & name : resultNames)
-		require(usedNames.insert(name).second,									"The name \"" + name + "\" would be used for more than one column of the result, choose another name for the levels or the measure group.");
+		require(usedNames.insert(name).second,									"The name \"" + name + "\" would be used for more than one column of the result, choose another name for the levels or rename the columns of the measure group.");
 
 	std::string code;
 	code += "dfr <- data.frame(";

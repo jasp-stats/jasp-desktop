@@ -16521,6 +16521,25 @@ void TestAll::testUnappliedRecipeIsKept()
 	recipe->setConstructorJsonQ(QString(filledIn).replace("post", "last"));
 	show(recipe);
 	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "pre", "last" }));
+
+	//Renamed columns are followed: while the applied recipe is shown, while something is not applied, and while another data set is shown
+	recipe->setDefaultInputFilterId(source->defaultFilter()->id());
+	QCOMPARE(recipe->defaultInputDataSet(), source);
+
+	ws->patchConstructorJsonsForColumnChurn(source, {{ "pre", "first" }}, {});
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "first", "last" }));
+	show(source);
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "first", "last" }));
+
+	params->group(0)->measureColumns()->toggle("mid");
+	ws->patchConstructorJsonsForColumnChurn(source, {{ "mid", "middle" }}, {});
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "first", "last", "middle" }));
+
+	show(source);
+	ws->patchConstructorJsonsForColumnChurn(source, {{ "first", "start" }}, { "last" });
+	show(recipe);
+	QCOMPARE(params->group(0)->measureColumns()->names(), QStringList({ "start", "middle" }));
 }
 
 void TestAll::testScriptConstructorRobustJson()

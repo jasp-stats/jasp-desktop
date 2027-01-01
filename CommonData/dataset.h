@@ -283,9 +283,9 @@ public:
 			bool					setConstructorJson(		const std::string	& constructorJson);
 			bool					setConstructorJsonQ(	const QString		& constructorJson)	{ return setConstructorJson(fq(constructorJson));	}
 
-			///What was filled in for its recipe but not applied yet, null if there is nothing (see Workspace::syncRecipeParams)
-			const Json::Value	&	unappliedRecipe()			const	{ return _unappliedRecipe;												}
-			void					setUnappliedRecipe(const Json::Value & recipe)			{ _unappliedRecipe = recipe;							}
+			///What was filled in for its recipe but not applied yet, like constructorJson or empty if there is nothing (see Workspace::syncRecipeParams)
+			const std::string	&	unappliedRecipe()			const	{ return _unappliedRecipe;												}
+			void					setUnappliedRecipe(const std::string & recipe)			{ _unappliedRecipe = recipe;							}
 			
 			void			loadOldComputedColumnsJson(const Json::Value & json); ///< Should act the same as the old ComputedColumns::fromJson() to allow loading "older jaspfiles"
 			stringset		findUsedColumnNames(std::string searchThis);
@@ -432,8 +432,8 @@ private:
 	int						_defaultInputFilterId	= -1;
 	std::string				_rCode,
 							_error,
-							_constructorJson		= DEFAULT_FILTER_JSON;
-	Json::Value				_unappliedRecipe;
+							_constructorJson		= DEFAULT_FILTER_JSON,
+							_unappliedRecipe;
 };
 
 typedef std::vector<DataSet*> DataSets;
