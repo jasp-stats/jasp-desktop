@@ -216,12 +216,10 @@ void RemoveColumnsCommand::undo()
 	
 	for (int col = _start; col < _start + _count; col++)
 	{
-		column(col)->deserialize(_serializedColumns[col - _start]);
-
-		if(const Filter * filter = _computeFilters[col - _start])
+		if(const Filter * filter = _computeFilters[col - _start]) //First, because setting the code computes the column again
 			column(col)->setComputeFilter(filter->name(), true);
-		else
-			column(col)->invalidate(); //Its filter is gone, so it uses the default one now
+
+		column(col)->deserialize(_serializedColumns[col - _start]);
 	}
 
 	dataSet()->encoder().setCurrentNames(dataSet()->getColumnTypesMap()); //The code is searched for these names
