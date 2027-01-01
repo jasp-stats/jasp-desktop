@@ -1980,6 +1980,38 @@ void TestEditing::testRapidMultiSyncInDataModeNoCrash()
 	QTRY_COMPARE_WITH_TIMEOUT(_view->shownText(0, 0), expected00, 5000);
 }
 
+//Visible items of the UI that satisfy the condition
+static QList<QQuickItem*> visibleItems(QQuickWindow * window, std::function<bool(QQuickItem*)> condition)
+{
+	QList<QQuickItem*> found, todo = { window->contentItem() };
+
+	while(!todo.isEmpty())
+	{
+		QQuickItem * item = todo.takeLast();
+		todo += item->childItems();
+
+		if(item->isVisible() && condition(item))
+			found << item;
+	}
+
+	return found;
+}
+
+//The input of a label (or value) in the Label editor
+static QQuickItem * labelEditorInput(QQuickWindow * window, const QString & text, const QString & name = "labelInput")
+{
+	return visibleItems(window, [&](QQuickItem * item) { return item->inherits("QQuickTextInput") && item->property("text") == text && QQmlEngine::contextForObject(item)->nameForObject(item) == name; }).value(0);
+}
+
+//The column window may (re)open on another tab, such as the column definition when there is little room
+static void showLabelEditorTab(QQuickWindow * window, ColumnModel * columnModel)
+{
+	for(QQuickItem * tabBar : visibleItems(window, [](QQuickItem * item) { return item->inherits("QQuickTabBar"); }))
+		for(int i = 0; i < columnModel->tabs().size(); i++)
+			if(columnModel->tabs()[i].toMap()["name"] == "label")
+				tabBar->setProperty("currentIndex", i);
+}
+
 void TestEditing::testTabInLabelEditorCommitsTheLabel()
 {
 	_loadDebugCsv();
@@ -1995,35 +2027,9 @@ void TestEditing::testTabInLabelEditorCommitsTheLabel()
 	auto closeLabelEditor = qScopeGuard([&]{ columnModel->setVisible(false); });
 	QTRY_COMPARE(columnModel->chosenColumn(), genderCol);
 
-	//Visible items of the UI that satisfy the condition
-	auto visibleItems = [&](auto condition)
-	{
-		QList<QQuickItem*> found, todo = { _view->window()->contentItem() };
-
-		while(!todo.isEmpty())
-		{
-			QQuickItem * item = todo.takeLast();
-			todo += item->childItems();
-
-			if(item->isVisible() && condition(item))
-				found << item;
-		}
-
-		return found;
-	};
-
-	auto labelInput = [&](const QString & text = "f", const QString & name = "labelInput") { return visibleItems([&](QQuickItem * item) { return item->inherits("QQuickTextInput") && item->property("text") == text && QQmlEngine::contextForObject(item)->nameForObject(item) == name; }).value(0); };
-
-	//The window may (re)open on another tab, such as the column definition when there is little room
-	auto labelEditorShown = [&]
-	{
-		for(QQuickItem * tabBar : visibleItems([](QQuickItem * item) { return item->inherits("QQuickTabBar"); }))
-			for(int i = 0; i < columnModel->tabs().size(); i++)
-				if(columnModel->tabs()[i].toMap()["name"] == "label")
-					tabBar->setProperty("currentIndex", i);
-
-		return labelInput() != nullptr;
-	};
+	auto visibleItems		= [&](std::function<bool(QQuickItem*)> condition) { return ::visibleItems(_view->window(), condition); };
+	auto labelInput			= [&](const QString & text = "f", const QString & name = "labelInput") { return labelEditorInput(_view->window(), text, name); };
+	auto labelEditorShown	= [&] { showLabelEditorTab(_view->window(), columnModel); return labelInput() != nullptr; };
 
 	QTRY_VERIFY(labelEditorShown());
 	QTest::qWait(200); //the table rebuilds once more after the window opened
@@ -2200,4 +2206,138 @@ void TestEditing::testTabInLabelEditorCommitsTheLabel()
 		QTest::keyClick(_view->window(), Qt::Key_Tab);
 		QTRY_COMPARE(focusedText(), experim[row]);
 	}
+}
+
+void TestEditing::testReturnInLabelEditor()
+{
+	//Return commits a label or value. The rows are rebuilt then, and the edited one may be gone or sorted to another place
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	emit DataSetPackage::pkg()->chooseColumn(_dataSet->getColumnIndex("facGender"));
+	columnModel->setVisible(true);
+	auto closeLabelEditor = qScopeGuard([&]{ columnModel->setVisible(false); });
+
+	auto rows = [&]
+	{
+		QStringList found;
+		for(int row = 0; row < columnModel->rowCount(); row++)
+			found << columnModel->labelRowKey(row).join("=");
+		return found;
+	};
+
+	auto edit = [&](const QString & text, const QString & name, Qt::Key key)
+	{
+		QQuickItem * input = labelEditorInput(_view->window(), text, name);
+		input->forceActiveFocus();
+		QMetaObject::invokeMethod(input, "selectAll");
+		QTest::keyClick(_view->window(), key);
+	};
+
+	QTRY_VERIFY((showLabelEditorTab(_view->window(), columnModel), labelEditorInput(_view->window(), "f") != nullptr));
+	QTest::qWait(200); //the table rebuilds once more after the window opened
+
+	const int undoSteps = UndoStack::singleton()->index();
+
+	for(Qt::Key returnKey : { Qt::Key_Return, Qt::Key_Enter })
+	{
+		//An emptied label loses its row
+		edit("f", "labelInput", Qt::Key_Delete);
+		QTest::keyClick(_view->window(), returnKey);
+		QTRY_COMPARE(rows(), QStringList({"m=m"}));
+		QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+		UndoStack::singleton()->undo();
+		QTRY_COMPARE(rows(), QStringList({"f=f", "m=m"}));
+		QTest::qWait(200);
+
+		//A changed value is sorted to the end
+		edit("f", "valueInput", Qt::Key_Z);
+		QTest::keyClick(_view->window(), returnKey);
+		QTRY_COMPARE(rows().first(), "m=m");
+		QVERIFY(rows().last().startsWith("z="));
+		QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+		UndoStack::singleton()->undo();
+		QTRY_COMPARE(rows(), QStringList({"f=f", "m=m"}));
+		QTest::qWait(200);
+	}
+
+	//The cells are also rebuilt when the window gets another size during an edit
+	edit("f", "labelInput", Qt::Key_X);
+	const int width = _view->window()->width();
+	_view->window()->setWidth(width - 50);
+	QTRY_COMPARE(rows(), QStringList({"f=x", "m=m"}));
+	QCOMPARE(UndoStack::singleton()->index(), undoSteps + 1);
+	_view->window()->setWidth(width);
+	QTest::qWait(200);
+
+	//Ctrl+click on another label selects it and gives the focus to the table, so that copy works
+	labelEditorInput(_view->window(), "x")->forceActiveFocus();
+	QQuickItem * other = labelEditorInput(_view->window(), "m");
+	QTest::mouseClick(_view->window(), Qt::LeftButton, Qt::ControlModifier, other->mapToScene(QPointF(5, other->height() / 2)).toPoint());
+	QTRY_VERIFY(columnModel->data(columnModel->index(1, 0), int(dataPkgRoles::selected)).toBool());
+	QVERIFY(qobject_cast<DataSetView*>(_view->window()->activeFocusItem()) != nullptr);
+	QVERIFY(_view->window()->activeFocusItem() != _view);
+}
+
+void TestEditing::testSelectedLabelsKeepTheirRow()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	emit DataSetPackage::pkg()->chooseColumn(_dataSet->getColumnIndex("facExperim"));
+
+	auto rows = [&]
+	{
+		QStringList found;
+		for(int row = 0; row < columnModel->rowCount(); row++)
+			found << columnModel->labelRowKey(row).join("=");
+		return found;
+	};
+
+	auto selected = [&]
+	{
+		QStringList found;
+		for(int row = 0; row < columnModel->rowCount(); row++)
+			if(columnModel->data(columnModel->index(row, 0), int(dataPkgRoles::selected)).toBool())
+				found << columnModel->labelRowKey(row).join("=");
+		return found;
+	};
+
+	QCOMPARE(rows(), QStringList({"control=control", "experimental=experimental"}));
+
+	//The button in the editor follows the setting
+	QSignalSpy autoSortChanged(columnModel, &ColumnModel::autoSortChanged);
+	QVERIFY(columnModel->autoSort());
+	columnModel->toggleAutoSortByValues();
+	QVERIFY(!columnModel->autoSort());
+	QCOMPARE(autoSortChanged.count(), 1);
+
+	//Of two rows with the same value only the selected one moves
+	columnModel->addLabel("control", "other");
+	QCOMPARE(rows(), QStringList({"control=control", "experimental=experimental", "control=other"}));
+	columnModel->setSelected(2, Qt::NoModifier);
+	QCOMPARE(selected(), QStringList({"control=other"}));
+	columnModel->moveSelectionUp();
+	QCOMPARE(rows(), QStringList({"control=control", "control=other", "experimental=experimental"}));
+	QCOMPARE(selected(), QStringList({"control=other"}));
+	UndoStack::singleton()->undo();
+	QCOMPARE(rows(), QStringList({"control=control", "experimental=experimental", "control=other"}));
+	UndoStack::singleton()->redo();
+	QCOMPARE(rows(), QStringList({"control=control", "control=other", "experimental=experimental"}));
+
+	//A row stays selected when its value is changed, so that one moves
+	columnModel->unselectAll();
+	columnModel->setSelected(1, Qt::NoModifier);
+	columnModel->setValue(1, "third");
+	QCOMPARE(selected().size(), 1);
+	columnModel->moveSelectionDown();
+	QVERIFY2(rows().last().startsWith("third="), qPrintable(rows().join(", ")));
+
+	//The selection is about this column only
+	emit DataSetPackage::pkg()->chooseColumn(_dataSet->getColumnIndex("facGender"));
+	QCOMPARE(selected(), QStringList());
 }

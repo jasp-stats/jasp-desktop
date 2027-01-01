@@ -187,6 +187,12 @@ private slots:
 	//around it (a DataSetView too), which chose another column mid-edit and crashed.
 	void testTabInLabelEditorCommitsTheLabel();
 
+	//Return there (and another window size) rebuilds the rows during an edit, which crashed.
+	void testReturnInLabelEditor();
+
+	//The selected labels stay the same ones when they are moved or edited, also when two rows have the same value.
+	void testSelectedLabelsKeepTheirRow();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

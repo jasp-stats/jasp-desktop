@@ -619,6 +619,7 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 	{
 		connect(_column,	&Column::modelReset,					this, &ColumnModel::rowsTotalChanged,			Qt::UniqueConnection);
 		connect(_column,	&Column::columnChanged,					this, &ColumnModel::setLabelMaxWidth,			Qt::UniqueConnection);
+		connect(_column,	&Column::autoSortByValueChanged,		this, &ColumnModel::autoSortChanged,			Qt::UniqueConnection);
 	}
 
 	
