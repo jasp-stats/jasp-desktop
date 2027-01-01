@@ -238,6 +238,7 @@ private:
 					_slaveCrashed		= false,	///<My slave crashed
 					_settingsChanged	= true,		///<Some setting changed and we should send these new settings asap
 					_abortAndRestart	= false,	///<abort and restart an analysis
+					_askedAgain			= false,	///<The reply to the current request got lost
 					_runsAnalysis		= true,		///<is this engine meant for running analyses?
 					_runsUtility		= true,		///<is this engine meant for running filters, installing modules or running R Code (not the r prompt though)
 					_runsRCmd			= false,	///<is this engine meant for the R prompt?

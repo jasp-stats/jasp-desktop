@@ -131,6 +131,7 @@ void EngineRepresentation::sendString(const Json::Value & json)
 	//as toStyledString() would turn it into the json string "" that a freshly started engine reads as a request.
 	_sendCount++;
 	_resumedSinceSent = 0;
+	_askedAgain = false;
 	//NB: json may be a plain string (sendString("") clears the channel) or any other non-object;
 	//isMember() on a non-object throws Json::LogicError, and an exception from here escapes into
 	//EngineSync's timer slot (Application::notify -> fatalError -> wedge in headless mode).
@@ -647,6 +648,9 @@ void EngineRepresentation::processComputeColumnReply(Json::Value & json)
 
 	setState(engineState::idle);
 
+	if(_askedAgain && json["result"] == "FALSE")
+		json["result"] = "TRUE"; //No changes the second time, but the lost reply may have told about some
+
 	std::string columnName	= json.get("columnName", "").asString();
 	std::string warning		= json.get("error", "").asString();
 	std::string result		= json.get("result", "").asString();
@@ -1147,6 +1151,7 @@ void EngineRepresentation::processEngineResumedReply(Json::Value & json)
 		//R code and modules are not asked for twice, as that could repeat something like an installation: those give up their reply and the engine goes on
 		if(_engineState != engineState::rCode && _engineState != engineState::moduleInstallRequest && _engineState != engineState::moduleUninstallRequest && _engineState != engineState::moduleLoadRequest)
 		{
+			_askedAgain = true;
 			resend();
 			return;
 		}
