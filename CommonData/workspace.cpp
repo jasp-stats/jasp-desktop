@@ -2492,12 +2492,13 @@ void Workspace::computedColumnSucceeded(int dataSetId, QString columnNameQ, QStr
 	if(!column)
 		return;
 
-	const bool hadLabelFilter = column->hasLabelFilter();
+	auto				labelFilter		= [&]() { return column->hasLabelFilter() ? column->generateLabelFilter() : ""; };
+	const std::string	labelFilterWas	= labelFilter();
 
 	//The engine wrote the freshly computed values to the shared database, so pick those up.
 	column->checkForUpdates();
 
-	if(hadLabelFilter || column->hasLabelFilter())
+	if(labelFilterWas != labelFilter())
 		emit column->labelFilterChanged(); //The labels can be others now, otherwise the filters go on with (and store) the R code for the old ones
 
 	column->setError(warning.isEmpty() ? std::string() : fq(warning));

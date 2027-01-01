@@ -388,6 +388,8 @@ bool DataBridge::setDataSet(const std::string & datasetName, const std::vector<s
 	if(!ds)
 		return false;
 
+	ds->checkForUpdates(); //Calculating the data can take long, and its filters are stored again when the label filter changes
+
 	size_t	colCount	= columnNames.size(),
 			rowCount	= 0;
 
@@ -431,7 +433,7 @@ bool DataBridge::setDataSet(const std::string & datasetName, const std::vector<s
 		const stringset & excluded = filteredOut[columnNames[i]];
 		auto isExcluded = [&](const Label * label) { return excluded.count(label->originalValueAsString()) > 0; };
 
-		if(!std::all_of(col->labels().begin(), col->labels().end(), isExcluded)) //Something has to remain, as in Column::setLabelAllowFilter
+		if(std::any_of(col->labels().begin(), col->labels().end(), [&](const Label * label) { return !isExcluded(label) && !label->isEmptyValue(); })) //Something has to remain, as in Column::setLabelAllowFilter
 			for(Label * label : col->labels())
 				if(isExcluded(label))
 					label->setFilterAllows(false);

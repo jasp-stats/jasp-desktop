@@ -6638,6 +6638,14 @@ void TestAll::testComputedDataSetKeepsLabelFilter()
 		QVERIFY(!ds->column("group")->hasLabelFilter());
 		QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
 	}
+
+	//A label that counts as missing does not help, because that is never in the filter
+	ds->setEmptyValuesFromStrings({ "unknown" });
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "a", "b", "unknown" }, { "1", "2", "3" } }));
+	ds->column("group")->labelByDisplay("b")->setFilterAllows(false);
+	QVERIFY(bridge.setDataSet(name, columns, types, { { "b", "unknown" }, { "1", "2" } }));
+	QVERIFY(!ds->column("group")->hasLabelFilter());
+	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string(DEFAULT_FILTER_GEN));
 }
 
 void TestAll::testLabelFilterFollowsComputedColumn()
@@ -6659,6 +6667,12 @@ void TestAll::testLabelFilterFollowsComputedColumn()
 	QCOMPARE(column->labels().size(), size_t(3));
 	QCOMPARE(ds->defaultFilter()->generatedFilter(), std::string("generatedFilter <- (facGender.nominal != \"f\")"));
 	QVERIFY(ds->defaultFilter()->invalidated());
+
+	//With the same labels there is nothing to do, and nothing to save
+	column->validate();
+	QSignalSpy changed(ds, &DataSet::labelFilterChanged);
+	_pkg->workspace()->computedColumnSucceeded(ds->id(), "facGender", "", false);
+	QCOMPARE(changed.count(), 0);
 }
 
 void TestAll::testPrepareMultiDataSetRunEncodesPerStampView()
