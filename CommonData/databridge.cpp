@@ -388,6 +388,8 @@ bool DataBridge::setDataSet(const std::string & datasetName, const std::vector<s
 	if(!ds)
 		return false;
 
+	ds->checkForUpdates(); //Calculating the data can take long, and its filters are stored again when the label filter changes
+
 	size_t	colCount	= columnNames.size(),
 			rowCount	= 0;
 
