@@ -118,6 +118,13 @@ void DataSetViewBase::setModel(QAbstractItemModel * model)
 		connect(model,				&QAbstractItemModel::columnsRemoved,			this, &DataSetViewBase::columnsRemoved,				Qt::QueuedConnection);
 		connect(model,				&QAbstractItemModel::rowsInserted,				this, &DataSetViewBase::rowsInserted,				Qt::QueuedConnection);
 		connect(model,				&QAbstractItemModel::rowsRemoved,				this, &DataSetViewBase::rowsRemoved,				Qt::QueuedConnection);
+
+		//The values of the selected cells can change without another selection
+		connect(model,				&QAbstractItemModel::dataChanged,				this, &DataSetViewBase::queueSelectionStats			);
+		connect(model,				&QAbstractItemModel::modelReset,				this, &DataSetViewBase::queueSelectionStats			);
+		connect(model,				&QAbstractItemModel::layoutChanged,				this, &DataSetViewBase::queueSelectionStats			);
+		connect(model,				&QAbstractItemModel::columnsRemoved,			this, &DataSetViewBase::queueSelectionStats			);
+		connect(model,				&QAbstractItemModel::rowsRemoved,				this, &DataSetViewBase::queueSelectionStats			);
 		
 		
 		_selectionModel->setModel(model);
@@ -2506,6 +2513,11 @@ void DataSetViewBase::updateSelectionCache()
 	_selectionMinCache = minQModelIndex(_selectionModel->selection());
 	_selectionMaxCache = maxQModelIndex(_selectionModel->selection());
 
+	queueSelectionStats();
+}
+
+void DataSetViewBase::queueSelectionStats()
+{
 	//Queued so a drag that crosses many cells coalesces into one recomputation per event-loop pass
 	if(!_selectionStatsQueued)
 	{

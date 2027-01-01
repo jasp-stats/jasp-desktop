@@ -333,6 +333,7 @@ protected:
 	bool		event(QEvent * event)						override;
 	bool		acceptsKey(int key, int modifiers, const QString & text)	const;
 	void		updateSelectionCache();
+	void		queueSelectionStats();
 	void		computeSelectionStats();
 
 	///Actions triggered by keyboard shortcuts; DataSetView implements the data-editing ones.
