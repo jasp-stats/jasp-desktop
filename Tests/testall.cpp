@@ -6740,8 +6740,10 @@ void TestAll::testRemovedFilterOfOtherDataSet()
 	QVERIFY(analysis);
 	QCOMPARE(analysis->filter(), filter);
 
+	QSignalSpy filterChanged(analysis, &AnalysisBase::filterChanged);
 	sets[1]->removeFilter(filter);
 	QCOMPARE(analysis->filter(), sets[1]->defaultFilter());
+	QCOMPARE(filterChanged.count(), 1);
 
 	Analyses::analyses()->clear();
 	delete exitSpy;

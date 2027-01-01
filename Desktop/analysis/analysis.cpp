@@ -155,8 +155,13 @@ void Analysis::filterRemoved(Filter * f)
 {
 	if(_filter == f) 
 	{
-		_filter = _filterDataSet ? _filterDataSet->defaultFilter() : nullptr;
-		refresh();
+		if(_filterDataSet)
+			setFilterId(_filterDataSet->defaultFilter()->id()); //Also tells the form, which gets its variables through the filter
+		else
+		{
+			_filter = nullptr;
+			refresh();
+		}
 	}
 }
 
