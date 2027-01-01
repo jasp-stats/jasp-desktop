@@ -1564,6 +1564,27 @@ void TestEditing::testRedoAfterStructuralChangeIsDropped()
 	QCOMPARE(_dataSet->data(_dataSet->index(0, colContNormal)).toString(), QString("0.99122228"));
 }
 
+void TestEditing::testDeletedDataSetIsNotShownAgain()
+{
+	_loadDebugCsv();
+	DataSet * first = _dataSet;
+	first->setShownColumn(first->column("facGender"));
+
+	_loadDebugCsv();
+	Workspace * workspace = DataSetPackage::pkg()->workspace();
+	QCOMPARE(workspace->shownDataSet(), _dataSet);
+
+	//Nor is it when that column is removed, which a synchronisation in the background can do
+	first->removeColumn(size_t(first->getColumnIndex("facGender")));
+	QCOMPARE(workspace->shownDataSet(), _dataSet);
+
+	first->setShownColumn(first->column("contNormal"));
+	workspace->setShownDataSet(_dataSet);
+
+	workspace->deleteDataSet(first->id());
+	QCOMPARE(workspace->shownDataSet(), _dataSet);
+}
+
 void TestEditing::testFillDownSkipsComputedColumns()
 {
 	_loadDebugCsv();
