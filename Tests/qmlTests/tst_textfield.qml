@@ -24,6 +24,14 @@ TestCase
 			isBound:				false
 			moveFocusOnEdit:		false
 		}
+
+		TextField
+		{
+			id:						plainField
+			isBound:				false
+			moveFocusOnEdit:		false
+			inputType:				"text"
+		}
 	}
 
 	function test_displayValue()
@@ -45,5 +53,17 @@ TestCase
 		unboundField.control.text = "after"
 		keyClick(Qt.Key_Return)
 		compare(unboundField.value, "after")
+	}
+
+	function test_textKeepsNumberAsTyped()
+	{
+		for(const typed of [".05", "0.050", "1e5", "007"])
+		{
+			plainField.control.forceActiveFocus()
+			plainField.control.text = typed
+			keyClick(Qt.Key_Return)
+			compare(plainField.displayValue, typed)
+			compare(plainField.value, typed)
+		}
 	}
 }

@@ -75,6 +75,7 @@ Item
 			TextField
 			{
 				id:					columnNameVariablesWindow
+				inputType:			"text"
 				placeholderText:	qsTr("<First fill in the column name>")
 				value:				columnModel.column ? columnModel.column.name : ""
 				onEditingFinished:	if((columnModel.column ? columnModel.column.name : "") !== displayValue) 

@@ -78,6 +78,7 @@ Window
 	{
 		id:						searchBar
 		label:					qsTr("Search for:")
+		inputType:				"text"
 		value:					""
 		onDisplayValueChanged:	search()
 		moveFocusOnEdit:		false

@@ -34,7 +34,7 @@ class TextInputBase : public JASPControl, public BoundControlBase
 	Q_PROPERTY( QVariant	value				READ value					WRITE setValue				NOTIFY valueChanged					)
 
 public:
-	enum TextInputType { IntegerInputType = 0, StringInputType, NumberInputType, PercentIntputType, DoubleArrayInputType, ComputedColumnType, AddColumnType, CheckColumnFreeOrMineType, FormulaType};
+	enum TextInputType { IntegerInputType = 0, StringInputType, NumberInputType, PercentIntputType, DoubleArrayInputType, ComputedColumnType, AddColumnType, CheckColumnFreeOrMineType, FormulaType, TextType};
 
 	TextInputBase(QQuickItem* parent = nullptr);
 
@@ -89,7 +89,7 @@ private:
 
 	void		_setBoundValue();
 
-	TextInputType			_inputType;
+	TextInputType			_inputType						= TextInputType::StringInputType;
 	QString					_label,
 							_afterLabel;
 
