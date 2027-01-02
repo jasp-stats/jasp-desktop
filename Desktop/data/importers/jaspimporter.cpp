@@ -82,6 +82,11 @@ void JASPImporter::loadDataSet(const std::string &path, std::function<void(int)>
 	{
 	case Compatibility::NotCompatible:
 	{
+		const stringvec entries = ArchiveReader::getEntryPaths(tmpPath.generic_string());
+
+		if(DataSetPackage::pkg()->jaspVersion().isEmpty() && std::find(entries.begin(), entries.end(), "META-INF/MANIFEST.MF") == entries.end()) //Old versions had that one, all others say which version it is
+			throw LoaderException(fq(tr("This is not a JASP file, or it is damaged.")));
+
 		if (DataSetPackage::pkg()->jaspVersion() < JASPImporter::minJaspVersion)
 		{
 			QString fileVersion = DataSetPackage::pkg()->jaspVersion().isEmpty()

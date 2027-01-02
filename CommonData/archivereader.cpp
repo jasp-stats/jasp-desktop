@@ -312,7 +312,8 @@ ManifestInfo ArchiveReader::readManifest(const std::string &path)
 
 		Json::Reader    parser;
 		Json::Value     manifest;
-		parser.parse(manifestStr, manifest);
+		if(!parser.parse(manifestStr, manifest))
+			throw std::runtime_error("The manifest of the JASP archive is damaged.");
 
 		info.jaspArchiveVersion	= manifest.get("jaspArchiveVersion", "").asString();
 		info.jaspVersion		= manifest.get("jaspVersion",		"").asString();

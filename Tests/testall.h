@@ -459,6 +459,7 @@ private slots:
 	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
 	// ranges, skipping virtual cells, empty for a single cell.
 	void	testSelectionStats();
+	void	testFileThatIsNoJaspFile();
 
 	// A plain single-cell edit announces exactly one scoped dataChanged and NOTHING else: the
 	// queued re-sort it triggers (labelsReordered, sort or no sort) must not end in
