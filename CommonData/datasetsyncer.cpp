@@ -246,7 +246,7 @@ void DataSetSyncer::syncNow()
 {
 	Q_ASSERT(QThread::currentThread() == thread());
 
-	if (isDatabaseSyncing())
+	if (_dbInfo) //Also with interval 0, when isDatabaseSyncing() is false
 		doSync();
 	else if (isFileSyncing() && !_watchedFilePath.isEmpty())
 	{

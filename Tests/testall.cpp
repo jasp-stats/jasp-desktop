@@ -3225,6 +3225,31 @@ void TestAll::testDatabaseIntervalKeepsManualEdits()
 	syncer.stopDatabaseSyncing();
 }
 
+///Interval 0 means only synching by hand, but that did nothing
+void TestAll::testDatabaseSyncNowWithoutInterval()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSetSyncer & syncer = _pkg->dataSet()->syncer();
+
+	Json::Value dbJson;
+	dbJson["dbType"]	= "NOTCHOSEN";
+	dbJson["interval"]	= 0;
+
+	syncer.startDatabaseSyncing(dbJson, true);
+	QVERIFY(!syncer.isDatabaseSyncing());
+
+	QSignalSpy	startedSpy(&syncer, &DataSetSyncer::syncingStarted),
+				relinkSpy(&syncer, &DataSetSyncer::askUserForRelink);
+
+	syncer.syncNow();
+	QCOMPARE(startedSpy.count(), 1);
+	QCOMPARE(relinkSpy.count(), 0);
+
+	syncer.setSyncingResult(true);
+	syncer.stopDatabaseSyncing();
+}
+
 void TestAll::testSyncerRetriesFileChangeMissedDuringSync()
 {
 	QVERIFY(_newPkgWithDataSet());

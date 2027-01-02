@@ -365,7 +365,7 @@ For a local or toy database this is probably overkill, but use your own judgemen
                     defaultValue:		0
                     stepSize:			1
                     text:				qsTr("Synching interval in minutes: ")
-                    toolTip:			qsTr("0 means no automatic synching, but you can still synch manually by pressing Ctrl/Cmd+Y")
+                    toolTip:			qsTr("0 means no automatic synching, but you can still synch manually by pressing %1").arg(fileMenuModel.syncShortcut)
                     anchors.right:		parent.right
                 }
             }

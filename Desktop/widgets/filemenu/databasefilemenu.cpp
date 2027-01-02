@@ -380,8 +380,7 @@ void DatabaseFileMenu::setInterval(int newInterval)
 		if(ds)
 		{
 			ds->setDatabaseJson(_info.toJson());
-			if(_info._interval == 0)	ds->syncer().stopDatabaseSyncing();
-			else						ds->syncer().startDatabaseSyncing(_info.toJson(), previousInterval == 0);
+			ds->syncer().startDatabaseSyncing(_info.toJson(), previousInterval == 0); //Interval 0 keeps the connection, so that it can be synched by hand
 		}
 	}
 	else					Settings::setValue(Settings::DB_IMPORT_INTERVAL, _info._interval);
