@@ -123,6 +123,40 @@ Item
 			menu.hide()
 		}
 
+		function test_keys_skip_separators()
+		{
+			const names = ["a", "---", "b", "---"]
+			menu.show(anchorItem, { model: names, functionCall: function(index) {}, hasIcons: false }, 0, 0)
+			tryVerify(() => menu.currentIndex === 0)
+			for(let i = 0; i < names.length; i++)
+				tryVerify(() => menu.currentMenuItem(i))
+
+			keyClick(Qt.Key_Down)
+			compare(menu.currentIndex, 2)
+			keyClick(Qt.Key_Down)
+			compare(menu.currentIndex, 0)
+			keyClick(Qt.Key_Up)
+			compare(menu.currentIndex, 2)
+
+			menu.hide()
+		}
+
+		function test_keys_skip_separators_that_are_not_loaded()
+		{
+			const names = ["---"]
+			for(let i = 0; i < 200; i++)
+				names.push("Entry " + i)
+			names.push("---")
+
+			menu.show(anchorItem, { model: names, functionCall: function(index) {}, hasIcons: false }, 0, 0)
+			tryVerify(() => menu.currentIndex !== -1)
+			compare(menu.currentIndex, 1)
+			keyClick(Qt.Key_Up)
+			compare(menu.currentIndex, 200)
+
+			menu.hide()
+		}
+
 		function test_scrolls_with_keys()
 		{
 			anchorItem.y = 50

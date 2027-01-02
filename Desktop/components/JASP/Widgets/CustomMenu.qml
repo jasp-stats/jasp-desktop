@@ -197,7 +197,7 @@ FocusScope
 			{
 				idx = mod(idx + step, repeater.count)
 				var navItem = repeater.itemAt(idx)
-				if (!navItem || !navItem.item || navItem.item.itemEnabled !== false)
+				if (!navItem || !navItem.isSeparator && (!navItem.item || navItem.item.itemEnabled !== false))
 				{
 					menu.currentIndex = idx
 					return
@@ -376,6 +376,8 @@ FocusScope
 							asynchronous		: true
 
 							onLoaded: column.columnWidth = Math.max(column.columnWidth, item?.implicitWidth ?? 0)
+
+							readonly property bool isSeparator : model.modelData !== undefined ? model.modelData === "---" : model.isSeparator === true //Already known before the item is loaded
 
 							sourceComponent :
 							{
