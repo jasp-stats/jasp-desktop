@@ -10782,7 +10782,7 @@ void TestAll::testSelectionStats()
 												{ "2",	""	},
 												{ "3",	"5"	},
 												{ "",	"b"	} };
-			return vals[idx.row()][idx.column()];
+			return idx.row() == 0 && idx.column() == 0 ? _first : vals[idx.row()][idx.column()];
 		}
 		QHash<int, QByteArray> roleNames() const override
 		{
@@ -10790,6 +10790,12 @@ void TestAll::testSelectionStats()
 			roles[int(dataPkgRoles::value)] = "value";
 			return roles;
 		}
+
+		void changeFirst(const QString & value)	{ _first = value; emit dataChanged(index(0, 0), index(0, 0));	}
+		void reset()							{ beginResetModel(); endResetModel();							}
+
+	private:
+		QString _first = "1";
 	};
 
 	NumModel model;
@@ -10810,6 +10816,24 @@ void TestAll::testSelectionStats()
 	QVERIFY(view.selectionStats().contains("Missing: 1"));
 	QVERIFY(view.selectionStats().contains("Sum: 6"));
 	QVERIFY(view.selectionStats().contains("Mean: 2"));
+
+	//Another value in a selected cell
+	model.changeFirst("4");
+	QTRY_VERIFY(view.selectionStats().contains("Sum: 9"));
+
+	//A reset takes the selection away, for example when a column is removed
+	model.reset();
+	QTRY_COMPARE(view.selectionStats(), QString(""));
+	view.setCurrentCell(0, 0);
+	view.setCurrentCell(3, 0, true);
+	QTRY_VERIFY(view.selectionStats().contains("Sum: 9"));
+
+	//Numbers written with a decimal comma
+	{
+		const auto dutch = interfaceLocale(QLocale("nl_NL"));
+		model.changeFirst("1,5");
+		QTRY_COMPARE(view.selectionStats().section("Mean: ", 1), QLocale::system().toString(6.5 / 3, 'g', 9));
+	}
 
 	//Deselecting clears the statistics again
 	view.selectionClear();
