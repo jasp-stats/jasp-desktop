@@ -243,6 +243,7 @@ private slots:
 	// decode with the one global table too - extras tokens included (known gap,
 	// closed and pinned).
 	void	testComputedColumnSiteDecodesExtrasTokens();
+	void	testUnchangedComputedColumnIsValidated();
 
 	// Multi-dataset selection: the workspace must offer every filter of every dataset (value =
 	// globally unique filterId, label = "DataSet - Filter") for VariablesForm::dataSetSelection.
@@ -459,6 +460,7 @@ private slots:
 	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
 	// ranges, skipping virtual cells, empty for a single cell.
 	void	testSelectionStats();
+	void	testHeaderOfRecomputedColumn();
 
 	// A plain single-cell edit announces exactly one scoped dataChanged and NOTHING else: the
 	// queued re-sort it triggers (labelsReordered, sort or no sort) must not end in

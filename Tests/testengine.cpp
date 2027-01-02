@@ -115,6 +115,63 @@ void TestEngine::cleanup()
 	_importer = nullptr;
 }
 
+void TestEngine::testComputedAfterOpeningAnotherFile()
+{
+	//The engine that is already there also reports to the workspace of the next file
+	_pkg->reset();
+
+	DataSet * input = _pkg->createDataSet();
+	input->setColumnCount(1);
+	input->setRowCount(3);
+	Column * column = input->createComputedColumn("computed", columnType::scale, computedColumnType::rCode);
+	QVERIFY(column);
+	column->invalidate();
+
+	emit _engineRep->computeColumnSucceeded(input->id(), "computed", "", false);
+	QTRY_VERIFY(!column->invalidated());
+
+	emit _engineRep->computeColumnSucceeded(input->id(), "computed", "It failed", false);
+	QTRY_COMPARE(column->error(), std::string("It failed"));
+
+	DataSet * computed = _pkg->createDataSet();
+	computed->setDataSetType(computedDataSetType::rCode);
+	computed->setInvalidated(true);
+
+	emit _engineRep->computeDataSetSucceeded(computed->id(), "It failed", false);
+	QTRY_COMPARE(computed->error(), std::string("It failed"));
+	QVERIFY(computed->invalidated());
+
+	emit _engineRep->computeDataSetSucceeded(computed->id(), "", true);
+	QTRY_VERIFY(!computed->invalidated());
+	QCOMPARE(computed->error(), std::string(""));
+
+	//But a reply does not reach the workspace that comes after its own
+	const int oldId = input->id();
+	emit _engineRep->computeColumnSucceeded(oldId, "computed", "", false);
+
+	_pkg->reset();
+	DataSet * other = _pkg->createDataSet();
+	QCOMPARE(other->id(), oldId);
+	other->setColumnCount(1);
+	other->setRowCount(3);
+	Column * column2 = other->createComputedColumn("computed", columnType::scale, computedColumnType::rCode);
+	column2->invalidate();
+	QTest::qWait(50);
+	QVERIFY(column2->invalidated());
+
+	other->setDataSetType(computedDataSetType::rCode);
+	other->setInvalidated(true);
+	emit _engineRep->computeDataSetSucceeded(oldId, "", true);
+
+	_pkg->reset();
+	other = _pkg->createDataSet();
+	QCOMPARE(other->id(), oldId);
+	other->setDataSetType(computedDataSetType::rCode);
+	other->setInvalidated(true);
+	QTest::qWait(50);
+	QVERIFY(other->invalidated());
+}
+
 void TestEngine::testComputedColumns()
 {
 	QVERIFY2(_data,			"No dataset!");
@@ -218,6 +275,17 @@ void TestEngine::testComputedColumns()
 	QVERIFY2(jsonContCor1["data"]   == jsonV1["data"],   "Data is not the same");
 	QVERIFY2(jsonContCor1["labels"] == jsonV1["labels"], "Labels are not the same");
 
+	//Computing it again gives the same values, which is not an error
+	_engines->computeColumn(_data->id(), "contcor1", tq(col2->rCode()), columnType::scale);
+
+	spy.wait();
+
+	QCOMPARE(spy.count(), 1);
+
+	response = spy.takeFirst();
+
+	QCOMPARE(response[2].toString(), QString());
+	QVERIFY(!response[3].toBool());
 }
 
 void TestEngine::testComputedColumnCascade()

@@ -6462,6 +6462,60 @@ void TestAll::testDecodeSupersetSemanticsAcrossLiveNamespaces()
 	QCOMPARE(resultsJson["columnName"].asString(), std::string("a factor level"));
 }
 
+void TestAll::testUnchangedComputedColumnIsValidated()
+{
+	//A column that is computed again with the same values is fine: it gets no error, is not computed over and over,
+	//and the columns that use it get their turn.
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace	* workspace	= _pkg->workspace();
+	DataSet		* dataSet	= workspace->shownDataSet();
+	QVERIFY(dataSet);
+
+	Column * first	= dataSet->column(fq(dataSet->insertColumnSpecial(0, {{ "name", "first" }, { "computed", int(computedColumnType::rCode) }})));
+	Column * second	= dataSet->createComputedColumn("second",	columnType::scale, computedColumnType::rCode);
+	QVERIFY(first && second);
+	first	->setRCode("1");
+	second	->setRCode("first * 2");
+	QVERIFY(first->invalidated());
+	QVERIFY(second->invalidated());
+
+	QSignalSpy sent(workspace, &Workspace::runComputedColumn);
+	QVERIFY(sent.isValid());
+
+	workspace->computedColumnSucceeded(dataSet->id(), "first", QString(), false);
+
+	QVERIFY(!first->invalidated());
+	QVERIFY(first->error().empty());
+	QCOMPARE(sent.count(), 1);
+	QCOMPARE(sent[0][1].toString(), QString("second"));
+
+	//What only follows its values, like a filter or a column in another data set, is computed again when they change
+	Filter	*	filter		= dataSet->createFilter("follows", true);
+	QVERIFY(filter);
+	filter->setRFilter("first > 0");
+	QVERIFY(filter->columnUsed("first"));
+
+	DataSet	*	otherData	= _pkg->createDataSet();
+	otherData->setColumnCount(1);
+	otherData->setRowCount(3);
+	Column	*	other		= otherData->createComputedColumn("other", columnType::scale, computedColumnType::rCode);
+	QVERIFY(other);
+	other	->setRCode(fq(dataSet->name()) + ".first * 2");
+	filter	->setInvalidated(false);
+	other	->validate();
+
+	workspace->computedColumnSucceeded(dataSet->id(), "first", QString(), false);
+
+	QVERIFY(!filter->invalidated());
+	QVERIFY(!other->invalidated());
+
+	workspace->computedColumnSucceeded(dataSet->id(), "first", QString(), true);
+
+	QVERIFY(filter->invalidated());
+	QVERIFY(other->invalidated());
+}
+
 void TestAll::testComputedColumnSiteDecodesExtrasTokens()
 {
 	// The one site that decoded dataset-only was EngineRepresentation's
@@ -10764,6 +10818,34 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 
 	QCOMPARE(layoutAboutSpy.count(), 0);
 	QCOMPARE(layoutSpy.count(), 0);
+}
+
+///The header of a computed column went on saying that it was being computed when that led to the same values
+void TestAll::testHeaderOfRecomputedColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	dataSet	= _pkg->dataSet();
+	Column	*	column	= dataSet->createComputedColumn("computed", columnType::scale, computedColumnType::rCode);
+	QVERIFY(column);
+
+	const int	index		= dataSet->columnIndex(column),
+				invalidated	= int(dataPkgRoles::computedColumnIsInvalidated);
+
+	column->invalidate();
+	QVERIFY(dataSet->headerData(index, Qt::Horizontal, invalidated).toBool());
+
+	bool announced = false;
+	connect(dataSet, &DataSet::headerDataChanged, this, [&](Qt::Orientation, int first, int last)
+	{
+		if(first <= index && index <= last)
+			announced = !dataSet->headerData(index, Qt::Horizontal, invalidated).toBool();
+	});
+
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "computed", "", false);
+
+	QVERIFY(!dataSet->headerData(index, Qt::Horizontal, invalidated).toBool());
+	QVERIFY(announced);
 }
 
 void TestAll::testSelectionStats()
