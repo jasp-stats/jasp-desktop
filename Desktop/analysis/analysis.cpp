@@ -136,12 +136,18 @@ void Analysis::initAnalysis()
 	if(!_filter && DataSetPackage::filter())
 		_filter = DataSetPackage::filter();
 	
-	if(_filter)
+	//Make sure we have some sort of filter if the one the analysis is using is deleted
+	auto followFilterDataSet = [this]()
 	{
-		//Make sure we have some sort of filter if the one the analysis is using is deleted
+		if(_filterDataSet)
+			connect(_filterDataSet, &DataSet::filterRemoved, this, &Analysis::filterRemoved, Qt::UniqueConnection);
+	};
+
+	if(_filter)
 		_filterDataSet = _filter->data();
-		connect(_filter->data(), &DataSet::filterRemoved, this, &Analysis::filterRemoved, Qt::UniqueConnection);
-	}
+
+	followFilterDataSet();
+	connect(this, &Analysis::filterChanged, this, followFilterDataSet); //The new one can be of another data set
 }
 
 
@@ -149,8 +155,13 @@ void Analysis::filterRemoved(Filter * f)
 {
 	if(_filter == f) 
 	{
-		_filter = _filterDataSet ? _filterDataSet->defaultFilter() : nullptr;
-		refresh();
+		if(_filterDataSet)
+			setFilterId(_filterDataSet->defaultFilter()->id()); //Also tells the form, which gets its variables through the filter
+		else
+		{
+			_filter = nullptr;
+			refresh();
+		}
 	}
 }
 

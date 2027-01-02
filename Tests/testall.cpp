@@ -6697,6 +6697,60 @@ void TestAll::testPrepareMultiDataSetRunEncodesPerStampView()
 	QCOMPARE(sweep[1].asString(), colName);
 }
 
+void TestAll::testRemovedFilterOfOtherDataSet()
+{
+	//An analysis falls back to the default filter when its filter is removed, also in a data set that is not shown
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw);
+
+	const QString	moduleName	= "jaspRemovedFilterTest",
+					moduleDir	= _writeUpgradeTestModule(moduleName, "Upgrades {}\n");
+
+	QVERIFY(!moduleDir.isEmpty());
+	QVERIFY(DynamicModules::dynMods()->initializeModuleFromDir(fq(moduleDir)));
+
+	DataSet * sets[2];
+	for(DataSet *& ds : sets)
+	{
+		CSVImporter importer;
+		ds = DataSetPackage::pkg()->createDataSet();
+		DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+		importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), ds, [](int){});
+	}
+
+	QVERIFY(sets[0] != sets[1]);
+	DataSetPackage::pkg()->workspace()->setShownDataSet(sets[0]);
+
+	sets[1]->addFilter();
+	Filter * filter = sets[1]->shownFilter();
+	QVERIFY(filter != sets[1]->defaultFilter());
+
+	Json::Value analysisData;
+	analysisData["id"]								= 1;
+	analysisData["name"]							= "upgradeMsgTest";
+	analysisData["title"]							= "Removed filter test";
+	analysisData["status"]							= "complete";
+	analysisData["filterId"]						= filter->id();
+	analysisData["options"]["number"]				= 1;
+	analysisData["dynamicModule"]["moduleName"]		= fq(moduleName);
+	analysisData["dynamicModule"]["moduleVersion"]	= "0.2";
+	analysisData["dynamicModule"]["analysisEntry"]	= "upgradeMsgTest";
+
+	Analysis * analysis = Analyses::analyses()->createFromJaspFileEntry(analysisData, nullptr);
+	QVERIFY(analysis);
+	QCOMPARE(analysis->filter(), filter);
+
+	QSignalSpy filterChanged(analysis, &AnalysisBase::filterChanged);
+	sets[1]->removeFilter(filter);
+	QCOMPARE(analysis->filter(), sets[1]->defaultFilter());
+	QCOMPARE(filterChanged.count(), 1);
+
+	Analyses::analyses()->clear();
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 void TestAll::testGeneratedEngineJsonSidecarDrivesRunAndIsStrippedForR()
 {
 	// the FLIP of the "sidecar is inert" pin: the generated Engine json
