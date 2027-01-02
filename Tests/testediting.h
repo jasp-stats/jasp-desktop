@@ -183,6 +183,10 @@ private slots:
 	//hang, or crash, and the view must end on the final workbook's values.
 	void testRapidMultiSyncInDataModeNoCrash();
 
+	//Regression: Tab in a label of the Label editor was handled as grid navigation by the table
+	//around it (a DataSetView too), which chose another column mid-edit and crashed.
+	void testTabInLabelEditorCommitsTheLabel();
+
 private:
 	///Fresh dataset per test, loaded exactly the way production does, with a clean undo stack.
 	void	_loadDebugCsv();

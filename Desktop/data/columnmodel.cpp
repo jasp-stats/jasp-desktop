@@ -897,6 +897,21 @@ void ColumnModel::setLabel(int rowIndex, QString label)
 	_editing = false;
 }
 
+QStringList ColumnModel::labelRowKey(int rowIndex) const
+{
+	return {	data(index(rowIndex, 0), int(dataPkgRoles::value)).toString(),
+				data(index(rowIndex, 0), int(dataPkgRoles::label)).toString() };
+}
+
+int ColumnModel::labelRowWithKey(const QStringList & key) const
+{
+	for(int row = 0; row < rowCount(); row++)
+		if(labelRowKey(row) == key)
+			return row;
+
+	return -1;
+}
+
 void ColumnModel::deleteLabel(int rowIndex)
 {
 	undoStack()->pushCommand(new DeleteLabelCommand(column(), rowIndex));

@@ -543,6 +543,13 @@ void DataSetView::cellsClear(QPoint where)
 	_expandedModel->pasteSpreadsheet(row0, col0, cells, cells);
 }
 
+bool DataSetView::handlesKey(const QKeyEvent * event) const
+{
+	//The Label editor's table is a DataSetView too, but its cells are not data cells: moving through
+	//them would choose another data column. Only select all and copy make sense there.
+	return _mainData || ((event->modifiers() & Qt::ControlModifier) && (event->key() == Qt::Key_A || event->key() == Qt::Key_C));
+}
+
 void DataSetView::currentSelectedColumnHandler(const QModelIndex &current, const QModelIndex &previous)
 {
 	int selectedColumn = current.column();

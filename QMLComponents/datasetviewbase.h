@@ -332,6 +332,7 @@ protected:
 	void		keyPressEvent(QKeyEvent * event)			override;
 	bool		event(QEvent * event)						override;
 	bool		acceptsKey(int key, int modifiers, const QString & text)	const;
+	virtual	bool handlesKey(const QKeyEvent *)				const	{ return true; }	///< Whether a navigation/editing key is for this view
 	void		updateSelectionCache();
 	void		computeSelectionStats();
 
