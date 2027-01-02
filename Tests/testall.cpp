@@ -3408,6 +3408,54 @@ void TestAll::testUndoingManualEditRestoresSynching()
 	ds->syncer().stopFileSyncing();
 }
 
+///Undo reverted edits from before the data file was loaded again, in the new data: it could remove a row of the file
+void TestAll::testUndoAfterSynchronisation()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * ds = _pkg->dataSet();
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString csvPath = tempDir.filePath("undo_after.csv");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n3,4\n"));
+
+	QMetaObject::Connection syncing = connect(_pkg, &DataSetPackage::checkDoSync, this, []{ return true; });
+	auto stopSyncing = qScopeGuard([syncing]{ disconnect(syncing); });
+
+	auto reload = [&]
+	{
+		CSVImporter importer(false);
+		importer.syncDataSet(fq(csvPath), ds, [](int){});
+	};
+
+	reload();
+	QCOMPARE(ds->rowCount(), 2);
+
+	ds->undoStack()->push(new InsertRowsCommand(ds, 0, 1));
+	QCOMPARE(ds->rowCount(), 3);
+
+	reload();
+	QCOMPARE(ds->rowCount(), 2);
+	QVERIFY(!ds->undoStack()->canUndo());
+	ds->undoStack()->undo();
+	QCOMPARE(ds->rowCount(), 2);
+
+	//Nothing is lost when the file has the same data
+	ds->undoStack()->push(new SetDataCommand(ds, 0, 0, QVariant("1"), int(dataPkgRoles::value)));
+	reload();
+	QVERIFY(ds->undoStack()->canUndo());
+
+	//But it is when the columns are in another order
+	ds->undoStack()->push(new SetDataCommand(ds, 0, 0, QVariant("9"), int(dataPkgRoles::value)));
+	ds->undoStack()->undo();
+	QVERIFY(ds->undoStack()->canRedo());
+	QVERIFY(_writeTextFile(csvPath, "b,a\n2,1\n4,3\n"));
+	reload();
+	QCOMPARE(ds->column(0)->name(), std::string("b"));
+	QVERIFY(!ds->undoStack()->canUndo() && !ds->undoStack()->canRedo());
+}
+
 void TestAll::testSynchRestoreIsPerDataSet()
 {
 	_pkg = new DataSetPackage(this);
