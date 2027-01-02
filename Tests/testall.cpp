@@ -2303,15 +2303,8 @@ void TestAll::testOdsImportLocale()
 		}
 }
 
-///Writes a Minitab worksheet (.mwx): a zip holding a metadata file and the sheet it points to, both json (see Minitab::findMetadataPath)
-static bool writeMinitabWorksheet(const QString & path, const std::string & sheetJson)
+static bool writeZip(const QString & path, const std::map<std::string, std::string> & files)
 {
-	const std::map<std::string, std::string> files =
-	{
-		{ "sheet_metadata.json",	R"({ "Worksheet": { "Uri": "sheets/0/sheet" } })"	},
-		{ "sheets/0/sheet.json",	sheetJson											}
-	};
-
 	struct archive * zip = archive_write_new();
 	archive_write_set_format_zip(zip);
 
@@ -2334,6 +2327,16 @@ static bool writeMinitabWorksheet(const QString & path, const std::string & shee
 	archive_write_free(zip);
 
 	return written;
+}
+
+///Writes a Minitab worksheet (.mwx): a zip holding a metadata file and the sheet it points to, both json (see Minitab::findMetadataPath)
+static bool writeMinitabWorksheet(const QString & path, const std::string & sheetJson)
+{
+	return writeZip(path,
+	{
+		{ "sheet_metadata.json",	R"({ "Worksheet": { "Uri": "sheets/0/sheet" } })"	},
+		{ "sheets/0/sheet.json",	sheetJson											}
+	});
 }
 
 ///A Minitab worksheet stores numbers, not text written in some locale, so whatever the interface a number is read as the number it is:
@@ -10764,6 +10767,39 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 
 	QCOMPARE(layoutAboutSpy.count(), 0);
 	QCOMPARE(layoutSpy.count(), 0);
+}
+
+///Anything that could not be read was called a JASP file that is too old
+void TestAll::testFileThatIsNoJaspFile()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString	text	= tempDir.filePath("text.jasp"),
+					old		= tempDir.filePath("old.jasp"),
+					older	= tempDir.filePath("older.jasp"),
+					damaged	= tempDir.filePath("damaged.jasp"),
+					archive	= _testLibrary().absoluteFilePath("archive/emptyEntry.zip");
+
+	QVERIFY(_writeTextFile(text, "This is only text"));
+	QVERIFY(writeZip(older,		{{ "META-INF/MANIFEST.MF",	"Manifest-Version: 1.0" }}));
+	QVERIFY(writeZip(old,		{{ "manifest.json",			R"({ "jaspArchiveVersion": "4.0.0", "jaspVersion": "0.17.3" })" }}));
+	QVERIFY(writeZip(damaged,	{{ "manifest.json",			R"({ "jaspArchiveVersion": "4.0.0", "jaspVersion": "0.17.3")" }})); //It ends too early
+
+	auto errorOf = [](const QString & path) -> QString
+	{
+		try							{ JASPImporter::loadDataSet(fq(path), [](int){});	}
+		catch(LoaderException & e)	{ return e.what();									}
+		return "no error";
+	};
+
+	QVERIFY(errorOf(text)	.contains("not a JASP file"));
+	QVERIFY(errorOf(archive).contains("not a JASP file"));
+	QVERIFY(errorOf(damaged).contains("not a JASP file"));
+	QVERIFY(errorOf(older)	.contains("too old"));
+	QVERIFY(errorOf(old)	.contains("too old (0.17"));
 }
 
 void TestAll::testSelectionStats()
