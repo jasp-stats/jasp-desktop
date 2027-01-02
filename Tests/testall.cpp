@@ -10766,6 +10766,29 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///The cells went on showing a value that became a missing value of the data set
+void TestAll::testMissingValueOfDataSetIsShown()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet			*	dataSet	= _pkg->dataSet();
+	const QString		value	= dataSet->data(dataSet->index(0, 0)).toString();
+	QVERIFY(!value.isEmpty());
+
+	int shownAgain = 0;
+	connect(dataSet, &DataSet::modelReset, this, [&]()
+	{
+		shownAgain++;
+		QCOMPARE(dataSet->data(dataSet->index(0, 0)).toString() == value, shownAgain % 2 == 0);
+	});
+
+	UndoStack::singleton()->pushCommand(new SetWorkspaceEmptyValuesCommand(dataSet, { value }));
+	QCOMPARE(shownAgain, 1);
+
+	UndoStack::singleton()->undo();
+	QCOMPARE(shownAgain, 2);
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel
