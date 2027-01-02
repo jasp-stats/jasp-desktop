@@ -104,6 +104,8 @@ void DataSetBaseNode::checkForChanges()
 	else
 	{
 		int nested = nestedRevision();
+		if(Provisional::active())
+			_previousNestedRevision = nested;
 		
 		if(nested != _previousNestedRevision)
 			emit somethingModified();

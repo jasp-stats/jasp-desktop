@@ -1380,6 +1380,69 @@ void TestEditing::testFindBarSitsUnderTheGrid()
 }
 
 
+void TestEditing::testMissingValuesOfAColumn()
+{
+	_loadDebugCsv();
+
+	ColumnModel * columnModel = qobject_cast<ColumnModel*>(qmlContext(_view)->contextProperty("columnModel").value<QObject*>());
+	QVERIFY(columnModel != nullptr);
+
+	emit DataSetPackage::pkg()->chooseColumn(_dataSet->getColumnIndex("facGender"));
+	Column * column = _dataSet->column("facGender");
+
+	QSignalSpy	valuesChanged(columnModel, &ColumnModel::emptyValuesChanged),
+				useChanged(	  columnModel, &ColumnModel::useCustomEmptyValuesChanged);
+
+	columnModel->setUseCustomEmptyValues(true);
+	QVERIFY(useChanged.count() > 0);
+
+	valuesChanged.clear();
+	columnModel->addEmptyValue("f");
+	QVERIFY(valuesChanged.count() > 0);
+	QVERIFY(columnModel->emptyValues().contains("f"));
+
+	//Removing the column and undo
+	auto stored = [&]
+	{
+		column->dbLoad();
+		return column->hasCustomEmptyValues() && column->emptyValues()->emptyStrings().count("f") > 0;
+	};
+	QVERIFY(stored());
+
+	ExpandDataProxyModel * expanded = expandedModelOf(_view);
+	expanded->removeColumns(_dataSet->getColumnIndex("facGender"), 1);
+	QVERIFY(!_dataSet->column("facGender"));
+	expanded->undo();
+	column = _dataSet->column("facGender");
+	QVERIFY(column && column->hasCustomEmptyValues());
+	QVERIFY(stored());
+
+	//A label that was filtered out is not filtered out while it counts as missing, because it is not in the list then
+	Filter * filter = _dataSet->defaultFilter();
+	column->setHasCustomEmptyValues(false);
+	for(Label * label : column->labels())
+		if(label->label() == "f")
+			label->setFilterAllows(false);
+	emit column->labelFilterChanged();
+	const std::string generated = filter->generatedFilter();
+	QVERIFY(generated.find("facGender") != std::string::npos);
+	column->setHasCustomEmptyValues(true);
+	QVERIFY(filter->generatedFilter().find("facGender") == std::string::npos);
+	QVERIFY(!column->hasLabelFilter());
+	column->setHasCustomEmptyValues(false);
+	QCOMPARE(filter->generatedFilter(), generated);
+	_dataSet->setEmptyValuesFromStrings({"f"});
+	QVERIFY(filter->generatedFilter().find("facGender") == std::string::npos);
+	_dataSet->setEmptyValuesFromStrings({});
+	QCOMPARE(filter->generatedFilter(), generated);
+	column->resetFilter();
+
+	//A new data set starts with the default missing values, the others keep theirs
+	_dataSet->setEmptyValuesFromStrings({"unknown"});
+	DataSetPackage::pkg()->createDataSet();
+	QCOMPARE(_dataSet->emptyValuesAsStrings(), stringset({"unknown"}));
+}
+
 void TestEditing::testFindReopensWithoutSelectingTheText()
 {
 	_loadDebugCsv();

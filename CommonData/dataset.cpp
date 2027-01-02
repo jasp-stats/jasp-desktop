@@ -1520,6 +1520,8 @@ void DataSet::setEmptyValuesFromStrings(const stringset &values)
 	for(Column * column : _columns)
 		column->nonFilteredCountersReset();
 	dbUpdate();
+
+	emit labelFilterChanged(); //Labels that count as missing are not filtered out
 }
 
 void DataSet::setDescription(const std::string &desc)

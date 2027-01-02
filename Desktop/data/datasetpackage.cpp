@@ -100,7 +100,11 @@ DataSet * DataSetPackage::createDataSet()
 	
 	//A brand new DataSet should start out with the configured default workspace empty values
 	//(this also covers unittests, where there is no PreferencesModel).
-	setDefaultWorkspaceEmptyValues();
+	QSignalBlocker blocker(dataSet->emptyValues()); //All analyses would run again, but nothing uses these data yet
+	if(dataSet == workspace()->shownDataSet()) //The interface shows them
+		blocker.unblock();
+
+	dataSet->setEmptyValuesFromStrings(defaultEmptyValues());
 		
 	return dataSet;
 }
@@ -467,7 +471,7 @@ void DataSetPackage::setDataSetEmptyValues(const stringset &emptyValues, bool re
 	emit workspaceEmptyValuesChanged();
 }
 
-void DataSetPackage::setDefaultWorkspaceEmptyValues()
+stringset DataSetPackage::defaultEmptyValues() const
 {
 	stringvec prefs;
 
@@ -482,7 +486,12 @@ void DataSetPackage::setDefaultWorkspaceEmptyValues()
 		prefs = fq(QStringList(ordered.begin(), ordered.end()));
 	}
 
-	setDataSetEmptyValues(stringset(prefs.begin(), prefs.end()));
+	return stringset(prefs.begin(), prefs.end());
+}
+
+void DataSetPackage::setDefaultWorkspaceEmptyValues()
+{
+	setDataSetEmptyValues(defaultEmptyValues());
 }
 
 void DataSetPackage::setWorkspaceShowRSyntax(bool show)

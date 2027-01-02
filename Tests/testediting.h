@@ -137,6 +137,9 @@ private slots:
 	// waits at its end.
 	void testFindReopensWithoutSelectingTheText();
 
+	//The missing values of a column: shown when they change, saved again when undo brings the column back, and not touched by a new data set.
+	void testMissingValuesOfAColumn();
+
 	// A find while a cell editor is open must commit & close it (navigation commits, like select()
 	// does). A find that leaves the editor open on a cell that is no longer the current one wedges
 	// the keyboard: keyPressEvent swallows every key while _editing is true, until a cell is

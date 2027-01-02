@@ -46,6 +46,18 @@ public:
 			int						revision() const { return _revision; }
 			int						nestedRevision() const;
 
+			///As long as one of these exists, what its thread does to the data does not count as something that was modified.
+			///For a data set that is only kept when its import succeeds.
+			struct Provisional
+			{
+									Provisional()	{ _depth++; }
+									~Provisional()	{ _depth--; }
+									Provisional(const Provisional &) = delete;
+				static	bool		active()		{ return _depth > 0; }
+			private:
+				static inline thread_local int _depth = 0;
+			};
+
 protected:
 			void					checkForChanges();
 			

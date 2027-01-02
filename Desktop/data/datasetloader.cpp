@@ -35,6 +35,7 @@
 #include <QScopeGuard>
 #include <QThread>
 #include <memory>
+#include <optional>
 
 #include "timers.h"
 #include "utils.h"
@@ -109,6 +110,8 @@ void DataSetLoader::loadPackage(const string &locator, const string &extension, 
 		DataSetPackage		*	package			= DataSetPackage::pkg();
 		DataSet				*	shownBefore		= package->workspace() ? package->workspace()->shownDataSet() : nullptr;
 
+		std::optional<DataSetBaseNode::Provisional> provisional(std::in_place); //Nothing changed yet when the import is cancelled
+
 		DataSet * dataSet = package->createDataSet();
 		const int dataSetId = dataSet ? dataSet->id() : -1;
 		//createDataSet reuses the shown dataset while it is still empty; only a newly added dataset may be deleted again on failure
@@ -137,6 +140,9 @@ void DataSetLoader::loadPackage(const string &locator, const string &extension, 
 
 			package->workspace()->setShownDataSet(dataSet);
 			package->workspace()->refresh();
+
+			provisional.reset();
+			emit package->workspace()->somethingModified();
 		}
 		catch (...)
 		{
@@ -149,6 +155,7 @@ void DataSetLoader::loadPackage(const string &locator, const string &extension, 
 			{
 				auto deleteHalfLoaded = [afterWorkspace, dataSetId, dataSet]()
 				{
+					DataSetBaseNode::Provisional provisional; //Possibly on another thread than the import
 					if(afterWorkspace->dataSetById(dataSetId) == dataSet)
 						afterWorkspace->deleteDataSet(dataSetId);
 				};
