@@ -620,6 +620,11 @@ void ColumnModel::setChosenColumnByName(const QString chosenNameQ, int colIndex)
 	{
 		connect(_column,	&Column::modelReset,					this, &ColumnModel::rowsTotalChanged,			Qt::UniqueConnection);
 		connect(_column,	&Column::columnChanged,					this, &ColumnModel::setLabelMaxWidth,			Qt::UniqueConnection);
+		connect(_column,	&Column::columnTypeChanged,				this, &ColumnModel::columnTypeChanged,			Qt::UniqueConnection);
+		connect(_column,	&Column::codeTypeChanged,				this, &ColumnModel::computedTypeChanged,		Qt::UniqueConnection);
+		connect(_column,	&Column::codeTypeChanged,				this, &ColumnModel::computedTypeValuesChanged,	Qt::UniqueConnection);
+		connect(_column,	&Column::codeTypeChanged,				this, &ColumnModel::computedTypeEditableChanged,	Qt::UniqueConnection);
+		connect(_column,	&Column::codeTypeChanged,				this, &ColumnModel::tabsChanged,				Qt::UniqueConnection);
 	}
 
 	

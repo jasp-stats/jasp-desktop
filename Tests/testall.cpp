@@ -10766,6 +10766,51 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///The window above the data kept showing the type a column had before Undo
+void TestAll::testColumnWindowFollowsType()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	dataSet	= _pkg->dataSet();
+	Column	*	column	= dataSet->column("contNormal");
+	QVERIFY(column);
+
+	ColumnModel columnModel;
+	columnModel.setChosenColumnByName("contNormal");
+	QCOMPARE(columnModel.column(), column);
+	QCOMPARE(columnModel.currentColumnType(), QString("scale"));
+
+	QSignalSpy typeChanged(&columnModel, &ColumnModel::columnTypeChanged);
+
+	columnModel.setColumnType("nominal");
+	QCOMPARE(columnModel.currentColumnType(), QString("nominal"));
+	QVERIFY(typeChanged.count() > 0);
+
+	typeChanged.clear();
+	dataSet->undoStack()->undo();
+	QCOMPARE(columnModel.currentColumnType(), QString("scale"));
+	QVERIFY(typeChanged.count() > 0);
+
+	//And the same for whether and how it is computed
+	QSignalSpy computedTypeChanged(&columnModel, &ColumnModel::computedTypeChanged);
+	QSignalSpy tabsChanged(&columnModel, &ColumnModel::tabsChanged);
+	const QString notComputed = columnModel.computedType();
+	const QVariantList tabs = columnModel.tabs();
+
+	columnModel.setComputedType(computedColumnTypeToQString(computedColumnType::rCode));
+	QVERIFY(columnModel.computedType() != notComputed);
+
+	QVERIFY(columnModel.tabs() != tabs);
+
+	computedTypeChanged.clear();
+	tabsChanged.clear();
+	dataSet->undoStack()->undo();
+	QCOMPARE(columnModel.computedType(), notComputed);
+	QVERIFY(computedTypeChanged.count() > 0);
+	QCOMPARE(columnModel.tabs(), tabs);
+	QVERIFY(tabsChanged.count() > 0);
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel
