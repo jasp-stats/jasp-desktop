@@ -938,11 +938,13 @@ SetWorkspaceEmptyValuesCommand::SetWorkspaceEmptyValuesCommand(DataSet * data, c
 void SetWorkspaceEmptyValuesCommand::undo()
 {
 	dataSet()->setEmptyValuesFromStrings(_oldEmptyValues);
+	dataSet()->refresh(); //The cells show whether they are missing
 }
 
 void SetWorkspaceEmptyValuesCommand::redo()
 {
 	dataSet()->setEmptyValuesFromStrings(_newEmptyValues);
+	dataSet()->refresh();
 }
 
 
