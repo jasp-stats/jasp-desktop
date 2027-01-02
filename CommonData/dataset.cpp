@@ -1879,7 +1879,7 @@ QVariant DataSet::headerData(int section, Qt::Orientation orientation, int role)
 		case int(dataPkgRoles::name):							return tq(	!col ? "?"								: col->name());
 		case int(dataPkgRoles::labelsHasFilter):				return		!col ? false							: col->hasLabelFilter();
 		case int(dataPkgRoles::columnIsComputed):				return		!col ? false							: col->isComputed() && col->codeType() != computedColumnType::analysisNotComputed;
-		case int(dataPkgRoles::computedColumnError):			return tq(	!col ? "?"								: col->error());
+		case int(dataPkgRoles::computedColumnError):			return tq(	!col ? "?"								: col->errorShown());
 		case int(dataPkgRoles::computedColumnIsInvalidated):	return		!col ? false							: col->invalidated();
 		case int(dataPkgRoles::columnType):						return int(	!col ? columnType::unknown				: col->type());
 		//The data-editor header shows the actual symbol as the glyph of a currency column. The role

@@ -729,6 +729,7 @@ bool Column::setRCode(const std::string & rCode)
 	emit rCodeChanged();
 	
 	checkForDependentColumnsToBeSent(true);
+	emit data()->headerDataChanged(Qt::Horizontal, 0, data()->columnCount() - 1); //This column, or one that uses it, might use a column with an error now
 	
 	return true;
 }
@@ -753,9 +754,37 @@ bool Column::setError(const std::string & error)
 
 	const int columnIndex = data()->columnIndex(this);
 	if(columnIndex >= 0)
-		emit data()->headerDataChanged(Qt::Horizontal, columnIndex, columnIndex); //It shows whether there is an error
+		emit data()->headerDataChanged(Qt::Horizontal, 0, data()->columnCount() - 1); //It shows whether there is an error, also for the columns that use this one
 	
 	return true;
+}
+
+std::string Column::errorShown() const
+{
+	if(!_error.empty() || !_invalidated || !isComputed())
+		return _error;
+
+	//It waits for the columns it uses (see iShouldBeSentAgain), which might wait for others in turn
+	stringset				visited	= { _name };
+	std::vector<std::string>	toCheck(_dependsOnColumns.begin(), _dependsOnColumns.end());
+
+	while(!toCheck.empty())
+	{
+		const std::string name = toCheck.back();
+		toCheck.pop_back();
+
+		const Column * used = visited.insert(name).second ? _data->column(name) : nullptr;
+
+		if(!used || !used->isComputed() || !used->invalidated())
+			continue;
+
+		if(!used->error().empty())
+			return fq(tr("Column '%1', which is used here, has an error.").arg(used->nameQ()));
+
+		toCheck.insert(toCheck.end(), used->_dependsOnColumns.begin(), used->_dependsOnColumns.end());
+	}
+
+	return "";
 }
 
 bool Column::setErrorQ(const QString error)

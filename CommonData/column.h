@@ -174,6 +174,7 @@ Q_INVOKABLE	bool					isComputedRCode()		const	{ return _codeType == computedColu
 			const std::string	&	timezone()				const	{ return _timeZone;			}
 			const QString			timezoneQ()				const;
 			const std::string	&	error()					const	{ return _error;			}
+			std::string				errorShown()			const; ///< error(), or else that a column this one uses has an error, because then it is not computed
 			const QString			errorQ()				const;
 			const std::string	&	rCode()					const	{ return _rCode;			}
 			const std::string	&	description()			const	{ return _description;		}
