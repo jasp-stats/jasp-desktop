@@ -1394,7 +1394,10 @@ bool MainWindow::openURLFile(QString fileURLPath)
 		syncEvent->starts();
 	}
 	else
+	{
         open(filePath);
+		_openedUsingArgs = false; //JASP was already running, so it stays open when this file cannot be opened
+	}
 
     return true;
 }

@@ -1185,6 +1185,11 @@ void TestAll::testFailedOpenOnlyExitsWithoutOtherData()
 	mw->fileEventRequestFinalize(&broken);
 	QCOMPARE(exitSpy->count(), 1);
 
+	//The same goes for a file that was dropped on it
+	QVERIFY(mw->openURLFile(_testLibrary().absoluteFilePath("csv/debug.csv")));
+	mw->fileEventRequestFinalize(&broken);
+	QCOMPARE(exitSpy->count(), 1);
+
 	delete exitSpy;
 	delete mw;
 	TempFiles::init(ProcessInfo::currentPID());
