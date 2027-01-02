@@ -105,6 +105,13 @@ void DatabaseFileMenu::loadFromSettings()
 	emit allChanged();
 }
 
+bool DatabaseFileMenu::useDataSetPackage()
+{
+	const DataSet * dataSet = DataSetPackage::pkg()->dataSet();
+
+	return mode() == FileEvent::FileSyncData && dataSet && dataSet->isDatabase(); //Trying out a query must not turn data from a file into those of a database
+}
+
 void DatabaseFileMenu::loadFromDataSetPackage()
 {
 	_info.fromJson(DataSetPackage::pkg()->workspace()->shownDataSet()->databaseJson());

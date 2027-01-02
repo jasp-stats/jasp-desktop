@@ -2989,6 +2989,13 @@ void MainWindow::analysisChangedDownstreamHandler(int id, QString options)
 bool MainWindow::startDataEditorHandler()
 {
 	setCheckAutomaticSync(false);
+
+	if(_package->dataSet() && _package->dataSet()->databaseJson() != Json::nullValue) //Then there is no data file to edit, but the database can be read again
+	{
+		_fileMenu->sync();
+		return false;
+	}
+
 	QString dataFilePath = _package->dataSet() ? QString::fromStdString(_package->dataSet()->dataFilePath()) : QString();
 
 	if (

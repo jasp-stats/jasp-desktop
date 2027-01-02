@@ -246,8 +246,14 @@ void DataSetSyncer::syncNow()
 {
 	Q_ASSERT(QThread::currentThread() == thread());
 
+	if (!_dbInfo && _dataSet && _dataSet->databaseJson() != Json::nullValue) //Opening a file only starts this for the data set that is shown
+		startDatabaseSyncing(Json::Value(_dataSet->databaseJson())); //A copy, because it is cleared on the way
+
 	if (_dbInfo) //Also with interval 0, when isDatabaseSyncing() is false
+	{
+		_manualSyncRequested = true;
 		doSync();
+	}
 	else if (isFileSyncing() && !_watchedFilePath.isEmpty())
 	{
 		_lastFailedMTimeMs   = -1;

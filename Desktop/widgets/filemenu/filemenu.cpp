@@ -165,7 +165,8 @@ void FileMenu::sync()
 
 	if(ds->isDatabase())
 	{
-		ds->syncer().syncNow();
+		if(!ds->manualEdits() || MessageForwarder::showYesNo(tr("Synchronisation"), tr("You edited these data. Do you want to replace them with those in the database?")))
+			ds->syncer().syncNow();
 	}
 	else
 	{

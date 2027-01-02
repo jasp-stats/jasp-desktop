@@ -125,6 +125,7 @@ private slots:
 	void	testSyncerReleasesSyncGuardOnCompletion();
 	void	testDatabaseIntervalKeepsManualEdits();
 	void	testDatabaseSyncNowWithoutInterval();
+	void	testSynchronisationButtonOfDatabase();
 	void	testSyncerRetriesFileChangeMissedDuringSync();
 
 	// Editing the data by hand must stop the external synching *and* say so, so the Synchronisation

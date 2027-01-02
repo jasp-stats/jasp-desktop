@@ -93,7 +93,7 @@ private:
 	QString						_runQuery();
 	void						loadFromSettings();
 	void						loadFromDataSetPackage();	 
-bool						useDataSetPackage() {			return mode() == FileEvent::FileSyncData;	}
+	bool						useDataSetPackage(); ///< Whether the settings are those of the shown data set, which then comes from a database
 
 
 private:

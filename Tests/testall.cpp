@@ -3246,8 +3246,96 @@ void TestAll::testDatabaseSyncNowWithoutInterval()
 	QCOMPARE(startedSpy.count(), 1);
 	QCOMPARE(relinkSpy.count(), 0);
 
-	syncer.setSyncingResult(true);
+	//The user asked for it, so each failure gets a message
+	disconnect(&syncer, &DataSetSyncer::showWarning, nullptr, nullptr);
+	QSignalSpy warningSpy(&syncer, &DataSetSyncer::showWarning);
+	syncer.setSyncingResult(false, "No connection");
+	QCOMPARE(warningSpy.count(), 1);
+	syncer.syncNow();
+	syncer.setSyncingResult(false, "No connection");
+	QCOMPARE(warningSpy.count(), 2);
+
 	syncer.stopDatabaseSyncing();
+}
+
+///The Synchronisation button asked for a data file when the data came from a database
+void TestAll::testSynchronisationButtonOfDatabase()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	DataSet			* ds		= DataSetPackage::pkg()->createDataSet();
+	DataSetSyncer	& syncer	= ds->syncer();
+
+	Json::Value dbJson;
+	dbJson["dbType"]	= "NOTCHOSEN";
+	dbJson["interval"]	= 0;
+	syncer.startDatabaseSyncing(dbJson);
+
+	disconnect(&syncer, &DataSetSyncer::syncRequired, nullptr, nullptr); //There is no database to read from
+	QSignalSpy startedSpy(&syncer, &DataSetSyncer::syncingStarted);
+
+	DataSetPackage::pkg()->setSynchingExternallyFriendly(true);
+	QCOMPARE(startedSpy.count(), 1);
+	syncer.setSyncingResult(true);
+
+	//Edited data are only replaced after a question
+	auto answer = [](QMessageBox::ButtonRole role)
+	{
+		QTimer::singleShot(200, qApp, [role]()
+		{
+			if(QMessageBox * box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+				for(QAbstractButton * button : box->buttons())
+					if(box->buttonRole(button) == role)
+						button->click();
+		});
+	};
+
+	emit ds->manualEditMade();
+	QVERIFY(ds->manualEdits());
+
+	answer(QMessageBox::NoRole);
+	DataSetPackage::pkg()->setSynchingExternallyFriendly(true);
+	QCOMPARE(startedSpy.count(), 1);
+
+	answer(QMessageBox::YesRole);
+	DataSetPackage::pkg()->setSynchingExternallyFriendly(true);
+	QCOMPARE(startedSpy.count(), 2);
+	syncer.setSyncingResult(true);
+
+	//Just after opening a file a data set that is not shown has no connection yet
+	syncer.stopDatabaseSyncing();
+	ds->setDatabaseJson(dbJson);
+	ds->setManualEdits(false);
+	DataSetPackage::pkg()->setSynchingExternallyFriendly(true);
+	QCOMPARE(startedSpy.count(), 3);
+	syncer.setSyncingResult(true);
+
+	//The interval in the menu Sync Data > Database: with 0 the connection stays
+	DatabaseFileMenu * menu = mw->_fileMenu->database();
+	mw->_fileMenu->actionButtonClicked(ActionButtons::FileOperation::SyncData);
+	menu->setInterval(menu->interval() + 5);
+	QVERIFY(syncer.isDatabaseSyncing());
+	syncer.setSyncingResult(true);
+	startedSpy.clear();
+	menu->setInterval(0);
+	QVERIFY(!syncer.isDatabaseSyncing());
+	QVERIFY(ds->isDatabase());
+	syncer.syncNow();
+	QCOMPARE(startedSpy.count(), 1);
+	syncer.setSyncingResult(true);
+
+	//Data that do not come from a database stay that way, as long as nothing is loaded from it
+	syncer.stopDatabaseSyncing();
+	menu->setInterval(5);
+	menu->setQuery("SELECT 1");
+	menu->setInterval(0);
+	QVERIFY(!syncer.isDatabaseSyncing());
+	QVERIFY(!ds->isDatabase());
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
 }
 
 void TestAll::testSyncerRetriesFileChangeMissedDuringSync()
