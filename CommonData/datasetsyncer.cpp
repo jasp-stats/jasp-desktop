@@ -247,7 +247,7 @@ void DataSetSyncer::syncNow()
 	Q_ASSERT(QThread::currentThread() == thread());
 
 	if (isDatabaseSyncing())
-		databaseSyncIntervalPassed();
+		doSync();
 	else if (isFileSyncing() && !_watchedFilePath.isEmpty())
 	{
 		_lastFailedMTimeMs   = -1;
@@ -388,7 +388,9 @@ void DataSetSyncer::handleWatchedFileEvent(const QString & path, bool bypassDebo
 
 void DataSetSyncer::databaseSyncIntervalPassed()
 {
-	doSync();
+	//Manual edits stop the synching, just like they do for a data file. Otherwise they would silently be replaced. syncNow() starts it again.
+	if (_dataSet && !_dataSet->manualEdits())
+		doSync();
 }
 
 void DataSetSyncer::doSync()

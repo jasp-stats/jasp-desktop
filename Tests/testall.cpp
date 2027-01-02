@@ -3187,6 +3187,44 @@ void TestAll::testSyncerReleasesSyncGuardOnCompletion()
 	syncer.stopDatabaseSyncing();
 }
 
+///The interval of a database replaced manual edits without a question
+void TestAll::testDatabaseIntervalKeepsManualEdits()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet			* ds		= _pkg->dataSet();
+	DataSetSyncer	& syncer	= ds->syncer();
+
+	Json::Value dbJson;
+	dbJson["dbType"]	= "NOTCHOSEN";
+	dbJson["interval"]	= 1;
+
+	syncer.startDatabaseSyncing(dbJson, false);
+
+	QSignalSpy	startedSpy(&syncer, &DataSetSyncer::syncingStarted);
+	auto		intervalPasses = [&]() { return QMetaObject::invokeMethod(&syncer, "databaseSyncIntervalPassed", Qt::DirectConnection); };
+
+	QVERIFY(intervalPasses());
+	QCOMPARE(startedSpy.count(), 1);
+	syncer.setSyncingResult(true);
+
+	emit ds->manualEditMade();
+	QVERIFY(ds->manualEdits());
+	QVERIFY(intervalPasses());
+	QCOMPARE(startedSpy.count(), 1);
+
+	//But it can still be asked for, and then the database leads again
+	syncer.syncNow();
+	QCOMPARE(startedSpy.count(), 2);
+	ds->setManualEdits(false); //What the importer does
+	syncer.setSyncingResult(true);
+
+	QVERIFY(intervalPasses());
+	QCOMPARE(startedSpy.count(), 3);
+	syncer.setSyncingResult(true);
+	syncer.stopDatabaseSyncing();
+}
+
 void TestAll::testSyncerRetriesFileChangeMissedDuringSync()
 {
 	QVERIFY(_newPkgWithDataSet());
