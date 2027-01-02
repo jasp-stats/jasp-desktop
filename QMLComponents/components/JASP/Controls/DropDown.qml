@@ -211,7 +211,7 @@ ComboBoxBase
 					verticalCenter:			parent.verticalCenter
 					//horizontalCenter:		control.showEmptyValueStyle ? parent.horizontalCenter : undefined
 				}
-				text:						comboBox.currentText
+				text:						control.isEmptyValue ? comboBox.placeholderText : comboBox.currentText
 				font:						control.font
 				color:						(!enabled || control.showEmptyValueStyle) ? jaspTheme.grayDarker : jaspTheme.black
 				elide:						Text.ElideRight
