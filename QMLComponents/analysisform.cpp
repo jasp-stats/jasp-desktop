@@ -55,6 +55,7 @@
 using namespace std;
 
 const QString AnalysisForm::rSyntaxControlName = "__RSyntaxTextArea";
+const QString AnalysisForm::rSyntaxViewName = "__RSyntaxView";
 
 AnalysisForm::AnalysisForm(QQuickItem *parent) : QQuickItem(parent)
 {
@@ -74,6 +75,7 @@ AnalysisForm::AnalysisForm(QQuickItem *parent) : QQuickItem(parent)
 	connect(KnownIssues::issues(),					&KnownIssues::knownIssuesUpdated,				this,		&AnalysisForm::knownIssuesUpdated,		Qt::QueuedConnection);
 	connect(this,									&AnalysisForm::showAllROptionsChanged,			this,		&AnalysisForm::rSyntaxTextChanged,		Qt::QueuedConnection);
 	connect(PreferencesModelBase::preferences(),	&PreferencesModelBase::showRSyntaxChanged,		this,		&AnalysisForm::rSyntaxTextChanged,		Qt::QueuedConnection);
+	connect(PreferencesModelBase::preferences(),	&PreferencesModelBase::showRSyntaxChanged,		this,		&AnalysisForm::clearHiddenRSyntaxError							);
 	connect(PreferencesModelBase::preferences(),	&PreferencesModelBase::showAllROptionsChanged,	this,		&AnalysisForm::showAllROptionsChanged,	Qt::QueuedConnection);
 	connect(PreferencesModelBase::preferences(),	&PreferencesModelBase::developerModeChanged,	this,		&AnalysisForm::helpMDChanged,			Qt::QueuedConnection);
 	connect(this,									&AnalysisForm::analysisChanged,					this,		&AnalysisForm::rSyntaxTextChanged,		Qt::QueuedConnection);
@@ -182,9 +184,16 @@ void AnalysisForm::runScriptRequestDone(const QString& result, const QString& co
 	if(_removed)
 		return;
 
-	if (controlName == rSyntaxControlName)
+	if (controlName == rSyntaxControlName || controlName == rSyntaxViewName)
 	{
-		JASPControl* rSyntaxControl = getControl(controlName);
+		JASPControl* rSyntaxControl = getControl(rSyntaxControlName);
+
+		auto closedMeanwhile = qScopeGuard([this, fromView = controlName == rSyntaxViewName]()
+		{
+			if (fromView)
+				clearHiddenRSyntaxError();
+		});
+
 		if (hasError)
 			addControlError(rSyntaxControl, result);
 		else
@@ -1238,6 +1247,20 @@ void AnalysisForm::clearControlError(JASPControl* control)
 	control->setHasWarning(false);
 }
 
+///The syntax that the message is about is gone with the R view, which starts again with the syntax of the form
+void AnalysisForm::clearHiddenRSyntaxError()
+{
+	JASPControl* rSyntaxControl = getControl(rSyntaxControlName);
+
+	if (PreferencesModelBase::preferences()->showRSyntax() || !rSyntaxControl || !rSyntaxControl->hasError())
+		return;
+
+	clearControlError(rSyntaxControl);
+
+	if (_analysis)
+		_analysis->refresh(); //It does not run while there is an error, so it can have missed other options, data or another filter
+}
+
 void AnalysisForm::clearFormErrors()
 {
 	_formErrors.clear();
@@ -1759,7 +1782,7 @@ void AnalysisForm::setDeveloperMode(bool developerMode)
 void AnalysisForm::sendRSyntax(QString text)
 {
 	PreferencesModelBase::preferences()->setShowRSyntax(true);
-	_analysis->sendRScript(text, rSyntaxControlName, false);
+	_analysis->sendRScript(text, rSyntaxViewName, false);
 }
 
 bool AnalysisForm::showAllROptions() const

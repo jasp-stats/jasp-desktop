@@ -10766,6 +10766,60 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///The message about an error in the R syntax stayed over the form after the R view was closed
+void TestAll::testRSyntaxErrorGoesWithTheRView()
+{
+	class CountingAnalysis : public AnalysisBase
+	{
+	public:
+		using AnalysisBase::AnalysisBase;
+		void refresh() override { refreshes++; }
+		int refreshes = 0;
+	};
+
+	if(!PreferencesModel::prefs())
+		new PreferencesModel(this);
+
+	PreferencesModel * prefs = PreferencesModel::prefs();
+	auto restore = qScopeGuard([prefs, shown = prefs->showRSyntax()](){ prefs->setShowRSyntax(shown); });
+
+	AnalysisForm form;
+	CountingAnalysis analysis(&form);
+	form._analysis = &analysis;
+	auto detach = qScopeGuard([&](){ form._analysis = nullptr; });
+
+	JASPControl syntax, other;
+	form._controls[AnalysisForm::rSyntaxControlName] = &syntax;
+	form._controls["other"] = &other;
+	auto forget = qScopeGuard([&](){ form._controls.clear(); });
+
+	prefs->setShowRSyntax(true);
+	syntax.setHasError(true);
+	other.setHasError(true);
+	prefs->setShowRSyntax(false);
+	QVERIFY(!syntax.hasError());
+	QVERIFY(other.hasError());
+	QCOMPARE(analysis.refreshes, 1); //What it missed because of the error
+
+	prefs->setShowRSyntax(true);
+	prefs->setShowRSyntax(false);
+	QCOMPARE(analysis.refreshes, 1); //No error, nothing missed
+
+	//An answer that comes after closing the R view
+	QString sentAs;
+	connect(&analysis, &AnalysisBase::sendRScriptSignal, this, [&](QString, QString controlName, bool, QString) { sentAs = controlName; });
+	form.sendRSyntax("jaspTTests::TTestIndependentSamples(");
+	prefs->setShowRSyntax(false);
+
+	//An error of what the R Commander sends is shown, also when it comes first
+	syntax.setHasError(true);
+	form.runScriptRequestDone("", AnalysisForm::rSyntaxControlName, true);
+	QVERIFY(syntax.hasError());
+
+	form.runScriptRequestDone("", sentAs, true);
+	QVERIFY(!syntax.hasError());
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel
