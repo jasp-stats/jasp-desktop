@@ -268,10 +268,10 @@ Item
 			{
 				id:						searchBar
 				placeholderText:		qsTr("Search in results:")
+				inputType:				"text"
 				value:					""
 				Keys.onEscapePressed:	searchRectangle.visible = false
 				Keys.onReturnPressed:	search(displayValue)
-				onValueChanged:			search(displayValue)
 				onDisplayValueChanged:	search(displayValue)
 				onVisibleChanged:		search("")
 				moveFocusOnEdit:		false

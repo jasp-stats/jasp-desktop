@@ -206,6 +206,7 @@ void TextInputBase::setUp()
 	else if (type == "checkColumn")		_inputType = TextInputType::CheckColumnFreeOrMineType;
 	else if (type == "addColumn")		_inputType = TextInputType::AddColumnType;
 	else if (type == "formula")			_inputType = TextInputType::FormulaType;
+	else if (type == "text")			_inputType = TextInputType::TextType;
 	else								_inputType = TextInputType::StringInputType;
 
 	_parseDefaultValue = property("parseDefaultValue").toBool();
@@ -238,7 +239,8 @@ void TextInputBase::setDisplayValue()
 {
 	int		valueInt;
 	double	valueDbl;
-	QString showThis	= QColumnUtils::getIntValue(_value, valueInt) ?
+	QString showThis	= _inputType == TextInputType::TextType ? _value.toString() : //Stays as it is typed, .05 is not 0.05
+							QColumnUtils::getIntValue(_value, valueInt) ?
 							QString::number(valueInt)
 						:	QColumnUtils::getDoubleValue(_value, valueDbl) ?
 								QColumnUtils::doubleToString(valueDbl, false)
@@ -426,7 +428,7 @@ void TextInputBase::setValue(QVariant value, bool useLocale)
 	if (!initialized()) // The value is not set by the user, but is read from QML or from the JASP file: never use the locale in this case.
 		useLocale = false;
 	double valueDbl;
-	if(QColumnUtils::getDoubleValue(value.toString(), valueDbl, useLocale))
+	if(_inputType != TextInputType::TextType && QColumnUtils::getDoubleValue(value.toString(), valueDbl, useLocale))
 		value = valueDbl;
 
 	bool hasChanged = _value != value;

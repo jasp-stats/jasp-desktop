@@ -329,7 +329,8 @@ TextInputBase
 		Keys.onReturnPressed: (event)=>
 		{
 			// When pressing the return key, the value should be checked: if the value is wrong, an error should appear and the focus should stay on this control.
-			if (checkValue(false, false))
+			// Fields outside of an analysis are not checked by checkValue
+			if (isBound ? checkValue(false, false) : control.acceptableInput)
 			{
 				var nextItem = nextItemInFocusChain();
 				if (nextItem && moveFocusOnEdit)
