@@ -790,6 +790,10 @@ void Filter::datasetChanged(int, QStringList changedColumns, QStringList missing
 	if(!_sortColumn.empty() && changeNameColumns.contains(tq(_sortColumn)))
 		setSort(fq(changeNameColumns.value(tq(_sortColumn))), _sortAscending);
 
+	//A changed column can also be one that was not there at the last scan, when undo brings it back
+	if(!changedColumns.isEmpty())
+		_columnsUsedInRFilter.merge(data()->findUsedColumnNames(_rFilter));
+
 	bool invalidateMe = rowCountChanged;
 
 	if(!invalidateMe)

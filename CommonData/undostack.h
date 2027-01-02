@@ -414,6 +414,8 @@ public:
 	void redo()					override;
 
 private:
+	void						replaceColumn(int col, const Json::Value & json);
+
 	int							_startCol = -1;
 	std::vector<Json::Value>	_copiedColumns,
 								_originalColumns;

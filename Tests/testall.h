@@ -459,6 +459,7 @@ private slots:
 	// The status bar selection statistics (N / Missing / Sum / Mean) computed from the selection
 	// ranges, skipping virtual cells, empty for a single cell.
 	void	testSelectionStats();
+	void	testUndoPastedColumnsKeepsNames();
 
 	// A plain single-cell edit announces exactly one scoped dataChanged and NOTHING else: the
 	// queued re-sort it triggers (labelsReordered, sort or no sort) must not end in
@@ -730,6 +731,9 @@ private slots:
 	// keepMissingColsWhenSyncing: pins the current semantics, including the fact that the kept columns
 	// accumulate over the syncs of one session (see the --keepMissingColsWhenSyncing help text).
 	void	testSyncKeepMissingColumns();
+
+	// A label filter on a column that gets another name in the data file, in the database as well: that is what the engine reads
+	void	testSyncUpdatesLabelFilter();
 
 	// AsyncLoader FileEvent sync flow test
 	void	testFileSyncerFullAsyncFlow();

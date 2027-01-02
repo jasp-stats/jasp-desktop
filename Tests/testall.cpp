@@ -10766,6 +10766,27 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///Undo of pasting two columns one place to the right of where they were copied renamed a column
+void TestAll::testUndoPastedColumnsKeepsNames()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = _pkg->dataSet();
+	const stringvec names = dataSet->getColumnNames();
+	QVERIFY(names.size() > 3);
+
+	for(int startCol : { 0, 2 })
+	{
+		const std::vector<Json::Value> copied = { dataSet->column(1)->serialize(), dataSet->column(2)->serialize() };
+
+		dataSet->undoStack()->pushCommand(new CopyColumnsCommand(dataSet, startCol, copied));
+		QVERIFY(dataSet->getColumnNames() != names);
+
+		dataSet->undoStack()->undo();
+		QCOMPARE(dataSet->getColumnNames(), names);
+	}
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel
@@ -13141,6 +13162,53 @@ void TestAll::testSyncKeepMissingColumns()
 	//The singleton registers globally (PreferencesModelBase::_singleton) and is parented to this
 	//test, so it would survive this test and then make MainWindow's own PreferencesModel assert.
 	delete PreferencesModel::prefs();
+}
+
+void TestAll::testSyncUpdatesLabelFilter()
+{
+	_pkg = new DataSetPackage(this);
+
+	if(!PreferencesModel::prefs())
+		new PreferencesModel(this);
+	PreferencesModel::prefs()->setKeepMissingColsWhenSyncing(false);
+
+	connect(DataSetPackage::pkg(), &DataSetPackage::checkDoSync, this, &TestAll::_checkDoSyncFake, Qt::DirectConnection);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString csvPath = tempDir.filePath("label.csv");
+	QVERIFY(_writeTextFile(csvPath, "sex,num\nm,1\nf,2\nm,3\nf,4\n"));
+
+	DataSet * ds = _pkg->createDataSet();
+	_pkg->workspace()->setShownDataSet(ds);
+
+	CSVImporter importer;
+	importer.loadDataSet(fq(csvPath), ds, [](int){});
+
+	Column * sex = ds->column("sex");
+	QVERIFY(sex && sex->hasLabels());
+	QVERIFY(sex->setData(sex->index(0, 0), false, int(dataPkgRoles::filter)));
+
+	Filter * filter = ds->defaultFilter();
+	QVERIFY(tq(filter->generatedFilter()).contains("sex"));
+
+	QVERIFY(_writeTextFile(csvPath, "gender,num\nm,1\nf,2\nm,3\nf,4\n"));
+
+	CSVImporter syncer;
+	syncer.syncDataSet(fq(csvPath), ds, [](int){});
+
+	Column * gender = ds->column("gender");
+	QVERIFY(gender && !ds->column("sex"));
+	QVERIFY(!tq(filter->generatedFilter()).contains("sex"));
+	QVERIFY(gender->hasLabelFilter());
+	QVERIFY(tq(filter->generatedFilter()).contains("gender"));
+
+	std::string rFilter, generatedFilter, constructorJson, constructorR, name, sortColumn;
+	int			revision;
+	bool		invalidated, sortDescending;
+	DatabaseInterface::singleton()->filterLoad(filter->id(), rFilter, generatedFilter, constructorJson, constructorR, revision, name, invalidated, sortColumn, sortDescending);
+	QCOMPARE(tq(generatedFilter), tq(filter->generatedFilter()));
 }
 
 void TestAll::testFileSyncerFullAsyncFlow()
