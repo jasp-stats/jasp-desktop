@@ -6462,6 +6462,60 @@ void TestAll::testDecodeSupersetSemanticsAcrossLiveNamespaces()
 	QCOMPARE(resultsJson["columnName"].asString(), std::string("a factor level"));
 }
 
+void TestAll::testUnchangedComputedColumnIsValidated()
+{
+	//A column that is computed again with the same values is fine: it gets no error, is not computed over and over,
+	//and the columns that use it get their turn.
+	QVERIFY(_newPkgWithDataSet());
+
+	Workspace	* workspace	= _pkg->workspace();
+	DataSet		* dataSet	= workspace->shownDataSet();
+	QVERIFY(dataSet);
+
+	Column * first	= dataSet->column(fq(dataSet->insertColumnSpecial(0, {{ "name", "first" }, { "computed", int(computedColumnType::rCode) }})));
+	Column * second	= dataSet->createComputedColumn("second",	columnType::scale, computedColumnType::rCode);
+	QVERIFY(first && second);
+	first	->setRCode("1");
+	second	->setRCode("first * 2");
+	QVERIFY(first->invalidated());
+	QVERIFY(second->invalidated());
+
+	QSignalSpy sent(workspace, &Workspace::runComputedColumn);
+	QVERIFY(sent.isValid());
+
+	workspace->computedColumnSucceeded(dataSet->id(), "first", QString(), false);
+
+	QVERIFY(!first->invalidated());
+	QVERIFY(first->error().empty());
+	QCOMPARE(sent.count(), 1);
+	QCOMPARE(sent[0][1].toString(), QString("second"));
+
+	//What only follows its values, like a filter or a column in another data set, is computed again when they change
+	Filter	*	filter		= dataSet->createFilter("follows", true);
+	QVERIFY(filter);
+	filter->setRFilter("first > 0");
+	QVERIFY(filter->columnUsed("first"));
+
+	DataSet	*	otherData	= _pkg->createDataSet();
+	otherData->setColumnCount(1);
+	otherData->setRowCount(3);
+	Column	*	other		= otherData->createComputedColumn("other", columnType::scale, computedColumnType::rCode);
+	QVERIFY(other);
+	other	->setRCode(fq(dataSet->name()) + ".first * 2");
+	filter	->setInvalidated(false);
+	other	->validate();
+
+	workspace->computedColumnSucceeded(dataSet->id(), "first", QString(), false);
+
+	QVERIFY(!filter->invalidated());
+	QVERIFY(!other->invalidated());
+
+	workspace->computedColumnSucceeded(dataSet->id(), "first", QString(), true);
+
+	QVERIFY(filter->invalidated());
+	QVERIFY(other->invalidated());
+}
+
 void TestAll::testComputedColumnSiteDecodesExtrasTokens()
 {
 	// The one site that decoded dataset-only was EngineRepresentation's
@@ -10764,6 +10818,126 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 
 	QCOMPARE(layoutAboutSpy.count(), 0);
 	QCOMPARE(layoutSpy.count(), 0);
+}
+
+///The header of a computed column went on saying that it was being computed when that led to the same values
+void TestAll::testHeaderOfRecomputedColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	dataSet	= _pkg->dataSet();
+	Column	*	column	= dataSet->createComputedColumn("computed", columnType::scale, computedColumnType::rCode);
+	QVERIFY(column);
+
+	const int	index		= dataSet->columnIndex(column),
+				invalidated	= int(dataPkgRoles::computedColumnIsInvalidated);
+
+	column->invalidate();
+	QVERIFY(dataSet->headerData(index, Qt::Horizontal, invalidated).toBool());
+
+	bool announced = false;
+	connect(dataSet, &DataSet::headerDataChanged, this, [&](Qt::Orientation, int first, int last)
+	{
+		if(first <= index && index <= last)
+			announced = !dataSet->headerData(index, Qt::Horizontal, invalidated).toBool();
+	});
+
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "computed", "", false);
+
+	QVERIFY(!dataSet->headerData(index, Qt::Horizontal, invalidated).toBool());
+	QVERIFY(announced);
+}
+
+///The header of a computed column has to follow its error: it is there after a failure, and gone when there is other code
+void TestAll::testHeaderOfFailedComputedColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	dataSet	= _pkg->dataSet();
+	Column	*	column	= dataSet->createComputedColumn("computed", columnType::scale, computedColumnType::rCode);
+	QVERIFY(column);
+	column->setRCode("stop('x')");
+
+	const int	index = dataSet->columnIndex(column);
+	QString		announced = "nothing";
+	connect(dataSet, &DataSet::headerDataChanged, this, [&](Qt::Orientation, int first, int last)
+	{
+		if(first <= index && index <= last)
+			announced = dataSet->headerData(index, Qt::Horizontal, int(dataPkgRoles::computedColumnError)).toString();
+	});
+
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "computed", "x", false);
+	QCOMPARE(announced, QString("x"));
+	QVERIFY(column->invalidated());
+
+	column->setRCode("1");
+	QCOMPARE(announced, QString());
+	QVERIFY(column->invalidated());
+}
+
+///They are not computed as long as that one has an error, so a spinner would stay there forever
+void TestAll::testHeaderOfColumnsThatUseFailedOne()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = _pkg->dataSet();
+
+	auto compute = [&](const std::string & name, const std::string & code)
+	{
+		Column * column = dataSet->createComputedColumn(name, columnType::scale, computedColumnType::rCode);
+		column->setRCode(code);
+		return column;
+	};
+
+	auto errorInHeader = [&](Column * column) { return dataSet->headerData(dataSet->columnIndex(column), Qt::Horizontal, int(dataPkgRoles::computedColumnError)).toString(); };
+
+	Column	*	failed	= compute("failed",	"stop('x')"),
+			*	user	= compute("user",	"failed * 2"),
+			*	next	= compute("next",	"user * 2"),
+			*	other	= compute("other",	"1");
+
+	emit dataSet->datasetChanged(dataSet->id(), {}, {}, {}, false, true); //So that the names of the new columns are found in the code
+	QVERIFY(user->dependsOn("failed"));
+	QCOMPARE(errorInHeader(user), QString());
+
+	QSignalSpy headerSpy(dataSet, &DataSet::headerDataChanged);
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "failed", "x", false);
+	QVERIFY(headerSpy.count() > 0);
+	QVERIFY(headerSpy.last()[1].toInt() <= dataSet->columnIndex(user) && headerSpy.last()[2].toInt() >= dataSet->columnIndex(next));
+
+	QCOMPARE(errorInHeader(failed), QString("x"));
+	QVERIFY(errorInHeader(user).contains("failed"));
+	QVERIFY(errorInHeader(next).contains("failed"));
+	QCOMPARE(errorInHeader(other), QString());
+	QVERIFY(user->error().empty()); //Nothing is stored
+
+	//Also when the code is entered later
+	Column * last = compute("last", "other * 2"); //It already had its values
+	emit dataSet->datasetChanged(dataSet->id(), {}, {}, {}, false, true);
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "other",	"", true);
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "last",	"", true);
+	QVERIFY(!last->invalidated());
+
+	QString shown, shownInLast;
+	connect(dataSet, &DataSet::headerDataChanged, this, [&]{ shown = errorInHeader(other); shownInLast = errorInHeader(last); });
+	other->setRCode("failed * 3");
+	QVERIFY(shown.contains("failed"));
+	QVERIFY(shownInLast.contains("other") || shownInLast.contains("failed"));
+	disconnect(dataSet, &DataSet::headerDataChanged, this, nullptr);
+
+	//They are computed once the code is repaired
+	failed->setRCode("1");
+	QCOMPARE(errorInHeader(user), QString());
+	QCOMPARE(errorInHeader(next), QString());
+
+	QSignalSpy computeSpy(_pkg->workspace(), &Workspace::runComputedColumn);
+	auto wasSent = [&](const QString & name) { return std::any_of(computeSpy.begin(), computeSpy.end(), [&](const auto & args) { return args[1].toString() == name; }); };
+
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "failed", "", true);
+	QVERIFY(wasSent("user"));
+	QVERIFY(!wasSent("next"));
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "user", "", true);
+	QVERIFY(wasSent("next"));
 }
 
 void TestAll::testSelectionStats()
