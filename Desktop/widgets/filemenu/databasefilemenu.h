@@ -20,6 +20,7 @@ class DatabaseFileMenu : public FileMenuObject
 	Q_PROPERTY(QString		queryResult READ queryResult	WRITE setQueryResult	NOTIFY queryResultChanged	)
 	Q_PROPERTY(QString		query		READ query			WRITE setQuery			NOTIFY queryChanged			)
 	Q_PROPERTY(QStringList	dbTypes		READ dbTypes								NOTIFY dbTypesChanged		)
+	Q_PROPERTY(int			dbTypeIndex	READ dbTypeIndex							NOTIFY dbTypeChanged		)
 	Q_PROPERTY(QString		lastError	READ lastError								NOTIFY lastErrorChanged		)
 	Q_PROPERTY(int			port		READ port			WRITE setPort			NOTIFY portChanged			)
 	Q_PROPERTY(bool			resultsOK	READ resultsOK		WRITE setResultsOK		NOTIFY resultsOKChanged		)
@@ -37,6 +38,7 @@ public:
 	Q_INVOKABLE void			browseDbFile();
 
 	const DbType				dbType()			const { return _info._dbType;						}
+	int							dbTypeIndex()		const { return static_cast<int>(_info._dbType);		}
 	const QString		&		hostname()			const { return _info._hostname;						}
 	const QString		&		database()			const { return _info._database;						}
 	const QString		&		username()			const { return _info._username;						}
@@ -93,7 +95,8 @@ private:
 	QString						_runQuery();
 	void						loadFromSettings();
 	void						loadFromDataSetPackage();	 
-bool						useDataSetPackage() {			return mode() == FileEvent::FileSyncData;	}
+	void						showRightSettings(); ///< Those of the shown data set in Sync Data, if it comes from a database
+	bool						useDataSetPackage(); ///< Whether the settings are those of the shown data set, which then comes from a database
 
 
 private:
@@ -102,6 +105,7 @@ private:
 								_lastError		= "";
 	bool						_connected		= false,
 								_resultsOK		= false;
+	Json::Value					_infoOfOpen; ///< What was filled in for Open, while the settings of the shown data set are here
 };
 
 #endif // DATABASEFILEMENU_H
