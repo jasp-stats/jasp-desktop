@@ -10766,6 +10766,38 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///Adding a data set ran all analyses of the other ones again
+void TestAll::testNewDataSetLeavesAnalysesAlone()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QSignalSpy refreshesAllAnalyses(_pkg, &DataSetPackage::workspaceEmptyValuesChanged);
+	DataSet * added = _pkg->createDataSet();
+
+	QVERIFY(added != _pkg->dataSet());
+	QCOMPARE(added->emptyValues()->emptyStrings(), _pkg->dataSet()->emptyValues()->emptyStrings());
+	QCOMPARE(refreshesAllAnalyses.count(), 0);
+
+	//Also when the thread of the loader adds it and the interface only hears about it later
+	QScopedPointer<QThread> loader(QThread::create([&](){ added = _pkg->createDataSet(); }));
+	loader->start();
+	QVERIFY(loader->wait());
+	QCoreApplication::processEvents();
+	QCOMPARE(int(_pkg->workspace()->dataSets().size()), 3);
+	QCOMPARE(refreshesAllAnalyses.count(), 0);
+
+	//Other missing values do matter
+	_pkg->dataSet()->setEmptyValuesFromStrings({ "3" });
+	QCOMPARE(refreshesAllAnalyses.count(), 1);
+
+	//And those of a data set that is shown at once are seen by the interface
+	while(_pkg->dataSet())
+		_pkg->workspace()->deleteShownDataSet();
+	refreshesAllAnalyses.clear();
+	QVERIFY(_pkg->createDataSet() == _pkg->dataSet());
+	QCOMPARE(refreshesAllAnalyses.count(), 1);
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel

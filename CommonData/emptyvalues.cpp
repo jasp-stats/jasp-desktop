@@ -83,6 +83,8 @@ bool EmptyValues::hasEmptyValues() const
 void EmptyValues::setHasCustomEmptyValues(bool hasThem)
 {
 	_hasEmptyValues = hasThem;
+
+	emit emptyValuesChanged();
 }
 
 bool EmptyValues::isEmptyValue(const std::string& val) const
