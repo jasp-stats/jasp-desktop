@@ -420,9 +420,9 @@ QString RSyntax::generateWrapper(const QString& moduleName, const QString& analy
 	+ FunctionLineIndent + "options <- mget(setdiff(names(formals(sys.function())), \"...\"), envir = environment(), inherits = FALSE)\n"
 	+ FunctionLineIndent + "options <- c(options, list(...))\n"
 	+ FunctionLineIndent + "if (!all(nzchar(names(options))) || anyDuplicated(names(options)))\n"
-	+ FunctionLineIndent + FunctionLineIndent + "stop(\"The extra options given to " + analysisName + " must be named, each name once.\")\n"
+	+ FunctionLineIndent + FunctionLineIndent + "stop(gettextf(\"The extra options given to %s must be named, each name once.\", \"" + analysisName + "\"), domain = NA)\n"
 	+ FunctionLineIndent + "if (...length() > 0L && missing(version))\n"
-	+ FunctionLineIndent + FunctionLineIndent + "stop(\"" + analysisName + " has no option \", paste(names(list(...)), collapse = \", \"), \". Options of an older version need the `version` they were written for.\")\n"
+	+ FunctionLineIndent + FunctionLineIndent + "stop(gettextf(\"%1$s has no option %2$s. Options of an older version need the `version` they were written for.\", \"" + analysisName + "\", paste(names(list(...)), collapse = \", \")), domain = NA)\n"
 	+ FunctionLineIndent + (multiDataSetAware ? "options[[\"datasets\"]] <- NULL\n" : "options[[\"data\"]] <- NULL\n")
 	+ FunctionLineIndent + "options[[\"version\"]] <- NULL\n\n";
 
@@ -468,7 +468,7 @@ QString RSyntax::generateWrapper(const QString& moduleName, const QString& analy
 		+ FunctionLineIndent + FunctionLineIndent + "}\n"
 		+ FunctionLineIndent + "if (is.null(data)) {\n"
 		+ FunctionLineIndent + FunctionLineIndent + "if (length(selectionOptions))\n"
-		+ FunctionLineIndent + FunctionLineIndent + FunctionLineIndent + "stop(\"`datasets` must be a named list keyed by dataset title (e.g. list(Iris = iris)): the dataset selection option(s) \", paste(selectionOptions, collapse = \", \"), \" select a title matching none of: \", paste(names(datasets), collapse = \", \"))\n"
+		+ FunctionLineIndent + FunctionLineIndent + FunctionLineIndent + "stop(gettextf(\"`datasets` must be a named list keyed by dataset title (e.g. list(Iris = iris)): the dataset selection option(s) %1$s select a title matching none of: %2$s\", paste(selectionOptions, collapse = \", \"), paste(names(datasets), collapse = \", \")), domain = NA)\n"
 		+ FunctionLineIndent + FunctionLineIndent + "data <- datasets[[1L]] # this form has no dataset selection surface: the first entry is the documented primary (jaspSyntax::loadDataSets)\n"
 		+ FunctionLineIndent + "}\n"
 		+ FunctionLineIndent + "}\n\n";
