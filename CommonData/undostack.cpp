@@ -865,6 +865,8 @@ CopyColumnsCommand::CopyColumnsCommand(DataSet * data, int startCol, const std::
 
 void CopyColumnsCommand::undo()
 {
+	emit dataSet()->manualEditMade();
+
 	int colMax = dataSet()->columnCount();
 	
 	assert(dataSetStillExists());
@@ -875,6 +877,8 @@ void CopyColumnsCommand::undo()
 
 void CopyColumnsCommand::redo()
 {
+	emit dataSet()->manualEditMade();
+
 	int colMax = dataSet()->columnCount();
 	_originalColumns.clear();
 	

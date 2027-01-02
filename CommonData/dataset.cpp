@@ -2492,6 +2492,9 @@ void DataSet::pasteSpreadsheet(size_t row, size_t col, const std::vector<std::ve
 
 	emit datasetChanged(_dataSetId, tq(changed), tq(missingColumns), tq(changeNameColumns), rowCountChanged, colCountChanged);
 
+	if(!changed.empty() || rowCountChanged || colCountChanged)
+		emit manualEditMade(); //Otherwise the next change of the data file replaces it
+
 	//Announce the pasted values to the views like any other edit (see DataSet::setData): a column
 	//with an active label filter can have its row mask changed by the paste -> full reset + filter
 	//re-run; otherwise one scoped dataChanged covers the pasted rectangle, so the view updates the
@@ -2590,7 +2593,11 @@ void DataSet::columnsReverseValues(stringset columnIndexes)
 		if(column->isComputed())
 			return false;
 
+		if(column->valuesNumericOrdered().size() < 2)
+			return false; //There is nothing to reverse
+
 		column->valuesReverse();
+		emit manualEditMade();
 		return true;
 	});
 }

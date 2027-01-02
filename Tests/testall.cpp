@@ -10766,6 +10766,59 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///Cells that are pasted, cleared or filled did not stop the synching with the data file, which then replaced them
+void TestAll::testPasteIsManualEdit()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet * dataSet = _pkg->dataSet();
+
+	QTemporaryDir tempDir;
+	const QString csvPath = tempDir.filePath("paste_synch.csv");
+	QVERIFY(_writeTextFile(csvPath, "a,b\n1,2\n"));
+	dataSet->syncer().startFileSyncing(csvPath);
+	QVERIFY(dataSet->dataFileSynch());
+
+	const QString before = dataSet->data(dataSet->index(0, 0)).toString();
+	QVERIFY(!before.isEmpty());
+
+	dataSet->pasteSpreadsheet(0, 0, {{ before }}, {});
+	QVERIFY(!dataSet->manualEdits()); //Nothing is different
+
+	const int rows = dataSet->rowCount();
+
+	const std::vector<std::function<QUndoCommand*()>> edits =
+	{
+		[&]() { return new PasteSpreadsheetCommand(dataSet, 0,		0, {{ "" }}, {}, {}, {});	}, //Clears a cell
+		[&]() { return new PasteSpreadsheetCommand(dataSet, rows,	0, {{ "" }}, {}, {}, {});	}, //Only adds an empty row
+		[&]() { return new CopyColumnsCommand(dataSet, 1, { dataSet->column(0)->serialize() });	}, //Pastes a column
+		[&]() { return new ColumnReverseValuesCommand(dataSet, { "facFive" });					}
+	};
+
+	for(const auto & edit : edits)
+	{
+		dataSet->undoStack()->push(edit());
+		QVERIFY(dataSet->manualEdits());
+		QVERIFY(!dataSet->dataFileSynch());
+
+		dataSet->undoStack()->undo();
+		QVERIFY(!dataSet->manualEdits());
+		QVERIFY(dataSet->dataFileSynch());
+
+		dataSet->undoStack()->redo();
+		QVERIFY(!dataSet->dataFileSynch());
+
+		dataSet->undoStack()->undo();
+		QVERIFY(dataSet->dataFileSynch());
+	}
+
+	dataSet->setColumnCount(dataSet->columnCount() + 1); //An empty column has nothing to reverse
+	dataSet->columnsReverseValues({ dataSet->columns().back()->name() });
+	QVERIFY(!dataSet->manualEdits());
+
+	dataSet->syncer().stopFileSyncing();
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel
