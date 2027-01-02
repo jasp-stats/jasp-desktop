@@ -110,6 +110,15 @@ For a local or toy database this is probably overkill, but use your own judgemen
 					startValue:				 	fileMenuModel.database.dbTypes[0]
 					onValueChanged:				fileMenuModel.database.setDbTypeFromIndex(currentIndex);
 					KeyNavigation.tab:			dbHostnameInput
+
+					function showDbType()		{ currentIndex = fileMenuModel.database.dbTypeIndex }
+					Component.onCompleted:		showDbType()
+
+					Connections
+					{
+						target:						fileMenuModel.database
+						function onDbTypeChanged()	{ dbDriver.showDbType() }
+					}
 				}
             }
 
@@ -367,6 +376,12 @@ For a local or toy database this is probably overkill, but use your own judgemen
                     text:				qsTr("Synching interval in minutes: ")
                     toolTip:			qsTr("0 means no automatic synching, but you can still synch manually by pressing %1").arg(fileMenuModel.syncShortcut)
                     anchors.right:		parent.right
+
+                    Connections
+                    {
+                        target:						fileMenuModel.database
+                        function onIntervalChanged()	{ intervalSpinner.value = fileMenuModel.database.interval }
+                    }
                 }
             }
 

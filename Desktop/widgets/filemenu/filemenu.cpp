@@ -77,9 +77,23 @@ void FileMenu::setFileoperation(ActionButtons::FileOperation fo)
 		return;
 
 	_fileoperation = fo;
+	setModeFor(fo); //Also when it is chosen with the keyboard, or by opening the menu with a shortcut
 	emit fileoperationChanged();
 
 	setResourceButtonsVisibleFor(fo);
+}
+
+void FileMenu::setModeFor(ActionButtons::FileOperation fo)
+{
+	switch (fo)
+	{
+	case ActionButtons::FileOperation::Open:				setMode(FileEvent::FileOpen);			break;
+	case ActionButtons::FileOperation::SaveAs:				setMode(FileEvent::FileSave);			break;
+	case ActionButtons::FileOperation::ExportResults:		setMode(FileEvent::FileExportResults);	break;
+	case ActionButtons::FileOperation::ExportData:  		setMode(FileEvent::FileExportData);		break;
+	case ActionButtons::FileOperation::SyncData:			setMode(FileEvent::FileSyncData);		break;
+	default:																						break;
+	}
 }
 
 void FileMenu::setResourceButtonsVisibleFor(ActionButtons::FileOperation fo)
@@ -165,7 +179,7 @@ void FileMenu::sync()
 
 	if(ds->isDatabase())
 	{
-		if(!ds->manualEdits() || MessageForwarder::showYesNo(tr("Synchronisation"), tr("You edited these data. Do you want to replace them with those in the database?")))
+		if(mayReplaceWithDatabase(ds))
 			ds->syncer().syncNow();
 	}
 	else
@@ -185,6 +199,13 @@ void FileMenu::sync()
 		_mainWindow->setCheckAutomaticSync(false);
 		setSyncRequest(path);
 	}
+}
+
+bool FileMenu::mayReplaceWithDatabase(DataSet * dataSet)
+{
+	_mainWindow->setCheckAutomaticSync(false); //The user asked for it, so there is no other question
+
+	return !dataSet->manualEdits() || MessageForwarder::showYesNo(tr("Synchronisation"), tr("You edited these data. Do you want to replace them with those in the database?"));
 }
 
 void FileMenu::close()
@@ -463,13 +484,10 @@ void FileMenu::analysesExportResults()
 
 void FileMenu::actionButtonClicked(const ActionButtons::FileOperation action)
 {	
+	setModeFor(action);
+
 	switch (action)
 	{
-	case ActionButtons::FileOperation::Open:				setMode(FileEvent::FileOpen);			break;
-	case ActionButtons::FileOperation::SaveAs:				setMode(FileEvent::FileSave);			break;
-	case ActionButtons::FileOperation::ExportResults:		setMode(FileEvent::FileExportResults);	break;
-	case ActionButtons::FileOperation::ExportData:  		setMode(FileEvent::FileExportData);		break;
-	case ActionButtons::FileOperation::SyncData:			setMode(FileEvent::FileSyncData);		break;
 	case ActionButtons::FileOperation::Close:				close();								break;
 	case ActionButtons::FileOperation::Save:
 		if (getCurrentFileType() == Utils::FileType::jasp && !DataSetPackage::pkg()->currentJaspFileIsNonSaveable())

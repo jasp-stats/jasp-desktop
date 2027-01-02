@@ -3258,6 +3258,125 @@ void TestAll::testDatabaseSyncNowWithoutInterval()
 	syncer.stopDatabaseSyncing();
 }
 
+///Sync Data > Database shows the settings of the data set, and loads the result of another query into it
+void TestAll::testDatabaseMenuLoadsIntoDataSet()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, false);
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+	const QString	dbPath	= tempDir.filePath("menu.sqlite"),
+					csvPath	= tempDir.filePath("menu.csv");
+	QVERIFY(_writeTextFile(csvPath, "x\n5\n"));
+
+	sqlite3 * db = nullptr;
+	QCOMPARE(sqlite3_open(dbPath.toStdString().c_str(), &db), SQLITE_OK);
+	QCOMPARE(sqlite3_exec(db, "CREATE TABLE t (id INTEGER, grp TEXT, score REAL); INSERT INTO t VALUES (1, 'a', 10.5), (2, 'b', 20.5);", nullptr, nullptr, nullptr), SQLITE_OK);
+	sqlite3_close(db);
+
+	DataSetPackage		* pkg	= DataSetPackage::pkg();
+	DatabaseFileMenu	* menu	= mw->_fileMenu->database();
+	DataSet				* ds	= pkg->createDataSet();
+
+	bool syncing = false;
+	connect(&ds->syncer(), &DataSetSyncer::syncingStarted,	this, [&]{ syncing = true;	});
+	connect(&ds->syncer(), &DataSetSyncer::syncingFinished,	this, [&]{ syncing = false;	});
+	auto isIdle = [&]() { return !syncing && mw->_fileMenu->findChildren<FileEvent*>().isEmpty(); };
+
+	auto load = [&](const QString & query)
+	{
+		menu->setDbType(DbType::QSQLITE);
+		menu->setDatabase(dbPath);
+		menu->connect();
+		menu->setQuery(query);
+		menu->runQuery();
+		menu->importResults();
+	};
+
+	//Into data from a file
+	CSVImporter(false).loadDataSet(fq(csvPath), ds, [](int){});
+	ds->syncer().startFileSyncing(csvPath);
+	QVERIFY(ds->syncer().isFileSyncing());
+
+	emit mw->_fileMenu->actionButtons()->buttonClicked(ActionButtons::FileOperation::SyncData);
+	menu->setInterval(0);
+	load("SELECT * FROM t");
+	QTRY_VERIFY_WITH_TIMEOUT(isIdle(), 10000);
+	QVERIFY(ds->column("grp") && ds->isDatabase() && !ds->syncer().isFileSyncing());
+	QCOMPARE(ds->rowCount(), 2);
+	QCOMPARE(pkg->workspace()->dataSets().size(), 1);
+
+	//Trying another query changes nothing until it is loaded
+	emit mw->_fileMenu->actionButtons()->buttonClicked(ActionButtons::FileOperation::Open);
+	menu->setQuery("SELECT 1");
+	menu->setDatabase("other");
+	menu->setRememberMe(false);
+	menu->setPassword("secret");
+	emit mw->_fileMenu->actionButtons()->buttonClicked(ActionButtons::FileOperation::SyncData);
+	QCOMPARE(menu->query(),		QString("SELECT * FROM t"));
+	QCOMPARE(menu->database(),	dbPath);
+	QCOMPARE(menu->password(),	QString());
+	menu->setQuery("SELECT 2");
+	menu->connect();
+	menu->runQuery();
+	emit mw->_fileMenu->actionButtons()->buttonClicked(ActionButtons::FileOperation::SyncData); //Resting the mouse on it does this too
+	QCOMPARE(menu->query(),		QString("SELECT 2"));
+	QVERIFY(menu->readyForImport() && menu->queryResult().contains("2"));
+	menu->setInterval(3);
+	QTRY_VERIFY_WITH_TIMEOUT(isIdle(), 10000);
+	QCOMPARE(ds->databaseJson()["query"].asString(), std::string("SELECT * FROM t"));
+	QCOMPARE(ds->databaseJson()["interval"].asInt(), 3);
+	menu->setInterval(0);
+
+	load("SELECT id, score FROM t");
+	QTRY_VERIFY_WITH_TIMEOUT(isIdle(), 10000);
+	QVERIFY(!ds->column("grp") && ds->databaseJson()["query"].asString() == "SELECT id, score FROM t");
+
+	//Edited data are only replaced after a question
+	emit ds->manualEditMade();
+	QTimer::singleShot(200, qApp, []()
+	{
+		if(QMessageBox * box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+			for(QAbstractButton * button : box->buttons())
+				if(box->buttonRole(button) == QMessageBox::NoRole)
+					button->click();
+	});
+	load("SELECT * FROM t");
+	QVERIFY(menu->findChildren<FileEvent*>().isEmpty());
+	QVERIFY(menu->readyForImport());
+	QVERIFY(ds->manualEdits());
+	ds->setManualEdits(false);
+
+	//F9 uses the new query
+	QSignalSpy requiredSpy(&ds->syncer(), &DataSetSyncer::syncRequired);
+	mw->setCheckAutomaticSync(true);
+	mw->_fileMenu->sync();
+	QCOMPARE(requiredSpy.count(), 1);
+	QVERIFY(requiredSpy.last()[3].toString().contains("SELECT id, score FROM t"));
+	QVERIFY(!mw->checkAutomaticSync()); //No question about a changed data file
+	QTRY_VERIFY_WITH_TIMEOUT(isIdle(), 10000);
+
+	//And Open has its own settings again, also when it is chosen with the keyboard
+	mw->_fileMenu->actionButtons()->setSelectedAction(ActionButtons::FileOperation::Open);
+	QCOMPARE(menu->query(),		QString("SELECT 1"));
+	QCOMPARE(menu->password(),	QString("secret"));
+
+	//The interval stops when the data are replaced with those of a file
+	mw->_fileMenu->actionButtons()->setSelectedAction(ActionButtons::FileOperation::SyncData);
+	menu->setInterval(5);
+	QTRY_VERIFY_WITH_TIMEOUT(isIdle(), 10000);
+	QVERIFY(ds->syncer().isDatabaseSyncing());
+	emit mw->_fileMenu->currentFile()->syncRequested(csvPath);
+	QTRY_VERIFY_WITH_TIMEOUT(isIdle(), 10000);
+	QVERIFY(ds->column("x") && !ds->isDatabase());
+	QVERIFY(!ds->syncer().isDatabaseSyncing());
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 ///The Synchronisation button asked for a data file when the data came from a database
 void TestAll::testSynchronisationButtonOfDatabase()
 {
@@ -3313,7 +3432,7 @@ void TestAll::testSynchronisationButtonOfDatabase()
 
 	//The interval in the menu Sync Data > Database: with 0 the connection stays
 	DatabaseFileMenu * menu = mw->_fileMenu->database();
-	mw->_fileMenu->actionButtonClicked(ActionButtons::FileOperation::SyncData);
+	emit mw->_fileMenu->actionButtons()->buttonClicked(ActionButtons::FileOperation::SyncData);
 	menu->setInterval(menu->interval() + 5);
 	QVERIFY(syncer.isDatabaseSyncing());
 	syncer.setSyncingResult(true);

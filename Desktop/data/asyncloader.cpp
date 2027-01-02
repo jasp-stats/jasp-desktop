@@ -367,6 +367,9 @@ void AsyncLoader::loadPackage(QString id)
 
 					auto updateBookkeeping = [bookkeepingDataSet, dataFilePathStr, timestamp, dbVal]()
 					{
+						if(dbVal.isNull())
+							bookkeepingDataSet->syncer().startDatabaseSyncing(dbVal); //Stops it, or the database they came from would replace the data of this file
+
 						bookkeepingDataSet->setDataFileAndTimeStamp(dataFilePathStr, timestamp);
 						bookkeepingDataSet->setDatabaseJson(dbVal);
 					};

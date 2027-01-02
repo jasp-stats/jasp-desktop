@@ -69,7 +69,8 @@ const QStringList DatabaseFileMenu::dbTypes()
 DatabaseFileMenu::DatabaseFileMenu(FileMenu *parent)
 	: FileMenuObject{parent}
 {
-	QObject::connect(_filemenu, &FileMenu::fileoperationChanged, this, &DatabaseFileMenu::resetEphemeralFields);
+	QObject::connect(_filemenu, &FileMenu::fileoperationChanged,	this, &DatabaseFileMenu::resetEphemeralFields);
+	QObject::connect(_filemenu, &FileMenu::fileoperationChanged,	this, &DatabaseFileMenu::showRightSettings);
 	
 	loadFromSettings();
 	
@@ -114,9 +115,27 @@ bool DatabaseFileMenu::useDataSetPackage()
 
 void DatabaseFileMenu::loadFromDataSetPackage()
 {
-	_info.fromJson(DataSetPackage::pkg()->workspace()->shownDataSet()->databaseJson());
+	_info.fromJson(DataSetPackage::pkg()->dataSet()->databaseJson());
 	
 	emit allChanged();
+}
+
+void DatabaseFileMenu::showRightSettings()
+{
+	if(useDataSetPackage())
+	{
+		if(_infoOfOpen.isNull())
+			_infoOfOpen = _info.toJson();
+
+		loadFromDataSetPackage();
+	}
+	else if(!_infoOfOpen.isNull())
+	{
+		_info.fromJson(_infoOfOpen);
+		_infoOfOpen = Json::nullValue;
+
+		emit allChanged();
+	}
 }
 
 void DatabaseFileMenu::connect()
@@ -142,11 +161,29 @@ void DatabaseFileMenu::importResults()
 		return;
 	}
 	
+	DataSet * dataSet = mode() == FileEvent::FileSyncData ? DataSetPackage::pkg()->dataSet() : nullptr;
+
+	if(dataSet && !_filemenu->mayReplaceWithDatabase(dataSet))
+		return;
+
 	_info.close();
 	
 	FileEvent *event = new FileEvent(this, mode());
 	event->setFileType(FileTypeBase::database);
 	event->setDatabase(_info.toJson());
+
+	if(dataSet)
+	{
+		event->setDataSet(dataSet);
+		QObject::connect(event, &FileEvent::finalized, dataSet, [event, dataSet]()
+		{
+			if(!event->isSuccessful())
+				return;
+
+			dataSet->syncer().stopFileSyncing(); //Or the next change of the data file they came from replaces them
+			dataSet->syncer().startDatabaseSyncing(event->database(), false);
+		});
+	}
 
 	event->starts();
 	
@@ -237,8 +274,7 @@ void DatabaseFileMenu::setUsername(const QString &newUsername)
 	
 	_info._username = newUsername;
 	
-	if(useDataSetPackage())	DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else					Settings::setValue(Settings::DB_IMPORT_USERNAME, _info._username);
+	if(!useDataSetPackage())	Settings::setValue(Settings::DB_IMPORT_USERNAME, _info._username);
 	
 	
 	emit usernameChanged();
@@ -251,8 +287,7 @@ void DatabaseFileMenu::setPassword(const QString &newPassword)
 	
 	_info._password = newPassword;
 	
-	if(useDataSetPackage())		DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else if(_info._rememberMe)	SecretVault::write(dbPasswordVaultKey(), _info._password.toUtf8(), SecretVault::Degrade::ToEncryptedSettings);
+	if(!useDataSetPackage() && _info._rememberMe)	SecretVault::write(dbPasswordVaultKey(), _info._password.toUtf8(), SecretVault::Degrade::ToEncryptedSettings);
 	
 	emit passwordChanged();
 }
@@ -264,8 +299,7 @@ void DatabaseFileMenu::setRememberMe(bool rememberMe)
 	
 	_info._rememberMe = rememberMe;
 	
-	if(useDataSetPackage())	DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else					
+	if(!useDataSetPackage())
 	{
 		Settings::setValue(Settings::DB_REMEMBER_ME, _info._rememberMe);
 	
@@ -282,8 +316,7 @@ void DatabaseFileMenu::setDatabase(const QString &newDatabase)
 		return;
 	
 	_info._database = newDatabase;
-	if(useDataSetPackage())	DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else					Settings::setValue(Settings::DB_IMPORT_DBNAME, _info._database);
+	if(!useDataSetPackage())	Settings::setValue(Settings::DB_IMPORT_DBNAME, _info._database);
 	
 	emit databaseChanged();
 }
@@ -294,8 +327,7 @@ void DatabaseFileMenu::setHostname(const QString &newHostname)
 		return;
 	
 	_info._hostname = newHostname;
-	if(useDataSetPackage())	DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else					Settings::setValue(Settings::DB_IMPORT_HOSTNAME, _info._hostname);
+	if(!useDataSetPackage())	Settings::setValue(Settings::DB_IMPORT_HOSTNAME, _info._hostname);
 	
 	emit hostnameChanged();
 }
@@ -306,8 +338,7 @@ void DatabaseFileMenu::setDbType(const DbType newDbType)
 		return;
 
 	_info._dbType = newDbType;
-	if(useDataSetPackage())	DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else					Settings::setValue(Settings::DB_IMPORT_TYPE, static_cast<uint>(_info._dbType));
+	if(!useDataSetPackage())	Settings::setValue(Settings::DB_IMPORT_TYPE, static_cast<uint>(_info._dbType));
 	
 	emit dbTypeChanged();
 }
@@ -346,8 +377,7 @@ void DatabaseFileMenu::setPort(int newPort)
 		return;
 	
 	_info._port = newPort;
-	if(useDataSetPackage())	DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else					Settings::setValue(Settings::DB_IMPORT_PORT, _info._port);
+	if(!useDataSetPackage())	Settings::setValue(Settings::DB_IMPORT_PORT, _info._port);
 	
 	emit portChanged();
 }
@@ -358,8 +388,7 @@ void DatabaseFileMenu::setQuery(const QString &newQuery)
 		return;
 	
 	_info._query = newQuery;
-	if(useDataSetPackage())	DataSetPackage::pkg()->dataSet()->setDatabaseJson(_info.toJson());
-	else					Settings::setValue(Settings::DB_IMPORT_QUERY, _info._query);
+	if(!useDataSetPackage())	Settings::setValue(Settings::DB_IMPORT_QUERY, _info._query);
 	
 	emit queryChanged();
 }
@@ -383,12 +412,10 @@ void DatabaseFileMenu::setInterval(int newInterval)
 	
 	if(useDataSetPackage())
 	{
-		DataSet * ds = DataSetPackage::pkg()->dataSet();
-		if(ds)
-		{
-			ds->setDatabaseJson(_info.toJson());
-			ds->syncer().startDatabaseSyncing(_info.toJson(), previousInterval == 0); //Interval 0 keeps the connection, so that it can be synched by hand
-		}
+		DataSet		*	ds		= DataSetPackage::pkg()->dataSet();
+		Json::Value		dbJson	= ds->databaseJson(); //The other settings only count once they are loaded
+		dbJson["interval"]		= _info._interval;
+		ds->syncer().startDatabaseSyncing(dbJson, previousInterval == 0); //Interval 0 keeps the connection, so that it can be synched by hand
 	}
 	else					Settings::setValue(Settings::DB_IMPORT_INTERVAL, _info._interval);
 	

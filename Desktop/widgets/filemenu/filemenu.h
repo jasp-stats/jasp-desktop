@@ -84,12 +84,14 @@ public:
 	FileEvent *	save();
 	FileEvent *	saveAs();
 	void		sync();
+	bool		mayReplaceWithDatabase(DataSet * dataSet); ///< Asks when it was edited
 	static QString	syncShortcut()	{ return "F9"; } ///< Shared by the Shortcut in MainWindow.qml and the hint in CurrentDataFile
 
 	void			setCurrentDataFile(const QString		& path, bool startSynching);
 	void			setDataFileWatcher(bool watch);
 
 	void			setMode(FileEvent::FileMode mode);
+	void			setModeFor(ActionButtons::FileOperation fo);
 	Utils::FileType getCurrentFileType()	const { return _currentFileType; }
 	QString			getCurrentFilePath()	const { return _currentFilePath; }
 	QString			getDefaultOutFileName();
