@@ -140,6 +140,7 @@ private slots:
 	// Undoing the hand-made edits puts the data back to what the data file holds, so the external
 	// synching has to come back on by itself.
 	void	testUndoingManualEditRestoresSynching();
+	void	testUndoAfterSynchronisation();
 
 	// Editing a label is not a change of the data, so it must not switch the external synching off.
 	void	testLabelEditDoesNotStopSynching();

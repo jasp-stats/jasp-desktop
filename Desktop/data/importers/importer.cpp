@@ -25,6 +25,7 @@
 #include <QScopeGuard>
 #include "../datasetpackage.h"
 #include "timers.h"
+#include "undostack.h"
 #include <QThreadPool>
 #include <memory>
 #include <queue>
@@ -414,10 +415,15 @@ void Importer::syncDataSet(const std::string &locator, DataSet * dataSet, std::f
 
 		emit dataSet->datasetChanged(dataSet->id(), tq(changedColumns), tq(missingColumns), tq(changeNameColumns), rowCountChanged, newColumns.size() > 0);
 
+		const stringvec namesBefore = dataSet->getColumnNames();
+
 		if(newColumnOrder.size() > 0)
 			dataSet->columnsReorder(newColumnOrder);
 
 		dataSet->setManualEdits(false); //On the synched dataset itself, which is not necessarily the shown one
+
+		if(rowCountChanged || changedColumns.size() || missingColumns.size() || newColumns.size() || namesBefore != dataSet->getColumnNames())
+			dataSet->undoStack()->clear(); //The edits in there were made in other data, undoing them now would change the wrong cells
 	};
 
 	if(QThread::currentThread() == dataSet->thread())
