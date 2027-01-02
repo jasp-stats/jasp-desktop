@@ -720,6 +720,7 @@ bool Column::setRCode(const std::string & rCode)
 	
 	_rCode			= rCode;
 	
+	setError(""); //It was about the previous code
 	findDependencies();
 	invalidate();
 	
@@ -749,6 +750,10 @@ bool Column::setError(const std::string & error)
 	dbUpdateComputedColumnStuff();
 	
 	emit errorChanged();
+
+	const int columnIndex = data()->columnIndex(this);
+	if(columnIndex >= 0)
+		emit data()->headerDataChanged(Qt::Horizontal, columnIndex, columnIndex); //It shows whether there is an error
 	
 	return true;
 }

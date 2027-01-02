@@ -461,6 +461,7 @@ private slots:
 	// ranges, skipping virtual cells, empty for a single cell.
 	void	testSelectionStats();
 	void	testHeaderOfRecomputedColumn();
+	void	testHeaderOfFailedComputedColumn();
 
 	// A plain single-cell edit announces exactly one scoped dataChanged and NOTHING else: the
 	// queued re-sort it triggers (labelsReordered, sort or no sort) must not end in

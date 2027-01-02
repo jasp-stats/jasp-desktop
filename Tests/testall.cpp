@@ -10848,6 +10848,33 @@ void TestAll::testHeaderOfRecomputedColumn()
 	QVERIFY(announced);
 }
 
+///The header of a computed column has to follow its error: it is there after a failure, and gone when there is other code
+void TestAll::testHeaderOfFailedComputedColumn()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	DataSet	*	dataSet	= _pkg->dataSet();
+	Column	*	column	= dataSet->createComputedColumn("computed", columnType::scale, computedColumnType::rCode);
+	QVERIFY(column);
+	column->setRCode("stop('x')");
+
+	const int	index = dataSet->columnIndex(column);
+	QString		announced = "nothing";
+	connect(dataSet, &DataSet::headerDataChanged, this, [&](Qt::Orientation, int first, int last)
+	{
+		if(first <= index && index <= last)
+			announced = dataSet->headerData(index, Qt::Horizontal, int(dataPkgRoles::computedColumnError)).toString();
+	});
+
+	_pkg->workspace()->computedColumnSucceeded(dataSet->id(), "computed", "x", false);
+	QCOMPARE(announced, QString("x"));
+	QVERIFY(column->invalidated());
+
+	column->setRCode("1");
+	QCOMPARE(announced, QString());
+	QVERIFY(column->invalidated());
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel

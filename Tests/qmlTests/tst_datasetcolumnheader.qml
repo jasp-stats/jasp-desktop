@@ -170,6 +170,27 @@ TestCase
 		return null;
 	}
 
+	function test_icon_of_computed_column_data()
+	{
+		return [
+			{ tag: "fine",		error: "",	invalidated: false,	icon: "computed.png",	spinner: false	},
+			{ tag: "computing",	error: "",	invalidated: true,	icon: "",				spinner: true	},
+			{ tag: "failed",	error: "x",	invalidated: true,	icon: "error.png",		spinner: false	}
+		]
+	}
+
+	function test_icon_of_computed_column(data)
+	{
+		headerHolder.columnIsComputed		= true
+		headerHolder.columnError			= data.error
+		headerHolder.columnIsInvalidated	= data.invalidated
+
+		const icon = findChild(headerHolder, "computedColumnIcon")
+		verify(icon)
+		compare(String(icon.source).split("/").pop(), data.icon)
+		compare(findChild(icon, "computedColumnSpinner").visible, data.spinner)
+	}
+
 	function init()
 	{
 		headerHolder = makeHeader();
