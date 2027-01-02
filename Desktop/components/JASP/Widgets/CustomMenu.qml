@@ -56,6 +56,7 @@ FocusScope
 	property bool _hadFocus: false
 
 	onSourceItemChanged: { menu.currentIndex = -1; }
+	onCurrentIndexChanged: { itemFlickable.followedY = itemFlickable.contentY; scrollToCurrentItem(); }
 
 	onActiveFocusChanged:
 	{
@@ -233,6 +234,20 @@ FocusScope
 			menu.sourceItem.forceActiveFocus()
 	}
 
+	function scrollToCurrentItem() // When the menu does not fit in the window, the entry chosen with the keys can be outside of the visible part
+	{
+		const item = currentIndex < 0 ? null : repeater.itemAt(currentIndex)
+		if (!item)
+			return
+
+		const	extra	= jaspTheme.contentMargin + jaspTheme.menuGroupTitleHeight + jaspTheme.menuSpacing, // Also show what comes next to it, like a title
+				top		= jaspTheme.contentMargin + item.y - extra,
+				bottom	= jaspTheme.contentMargin + item.y + item.height + extra,
+				lowest	= Math.max(0, itemFlickable.contentHeight - itemFlickable.height)
+
+		itemFlickable.followedY = itemFlickable.contentY = Math.max(0, Math.min(top, lowest, Math.max(itemFlickable.contentY, bottom - itemFlickable.height)))
+	}
+
 	function currentMenuItem(index)
 	{
 		return repeater.itemAt(index).item
@@ -304,11 +319,17 @@ FocusScope
 		Flickable
 		{
 			id						: itemFlickable
+			objectName				: "menuFlickable"
 			anchors.fill			: parent
 			clip					: true
 			boundsBehavior			: Flickable.StopAtBounds
 			contentWidth			: menuRectangle.width
 			contentHeight			: menuRectangle.implicitHeight
+
+			//The entries are loaded one after another, so the place of the current one can still change. But not when the user has scrolled somewhere else
+			property real followedY	: 0 //It can be rounded
+			onContentHeightChanged	: if(Math.abs(contentY - followedY) < 1) menu.scrollToCurrentItem()
+			onHeightChanged			: if(Math.abs(contentY - followedY) < 1) menu.scrollToCurrentItem()
 
 			Item // Need an extra Item round the Column, in order to set the top and left margin
 			{

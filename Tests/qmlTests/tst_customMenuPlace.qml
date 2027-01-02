@@ -60,5 +60,112 @@ Item
 
 			menu.hide()
 		}
+
+		function test_scrolls_when_the_window_gets_smaller()
+		{
+			jaspTheme.contentMargin		= 5.5 //Like with another scale of the interface
+			jaspTheme.menuItemHeight	= 27.5
+			jaspTheme.menuSpacing		= 2.2
+
+			const names = []
+			for(let i = 0; i < 80; i++)
+				names.push("Entry " + i)
+
+			menu.show(anchorItem, { model: names, functionCall: function(index) {}, hasIcons: false }, 0, 0)
+			tryVerify(() => menu.currentIndex === 0 && menu.currentMenuItem(79))
+			for(let i = 0; i < 45; i++)
+				keyClick(Qt.Key_Down)
+
+			const flickable = findChild(menu, "menuFlickable")
+			for(let i = 1; i <= 100; i++)
+			{
+				const height = flickable.height
+				mainWindowRoot.height -= i < 100 ? 1 : 100
+				tryVerify(() => flickable.height !== height)
+			}
+
+			const entry = menu.currentMenuItem(45), y = entry.mapToItem(flickable, 0, 0).y
+			verify(y >= 0 && y + entry.height <= flickable.height, "it is at " + y)
+
+			menu.hide()
+			mainWindowRoot.height = 600
+			initTestCase()
+		}
+
+		function test_scrolls_while_entries_are_loaded()
+		{
+			anchorItem.y = 50
+
+			const names = []
+			for(let i = 0; i < 80; i++)
+				names.push("Entry " + i)
+
+			menu.show(anchorItem, { model: names, functionCall: function(index) {}, hasIcons: false }, 0, 0)
+			tryVerify(() => menu.currentIndex === 0)
+			keyClick(Qt.Key_Up)
+			compare(menu.currentIndex, 79)
+
+			const flickable = findChild(menu, "menuFlickable")
+			tryVerify(() => menu.currentMenuItem(79))
+			tryVerify(() =>
+			{
+				const entry = menu.currentMenuItem(79), y = entry.mapToItem(flickable, 0, 0).y
+				return y >= 0 && y + entry.height <= flickable.height
+			})
+
+			flickable.contentY = 100 //Like the mouse wheel or the scroll bar
+			const height = flickable.height
+			mainWindowRoot.height -= 10
+			tryVerify(() => flickable.height !== height)
+			compare(flickable.contentY, 100)
+			mainWindowRoot.height += 10
+
+			menu.hide()
+		}
+
+		function test_scrolls_with_keys()
+		{
+			anchorItem.y = 50
+
+			const names = []
+			for(let i = 0; i < 40; i++)
+				names.push("Entry " + i)
+
+			menu.show(anchorItem, { model: names, functionCall: function(index) {}, hasIcons: false }, 0, 0)
+			tryVerify(() => menu.showMe && menu.currentIndex === 0)
+
+			const flickable = findChild(menu, "menuFlickable")
+			verify(flickable)
+			tryVerify(() => menu.currentMenuItem(39)) //They are loaded one after another
+
+			function checkEntry(index)
+			{
+				compare(menu.currentIndex, index)
+				const entry = menu.currentMenuItem(index)
+				const y		= entry.mapToItem(flickable, 0, 0).y
+				verify(y >= 0 && y + entry.height <= flickable.height, "entry " + index + " is at " + y)
+			}
+
+			for(let i = 1; i < 40; i++)
+			{
+				keyClick(Qt.Key_Down)
+				checkEntry(i)
+			}
+
+			keyClick(Qt.Key_Down) //Around to the first one
+			checkEntry(0)
+			compare(flickable.contentY, 0)
+
+			keyClick(Qt.Key_Up)
+			checkEntry(39)
+
+			for(let i = 38; i >= 0; i--)
+			{
+				keyClick(Qt.Key_Up)
+				checkEntry(i)
+			}
+
+			menu.hide()
+		}
 	}
 }
