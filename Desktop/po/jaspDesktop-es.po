@@ -7,7 +7,7 @@ msgstr ""
 "X-Language: es\n"
 "X-Source-Language: American English\n"
 "X-Qt-Contexts: true\n"
-"PO-Revision-Date: 2026-12-25 17:51+0000\n"
+"PO-Revision-Date: 2026-12-28 18:41+0000\n"
 "Last-Translator: Jose Ramon Rueda <joserra@users.noreply.hosted.weblate.org>"
 "\n"
 "Language-Team: Spanish <https://hosted.weblate.org/projects/jasp/jaspdesktop/"
@@ -225,7 +225,7 @@ msgstr "Desviación típica"
 
 msgctxt "ComputeColumnWindow|"
 msgid "variance"
-msgstr "Varianza"
+msgstr "varianza"
 
 msgctxt "ComputeColumnWindow|"
 msgid "summation"
@@ -257,7 +257,7 @@ msgstr "Devuelve el número de elementos de y"
 
 msgctxt "ComputeColumnWindow|"
 msgid "median"
-msgstr "Mediana"
+msgstr "mediana"
 
 msgctxt "ComputeColumnWindow|"
 msgid "natural logarithm"
@@ -277,7 +277,7 @@ msgstr "Logaritmo de y en 'base'"
 
 msgctxt "ComputeColumnWindow|"
 msgid "exponential"
-msgstr "Exponencial"
+msgstr "exponencial"
 
 msgctxt "ComputeColumnWindow|"
 msgid ""
@@ -1110,7 +1110,7 @@ msgstr "Desviación típica"
 
 msgctxt "FilterWindow|"
 msgid "variance"
-msgstr "Varianza"
+msgstr "varianza"
 
 msgctxt "FilterWindow|"
 msgid "summation"
@@ -1142,7 +1142,7 @@ msgstr "Devuelve el número de elementos de y"
 
 msgctxt "FilterWindow|"
 msgid "median"
-msgstr "Mediana"
+msgstr "mediana"
 
 msgctxt "FilterWindow|"
 msgid "if-else statement"
