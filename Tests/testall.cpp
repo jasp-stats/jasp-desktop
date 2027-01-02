@@ -10766,6 +10766,71 @@ void TestAll::testPlainEditDoesNotChurnTheView()
 	QCOMPARE(layoutSpy.count(), 0);
 }
 
+///With several data files open the title kept the name of the one that was opened last, also when that was removed again
+void TestAll::testWindowTitleFollowsDataSet()
+{
+	QVERIFY(_newPkgWithDataSet());
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	const QString	firstFile	= tempDir.filePath("first.csv"),
+					secondFile	= tempDir.filePath("second.csv");
+	QVERIFY(_writeTextFile(firstFile,	"a\n1\n"));
+	QVERIFY(_writeTextFile(secondFile,	"a\n1\n"));
+
+	Workspace	*	workspace	= _pkg->workspace();
+	DataSet		*	first		= _pkg->dataSet(),
+				*	second		= workspace->createDataSet();
+	first	->setDataFile(fq(firstFile));
+	second	->setDataFile(fq(secondFile));
+	workspace->setShownDataSet(second);
+	_pkg->setCurrentFile(secondFile);
+	QVERIFY(_pkg->windowTitle().startsWith("second"));
+
+	QSignalSpy titleChanged(_pkg, &DataSetPackage::windowTitleChanged);
+	workspace->setShownDataSet(first);
+	QVERIFY(titleChanged.count() > 0);
+	QVERIFY(_pkg->windowTitle().startsWith("first"));
+	QVERIFY(_pkg->windowTitle().contains("(" + _pkg->folder() + ")"));
+
+	workspace->setShownDataSet(second);
+	QVERIFY(_pkg->windowTitle().startsWith("second"));
+	workspace->deleteShownDataSet();
+	QVERIFY(_pkg->windowTitle().startsWith("first"));
+
+	//Another file for the same data
+	titleChanged.clear();
+	first->setDataFile(fq(secondFile), 1);
+	QVERIFY(titleChanged.count() > 0);
+	QVERIFY(_pkg->windowTitle().startsWith("second"));
+
+	//Data that come from elsewhere or from no file never get the name of another file
+	first->setDataFile("https://osf.io/some/online.csv");
+	QCOMPARE(_pkg->windowTitle().left(6), QString("online"));
+	first->setDataFile("");
+	QVERIFY(_pkg->windowTitle().startsWith("JASP"));
+
+	//New data get a file with "Generate data file"
+	_pkg->setCurrentFile("");
+	QVERIFY(_pkg->windowTitle().startsWith("JASP"));
+	first->setDataFile(fq(firstFile), 1);
+	QVERIFY(_pkg->windowTitle().startsWith("first"));
+	_pkg->setCurrentFile(secondFile);
+
+	//A .jasp file holds all of them
+	_pkg->setCurrentFile(tempDir.filePath("saved.jasp"));
+	QVERIFY(_pkg->windowTitle().startsWith("saved"));
+
+	//Without any data there is no data file to name
+	workspace->deleteShownDataSet();
+	QVERIFY(!_pkg->dataSet());
+	QVERIFY(_pkg->windowTitle().startsWith("saved"));
+	_pkg->setCurrentFile(secondFile);
+	QVERIFY(_pkg->windowTitle().startsWith("JASP"));
+	QVERIFY(!_pkg->windowTitle().contains("("));
+}
+
 void TestAll::testSelectionStats()
 {
 	class NumModel : public QAbstractTableModel

@@ -212,7 +212,7 @@ public:
 			
 			void			emitColumnChanged(		const QString		& name);
 
-			void			setDataFile( const std::string & dataFilePath, long timestamp)	{ _dataFilePath	= dataFilePath;	_dataFileTimestamp = timestamp; dbUpdate(); }
+			void			setDataFile( const std::string & dataFilePath, long timestamp)	{ setDataFileAndTimeStamp(dataFilePath, timestamp); }
 			void			setDatabaseJson(	const std::string & databaseJson)	{ Json::Reader().parse(databaseJson, _database); dbUpdate(); }
 			///What the csv preview chose for dataFilePath (see CsvPreviewModel), so that synchronising it reads it the same way again:
 			///its delimiter ('\0' detects it) and the BCP 47 name of the locale its numbers are written in ("" reads them like the
