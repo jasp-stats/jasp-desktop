@@ -260,6 +260,7 @@ Window
 		{
 			id:			customMenu
 			z:			5
+			sceneTop:	ribbon.height
 			
 			function hideMenus() 
 			{
@@ -272,6 +273,7 @@ Window
 			id:			customSubMenu
 			z:			6
 			isSubMenu:	true
+			sceneTop:	ribbon.height
 		}
 
 		FileMenu

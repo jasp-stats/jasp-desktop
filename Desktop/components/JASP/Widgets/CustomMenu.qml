@@ -31,7 +31,8 @@ FocusScope
 	Accessible.name				: menuTitle
 	Accessible.ignored			: !showMe
 	x							: Math.min(sourcePos.x + realOffsetX, sceneWidth - (width  + 2) ) // Move the custom menu to the right if there is not enough space
-	y							: sourcePos.y + realOffsetY
+	y							: Math.max(Math.min(wantedY, sceneTop), Math.min(wantedY, sceneHeight - menuRectangle.implicitHeight)) // Move the custom menu up if there is not enough space
+	property real	wantedY		: sourcePos.y + realOffsetY
 	property var	props		: undefined
 	property bool	hasIcons	: true
 	property bool	hasSubMenus	: false
@@ -42,6 +43,7 @@ FocusScope
 	property point	sourcePos	: "0,0"
 	property real	sceneWidth	: mainWindowRoot.width
 	property real	sceneHeight	: mainWindowRoot.height
+	property real	sceneTop	: 0 // It does not move up further than this, because the ribbon is there for instance
 	property bool	showMe		: false
 	property var    sourceItem  : null
 	property bool	menuMinIsMin: false // If set to true, this prevents the CustomMenu from going out of the scene by having a negative offset
@@ -54,6 +56,7 @@ FocusScope
 	property bool _hadFocus: false
 
 	onSourceItemChanged: { menu.currentIndex = -1; }
+	onCurrentIndexChanged: { itemFlickable.followedY = itemFlickable.contentY; scrollToCurrentItem(); }
 
 	onActiveFocusChanged:
 	{
@@ -194,7 +197,7 @@ FocusScope
 			{
 				idx = mod(idx + step, repeater.count)
 				var navItem = repeater.itemAt(idx)
-				if (!navItem || !navItem.item || navItem.item.itemEnabled !== false)
+				if (!navItem || !navItem.isSeparator && (!navItem.item || navItem.item.itemEnabled !== false))
 				{
 					menu.currentIndex = idx
 					return
@@ -229,6 +232,20 @@ FocusScope
 		menu.props['functionCall'](index)
 		if (menu.sourceItem !== null)
 			menu.sourceItem.forceActiveFocus()
+	}
+
+	function scrollToCurrentItem() // When the menu does not fit in the window, the entry chosen with the keys can be outside of the visible part
+	{
+		const item = currentIndex < 0 ? null : repeater.itemAt(currentIndex)
+		if (!item)
+			return
+
+		const	extra	= jaspTheme.contentMargin + jaspTheme.menuGroupTitleHeight + jaspTheme.menuSpacing, // Also show what comes next to it, like a title
+				top		= jaspTheme.contentMargin + item.y - extra,
+				bottom	= jaspTheme.contentMargin + item.y + item.height + extra,
+				lowest	= Math.max(0, itemFlickable.contentHeight - itemFlickable.height)
+
+		itemFlickable.followedY = itemFlickable.contentY = Math.max(0, Math.min(top, lowest, Math.max(itemFlickable.contentY, bottom - itemFlickable.height)))
 	}
 
 	function currentMenuItem(index)
@@ -302,11 +319,17 @@ FocusScope
 		Flickable
 		{
 			id						: itemFlickable
+			objectName				: "menuFlickable"
 			anchors.fill			: parent
 			clip					: true
 			boundsBehavior			: Flickable.StopAtBounds
 			contentWidth			: menuRectangle.width
 			contentHeight			: menuRectangle.implicitHeight
+
+			//The entries are loaded one after another, so the place of the current one can still change. But not when the user has scrolled somewhere else
+			property real followedY	: 0 //It can be rounded
+			onContentHeightChanged	: if(Math.abs(contentY - followedY) < 1) menu.scrollToCurrentItem()
+			onHeightChanged			: if(Math.abs(contentY - followedY) < 1) menu.scrollToCurrentItem()
 
 			Item // Need an extra Item round the Column, in order to set the top and left margin
 			{
@@ -353,6 +376,8 @@ FocusScope
 							asynchronous		: true
 
 							onLoaded: column.columnWidth = Math.max(column.columnWidth, item?.implicitWidth ?? 0)
+
+							readonly property bool isSeparator : model.modelData !== undefined ? model.modelData === "---" : model.isSeparator === true //Already known before the item is loaded
 
 							sourceComponent :
 							{
