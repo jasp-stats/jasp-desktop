@@ -20,6 +20,10 @@ qt_add_executable(
   testinfo.h
 )
 
+if(MSVC)
+  target_compile_options(JASPTest PRIVATE /bigobj) # testall.cpp is too large otherwise (error C1128)
+endif()
+
 qt_add_executable(
   JASPTestDebugData
   ${SYSTEM_TYPE}
