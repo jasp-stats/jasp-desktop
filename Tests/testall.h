@@ -48,6 +48,7 @@ private slots:
 	void	testCancelledImportLeavesTheModelUsable();
 	// Cancelling a second csv import (dismissing its preview) must keep the dataset that was already open.
 	void	testCancelledImportKeepsExistingDataSet();
+	void	testFailedImportKeepsExistingDataSet();
 	void	testDatabaseImportNulls();
 
 	// A database driver saved by a newer JASP (in a .jasp file) leaves the driver unchosen instead of throwing.
@@ -755,6 +756,7 @@ private slots:
 	// hooks process-wide) and next to the other MainWindow-constructing tests, which carry the same
 	// constraint - see testMainWindowShowsFilterWindow's note about being last.
 	void	testManualEditsSurviveSaveAndReload();
+	void	testFailedOpenOnlyExitsWithoutOtherData();
 
 	// The complement of the above: a workspace saved with the synching ON must come back synched,
 	// with the watcher re-armed but WITHOUT re-importing the (unchanged) data file - and it must

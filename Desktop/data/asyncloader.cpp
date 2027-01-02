@@ -307,6 +307,11 @@ void AsyncLoader::loadPackage(QString id)
 
 			DataSetPackage * pkg = DataSetPackage::pkg();
 
+			QString calcMD5 = fileChecksum(tq(path), QCryptographicHash::Md5);
+
+			if (dataNode != nullptr && calcMD5 != dataNode->md5().toLower())
+				throw LoaderException("The security check of the downloaded file has failed.\n\nLoading has been cancelled due to an MD5 mismatch.");
+
 			//For a FileSyncData event the reload targets a specific (possibly non-shown) dataset; keep that
 			//reference so the bookkeeping below (and the syncer lifecycle completion) apply to the right one.
 			DataSet * syncTargetDataSet = nullptr;
@@ -338,11 +343,6 @@ void AsyncLoader::loadPackage(QString id)
 			//its views (dataset tabbuttons etc.) of the new row-count.
 			if(!syncTargetDataSet)
 				emit dataSetsChanged();
-
-			QString calcMD5 = fileChecksum(tq(path), QCryptographicHash::Md5);
-
-			if (dataNode != nullptr && calcMD5 != dataNode->md5().toLower())
-				throw LoaderException("The security check of the downloaded file has failed.\n\nLoading has been cancelled due to an MD5 mismatch.");
 
 			//Timestamp/databaseJson bookkeeping applies to whichever dataset was reloaded (the target for a sync).
 			DataSet * bookkeepingDataSet = syncTargetDataSet ? syncTargetDataSet : pkg->dataSet();
@@ -419,10 +419,10 @@ void AsyncLoader::loadPackage(QString id)
 
 			if (!isSync)
 			{
-				if (!e.cancelled)
+				if (!e.cancelled && !keepsWorkspaceOnFailure())
 					DataSetPackage::pkg()->deleteWorkspace(false); //Make sure we dont keep failed stuff in memory
 				else
-					//A cancelled load (dismissed csv preview or encryption question) leaves the workspace that was already there untouched;
+					//A cancelled load (dismissed csv preview or encryption question) or failed extra data file leaves the workspace that was already there untouched;
 					//only the empty dataset DataSetLoader created for it was removed again, so let the GUI refresh its views of that.
 					emit dataSetsChanged();
 			}
@@ -450,7 +450,12 @@ void AsyncLoader::loadPackage(QString id)
 				_odm->deleteActionDataNode(id);
 
 			if (!isSync)
-				DataSetPackage::pkg()->deleteWorkspace(true); //Make sure we dont keep failed stuff in memory
+			{
+				if (!keepsWorkspaceOnFailure())
+					DataSetPackage::pkg()->deleteWorkspace(true); //Make sure we dont keep failed stuff in memory
+				else
+					emit dataSetsChanged();
+			}
 
 			_currentEvent->setComplete(false, e.what());
 
@@ -464,6 +469,11 @@ void AsyncLoader::loadPackage(QString id)
 		JASPTIMER_STOP(AsyncLoader::loadPackage);
 		Log::log() << "[AsyncLoader::loadPackage] END" << std::endl;
 	}
+}
+
+bool AsyncLoader::keepsWorkspaceOnFailure() const
+{
+	return _currentEvent->type() != Utils::FileType::jasp && DataSetPackage::pkg()->isLoaded();
 }
 
 QString AsyncLoader::fileChecksum(const QString &fileName, QCryptographicHash::Algorithm hashAlgorithm)

@@ -1117,6 +1117,84 @@ void TestAll::testCancelledImportKeepsExistingDataSet()
 	QCOMPARE(existing->data(existing->index(0, 0)), firstCell);
 }
 
+void TestAll::testFailedImportKeepsExistingDataSet()
+{
+	QVERIFY(_newPkgWithDataSet());
+	_pkg->setLoaded(true);
+
+	DataSet * existing = _pkg->dataSet();
+
+	QTemporaryDir tempDir;
+	QVERIFY(tempDir.isValid());
+
+	//An empty csv and a spreadsheet that is none fail in different ways
+	for(const QString & name : { "empty.csv", "broken.ods" })
+	{
+		const QString path = tempDir.filePath(name);
+		QVERIFY(_writeTextFile(path, name.endsWith("csv") ? "" : "no spreadsheet"));
+
+		AsyncLoader loader;
+		FileEvent event(nullptr, FileEvent::FileOpen, false);
+		QVERIFY(event.setPath(path));
+
+		QSignalSpy completed(&event, &FileEvent::completed);
+		loader.io(&event);
+		QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+		QVERIFY(!event.isSuccessful() && !event.isCancelled());
+
+		QVERIFY(_pkg->workspace());
+		QCOMPARE(int(_pkg->workspace()->dataSets().size()), 1);
+		QCOMPARE(_pkg->workspace()->shownDataSet(), existing);
+		QVERIFY(existing->rowCount() > 0);
+	}
+}
+
+///JASP that was started with a file exits when that cannot be opened, but not when a second one cannot be
+void TestAll::testFailedOpenOnlyExitsWithoutOtherData()
+{
+	MainWindow * mw = nullptr;
+	QSignalSpy * exitSpy = _newMainWindowWithExitSpy(mw, false);
+	mw->_openedUsingArgs = true;
+
+	DataSetPackage * pkg = DataSetPackage::pkg();
+	CSVImporter importer;
+	DesktopCommunicator::singleton()->setKnownCsvDelimiter(',');
+	importer.loadDataSet(fq(_testLibrary().absoluteFilePath("csv/debug.csv")), pkg->createDataSet(), [](int){});
+
+	for(bool loaded : { true, false })
+	{
+		pkg->setLoaded(loaded);
+
+		FileEvent event(nullptr, FileEvent::FileOpen);
+		event.setSilent(true);
+		event.setComplete(false, "broken");
+		mw->fileEventRequestFinalize(&event);
+
+		QCOMPARE(exitSpy->count(), loaded ? 0 : 1);
+		QCOMPARE(pkg->isLoaded(), loaded);
+	}
+
+	//After closing the file that JASP was started with it is used like any other time
+	FileEvent closed(nullptr, FileEvent::FileClose);
+	closed.setComplete();
+	mw->fileEventRequestFinalize(&closed);
+
+	FileEvent broken(nullptr, FileEvent::FileOpen);
+	broken.setSilent(true);
+	broken.setComplete(false, "broken");
+	mw->fileEventRequestFinalize(&broken);
+	QCOMPARE(exitSpy->count(), 1);
+
+	//The same goes for a file that was dropped on it
+	QVERIFY(mw->openURLFile(_testLibrary().absoluteFilePath("csv/debug.csv")));
+	mw->fileEventRequestFinalize(&broken);
+	QCOMPARE(exitSpy->count(), 1);
+
+	delete exitSpy;
+	delete mw;
+	TempFiles::init(ProcessInfo::currentPID());
+}
+
 ///A NULL in a numeric column of a database is missing, not 0: PostgreSQL, MySQL and ODBC hand it over as a number that is not there
 void TestAll::testDatabaseImportNulls()
 {
