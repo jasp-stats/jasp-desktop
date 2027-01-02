@@ -104,7 +104,7 @@ This will make sure JASP checks for new data at that time interval whenever the 
 
 Below examples for [Sqlite](#sqlite), [SQL server](#sql-server), [Snowflake Warehouse](#snowflake-warehouse) and [ClickHouse](#clickhouse).
 
-### Sqlite
+### Sqlite <a id="sqlite"></a>
 
 Here the simplest possible example for a database JASP can connect to and it is with a tiny selfcontained sql database called [sqlite](https://www.sqlite.org/index.html).
 
@@ -141,7 +141,7 @@ The output (a few lines) will be shown below in the preview panel and if you're 
 That will give you the data from the database:
 ![JASP showing the loaded data from the helloWorld table](filemenu/SqliteImported.png)
 
-### SQL Server
+### SQL Server <a id="sql-server"></a>
 
 Here an example will be shown on how to read data from SQL Server, where the assumption is made you already have that up and running.
 In this case the database is called `TestDB` and contains a table called `TestTafel` that is accessible to a database user called `JASP`.
@@ -158,7 +158,7 @@ As you can see only a small part of that is the name of the database and the res
 
 If you use a different driver from Sql Server Native Client you will have to replace `SQL Server Native Client 11.0` with the appropriate string.
 
-You then enter username and password and press `Connect to database".
+You then enter username and password and press "Connect to database".
 
 The "Query" textinput should then be enabled (or you see an error below in "Preview data") and you can enter a `SELECT` sql statement, or something else that returns data.
 
@@ -167,7 +167,7 @@ The "Query" textinput should then be enabled (or you see an error below in "Prev
 
 The output (a few lines) will be shown below in the preview panel and if you're satisfied simply choose "Load into JASP".
 
-### Snowflake Warehouse
+### Snowflake Warehouse <a id="snowflake-warehouse"></a>
 
 Both described ways of connecting below make use of ODBC and you might need to get the `SnowflakeDSIIDriver` from somewhere.
 #### Simple connect
@@ -199,7 +199,7 @@ Username: [sso login]
 Password:
 ```
 
-### ClickHouse
+### ClickHouse <a id="clickhouse"></a>
 
 JASP talks to [ClickHouse](https://clickhouse.com) directly over its HTTP interface, so unlike the other databases no driver needs to be installed.
 
@@ -445,11 +445,11 @@ As an example, you can create a directory somewhere and pass that to `renv`.
 ```R
 .libPaths("~/jasp-renv-package-library")
 ```
-This will load `jasp-renv-package-library` from your homefolder (which would make it `/home/username/jasp-renv-package-library` on macos/linux or `c:\Users\username\jasp-renv-package-library` on windows).
+This will load `jasp-renv-package-library` from your homefolder (which would make it `/home/username/jasp-renv-package-library` on Linux (on macOS, the home folder is usually /Users/username) or `c:\Users\username\jasp-renv-package-library` on windows).
 You then do the above `renv::restore` and `renv::install`.
 
 #### Installing extra packages
-Until we finish syntaxmode for JASP, which is now in beta, you might want to use `jaspTools` to run analyses in R. You can just run `renv::install('jaspTools') and it will be installed to your project library. The same goes for any other package(s) you might need.
+Until we finish syntaxmode for JASP, which is now in beta, you might want to use `jaspTools` to run analyses in R. You can just run `renv::install('jaspTools')` and it will be installed to your project library. The same goes for any other package(s) you might need.
 
 If you've installed other packages while developing you might want to add them to the `renv.lock` file, is easy. However you probably don't want to add all the packages loaded to the `renv.lock` file, so we run it while excluding some packages:
 ```
@@ -650,7 +650,7 @@ This represents the number of decimals JASP will show for numeric values.
 
 ### Use PPI (Pixels Per Inch) of screen in plots
 
-Here you can specify the number of pixels per inch your plots should have. By default it uses the value derived from your screen. This value can be increased to create higher quality images.
+Here you can specify the number of pixels per inch your plots should have. The factory default is 300 PPI. You can also choose to use the value derived from your screen. This value can be increased to create higher quality images.
 
 ### Image background colour
 
@@ -767,12 +767,12 @@ QString AllHelp::computedcolumns()
 		<li>
 				<b>Converting to Logical (as text)</b>
 				<img src="other/ComputedColumnPopularVote.gif"/>
-				<p>Supposing we have a column <i>Popular Vote</i> and we want to show clearly who got it and who didn't. We create a column with <i>Nominal Text</i> as type and specify the requested formula, see above animation for details.</p> 
+				<p>Supposing we have a column <i>Popular Vote</i> and we want to show clearly who got it and who didn't. We create a column with <i>Nominal</i> as type and specify the requested formula, see above animation for details.</p>
 			</li>
 			<li>
 				<b>Dividing a scalar (Height Ratio) into 3 named fields</b>
 				<img src="other/ComputedColumnHeightCategoryDragNDrop.gif"/>
-				<p>Supposing we have a column <i>Height Ratio</i> and we want divide the rows up based on if they are <i>Short</i> or <i>Tall</i> or not. We create a column with <i>Nominal Text</i> as type and use the <i>cut</i> function to divide <i>Height Ratio</i> into 3 levels. Afterwards we give each of the intervals a nice name to clarify what's what.</p> 
+				<p>Supposing we have a column <i>Height Ratio</i> and we want divide the rows up based on if they are <i>Short</i> or <i>Tall</i> or not. We create a column with <i>Nominal</i> as type and use the <i>cut</i> function to divide <i>Height Ratio</i> into 3 levels. Afterwards we give each of the intervals a nice name to clarify what's what.</p>
 			</li>
 	</ul>
 	<p>A new feature missing from the rather old help gifs is the changing of a columntype within the constructor. Just click the icon and choose the type you want, the tooltip will show an example of the data.</p>
@@ -788,7 +788,7 @@ QString AllHelp::computedcolumns()
 				<p class="code">Height Ratio * 180</p>
 			</li>
 				<li><p><b>Dividing a scalar (Height Ratio) into 3 named fields</b></p>
-					<p>Make sure that your column is defined as <i>Nominal Text</i></p>
+					<p>Make sure that your column is defined as <i>Nominal</i></p>
 					<p class="code">cut(Height Ratio, 3, c("Short", "Average", "Tall"))</p>
 				</li>
 			</ul>
@@ -971,7 +971,7 @@ QString AllHelp::easyfilterconstructor()
 		<li>Then we open the easy filter and enter 'Sex', followed by '=' and we enter the text 'F' on the empty righthand side.</li>
 		<li>To combine this with the other categorical we enter a new formula below by selecting 'Student', '=' and entering 'N'.</li>
 		<li>After choosing 'Apply pass-through filter' we see only one row active where these values are matched.</li>
-		<li>To show the opposite we remove the last formula and replace it with one that makes 'Student' be inequal to 'N'.</li>
+		<li>To reverse only the Student condition, we remove the last formula and replace it with one that makes 'Student' be unequal to 'N'. The Sex condition still applies, so this does not negate the entire filter.</li>
 		<li>After applying we now see that only the one row previously active is now the only inactive one, as expected.</li>
 		<li>Next we clear everything and the animation repeats.</li>
 	</ul>
@@ -1038,7 +1038,7 @@ In the top left you can select which axis you want to modify. You can select eit
 #### Title
 
 *   `Show title`: Should the title of the selected axis be shown?
-*   `Title`: Specify what to put on the axis title. Usually, this is plain text but sometimes it is an R expression, for example when a title contains greek or mathematical symbols. See [Parse title as R expression](#parse_as_r_expression)) for more details on that.
+*   `Title`: Specify what to put on the axis title. Usually, this is plain text but sometimes it is an R expression, for example when a title contains greek or mathematical symbols. See [Parse title as R expression](#parse_as_r_expression) for more details on that.
 
 #### Ticks
 
@@ -1052,7 +1052,7 @@ Note that for discrete axes, the ticks cannot be adjusted.
 
 ### Advanced options
 
-#### Parse title as R expression
+#### <a id="parse_as_r_expression"></a>Parse title as R expression
 
 Some figures have complicated titles, which cannot be typeset in plain text. For example, to put the symbol δ (delta) on an axis you can type "delta" and enable this option. However, you can also create more complicated equations, such as `over(alpha, beta)`. For more details, see [here](https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/plotmath.html) for more details.
 
@@ -1073,7 +1073,7 @@ When using `Set manually`, take these two warnings to heart:
 
 Almost all plots in JASP use the R package ggplot2. This package is an implementation of the grammer of graphics. For more information, see
 
-*   Wickham, H. (2016). _[ggplot2: Elegant Graphics for Data Analysis](https://ggplot2-book.org/)_ (3rd ed.). Springer-Verlag.
+*   Wickham, H. (2016). _[ggplot2: Elegant Graphics for Data Analysis](https://link.springer.com/book/10.1007/978-3-319-24277-4)_ (2nd ed.). Springer-Verlag.
 *   [https://ggplot2.tidyverse.org/index.html](https://ggplot2.tidyverse.org/index.html)
 *   Wilkinson, L. (2005). _[The grammar of graphics](https://dx.doi.org/10.1007/0-387-28695-0)_ (2nd ed.). Springer.
 *   [https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/plotmath.html](https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/plotmath.html)
@@ -1141,7 +1141,7 @@ This menu allows you to manage how your data is structured, labeled, and interpr
 When a data cell is empty — whether because a measurement instrument failed or a participant skipped a question — it is treated as a **missing value**.
 
 * By default, JASP recognizes empty cells as missing data if they contain:  
-  NaN (not available number), NA, nan, . (period), blank space
+  NaN (not a number), NA, nan, . (period), blank space
 * If your dataset uses a specific numeric code for missing data (such as \-99 or 999), you can add that code to the **Missing Values** list by activating **Use custom values**, entering them next to the +button and clicking the +button. JASP will then treat those entries as missing and exclude them from statistical calculations.
 
 ### **How JASP Imports Data**
@@ -1151,8 +1151,8 @@ When a dataset is imported, JASP automatically assigns a variable type based on 
 If a column contains only numbers (excluding recognized missing values):
 
 * **Nominal**: exactly 2 unique integer values  
-* **Ordinal:** 3-10 unique integer values  
-* **Scale:** 1 or more than 10 unique integer values, or at least 1 value containing a decimal.
+* **Ordinal:** 1 or 3-10 unique integer values
+* **Scale:** more than 10 unique integer values, or at least 1 value containing a decimal.
 
 If at least one of the values is not a number nor a missing value
 
@@ -1184,9 +1184,9 @@ You can precisely control and order your data levels:
 * **Eye button:** Closed - Drops levels you have filtered or newly created from your result tables and graphs. Open - Includes filtered and newly created levels:
 * **Automatically order labels by their value** *(1 to N arrow down button)*: Forces the labels to align strictly in ascending order based on their underlying numeric values.
 * **Reverse order of all numerical values** *(1 to N circular arrows button)*: Inverts the numeric values assigned to your labels. (e.g., turns a scale of 1 \= Low, 3 \= High into 3 \= Low, 1 \= High).
-* **Reverse order of all labels** *(Up/Down arrow button)*: Flips the text label order. *Note: If automatic ordering is enabled, it will be disabled automatically when this option is used.*
-* **Move labels up manually** *(Up arrow button)*: Moves the selected label one position higher in the list. *(Turns off automatic ordering).*
-* **Move labels down manually** *(Down arrow button)*: Moves the selected label one position lower in the list. *(Turns off automatic ordering).*
+* **Reverse order of all labels** *(Up/Down arrow button)*: Flips the text label order. *Note: Turn off automatic ordering first to enable this button.*
+* **Move labels up manually** *(Up arrow button)*: Moves the selected label one position higher in the list. *(Turn off automatic ordering first to enable this button).*
+* **Move labels down manually** *(Down arrow button)*: Moves the selected label one position lower in the list. *(Turn off automatic ordering first to enable this button).*
 * **Reset all filter checkmarks** *(Erasor button)*: Only visible if you have filtered data in this column. Removes all filters from this variable if you have set them with the checkmark toggle.
 
 💡 **Statistical Tip (Changing the Baseline):** The order of your levels matters deeply for advanced statistics like Regression or GLM. JASP uses the **very top level** in this list as the reference/baseline group for dummy coding. Dragging or moving a level to the top changes your model's statistical baseline\!

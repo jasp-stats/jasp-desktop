@@ -10,7 +10,7 @@ In the top left you can select which axis you want to modify. You can select eit
 #### Title
 
 *   `Show title`: Should the title of the selected axis be shown?
-*   `Title`: Specify what to put on the axis title. Usually, this is plain text but sometimes it is an R expression, for example when a title contains greek or mathematical symbols. See [Parse title as R expression](#parse_as_r_expression)) for more details on that.
+*   `Title`: Specify what to put on the axis title. Usually, this is plain text but sometimes it is an R expression, for example when a title contains greek or mathematical symbols. See [Parse title as R expression](#parse_as_r_expression) for more details on that.
 
 #### Ticks
 
@@ -24,7 +24,7 @@ Note that for discrete axes, the ticks cannot be adjusted.
 
 ### Advanced options
 
-#### Parse title as R expression
+#### <a id="parse_as_r_expression"></a>Parse title as R expression
 
 Some figures have complicated titles, which cannot be typeset in plain text. For example, to put the symbol δ (delta) on an axis you can type "delta" and enable this option. However, you can also create more complicated equations, such as `over(alpha, beta)`. For more details, see [here](https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/plotmath.html) for more details.
 
@@ -45,7 +45,7 @@ When using `Set manually`, take these two warnings to heart:
 
 Almost all plots in JASP use the R package ggplot2. This package is an implementation of the grammer of graphics. For more information, see
 
-*   Wickham, H. (2016). _[ggplot2: Elegant Graphics for Data Analysis](https://ggplot2-book.org/)_ (3rd ed.). Springer-Verlag.
+*   Wickham, H. (2016). _[ggplot2: Elegant Graphics for Data Analysis](https://link.springer.com/book/10.1007/978-3-319-24277-4)_ (2nd ed.). Springer-Verlag.
 *   [https://ggplot2.tidyverse.org/index.html](https://ggplot2.tidyverse.org/index.html)
 *   Wilkinson, L. (2005). _[The grammar of graphics](https://dx.doi.org/10.1007/0-387-28695-0)_ (2nd ed.). Springer.
 *   [https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/plotmath.html](https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/plotmath.html)

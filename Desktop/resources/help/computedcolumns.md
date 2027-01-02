@@ -23,12 +23,12 @@
 		<li>
 				<b>Converting to Logical (as text)</b>
 				<img src="other/ComputedColumnPopularVote.gif"/>
-				<p>Supposing we have a column <i>Popular Vote</i> and we want to show clearly who got it and who didn't. We create a column with <i>Nominal Text</i> as type and specify the requested formula, see above animation for details.</p> 
+				<p>Supposing we have a column <i>Popular Vote</i> and we want to show clearly who got it and who didn't. We create a column with <i>Nominal</i> as type and specify the requested formula, see above animation for details.</p>
 			</li>
 			<li>
 				<b>Dividing a scalar (Height Ratio) into 3 named fields</b>
 				<img src="other/ComputedColumnHeightCategoryDragNDrop.gif"/>
-				<p>Supposing we have a column <i>Height Ratio</i> and we want divide the rows up based on if they are <i>Short</i> or <i>Tall</i> or not. We create a column with <i>Nominal Text</i> as type and use the <i>cut</i> function to divide <i>Height Ratio</i> into 3 levels. Afterwards we give each of the intervals a nice name to clarify what's what.</p> 
+				<p>Supposing we have a column <i>Height Ratio</i> and we want divide the rows up based on if they are <i>Short</i> or <i>Tall</i> or not. We create a column with <i>Nominal</i> as type and use the <i>cut</i> function to divide <i>Height Ratio</i> into 3 levels. Afterwards we give each of the intervals a nice name to clarify what's what.</p>
 			</li>
 	</ul>
 	<p>A new feature missing from the rather old help gifs is the changing of a columntype within the constructor. Just click the icon and choose the type you want, the tooltip will show an example of the data.</p>
@@ -44,7 +44,7 @@
 				<p class="code">Height Ratio * 180</p>
 			</li>
 				<li><p><b>Dividing a scalar (Height Ratio) into 3 named fields</b></p>
-					<p>Make sure that your column is defined as <i>Nominal Text</i></p>
+					<p>Make sure that your column is defined as <i>Nominal</i></p>
 					<p class="code">cut(Height Ratio, 3, c("Short", "Average", "Tall"))</p>
 				</li>
 			</ul>

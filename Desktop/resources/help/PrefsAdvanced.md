@@ -55,11 +55,11 @@ As an example, you can create a directory somewhere and pass that to `renv`.
 ```R
 .libPaths("~/jasp-renv-package-library")
 ```
-This will load `jasp-renv-package-library` from your homefolder (which would make it `/home/username/jasp-renv-package-library` on macos/linux or `c:\Users\username\jasp-renv-package-library` on windows).
+This will load `jasp-renv-package-library` from your homefolder (which would make it `/home/username/jasp-renv-package-library` on Linux (on macOS, the home folder is usually /Users/username) or `c:\Users\username\jasp-renv-package-library` on windows).
 You then do the above `renv::restore` and `renv::install`.
 
 #### Installing extra packages
-Until we finish syntaxmode for JASP, which is now in beta, you might want to use `jaspTools` to run analyses in R. You can just run `renv::install('jaspTools') and it will be installed to your project library. The same goes for any other package(s) you might need.
+Until we finish syntaxmode for JASP, which is now in beta, you might want to use `jaspTools` to run analyses in R. You can just run `renv::install('jaspTools')` and it will be installed to your project library. The same goes for any other package(s) you might need.
 
 If you've installed other packages while developing you might want to add them to the `renv.lock` file, is easy. However you probably don't want to add all the packages loaded to the `renv.lock` file, so we run it while excluding some packages:
 ```

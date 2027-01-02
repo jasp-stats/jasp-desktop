@@ -24,7 +24,7 @@ This represents the number of decimals JASP will show for numeric values.
 
 ### Use PPI (Pixels Per Inch) of screen in plots
 
-Here you can specify the number of pixels per inch your plots should have. By default it uses the value derived from your screen. This value can be increased to create higher quality images.
+Here you can specify the number of pixels per inch your plots should have. The factory default is 300 PPI. You can also choose to use the value derived from your screen. This value can be increased to create higher quality images.
 
 ### Image background colour
 
