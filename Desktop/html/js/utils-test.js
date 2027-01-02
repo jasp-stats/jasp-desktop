@@ -510,6 +510,22 @@ function test_formatColumn_edges() {
 	t(nanCol[0].content === null || nanCol[0].content === "NaN" || typeof nanCol[0].content === "number", true, "fmtCol edge: NaN content handled");
 }
 
+// ========== notes of tables ==========
+function test_footnoteHTML() {
+	var t = _assertEq;
+	t(footnoteHTML("<em>p</em> &lt; .05 &amp; H<sub>0</sub>"), "<em>p</em> &lt; .05 &amp; H<sub>0</sub>", "notes: markup and entities");
+	t(footnoteHTML("a < b & c"), "a &lt; b &amp; c", "notes: other signs are text");
+	t(footnoteHTML("<img src=x onerror=alert(1)><script>x</script>"), "&lt;img src=x onerror=alert(1)&gt;&lt;script&gt;x&lt;/script&gt;", "notes: other elements are text");
+	t(footnoteHTML('<b onmouseover="x">a'), "&lt;b onmouseover=&quot;x&quot;&gt;a", "notes: no attributes");
+	t(footnoteHTML("&lt;img src=x&gt;"), "&lt;img src=x&gt;", "notes: escaped elements stay text");
+
+	var exported = JASPWidgets.tablePrimitive.prototype.exportHTML(new JASPWidgets.Exporter.params(), $("<div>Before<br>After</div>")[0]);
+	t((exported.match(/br/g) || []).length, 1, "notes: one line break in exports");
+
+	exported = JASPWidgets.tablePrimitive.prototype.exportHTML(new JASPWidgets.Exporter.params(), $("<div><em>p</em>-value of H<sub>0</sub>.</div>")[0]);
+	t($(exported).text().trim(), "p-value of H0.", "notes: no spaces after markup in exports");
+}
+
 // ========== Run all tests ==========
 function runAllUtilTests() {
 	utilsTestResults = [];
@@ -533,6 +549,7 @@ function runAllUtilTests() {
 	test_formatColumn_pvalue();
 	test_formatColumn_mixed();
 	test_formatColumn_edges();
+	test_footnoteHTML();
 
 	return {
 		passed: utilsTestPassed,
